@@ -185,7 +185,7 @@ impl Call<'_, '_, '_> {
             rules.extend(self.functions(&laid.items));
             self.large = laid.missed.and_then(|it| Some((cx, *it.large.first()?)));
         }
-        rules.iter().any(|it| it.backward).then_some(())?;
+        rules.iter().any(|it| it.role.is_backward()).then_some(())?;
         self.turned_backward(cx, &rules, ty)
     }
 

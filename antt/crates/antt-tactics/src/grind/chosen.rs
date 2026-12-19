@@ -8,6 +8,7 @@ use super::keys::{Key, Lemma, With};
 use super::says::{Predicate, Says, St};
 use super::terms::{Code, Head, N};
 use crate::int::Int;
+use crate::roles::TurnRole;
 use antt_values::cube::FIELDS;
 use antt_values::data::any_node;
 use antt_values::{BitSet, Map, Node, Set, Tag, Val};
@@ -497,7 +498,9 @@ impl Search<'_, '_, '_> {
                 ..key(3, &[main])
             }));
             return keys;
-        } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two))) {
+        } else if (self.equated(it)).is_some_and(|two| within(&wanted, &BitSet::from_iter(two)))
+            || it.role.forward_denied().is_some()
+        {
             return keys;
         }
         let (settled, from_below) = match end.first() {
@@ -571,13 +574,78 @@ impl Search<'_, '_, '_> {
         keys
     }
 
-    /// For an end `x ≡ y` between variables that are no numbers: their places.
-    pub(super) fn equated(&mut self, it: &Lemma) -> Option<[usize; 2]> {
+    /// Classifies a lemma into its turning role (shared with `omega`): forward denial rule, backward non-number equation rule, or
+    /// key/atom lemma. Computed once when the lemma is read.
+    pub(super) fn role_of(&mut self, it: &Lemma) -> TurnRole<St, (N, N)> {
+        if let Some(pattern) = self.denial_premise(it) {
+            TurnRole::Forward {
+                pattern,
+                denied: true,
+            }
+        } else if let Some((a, b)) = self.ends_in_an_equation(it) {
+            TurnRole::Backward((a, b))
+        } else {
+            TurnRole::AtAtoms
+        }
+    }
+
+    /// For an end `x ≡ y` or `c ≡ x` that is not of numbers, with `c` a variable of the context: its sides.
+    fn ends_in_an_equation(&mut self, it: &Lemma) -> Option<(N, N)> {
         let Says::Eq(a, b) = self.says(it.end) else {
             return None;
         };
-        let (a, b) = (self.place(it, a)?, self.place(it, b)?);
-        (!self.is_a_number(it.args[a].hole)).then_some([a, b])
+        let hole = |n| self.place(it, n).is_some();
+        let bare = |n| hole(n) || matches!(self.head(n), Head::Var(..));
+        (bare(a) && bare(b) && (hole(a) || hole(b)) && !self.is_a_number(a)).then_some((a, b))
+    }
+
+    /// For a backward equation rule `x ≡ y` between two variables of the lemma: their places.
+    fn equated(&self, it: &Lemma) -> Option<[usize; 2]> {
+        let &(a, b) = it.role.backward()?;
+        Some([self.place(it, a)?, self.place(it, b)?])
+    }
+
+    /// A premise `¬ P` (i.e. `P → ⊥`) whose negated statement `P` shows every non-type variable of the lemma.
+    /// Such rules (e.g. `parts_of_ne`, `parts_of_not-≤`) fire on denials in context (`asked_by_denials`), not on cross-products of
+    /// calls in their conclusion.
+    fn denial_premise(&mut self, it: &Lemma) -> Option<St> {
+        let mut wanted = BitSet::from_iter(it.variables());
+        for k in it.variables().filter(|&k| it.args[k].a_type) {
+            if (it.variables()).any(|j| !it.args[j].a_type && it.args[j].names.has(k)) {
+                wanted.remove(k);
+            }
+        }
+        if wanted.is_empty() {
+            return None;
+        }
+        for p in it.premises() {
+            let Says::Implies(negated, empty) = self.says(p) else {
+                continue;
+            };
+            if self.says(empty) != Says::Empty {
+                continue;
+            }
+            let shown = match self.says(negated) {
+                Says::Eq(a, b) => {
+                    let (Some(a), Some(b)) = (self.place(it, a), self.place(it, b)) else {
+                        continue;
+                    };
+                    if self.is_a_number(it.args[a].hole) {
+                        continue;
+                    }
+                    BitSet::from_iter([a, b])
+                }
+                Says::Opaque | Says::Record => {
+                    let ty = self.type_term(negated);
+                    self.shown_in(ty, it.first, &mut Map::default()).0
+                }
+                _ => continue,
+            };
+            if within(&wanted, &shown) {
+                return Some(negated);
+            }
+        }
+        None
     }
 
     /// The place of a bare variable among the lemma's arguments.

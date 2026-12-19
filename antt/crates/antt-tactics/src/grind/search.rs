@@ -543,7 +543,8 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
         if self.fields_of_calls()?
             || self.at_the_goals_variables(false)?
             || self.two_arguments()?
-            || self.asked_by_equal_terms()?
+            || self.asked_by_denials()?
+            || self.asked_by_equal_terms(goal)?
             || self.pointwise()?
             || self.join_proofs()?
             || self.join_across(goal)?
