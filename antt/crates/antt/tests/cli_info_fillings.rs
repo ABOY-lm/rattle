@@ -118,6 +118,24 @@ fn asked_of_a_file_it_gives_every_blank_and_the_changes_that_write_them() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A FILE whose path holds a colon, as in a folder `run:1`, is read as a file, and not as a FILE:LINE:COL that lacks its numbers.
+#[test]
+fn a_file_whose_path_holds_a_colon_is_a_file() {
+    let dir = fresh("colon");
+    let run = dir.join("run:1");
+    std::fs::create_dir_all(&run).expect("a folder");
+    common::scratch_project(&run);
+    common::write(run.join("T.antt"), TEXT).expect("written");
+    let out = antt(&dir, &["info", "--json", "run:1/T.antt"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let j: serde_json::Value = serde_json::from_str(&said(&out)).expect("one JSON object");
+    assert_eq!(changed(TEXT, &j["fillings"]), WRITTEN);
+    // a position in it is still a position
+    let out = antt(&dir, &["info", "run:1/T.antt:9:14"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// What `U` imports beside `TEXT`.
 const COLORS: &str = "\
 pub data Col : Type 0 where

@@ -5039,6 +5039,10 @@ fn info(
         ));
         ExitCode::from(2)
     };
+    // (a path that names a file is that file, though it hold a colon, as a folder `run:1` does)
+    if std::path::Path::new(spec).is_file() {
+        return info_of_file(spec, json, no_cache, step_limit, natives, out);
+    }
     let stretch = a_stretch(spec);
     // (a colon in a folder name before `/`, or of a drive letter as in `C:\dir\f.antt`, is part of the file)
     let from = stretch.map_or(spec, |(from, _)| from);
