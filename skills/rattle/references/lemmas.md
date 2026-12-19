@@ -96,6 +96,16 @@ sum_by-take-suc : (weight : A → ℕ) (l : List A) (j : ℕ) (d : A) → j < le
 get_or-le-sum_by : (weight : A → ℕ) (l : List A) (i : ℕ) (d : A) → i < length l → weight (get_or l i d) ≤ sum_by weight l
 sum_by-set : (weight : A → ℕ) (l : List A) (i : ℕ) (a d : A) → i < length l → sum_by weight (set l i a) + weight (get_or l i d) ≡ sum_by weight l + weight a
 sum_by-le-length-mul : (weight : A → ℕ) (l : List A) (d : A) (b : ℕ) → ((i : ℕ) → i < length l → weight (get_or l i d) ≤ b) → sum_by weight l ≤ length l * b
+abbrev count_by : (A → Bool) → List A → ℕ
+count_by-eq-sum_by : (test : A → Bool) (l : List A) → count_by test l ≡ sum_by (λ a. cond (test a) 1 0) l
+count_by-append : (test : A → Bool) (s t : List A) → count_by test (s ++ t) ≡ count_by test s + count_by test t
+count_by-le-length : (test : A → Bool) (l : List A) → count_by test l ≤ length l
+count_by-replicate : (test : A → Bool) (n : ℕ) (a : A) → count_by test (replicate n a) ≡ cond (test a) n 0
+count_by-reverse : (test : A → Bool) (l : List A) → count_by test (reverse l) ≡ count_by test l
+count_by-take-add-count_by-drop : (test : A → Bool) (i : ℕ) (l : List A) → count_by test (take i l) + count_by test (drop i l) ≡ count_by test l
+count_by-take-le : (test : A → Bool) (i : ℕ) (l : List A) → count_by test (take i l) ≤ count_by test l
+count_by-take-suc : (test : A → Bool) (l : List A) (j : ℕ) (d : A) → j < length l → count_by test (take (suc j) l) ≡ count_by test (take j l) + cond (test (get_or l j d)) 1 0
+count_by-pos : (test : A → Bool) (l : List A) (i : ℕ) (d : A) → i < length l → test (get_or l i d) ≡ true → 0 < count_by test l
 get_or-map_same {ℓ} : {A : Type ℓ} (l : List A) (d : A) (n : ℕ) (f : A → A) → n < length l → get_or (map f l) n d ≡ f (get_or l n d)
 length-zip_with {ℓ κ μ} : {A : Type ℓ} {B : Type κ} {C : Type μ} (f : A → B → C) (s : List A) (t : List B) → length (zip_with f s t) ≡ min (length s) (length t)
 ```
