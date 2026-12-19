@@ -5,7 +5,7 @@
 
 use crate::messages;
 use base::{ItemId, SourceFile, Span, checked};
-use driver::{Diagnostic, Session};
+use driver::{Diagnostic, Error, Session};
 use syntax::TokenKind;
 
 pub fn errors(session: &Session, errors: &[Diagnostic]) -> String {
@@ -14,6 +14,98 @@ pub fn errors(session: &Session, errors: &[Diagnostic]) -> String {
         report.push_str(&error(session, found));
     }
     with_count(&report, errors.len())
+}
+
+/// The report of `--diagnostic-format json`: how many errors there are, and as many of them as the text prints.
+pub fn json_errors(session: &Session, errors: &[Diagnostic]) -> String {
+    let mut report = format!(
+        "{{\"version\":1,\"error_count\":{},\"diagnostics\":[",
+        errors.len(),
+    );
+    for (index, found) in errors.iter().take(limits::MAX_PRINTED_ERRORS).enumerate() {
+        if index != 0 {
+            report.push(',');
+        }
+        report.push_str("{\"severity\":\"error\",\"kind\":");
+        json_string(&mut report, error_kind(found.error()));
+        report.push_str(",\"code\":");
+        match found.error().code() {
+            Some(code) => json_string(&mut report, code),
+            None => report.push_str("null"),
+        }
+        report.push_str(",\"message\":");
+        json_string(&mut report, &messages::error_about(found.error(), found.name()));
+        report.push_str(",\"location\":");
+        json_location(&mut report, session, found.module(), found.span());
+        report.push_str(",\"macro_expansion\":[");
+        for (index, &(module, span)) in found.in_macros().iter().enumerate() {
+            if index != 0 {
+                report.push(',');
+            }
+            json_location(&mut report, session, module, span);
+        }
+        report.push_str("]}");
+    }
+    report.push_str("]}");
+    report
+}
+
+/// The report on a build that failed for a reason with no place in a source.
+pub fn json_build_error(text: &str) -> String {
+    let mut report = String::from(
+        "{\"version\":1,\"error_count\":1,\"diagnostics\":[{\"severity\":\"error\",\"kind\":\"build\",\"code\":null,\"message\":",
+    );
+    json_string(&mut report, text);
+    report.push_str(",\"location\":null,\"macro_expansion\":[]}]}");
+    report
+}
+
+/// The part of the compiler that found it.
+fn error_kind(error: &Error) -> &'static str {
+    match error {
+        Error::Syntax(_) => "syntax",
+        Error::Resolve(_) => "resolve",
+        Error::Types(..) => "type",
+        Error::Traits(..) => "trait",
+        Error::Borrows(_) => "borrow",
+        Error::Elaborate(..) | Error::MissingVariants { .. } => "elaboration",
+        Error::Lower(_) => "lowering",
+        Error::Internal(_) => "internal",
+        _ => "compile",
+    }
+}
+
+/// Appends the file and the bytes of it that `span` covers, or `null` for a module that has no source here.
+fn json_location(text: &mut String, session: &Session, id: ItemId, span: Span) {
+    let Some(module) = session.modules().iter().find(|it| it.id() == id) else {
+        text.push_str("null");
+        return;
+    };
+    text.push_str("{\"file\":");
+    json_string(text, module.path());
+    let start = span.start();
+    let end = start.saturating_add(span.len());
+    text.push_str(&format!(",\"start_byte\":{start},\"end_byte\":{end}}}"));
+}
+
+/// Appends `value` as a JSON string.
+fn json_string(text: &mut String, value: &str) {
+    text.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => text.push_str("\\\""),
+            '\\' => text.push_str("\\\\"),
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            '\u{0000}'..='\u{001f}' => {
+                let code = character as u32;
+                text.push_str(&format!("\\u{code:04x}"));
+            }
+            _ => text.push(character),
+        }
+    }
+    text.push('"');
 }
 
 /// An error in what a macro wrote is shown there, and then at each call that led to it.
