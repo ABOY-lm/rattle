@@ -73,6 +73,18 @@ get_or-map_of_lt : (l : List A) (d : A) (e : B) (n : ℕ) (f : A → B) → n < 
 map-take : (f : A → B) (n : ℕ) (l : List A) → map f (take n l) ≡ take n (map f l)
 map-drop : (f : A → B) (n : ℕ) (l : List A) → map f (drop n l) ≡ drop n (map f l)
 map-set : (f : A → B) (l : List A) (i : ℕ) (a : A) → map f (set l i a) ≡ set (map f l) i (f a)
+abbrev sum : List ℕ → ℕ
+sum-append : (s t : List ℕ) → sum (s ++ t) ≡ sum s + sum t
+sum-replicate : (n a : ℕ) → sum (replicate n a) ≡ n * a
+sum-reverse : (l : List ℕ) → sum (reverse l) ≡ sum l
+sum-take-add-sum-drop : (i : ℕ) (l : List ℕ) → sum (take i l) + sum (drop i l) ≡ sum l
+sum-take-le : (i : ℕ) (l : List ℕ) → sum (take i l) ≤ sum l
+sum-take-suc : (l : List ℕ) (j d : ℕ) → j < length l → sum (take (suc j) l) ≡ sum (take j l) + get_or l j d
+get_or-le-sum : (l : List ℕ) (i d : ℕ) → i < length l → get_or l i d ≤ sum l
+sum-set : (l : List ℕ) (i a d : ℕ) → i < length l → sum (set l i a) + get_or l i d ≡ sum l + a
+sum-le-length-mul : (l : List ℕ) (b : ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≤ b) → sum l ≤ length l * b
+foldl-add-eq-add-sum : (start : ℕ) (l : List ℕ) → foldl ◌+◌ start l ≡ start + sum l
+sum-eq-foldl : (l : List ℕ) → sum l ≡ foldl ◌+◌ 0 l
 get_or-map_same {ℓ} : {A : Type ℓ} (l : List A) (d : A) (n : ℕ) (f : A → A) → n < length l → get_or (map f l) n d ≡ f (get_or l n d)
 length-zip_with {ℓ κ μ} : {A : Type ℓ} {B : Type κ} {C : Type μ} (f : A → B → C) (s : List A) (t : List B) → length (zip_with f s t) ≡ min (length s) (length t)
 ```

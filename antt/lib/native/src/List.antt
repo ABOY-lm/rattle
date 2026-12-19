@@ -4,12 +4,12 @@
 -- The functions of `std.List` that count, over the native numbers, with std's names and clauses, and their laws.
 -- Written by hand, after Rattle's lemmas on lists. The section "each function is std's" carries another
 -- lemma of std's across `from_ℕ`, as `carried` shows at the end.
-from Prim.Native.Nat use min, suc, suc-le-suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, suc-le-suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bridge use from_ℕ, from_ℕ-to_ℕ, to_ℕ
 from native.Nat use
     add-suc, add-zero, le_of_suc-le-suc, le_refl, min-eq_left, min-zero, not-suc-le-zero, sub-zero,
-    suc-add, suc-min-suc, suc-ne-zero, suc-sub-suc, suc_inj, zero-add, zero-lt-suc, zero-min,
-    zero-sub
+    suc-add, suc-min-suc, suc-mul, suc-ne-zero, suc-sub-suc, suc_inj, zero-add, zero-lt-suc,
+    zero-min, zero-sub
 use std.List as L
 from std.List use
     IsPrefix, List, Mem, Perm, [], cons≢nil, eq-or-mem_of_mem-cons, map, mem-append_left,
@@ -484,6 +484,65 @@ length-zip_with f (x ∷ xs) [] = sym (min-zero (suc (length xs)))
 length-zip_with f (x ∷ xs) (y ∷ ys) =
     ap suc (length-zip_with f xs ys) ∙ sym (suc-min-suc (length xs) (length ys))
 
+-- ---- sums
+
+-- The sum of a list of native numbers, by its two clauses: it computes at `[]` and at `x ∷ xs`, so `omega` reads the sum
+-- of a list that is written out, and of what is left of a list that a loop walks. (`std.List.sum` takes its operation
+-- and unit and is shut.) The names are Lean's: sum_append, sum_replicate_nat, sum_reverse, sum_take_add_sum_drop,
+-- sum_take_succ, sum_eq_foldl, sum_le_card_nsmul.
+abbrev pub sum : List ℕ → ℕ
+sum [] = zero
+sum (x ∷ xs) = x + sum xs
+
+pub sum-append : (s t : List ℕ) → sum (s ++ t) ≡ sum s + sum t
+sum-append [] t = omega
+sum-append (x ∷ xs) t = omega (sum-append xs t)
+
+pub sum-replicate : (n a : ℕ) → sum (replicate n a) ≡ n * a
+unfolding replicate
+sum-replicate zero a = omega
+sum-replicate (suc n) a = omega (sum-replicate n a)
+
+pub sum-reverse : (l : List ℕ) → sum (reverse l) ≡ sum l
+sum-reverse [] = refl
+sum-reverse (x ∷ xs) = rw reverse-cons (omega (sum-append (reverse xs) [ x ], sum-reverse xs))
+
+-- a list's sum, cut in two at any index
+pub sum-take-add-sum-drop : (i : ℕ) (l : List ℕ) → sum (take i l) + sum (drop i l) ≡ sum l
+sum-take-add-sum-drop i l = sym (sum-append (take i l) (drop i l)) ∙ ap sum (take-append-drop i l)
+
+pub sum-take-le : (i : ℕ) (l : List ℕ) → sum (take i l) ≤ sum l
+sum-take-le i l = omega (sum-take-add-sum-drop i l)
+
+-- one more element: the step of a loop that adds up `l` by its index
+pub sum-take-suc :
+    (l : List ℕ) (j d : ℕ) → j < length l → sum (take (suc j) l) ≡ sum (take j l) + get_or l j d
+sum-take-suc l j d h = rw (take-suc l j d h) (omega (sum-append (take j l) [ get_or l j d ]))
+
+pub get_or-le-sum : (l : List ℕ) (i d : ℕ) → i < length l → get_or l i d ≤ sum l
+get_or-le-sum l i d h = omega (sum-take-suc l i d h, sum-take-le (suc i) l)
+
+-- a write: what the list held there goes, and what was written comes
+pub sum-set : (l : List ℕ) (i a d : ℕ) → i < length l → sum (set l i a) + get_or l i d ≡ sum l + a
+sum-set l i a d h = rw (set-eq-take-append-cons-drop l i a h) (
+    omega (sum-append (take i l) (a ∷ drop (suc i) l), sum-take-add-sum-drop i l,
+      ap sum (drop-eq-get_or-cons l i d h)))
+
+-- A bound on each element bounds the sum, which is what an addition that must not overflow asks for.
+pub sum-le-length-mul :
+    (l : List ℕ) (b : ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≤ b) → sum l ≤ length l * b
+sum-le-length-mul [] b h = omega
+sum-le-length-mul (x ∷ xs) b h = omega (h zero (zero-lt-suc (length xs)), suc-mul (length xs) b,
+    sum-le-length-mul xs b λ i p. h (suc i) (suc-le-suc p))
+
+-- `foldl ◌+◌` from any start, as a loop with a running total counts
+pub foldl-add-eq-add-sum : (start : ℕ) (l : List ℕ) → L.foldl ◌+◌ start l ≡ start + sum l
+foldl-add-eq-add-sum start [] = omega
+foldl-add-eq-add-sum start (x ∷ xs) = omega (foldl-add-eq-add-sum (start + x) xs)
+
+pub sum-eq-foldl : (l : List ℕ) → sum l ≡ L.foldl ◌+◌ 0 l
+sum-eq-foldl l = omega (foldl-add-eq-add-sum 0 l)
+
 -- for `simp`, `omega` and `grind`: the length of what each function returns
 pub ruleset lengths = (length-append, length-take, length-drop, length-set, length-replicate,
     length-reverse, length-map, length-zip_with)
@@ -494,7 +553,10 @@ pub ruleset elements = (get_or-append, get_or-append_right, get_or-take, get_or-
     get_or-set_same, get_or-set-ne, get_or-replicate, get_or-reverse, get_or-map_same,
     get_or-eq_default, get_elem?-eq-none)
 
--- The two sets in use, and a lemma of std's carried over.
+-- for `simp`, `omega` and `grind`: the sum of what each function returns
+pub ruleset sums = (sum-append, sum-replicate, sum-reverse)
+
+-- The three sets in use, and a lemma of std's carried over.
 
 a_slice : (l : List ℕ) (at n : ℕ) → at + n ≤ length l → length (take n (drop at l)) ≡ n
 a_slice l at n h = omega lengths
@@ -509,6 +571,23 @@ a_slice_of_a_slice : (l : List ℕ) (a n b m : ℕ)
     → b + m ≤ n
     → take m (drop b (take n (drop a l))) ≡ take m (drop (a + b) l)
 a_slice_of_a_slice l a n b m h = ext_get_or 0 _ _ (omega lengths) λ i p. grind (lengths, elements)
+
+a_sum_after_a_push : (l : List ℕ) (x : ℕ) → sum (l ++ [ x ]) ≡ sum l + x
+a_sum_after_a_push l x = omega sums
+
+-- A loop over `l` by index keeps `total ≡ sum (take i l)`, and one step keeps it.
+a_step_of_a_sum : (l : List ℕ) (i total : ℕ)
+    → i < length l
+    → total ≡ sum (take i l)
+    → total + get_or l i 0 ≡ sum (take (suc i) l)
+a_step_of_a_sum l i total inside so_far = omega (sum-take-suc l i 0 inside)
+
+-- With every byte below 256, a sum of fewer than 2 ^ 24 of them fits in 32 bits.
+a_sum_of_bytes_fits : (l : List ℕ)
+    → length l < 2 ^ 24
+    → ((i : ℕ) → i < length l → get_or l i 0 ≤ 255)
+    → sum l < 2 ^ 32
+a_sum_of_bytes_fits l short small = omega (sum-le-length-mul l 255 small)
 
 carried : (n : ℕ) (l : List ℕ) → IsPrefix (take n l) l
 carried n l = rw (← from_ℕ-to_ℕ n, take-from_ℕ) (L.take-prefix (to_ℕ n) l)
