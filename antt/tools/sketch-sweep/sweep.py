@@ -380,6 +380,11 @@ def judge(base, head, words):
     return classes, ends + goals + ["head: " + sign for sign in alone] + both + ran_out
 
 
+def tenth_more(more, fewer):
+    """Whether more is at least a tenth above fewer. In whole numbers: as a float, 1.1 * 11000 is 12100.000000000002."""
+    return 10 * more >= 11 * fewer
+
+
 class Score:
     """What a run found, as far as it got: the last line and the exit status are made from it."""
 
@@ -413,10 +418,10 @@ class Score:
             b, h = base.elaboration + base.kernel, head.elaboration + head.kernel
             self.base_steps, self.head_steps = self.base_steps + b, self.head_steps + h
             self.compared += 1
-            if h - b >= SMALL and h >= TENTH * b:
+            if h - b >= SMALL and tenth_more(h, b):
                 self.dearer.append((h / max(b, 1), name, b, h))
                 classes = classes + [DEARER]
-            self.cheaper += b - h >= SMALL and b >= TENTH * h
+            self.cheaper += b - h >= SMALL and tenth_more(b, h)
         self.alike += not classes
         return classes
 
@@ -946,6 +951,25 @@ def cases():
         and score.compared == 6
         and score.base_steps == 5 * 5010 + 30
         and score.alike == 5,
+    )
+    edge = Score()
+    for name, base, head in (
+        ("b:1", 11000, 12099),
+        ("b:2", 11000, 12100),
+        ("b:3", 12099, 11000),
+        ("b:4", 12100, 11000),
+    ):
+        edge.add(
+            name,
+            fake(f=("has-holes", ["T"], [], [], base - 10)),
+            fake(f=("has-holes", ["T"], [], [], head - 10)),
+            [],
+        )
+    expect(
+        "steps: just a tenth more is dearer and just a tenth less is cheaper; one step short of it is neither",
+        [d[1:] for d in edge.dearer] == [("b:2", 11000, 12100)]
+        and edge.cheaper == 1
+        and edge.alike == 3,
     )
     expect(
         "the line",
