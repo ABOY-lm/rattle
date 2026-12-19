@@ -543,6 +543,63 @@ foldl-add-eq-add-sum start (x ∷ xs) = omega (foldl-add-eq-add-sum (start + x) 
 pub sum-eq-foldl : (l : List ℕ) → sum l ≡ L.foldl ◌+◌ 0 l
 sum-eq-foldl l = omega (foldl-add-eq-add-sum 0 l)
 
+-- The sum of what a function gives at each element, as the total size of a list of records. Its laws are `sum`'s,
+-- under the same names, and `sum_by-eq-sum-map` says that it is the `sum` of a `map`.
+mod _ {ℓ} {A : Type ℓ} (weight : A → ℕ) where
+  abbrev pub sum_by : List A → ℕ
+  sum_by [] = zero
+  sum_by (x ∷ xs) = weight x + sum_by xs
+
+  pub sum_by-eq-sum-map : (l : List A) → sum_by l ≡ sum (map weight l)
+  sum_by-eq-sum-map [] = refl
+  sum_by-eq-sum-map (x ∷ xs) = omega (sum_by-eq-sum-map xs)
+
+  pub sum_by-append : (s t : List A) → sum_by (s ++ t) ≡ sum_by s + sum_by t
+  sum_by-append [] t = omega
+  sum_by-append (x ∷ xs) t = omega (sum_by-append xs t)
+
+  pub sum_by-replicate : (n : ℕ) (a : A) → sum_by (replicate n a) ≡ n * weight a
+  unfolding replicate
+  sum_by-replicate zero a = omega
+  sum_by-replicate (suc n) a = omega (sum_by-replicate n a)
+
+  pub sum_by-reverse : (l : List A) → sum_by (reverse l) ≡ sum_by l
+  sum_by-reverse [] = refl
+  sum_by-reverse (x ∷ xs) =
+      rw reverse-cons (omega (sum_by-append (reverse xs) [ x ], sum_by-reverse xs))
+
+  pub sum_by-take-add-sum_by-drop :
+      (i : ℕ) (l : List A) → sum_by (take i l) + sum_by (drop i l) ≡ sum_by l
+  sum_by-take-add-sum_by-drop i l =
+      sym (sum_by-append (take i l) (drop i l)) ∙ ap sum_by (take-append-drop i l)
+
+  pub sum_by-take-le : (i : ℕ) (l : List A) → sum_by (take i l) ≤ sum_by l
+  sum_by-take-le i l = omega (sum_by-take-add-sum_by-drop i l)
+
+  pub sum_by-take-suc : (l : List A) (j : ℕ) (d : A)
+      → j < length l
+      → sum_by (take (suc j) l) ≡ sum_by (take j l) + weight (get_or l j d)
+  sum_by-take-suc l j d h =
+      rw (take-suc l j d h) (omega (sum_by-append (take j l) [ get_or l j d ]))
+
+  pub get_or-le-sum_by :
+      (l : List A) (i : ℕ) (d : A) → i < length l → weight (get_or l i d) ≤ sum_by l
+  get_or-le-sum_by l i d h = omega (sum_by-take-suc l i d h, sum_by-take-le (suc i) l)
+
+  pub sum_by-set : (l : List A) (i : ℕ) (a d : A)
+      → i < length l
+      → sum_by (set l i a) + weight (get_or l i d) ≡ sum_by l + weight a
+  sum_by-set l i a d h = rw (set-eq-take-append-cons-drop l i a h) (
+      omega (sum_by-append (take i l) (a ∷ drop (suc i) l), sum_by-take-add-sum_by-drop i l,
+        ap sum_by (drop-eq-get_or-cons l i d h)))
+
+  pub sum_by-le-length-mul : (l : List A) (d : A) (b : ℕ)
+      → ((i : ℕ) → i < length l → weight (get_or l i d) ≤ b)
+      → sum_by l ≤ length l * b
+  sum_by-le-length-mul [] d b h = omega
+  sum_by-le-length-mul (x ∷ xs) d b h = omega (h zero (zero-lt-suc (length xs)),
+      suc-mul (length xs) b, sum_by-le-length-mul xs d b λ i p. h (suc i) (suc-le-suc p))
+
 -- for `simp`, `omega` and `grind`: the length of what each function returns
 pub ruleset lengths = (length-append, length-take, length-drop, length-set, length-replicate,
     length-reverse, length-map, length-zip_with)
@@ -554,7 +611,8 @@ pub ruleset elements = (get_or-append, get_or-append_right, get_or-take, get_or-
     get_or-eq_default, get_elem?-eq-none)
 
 -- for `simp`, `omega` and `grind`: the sum of what each function returns
-pub ruleset sums = (sum-append, sum-replicate, sum-reverse)
+pub ruleset sums =
+    (sum-append, sum-replicate, sum-reverse, sum_by-append, sum_by-replicate, sum_by-reverse)
 
 -- The three sets in use, and a lemma of std's carried over.
 
@@ -588,6 +646,11 @@ a_sum_of_bytes_fits : (l : List ℕ)
     → ((i : ℕ) → i < length l → get_or l i 0 ≤ 255)
     → sum l < 2 ^ 32
 a_sum_of_bytes_fits l short small = omega (sum-le-length-mul l 255 small)
+
+-- The sizes of some pieces add up as the pieces are pushed.
+a_size_after_a_push : (size : List ℕ → ℕ) (pieces : List (List ℕ)) (piece : List ℕ)
+    → sum_by size (pieces ++ [ piece ]) ≡ sum_by size pieces + size piece
+a_size_after_a_push size pieces piece = omega sums
 
 carried : (n : ℕ) (l : List ℕ) → IsPrefix (take n l) l
 carried n l = rw (← from_ℕ-to_ℕ n, take-from_ℕ) (L.take-prefix (to_ℕ n) l)

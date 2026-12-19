@@ -194,7 +194,7 @@ below-append limit (x ∷ xs) ys = grind (append_assoc, below-append limit xs ys
 | `get_or`, push and pop, `==` on slices | `with_elements`, `with_lists` | `Rattle.core.specs.Lemmas.Auto` |
 | `1 << k` | `with_powers` | The same |
 | `get_or` of `++`, `take`, `drop`, `set` | `elements`, `lengths` | `native.List` |
-| The `sum` of a list, by `ghost { from native.List use sum };` | `sums`; in an index loop, `sum-take-suc xs i 0 bound` | The same |
+| The `sum` of a list, or `sum_by f` of its elements, by `ghost { from native.List use sum };` | `sums`; in an index loop, `sum-take-suc xs i 0 bound` | The same |
 | `get_elem?` of those, loops over indices, swaps | `at_front`, `at_back`, `at_take`, `at_set_same`, `at_set_other`, `take_next`, `drop_next`, `swap_permutes` | The imports above |
 | One bit of a word (`test_bit`), masks | `digit_laws`, `bit_laws` | `native.Bits` |
 | Iterator adapters and `collect` | `with_iterators` | `Rattle.alloc.specs.Lemmas.Collecting` |

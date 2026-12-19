@@ -169,7 +169,7 @@ They are carried by the structure identity principle (`Sip`, above), and not pro
 - `Compare`: `is_eq`, `is_lt` and `is_le`, a comparison's answer as a boolean.
 - `Bool`: the tests `leb`, `ltb` and `eqb` into `std`'s `Bool`, what their answers mean, and `all_below`, for a fact about each number under a numeral.
 - `Bits`: the laws of `bit_and`, `bit_or`, `bit_xor` and `log2`, with `bit_not` and `test_bit`, and the sets `bit_laws` (into arithmetic) and `digit_laws` (digit by digit).
-- `List`: `std`'s list functions that count (`length`, `take`, `drop`, `get_or`, `get_elem?`, `set`, `replicate`) over the native ℕ, their laws, the sets `lengths` and `elements`, and that each is `std`'s across `from_ℕ`. Also `sum`, the sum of a list of native numbers, with its laws and the set `sums`.
+- `List`: `std`'s list functions that count (`length`, `take`, `drop`, `get_or`, `get_elem?`, `set`, `replicate`) over the native ℕ, their laws, the sets `lengths` and `elements`, and that each is `std`'s across `from_ℕ`. Also `sum`, the sum of a list of native numbers, and `sum_by`, the sum of what a function gives at each element, with their laws and the set `sums`.
 - `Gcd`: `gcd` by Euclid's algorithm, `Coprime`, and Gauss's lemma.
 - `Int`: ℤ, the sealed set quotient of ℕ × ℕ, as an ordered ring with Euclid's division and divisibility. Its views are `cases` (`of_nat` or `neg_succ`), `induction` and `succ_equiv_ind`, and `completion` is its universal property as a group.
   `omega linear` proves linear facts, and `simp ring_laws` multiplies out and sorts; the head of the file says what they leave. Closed terms compute under `unfolding computes`. The child `Bridge` has the maps to and from `std.Int`'s ℤ.

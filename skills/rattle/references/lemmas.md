@@ -85,6 +85,17 @@ sum-set : (l : List ℕ) (i a d : ℕ) → i < length l → sum (set l i a) + ge
 sum-le-length-mul : (l : List ℕ) (b : ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≤ b) → sum l ≤ length l * b
 foldl-add-eq-add-sum : (start : ℕ) (l : List ℕ) → foldl ◌+◌ start l ≡ start + sum l
 sum-eq-foldl : (l : List ℕ) → sum l ≡ foldl ◌+◌ 0 l
+abbrev sum_by : (A → ℕ) → List A → ℕ
+sum_by-eq-sum-map : (weight : A → ℕ) (l : List A) → sum_by weight l ≡ sum (map weight l)
+sum_by-append : (weight : A → ℕ) (s t : List A) → sum_by weight (s ++ t) ≡ sum_by weight s + sum_by weight t
+sum_by-replicate : (weight : A → ℕ) (n : ℕ) (a : A) → sum_by weight (replicate n a) ≡ n * weight a
+sum_by-reverse : (weight : A → ℕ) (l : List A) → sum_by weight (reverse l) ≡ sum_by weight l
+sum_by-take-add-sum_by-drop : (weight : A → ℕ) (i : ℕ) (l : List A) → sum_by weight (take i l) + sum_by weight (drop i l) ≡ sum_by weight l
+sum_by-take-le : (weight : A → ℕ) (i : ℕ) (l : List A) → sum_by weight (take i l) ≤ sum_by weight l
+sum_by-take-suc : (weight : A → ℕ) (l : List A) (j : ℕ) (d : A) → j < length l → sum_by weight (take (suc j) l) ≡ sum_by weight (take j l) + weight (get_or l j d)
+get_or-le-sum_by : (weight : A → ℕ) (l : List A) (i : ℕ) (d : A) → i < length l → weight (get_or l i d) ≤ sum_by weight l
+sum_by-set : (weight : A → ℕ) (l : List A) (i : ℕ) (a d : A) → i < length l → sum_by weight (set l i a) + weight (get_or l i d) ≡ sum_by weight l + weight a
+sum_by-le-length-mul : (weight : A → ℕ) (l : List A) (d : A) (b : ℕ) → ((i : ℕ) → i < length l → weight (get_or l i d) ≤ b) → sum_by weight l ≤ length l * b
 get_or-map_same {ℓ} : {A : Type ℓ} (l : List A) (d : A) (n : ℕ) (f : A → A) → n < length l → get_or (map f l) n d ≡ f (get_or l n d)
 length-zip_with {ℓ κ μ} : {A : Type ℓ} {B : Type κ} {C : Type μ} (f : A → B → C) (s : List A) (t : List B) → length (zip_with f s t) ≡ min (length s) (length t)
 ```
