@@ -11,7 +11,7 @@ from native.Nat use
     add-suc, add-zero, le_of_suc-le-suc, le_refl, min-eq_left, min-zero, not-suc-le-zero, sub-zero,
     suc-add, suc-min-suc, suc-mul, suc-ne-zero, suc-sub-suc, suc_inj, zero-add, zero-lt-suc,
     zero-min, zero-sub
-from std.Bool use Bool, cond, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 use std.List as L
 from std.List use
     IsPrefix, List, Mem, Perm, [], cons≢nil, eq-or-mem_of_mem-cons, map, mem-append_left,
@@ -651,6 +651,91 @@ mod _ {ℓ} {A : Type ℓ} (test : A → Bool) where
   count_by-pos l i d h passes =
       grind_qf (count_by-take-suc l i d h, count_by-take-le (suc i) l, passes)
 
+-- ---- tests of every element
+
+-- Whether every element passes a test, and whether some element does, as booleans that a program computes. Each has
+-- its two clauses, a law for `++`, and its meaning at an index, in both directions. (Lean's all and any.)
+mod _ {ℓ} {A : Type ℓ} (test : A → Bool) where
+  abbrev pub all : List A → Bool
+  all [] = true
+  all (x ∷ xs) = test x && all xs
+
+  abbrev pub any : List A → Bool
+  any [] = false
+  any (x ∷ xs) = test x || any xs
+
+  pub all-append : (s t : List A) → all (s ++ t) ≡ (all s && all t)
+  all-append [] t = refl
+  all-append (x ∷ xs) t = grind_qf (all-append xs t)
+
+  pub any-append : (s t : List A) → any (s ++ t) ≡ (any s || any t)
+  any-append [] t = refl
+  any-append (x ∷ xs) t = grind_qf (any-append xs t)
+
+  -- what `all` says of each element, and what gives it
+  pub get_or_of_all :
+      (l : List A) (i : ℕ) (d : A) → all l ≡ true → i < length l → test (get_or l i d) ≡ true
+  get_or_of_all [] i d every h = absurd (not-suc-le-zero h)
+  get_or_of_all (x ∷ xs) zero d every h = grind_qf every
+  get_or_of_all (x ∷ xs) (suc i) d every h =
+      get_or_of_all xs i d (grind_qf every) (le_of_suc-le-suc h)
+
+  pub all_of_get_or :
+      (l : List A) (d : A) → ((i : ℕ) → i < length l → test (get_or l i d) ≡ true) → all l ≡ true
+  all_of_get_or [] d h = refl
+  all_of_get_or (x ∷ xs) d h =
+      grind_qf
+        (h zero (zero-lt-suc (length xs)), all_of_get_or xs d λ i p. h (suc i) (suc-le-suc p))
+
+  -- what gives `any`, and the element that `any` finds
+  pub any_of_get_or :
+      (l : List A) (i : ℕ) (d : A) → i < length l → test (get_or l i d) ≡ true → any l ≡ true
+  any_of_get_or [] i d h passes = absurd (not-suc-le-zero h)
+  any_of_get_or (x ∷ xs) zero d h passes = grind_qf passes
+  any_of_get_or (x ∷ xs) (suc i) d h passes =
+      grind_qf (any_of_get_or xs i d (le_of_suc-le-suc h) passes)
+
+  pub get_or_of_any :
+      (l : List A) (d : A) → any l ≡ true → (i : ℕ) × (i < length l) × (test (get_or l i d) ≡ true)
+  get_or_of_any [] d found = absurd (grind_qf found)
+  get_or_of_any (x ∷ xs) d found = first (test x) refl (get_or_of_any xs d)
+    where
+      first : (b : Bool)
+          → test x ≡ b
+          → (any xs ≡ true → (i : ℕ) × (i < length xs) × (test (get_or xs i d) ≡ true))
+          → (i : ℕ) × (i < length (x ∷ xs)) × (test (get_or (x ∷ xs) i d) ≡ true)
+      first true e rest = (zero, zero-lt-suc (length xs), e)
+      first false e rest =
+          let later = rest (grind_qf (found, e)) in (suc later.0, suc-le-suc later.1, later.2)
+
+  -- one more element
+  pub all-take-suc : (l : List A) (j : ℕ) (d : A)
+      → j < length l
+      → all (take (suc j) l) ≡ (all (take j l) && test (get_or l j d))
+  all-take-suc l j d h = rw (take-suc l j d h) (grind_qf (all-append (take j l) [ get_or l j d ]))
+
+  pub any-take-suc : (l : List A) (j : ℕ) (d : A)
+      → j < length l
+      → any (take (suc j) l) ≡ (any (take j l) || test (get_or l j d))
+  any-take-suc l j d h = rw (take-suc l j d h) (grind_qf (any-append (take j l) [ get_or l j d ]))
+
+  -- with `count_by`: all pass, or none does
+  pub count_by-eq-length_of_all : (l : List A) → all l ≡ true → count_by test l ≡ length l
+  count_by-eq-length_of_all [] every = refl
+  count_by-eq-length_of_all (x ∷ xs) every =
+      grind_qf (every, count_by-eq-length_of_all xs (grind_qf every))
+
+  pub count_by-eq-zero_of_not-any : (l : List A) → any l ≡ false → count_by test l ≡ 0
+  count_by-eq-zero_of_not-any [] fails = refl
+  count_by-eq-zero_of_not-any (x ∷ xs) fails =
+      grind_qf (fails, count_by-eq-zero_of_not-any xs (grind_qf fails))
+
+-- no element passes exactly when every element fails
+pub not-any-eq-all-not {ℓ} :
+    {A : Type ℓ} (test : A → Bool) (l : List A) → not (any test l) ≡ all (λ a. not (test a)) l
+not-any-eq-all-not test [] = refl
+not-any-eq-all-not test (x ∷ xs) = grind_qf (not-any-eq-all-not test xs)
+
 -- for `simp`, `omega` and `grind`: the length of what each function returns
 pub ruleset lengths = (length-append, length-take, length-drop, length-set, length-replicate,
     length-reverse, length-map, length-zip_with)
@@ -707,6 +792,15 @@ a_size_after_a_push size pieces piece = omega sums
 a_count_is_within : (limit : ℕ) (l : List ℕ) (i : ℕ) → count_by (λ x. ltb x limit) (take i l) ≤ i
 a_count_is_within limit l i =
     omega (count_by-le-length (λ x. ltb x limit) (take i l), length-take i l)
+
+-- A loop that has found every element so far below a limit, and finds the next one so, keeps that.
+a_step_of_an_all : (limit : ℕ) (l : List ℕ) (i : ℕ)
+    → i < length l
+    → all (λ x. ltb x limit) (take i l) ≡ true
+    → get_or l i 0 < limit
+    → all (λ x. ltb x limit) (take (suc i) l) ≡ true
+a_step_of_an_all limit l i inside so_far small =
+    grind (all-take-suc (λ x. ltb x limit) l i 0 inside, so_far, small)
 
 carried : (n : ℕ) (l : List ℕ) → IsPrefix (take n l) l
 carried n l = rw (← from_ℕ-to_ℕ n, take-from_ℕ) (L.take-prefix (to_ℕ n) l)

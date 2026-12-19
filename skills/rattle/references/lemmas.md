@@ -106,6 +106,19 @@ count_by-take-add-count_by-drop : (test : A → Bool) (i : ℕ) (l : List A) →
 count_by-take-le : (test : A → Bool) (i : ℕ) (l : List A) → count_by test (take i l) ≤ count_by test l
 count_by-take-suc : (test : A → Bool) (l : List A) (j : ℕ) (d : A) → j < length l → count_by test (take (suc j) l) ≡ count_by test (take j l) + cond (test (get_or l j d)) 1 0
 count_by-pos : (test : A → Bool) (l : List A) (i : ℕ) (d : A) → i < length l → test (get_or l i d) ≡ true → 0 < count_by test l
+abbrev all : (A → Bool) → List A → Bool
+abbrev any : (A → Bool) → List A → Bool
+all-append : (test : A → Bool) (s t : List A) → all test (s ++ t) ≡ (all test s && all test t)
+any-append : (test : A → Bool) (s t : List A) → any test (s ++ t) ≡ (any test s || any test t)
+get_or_of_all : (test : A → Bool) (l : List A) (i : ℕ) (d : A) → all test l ≡ true → i < length l → test (get_or l i d) ≡ true
+all_of_get_or : (test : A → Bool) (l : List A) (d : A) → ((i : ℕ) → i < length l → test (get_or l i d) ≡ true) → all test l ≡ true
+any_of_get_or : (test : A → Bool) (l : List A) (i : ℕ) (d : A) → i < length l → test (get_or l i d) ≡ true → any test l ≡ true
+get_or_of_any : (test : A → Bool) (l : List A) (d : A) → any test l ≡ true → (i : ℕ) × (i < length l) × (test (get_or l i d) ≡ true)
+all-take-suc : (test : A → Bool) (l : List A) (j : ℕ) (d : A) → j < length l → all test (take (suc j) l) ≡ (all test (take j l) && test (get_or l j d))
+any-take-suc : (test : A → Bool) (l : List A) (j : ℕ) (d : A) → j < length l → any test (take (suc j) l) ≡ (any test (take j l) || test (get_or l j d))
+count_by-eq-length_of_all : (test : A → Bool) (l : List A) → all test l ≡ true → count_by test l ≡ length l
+count_by-eq-zero_of_not-any : (test : A → Bool) (l : List A) → any test l ≡ false → count_by test l ≡ 0
+not-any-eq-all-not : (test : A → Bool) (l : List A) → not (any test l) ≡ all (λ a. not (test a)) l
 get_or-map_same {ℓ} : {A : Type ℓ} (l : List A) (d : A) (n : ℕ) (f : A → A) → n < length l → get_or (map f l) n d ≡ f (get_or l n d)
 length-zip_with {ℓ κ μ} : {A : Type ℓ} {B : Type κ} {C : Type μ} (f : A → B → C) (s : List A) (t : List B) → length (zip_with f s t) ≡ min (length s) (length t)
 ```
