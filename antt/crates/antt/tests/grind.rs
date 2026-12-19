@@ -13660,3 +13660,66 @@ by_steps = refl
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
     }
 }
+
+/// Same-base numeral powers past `FACTORS`, multi-quotient Euclidean mod uniqueness, and generic denial-premise / extensionality turning.
+#[test]
+fn powers_apart_quotient_sums_and_denial_extensionality() {
+    let said = report(
+        "powers-quotients-ext",
+        "pow_step : (a : ℕ) → a ^ 40 * a ≡ a ^ 41
+pow_step a = grind
+
+pow_asym : (a : ℕ) → a ^ 40 * a ^ 13 ≡ a ^ 53
+pow_asym a = grind
+
+pow_double : (a : ℕ) → (a + 1) ^ 8 ≡ (a + 1) ^ 4 * (a + 1) ^ 4
+pow_double a = grind
+
+pow_compound : (a b : ℕ) → (a + b) ^ 12 * (a + b) ^ 8 ≡ (a + b) ^ 20
+pow_compound a b = grind
+
+pow_congr : (a b c : ℕ) → a ^ 40 * b ≡ c → a ^ 41 * b ≡ a * c
+pow_congr a b c h = grind
+
+add_mod_var : (a b m : ℕ) → 0 < m → (a + b) % m ≡ (a % m + b % m) % m
+add_mod_var a b m hm = grind
+
+shift_mod_var : (a k m : ℕ) → 0 < m → (a + k * m) % m ≡ a % m
+shift_mod_var a k m hm = grind
+
+add_div_var : (a b m : ℕ) → 0 < m → (a + b) / m ≡ a / m + b / m + (a % m + b % m) / m
+add_div_var a b m hm = grind
+
+mod _ (Box : Type 0) (val : Box → ℕ)
+    (box_ext : (x y : Box) → val x ≡ val y → x ≡ y)
+    (box_ne : (x y : Box) → ¬ (x ≡ y) → ¬ (val x ≡ val y)) where
+  box_strict : (x y : Box) → val x ≤ val y → ¬ (x ≡ y) → val x < val y
+  box_strict x y h k = grind (box_ext, box_ne)
+
+  box_split : (x y z : Box) → val x ≤ val y → val y ≤ val x + 1 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  box_split x y z h k hz = grind (box_ext, box_ne)
+
+  box_counterexample : (x y z : Box) → val x ≤ val y → val y ≤ val x + 2 → val z ≡ val x + 1 → (y ≡ x) ⊎ (y ≡ z)
+  box_counterexample x y z h k hz = grind (box_ext, box_ne)
+",
+    );
+    for name in [
+        "pow_step",
+        "pow_asym",
+        "pow_double",
+        "pow_compound",
+        "pow_congr",
+        "add_mod_var",
+        "shift_mod_var",
+        "add_div_var",
+        "box_strict",
+        "box_split",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(
+        said["box_counterexample"].0, "rejected",
+        "box_counterexample should refuse cleanly: {}",
+        said["box_counterexample"].2
+    );
+}

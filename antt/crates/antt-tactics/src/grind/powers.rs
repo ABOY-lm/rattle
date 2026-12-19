@@ -148,14 +148,20 @@ impl Search<'_, '_, '_> {
     pub fn late_powers(&mut self) -> Try<bool> {
         let all = self.products.powers.so_far();
         let added = all.iter().filter(|&&n| self.by_its_own_form(n)).count() > 0;
-        if added || !self.how.means.widest {
-            return Ok(added);
+        if added {
+            return Ok(true);
+        }
+        if self.how.means.exponents && self.exponents_apart(&all, true)? {
+            return Ok(true);
+        }
+        if !self.how.means.widest {
+            return Ok(false);
         }
         let by_the_class = |&n: &N| {
             let form = (self.form(self.kid(n, 1))).filter(|&it| self.head(it) == Head::Suc);
             form.is_some_and(|it| self.opened(n, it))
         };
-        Ok(all.iter().any(by_the_class) || self.exponents_apart(&all)?)
+        Ok(all.iter().any(by_the_class) || self.exponents_apart(&all, false)?)
     }
 
     /// The next case for which `exponents_apart` asks. Else, for a numeral's power with a wrong value: its exponent is proved to be a
@@ -192,9 +198,9 @@ impl Search<'_, '_, '_> {
         Ok(None)
     }
 
-    /// Relates two powers of one base whose exponents differ by a small number. If they only may, a case is asked for, once for each
-    /// exponent.
-    fn exponents_apart(&mut self, all: &[N]) -> Try<bool> {
+    /// Relates two powers of one base whose exponents differ by a small number (or, for numerals, by any exponent of a power already in
+    /// sight). If they only may, a case is asked for, once for each exponent.
+    fn exponents_apart(&mut self, all: &[N], numerals_only: bool) -> Try<bool> {
         for &n in all {
             for &m in all {
                 if self.products.opened_to.get(&n).is_some() {
@@ -202,24 +208,47 @@ impl Search<'_, '_, '_> {
                 }
                 self.toil(1);
                 let ((c, k), (base, j)) = (self.base_and_exponent(n), self.base_and_exponent(m));
+                if numerals_only && (self.numeral(k).is_none() || self.numeral(j).is_none()) {
+                    continue;
+                }
                 let key = (n, m, self.way.depth.0);
                 if n == m || !self.same(c, base) || self.products.held_apart.contains(&key) {
                     continue;
                 }
                 let apart = &self.value(k) - &self.value(j);
-                if !matches!(apart.to_i128(), Some(1..=APART)) {
+                let in_sight = numerals_only
+                    && apart.is_pos()
+                    && all.iter().any(|&p| {
+                        let (b, e) = self.base_and_exponent(p);
+                        self.same(c, b) && self.numeral(e) == Some(&apart)
+                    });
+                if !in_sight && !matches!(apart.to_i128(), Some(1..=APART)) {
                     continue;
                 }
                 self.products.held_apart.insert(key);
                 let apart = self.numeral_term(&apart);
                 let sum = self.operate(K::Add, &[j, apart]);
-                if let Some(by) = self.follows_eq(k, sum)?
-                    && let Some(then) = self.by_its_exponent(c, sum)
-                {
-                    let path = self.at_the_exponent(n, by, then);
-                    self.open_by(n, path);
-                    return Ok(true);
-                } else if self.products.apart.iter().all(|it| it.0 != k) {
+                if let Some(by) = self.follows_eq(k, sum)? {
+                    let then = if self.operation(sum) == Some(K::Add) {
+                        self.by_its_exponent(c, sum)
+                    } else {
+                        // `j + apart` computed to a numeral (`sum`); apply `PowSum` directly at `(c, j, apart)`.
+                        let power = |s: &mut Self, e| s.operate(K::Pow, &[c, e]);
+                        let (whole, both) =
+                            (power(self, sum), [power(self, j), power(self, apart)]);
+                        let to = self.operate(K::Mul, &both);
+                        Some(self.by_path(K::PowSum, &[c, j, apart], [whole, to]))
+                    };
+                    if let Some(then) = then {
+                        let path = if self.same(k, sum) && k == sum {
+                            then
+                        } else {
+                            self.at_the_exponent(n, by, then)
+                        };
+                        self.open_by(n, path);
+                        return Ok(true);
+                    }
+                } else if !numerals_only && self.products.apart.iter().all(|it| it.0 != k) {
                     self.products.apart.push((k, sum));
                     return Ok(true);
                 }
