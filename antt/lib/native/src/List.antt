@@ -4,7 +4,7 @@
 -- The functions of `std.List` that count, over the native numbers, with std's names and clauses, and their laws.
 -- Written by hand, after Rattle's lemmas on lists. The section "each function is std's" carries another
 -- lemma of std's across `from_ℕ`, as `carried` shows at the end.
-from Prim.Native.Nat use min, suc, suc-le-suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, min, suc, suc-le-suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use ltb
 from native.Bridge use from_ℕ, from_ℕ-to_ℕ, to_ℕ
 from native.Nat use
@@ -17,7 +17,7 @@ from std.List use
     IsPrefix, List, Mem, Perm, [], cons≢nil, eq-or-mem_of_mem-cons, map, mem-append_left,
     mem-append_right, mem-cons_of_mem, mem-cons_self, not-mem-nil, reverse, reverse-cons,
     reverse_aux, zip_with, ◌++◌, ◌∷◌
-from std.Logic use ∥∥₁_map, ∥∥₁_prop, ◌↔◌, ◌≢◌
+from std.Logic use inl, inr, ∥∥₁_map, ∥∥₁_prop, ◌↔◌, ◌≢◌, ◌⊎◌
 use std.Logic.Or
 use std.Nat as M
 from std.Option use Option, none, some
@@ -736,6 +736,62 @@ pub not-any-eq-all-not {ℓ} :
 not-any-eq-all-not test [] = refl
 not-any-eq-all-not test (x ∷ xs) = grind_qf (not-any-eq-all-not test xs)
 
+-- ---- the largest element
+
+-- The largest of a list of native numbers, and 0 of the empty list. No element is above it, it is the least such
+-- bound, and a list that is not empty holds it. (Lean's max?, with 0 for none.)
+abbrev pub max_of : List ℕ → ℕ
+max_of [] = zero
+max_of (x ∷ xs) = max x (max_of xs)
+
+pub max_of-append : (s t : List ℕ) → max_of (s ++ t) ≡ max (max_of s) (max_of t)
+max_of-append [] t = omega
+max_of-append (x ∷ xs) t = omega (max_of-append xs t)
+
+pub max_of-reverse : (l : List ℕ) → max_of (reverse l) ≡ max_of l
+max_of-reverse [] = refl
+max_of-reverse (x ∷ xs) =
+    rw reverse-cons (omega (max_of-append (reverse xs) [ x ], max_of-reverse xs))
+
+pub max_of-take-le : (i : ℕ) (l : List ℕ) → max_of (take i l) ≤ max_of l
+max_of-take-le i l = omega (max_of-append (take i l) (drop i l), ap max_of (take-append-drop i l))
+
+-- one more element: the step of a loop that keeps the largest so far
+pub max_of-take-suc : (l : List ℕ) (j d : ℕ)
+    → j < length l
+    → max_of (take (suc j) l) ≡ max (max_of (take j l)) (get_or l j d)
+max_of-take-suc l j d h = rw (take-suc l j d h) (omega (max_of-append (take j l) [ get_or l j d ]))
+
+pub get_or-le-max_of : (l : List ℕ) (i d : ℕ) → i < length l → get_or l i d ≤ max_of l
+get_or-le-max_of l i d h = omega (max_of-take-suc l i d h, max_of-take-le (suc i) l)
+
+-- it is the least bound
+pub max_of-le : (l : List ℕ) (b : ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≤ b) → max_of l ≤ b
+max_of-le [] b h = omega
+max_of-le (x ∷ xs) b h =
+    omega (h zero (zero-lt-suc (length xs)), max_of-le xs b λ i p. h (suc i) (suc-le-suc p))
+
+-- a list that is not empty holds its largest element
+pub get_or_of_max_of :
+    (l : List ℕ) (d : ℕ) → 0 < length l → (i : ℕ) × (i < length l) × (get_or l i d ≡ max_of l)
+get_or_of_max_of [] d h = absurd (not-suc-le-zero h)
+get_or_of_max_of [ x ] d h = (zero, h, omega)
+get_or_of_max_of (x ∷ y ∷ ys) d h =
+    let later = get_or_of_max_of (y ∷ ys) d (zero-lt-suc (length ys)) in
+    let cases : (max_of (y ∷ ys) ≤ x) ⊎ (x < max_of (y ∷ ys)) = omega in
+    elim cases [
+      | inl first ↦ (zero, h, omega first)
+      | inr rest ↦ (suc later.0, suc-le-suc later.1, omega (later.2, rest))
+    ]
+
+-- with `sum`
+pub max_of-le-sum : (l : List ℕ) → max_of l ≤ sum l
+max_of-le-sum [] = omega
+max_of-le-sum (x ∷ xs) = omega (max_of-le-sum xs)
+
+pub sum-le-length-mul-max_of : (l : List ℕ) → sum l ≤ length l * max_of l
+sum-le-length-mul-max_of l = sum-le-length-mul l (max_of l) λ i p. get_or-le-max_of l i 0 p
+
 -- for `simp`, `omega` and `grind`: the length of what each function returns
 pub ruleset lengths = (length-append, length-take, length-drop, length-set, length-replicate,
     length-reverse, length-map, length-zip_with)
@@ -801,6 +857,13 @@ a_step_of_an_all : (limit : ℕ) (l : List ℕ) (i : ℕ)
     → all (λ x. ltb x limit) (take (suc i) l) ≡ true
 a_step_of_an_all limit l i inside so_far small =
     grind (all-take-suc (λ x. ltb x limit) l i 0 inside, so_far, small)
+
+-- A loop that keeps the largest so far, `best ≡ max_of (take i l)`, and one step of it.
+a_step_of_a_max : (l : List ℕ) (i best : ℕ)
+    → i < length l
+    → best ≡ max_of (take i l)
+    → max best (get_or l i 0) ≡ max_of (take (suc i) l)
+a_step_of_a_max l i best inside so_far = omega (max_of-take-suc l i 0 inside)
 
 carried : (n : ℕ) (l : List ℕ) → IsPrefix (take n l) l
 carried n l = rw (← from_ℕ-to_ℕ n, take-from_ℕ) (L.take-prefix (to_ℕ n) l)

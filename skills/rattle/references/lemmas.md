@@ -119,6 +119,16 @@ any-take-suc : (test : A → Bool) (l : List A) (j : ℕ) (d : A) → j < length
 count_by-eq-length_of_all : (test : A → Bool) (l : List A) → all test l ≡ true → count_by test l ≡ length l
 count_by-eq-zero_of_not-any : (test : A → Bool) (l : List A) → any test l ≡ false → count_by test l ≡ 0
 not-any-eq-all-not : (test : A → Bool) (l : List A) → not (any test l) ≡ all (λ a. not (test a)) l
+abbrev max_of : List ℕ → ℕ
+max_of-append : (s t : List ℕ) → max_of (s ++ t) ≡ max (max_of s) (max_of t)
+max_of-reverse : (l : List ℕ) → max_of (reverse l) ≡ max_of l
+max_of-take-le : (i : ℕ) (l : List ℕ) → max_of (take i l) ≤ max_of l
+max_of-take-suc : (l : List ℕ) (j d : ℕ) → j < length l → max_of (take (suc j) l) ≡ max (max_of (take j l)) (get_or l j d)
+get_or-le-max_of : (l : List ℕ) (i d : ℕ) → i < length l → get_or l i d ≤ max_of l
+max_of-le : (l : List ℕ) (b : ℕ) → ((i : ℕ) → i < length l → get_or l i 0 ≤ b) → max_of l ≤ b
+get_or_of_max_of : (l : List ℕ) (d : ℕ) → 0 < length l → (i : ℕ) × (i < length l) × (get_or l i d ≡ max_of l)
+max_of-le-sum : (l : List ℕ) → max_of l ≤ sum l
+sum-le-length-mul-max_of : (l : List ℕ) → sum l ≤ length l * max_of l
 get_or-map_same {ℓ} : {A : Type ℓ} (l : List A) (d : A) (n : ℕ) (f : A → A) → n < length l → get_or (map f l) n d ≡ f (get_or l n d)
 length-zip_with {ℓ κ μ} : {A : Type ℓ} {B : Type κ} {C : Type μ} (f : A → B → C) (s : List A) (t : List B) → length (zip_with f s t) ≡ min (length s) (length t)
 ```
