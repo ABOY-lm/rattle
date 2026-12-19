@@ -363,3 +363,25 @@ fn each_command_takes_its_own_flags_and_no_others() {
         }
     }
 }
+
+/// `--recheck-links` without its DIR is said to want one, where it stands last and where a flag follows it: that flag is
+/// not read as the DIR, and the flag is not refused as one that the command does not take.
+#[test]
+fn a_missing_dir_of_recheck_links_is_said() {
+    for args in [
+        &["check", "--recheck-links", "--no-cache", "A.antt"][..],
+        &["check", "A.antt", "--recheck-links"][..],
+        &["report", "--recheck-links", "--declared", "A"][..],
+    ] {
+        let o = antt(args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {err}");
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            [
+                "antt: --recheck-links takes a DIR, the folder that holds the records of all the steps"
+            ],
+            "{args:?}"
+        );
+    }
+}

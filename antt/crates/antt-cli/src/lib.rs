@@ -6194,7 +6194,16 @@ fn take_flags(
     let is_told = !is(&["info", "tokens", "interface"]);
     let on_trust = is_told && take_flag(args, "--interfaces");
     let links = args.iter().position(|a| a == "--recheck-links");
-    let links = links.filter(|k| is_told && k + 1 < args.len());
+    let links = links.filter(|_| is_told);
+    // (as for the lists of the flags above: a missing DIR is said, and not read from the next flag)
+    if let Some(k) = links
+        && args.get(k + 1).is_none_or(|dir| dir.starts_with('-'))
+    {
+        say(format_args!(
+            "antt: --recheck-links takes a DIR, the folder that holds the records of all the steps"
+        ));
+        return Err(ExitCode::from(2));
+    }
     let interfaces = match links.and_then(|k| args.drain(k..k + 2).next_back()) {
         Some(folder) => Taken::Linked(folder.into()),
         None if on_trust => Taken::Unlinked,
