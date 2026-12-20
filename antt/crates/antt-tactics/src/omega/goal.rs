@@ -144,6 +144,9 @@ impl Call<'_, '_, '_> {
         let plan = if let Some(it) = self.statement(cx, ty) {
             self.place.statement[1] += usize::from(whole);
             Plan::Stated(it)
+        } else if let Some((rule, premise)) = self.turn_compare_backward(cx, ty) {
+            self.place.statement[1] += usize::from(whole);
+            Plan::Turned(rule, self.look(cx, premise, false)?)
         } else if let Some((rule, premise)) = self.backward(cx, ty, whole) {
             self.place.statement[1] += 1;
             Plan::Turned(rule, self.look(cx, premise, false)?)
@@ -282,6 +285,9 @@ impl Call<'_, '_, '_> {
         self.tc.m.deeper();
         match self.plans.0[it].clone() {
             (_, Plan::Stated(_)) => true,
+            (_, Plan::Turned(rule, inner)) if self.proofs.is_compare_backward(rule) => {
+                self.is_decided(inner)
+            }
             (ty, Plan::Record(labels, fields)) => {
                 let head = self.tc.m.force(ty);
                 matches!(self.tc.m.view(head), View::RecTy(..))
@@ -458,6 +464,7 @@ impl Call<'_, '_, '_> {
         self.tc.m.deeper();
         match self.plans.0[it].clone() {
             (ty, Plan::Stated(says)) => all.push((says, ty)),
+            (_, Plan::Turned(_, inner)) => self.leaves(inner, all),
             (_, Plan::Record(_, fields)) => fields.iter().for_each(|&it| self.leaves(it, all)),
             _ => unreachable!("it is decided"),
         }
@@ -465,14 +472,20 @@ impl Call<'_, '_, '_> {
 
     fn built(&mut self, it: Id, proofs: &mut std::slice::Iter<Pf>) -> Pf {
         self.tc.m.deeper();
-        let Plan::Record(labels, fields) = self.plans.0[it].1.clone() else {
-            return *proofs.next().expect("a proof for each statement");
-        };
-        let labels = self.tc.m.terms.labels(labels).iter().zip(fields);
-        let fields = labels
-            .map(|(&label, it)| (label, self.built(it, proofs)))
-            .collect();
-        self.pf(Node::Rec(fields))
+        match self.plans.0[it].1.clone() {
+            Plan::Record(labels, fields) => {
+                let labels = self.tc.m.terms.labels(labels).iter().zip(fields);
+                let fields = labels
+                    .map(|(&label, it)| (label, self.built(it, proofs)))
+                    .collect();
+                self.pf(Node::Rec(fields))
+            }
+            Plan::Turned(rule, inner) => {
+                let p = self.built(inner, proofs);
+                self.pf(Node::App(rule, vec![p]))
+            }
+            _ => *proofs.next().expect("a proof for each statement"),
+        }
     }
 
     /// The statements of side `k` that are left are decided in turn; `got` proves those before.

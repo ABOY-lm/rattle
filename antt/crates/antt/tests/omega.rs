@@ -3962,3 +3962,87 @@ t : (P Q : ℕ → Type 0) (r : (a : ℕ) → a ≤ 3 → P a ⊎ Q a) (a : ℕ)
     let said = check("inner-sum", text);
     assert!(said.contains("does not read"), "{said}");
 }
+
+/// `omega` reads `Prim.Native.Nat.compare` and Boolean comparison wrappers (`leb`, `ltb`, `eqb`, `not`) without listed lemmas.
+#[test]
+fn native_compare_and_boolean_comparisons() {
+    let text = "\
+from Prim.Native.Nat use compare, Ordering
+from std.Logic use ◌⊎◌, ◌↔◌
+from std.Bool use true, false, not
+from native.Bool use leb, ltb, eqb
+
+leb_true_iff : (m n : ℕ) → (leb m n ≡ true) ↔ (m ≤ n)
+leb_true_iff m n = omega arith
+
+leb_false_iff : (m n : ℕ) → (leb m n ≡ false) ↔ (n < m)
+leb_false_iff m n = omega arith
+
+ltb_true_iff : (m n : ℕ) → (ltb m n ≡ true) ↔ (m < n)
+ltb_true_iff m n = omega arith
+
+ltb_false_iff : (m n : ℕ) → (ltb m n ≡ false) ↔ (n ≤ m)
+ltb_false_iff m n = omega arith
+
+eqb_true_iff : (m n : ℕ) → (eqb m n ≡ true) ↔ (m ≡ n)
+eqb_true_iff m n = omega arith
+
+eqb_false_iff : (m n : ℕ) → (eqb m n ≡ false) ↔ (m ≢ n)
+eqb_false_iff m n = omega arith
+
+flipped_hyp : (m n : ℕ) → true ≡ leb m n → m ≤ n
+flipped_hyp m n h = omega arith
+
+flipped_goal : (m n : ℕ) → m ≤ n → true ≡ leb m n
+flipped_goal m n h = omega arith
+
+not_leb : (m n : ℕ) → (not (leb m n) ≡ true) ↔ (n < m)
+not_leb m n = omega arith
+
+not_eqb : (m n : ℕ) → (not (eqb m n) ≡ true) ↔ (m ≢ n)
+not_eqb m n = omega arith
+
+neg_hyp : (m n : ℕ) → ¬ (leb m n ≡ true) → n < m
+neg_hyp m n h = omega arith
+
+neg_goal : (m n : ℕ) → n < m → ¬ (leb m n ≡ true)
+neg_goal m n h = omega arith
+
+trans_chain : (a b c : ℕ) → leb a b ≡ true → ltb b c ≡ true → ltb a c ≡ true
+trans_chain a b c h1 h2 = omega arith
+
+disj_goal : (a b : ℕ) → (leb a b ≡ true) ⊎ (ltb b a ≡ true)
+disj_goal a b = omega arith
+
+disj_hyp : (a b : ℕ) → (leb a b ≡ true) ⊎ (ltb a b ≡ true) → leb a b ≡ true
+disj_hyp a b h = omega arith
+
+raw_lt : (a b : ℕ) → (compare a b ≡ Ordering.lt) ↔ (a < b)
+raw_lt a b = omega arith
+
+raw_eq : (a b : ℕ) → (compare a b ≡ Ordering.eq) ↔ (a ≡ b)
+raw_eq a b = omega arith
+
+raw_gt : (a b : ℕ) → (compare a b ≡ Ordering.gt) ↔ (b < a)
+raw_gt a b = omega arith
+";
+    let out = run("check", "compare-ok", None, text);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bad = "\
+from std.Bool use true, false
+from native.Bool use leb, ltb
+
+bad1 : (a b : ℕ) → leb a b ≡ true → a < b
+bad1 a b h = omega arith
+
+bad2 : (a b : ℕ) → ltb a b ≡ false → b < a
+bad2 a b h = omega arith
+";
+    let said = check("compare-bad", bad);
+    assert!(said.contains("2 rejected"), "{said}");
+}

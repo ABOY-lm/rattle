@@ -82,8 +82,14 @@ pub struct Laid {
 }
 
 impl Call<'_, '_, '_> {
-    pub fn item(&mut self, cx: Cx, given: Given, from: From, root: Option<Id>) -> Id {
-        let is = self.what_is(cx, given.ty);
+    pub fn item(&mut self, cx: Cx, mut given: Given, from: From, root: Option<Id>) -> Id {
+        let mut is = self.what_is(cx, given.ty);
+        if !matches!(is, Is::Number | Is::Stated(_))
+            && let Some((stated, proof)) = self.turn_compare_forward(cx, given)
+        {
+            is = Is::Stated(stated);
+            given.proof = proof;
+        }
         let id = self.hand.items.len();
         self.hand.items.push(Item {
             given,
@@ -433,6 +439,9 @@ impl Call<'_, '_, '_> {
         // (a record whose type names the binder of a case may have fields whose types do not)
         let names = |level| self.tc.m.reach(it.ty, &mut self.hand.reaches) > level;
         let bound = is == Is::Record && case.is_some_and(names);
+        if !bound && let Some((says, proof)) = self.turn_compare_forward(cx, it) {
+            return all.push(Gives::Fact(says, proof));
+        }
         if !bound
             && let Some((_, made)) = self.turned_forward(cx, rules, 0, it)
             && let Some(ty) = self.free_of(cx, made.ty, case)
