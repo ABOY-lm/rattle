@@ -644,6 +644,7 @@ impl<'a, 'h> Search<'_, 'a, 'h> {
             || self.keys_up_to(4, goal)?
             || self.keys_up_to(5, goal)?
             || self.at_chosen_numbers(goal)?
+            || self.how.means.exponents && self.monotone_powers()?
         {
             return Ok(Late::More);
         }

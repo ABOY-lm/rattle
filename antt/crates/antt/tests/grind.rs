@@ -13723,3 +13723,51 @@ mod _ (Box : Type 0) (val : Box → ℕ)
         said["box_counterexample"].2
     );
 }
+
+/// Powers of one base are monotone in their exponents, including against folded numeral upper bounds.
+#[test]
+fn powers_are_monotone_in_their_exponents() {
+    let said = report(
+        "pow-monotone",
+        "pow_63 : (k : ℕ) → k ≤ 63 → 2 ^ k ≤ 2 ^ 63
+pow_63 k h = grind arith
+
+pow_u64 : (place : ℕ) → place < 64 → 2 ^ place < 18446744073709551616
+pow_u64 place h = grind arith
+
+pow_u64_pow : (place : ℕ) → place < 64 → 2 ^ place < 2 ^ 64
+pow_u64_pow place h = grind arith
+
+pow_le_2 : (a b : ℕ) → a ≤ b → 2 ^ a ≤ 2 ^ b
+pow_le_2 a b h = grind arith
+
+pow_lt_2 : (a b : ℕ) → a < b → 2 ^ a < 2 ^ b
+pow_lt_2 a b h = grind arith
+
+pow_double_2 : (a b : ℕ) → a < b → 2 * 2 ^ a ≤ 2 ^ b
+pow_double_2 a b h = grind arith
+
+pow_le_sym : (c a b : ℕ) → 1 ≤ c → a ≤ b → c ^ a ≤ c ^ b
+pow_le_sym c a b hc h = grind arith
+
+pow_lt_sym : (c a b : ℕ) → 2 ≤ c → a < b → c ^ a < c ^ b
+pow_lt_sym c a b hc h = grind arith
+
+pow_false : (a b : ℕ) → a ≤ b → 2 ^ a < 2 ^ b
+pow_false a b h = grind arith
+",
+    );
+    for name in [
+        "pow_63",
+        "pow_u64",
+        "pow_u64_pow",
+        "pow_le_2",
+        "pow_lt_2",
+        "pow_double_2",
+        "pow_le_sym",
+        "pow_lt_sym",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["pow_false"].0, "rejected", "{}", said["pow_false"].2);
+}
