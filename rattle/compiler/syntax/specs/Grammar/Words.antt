@@ -21,6 +21,16 @@ from std.Option use Option
 abbrev pub at_name : Test
 at_name = at Identifier or next "self" or next "Self" or next "crate" or next "super"
 
+-- A `::` that a further segment of a path follows, and not the one of `k :: { x }`.
+abbrev pub at_further_segment : Test
+at_further_segment =
+    next "::"
+    and (second_is Identifier
+        or second "self"
+        or second "Self"
+        or second "crate"
+        or second "super")
+
 abbrev pub at_plain_path : Test
 at_plain_path = at_name or next "::" or at OpenPath
 

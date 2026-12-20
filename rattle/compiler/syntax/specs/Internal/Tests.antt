@@ -21,6 +21,17 @@ from native.Bool use leb
 abbrev pub at_name : Test
 at_name = at Identifier or at SelfValue or at SelfType or at Crate or at Super
 
+-- A `::` that a further segment of a path follows. A path ends before any other `::`, as
+-- the one of `k :: { x }`, so that a macro's argument can end there.
+abbrev pub at_further_segment : Test
+at_further_segment =
+    at ColonColon
+    and (second_is Identifier
+        or second_is SelfValue
+        or second_is SelfType
+        or second_is Crate
+        or second_is Super)
+
 abbrev pub at_plain_path : Test
 at_plain_path = at_name or at ColonColon or at OpenPath
 
