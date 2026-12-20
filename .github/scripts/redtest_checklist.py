@@ -43,6 +43,19 @@ MODULES = {
     "stack": "stack/",
 }
 
+# The CI automation that decides which runs live and when main is green is
+# product behavior, not tooling: a bug in it stalls every contributor's pull
+# request (#793). Its files form the ci-automation module.
+CI_AUTOMATION = {
+    ".github/scripts/ci_queue.py",
+    ".github/scripts/automerge_gate.py",
+    ".github/scripts/automerge_bot.py",
+    ".github/workflows/antt.yml",
+    ".github/workflows/pr-closed.yml",
+    ".github/workflows/ci-sweep.yml",
+    ".github/workflows/automerge.yml",
+}
+
 # The checks that run today, one per CI job or step that asserts behavior.
 CHECKS = [
     {
@@ -84,6 +97,14 @@ CHECKS = [
         "entry": "stack/cloud/smoke.sh (CI workflow: stack cloud, Linux x86-64 and arm64)",
         "environment": "linux_host",
         "control": "by hand: an image built without its USER line fails with 'the image does not run as nobody'",
+    },
+    {
+        "id": "ci-queue",
+        "label": "the CI queue: closed pull requests' runs are stopped, main's runs are never cut short, the merge bot reads main's colour from runs that tested something",
+        "owners": ["ci-automation"],
+        "entry": "python3 -B -m unittest test_ci_queue test_pr_closed test_automerge_gate (CI job: repo checks)",
+        "environment": "host",
+        "control": "automatic: .github/scripts/ci_controls.py plants each bug in a copy of .github/ and requires exactly its named tests to fail (CI job: repo checks)",
     },
     {
         "id": "repo-checks",
@@ -134,6 +155,8 @@ def classify(path):
         return "test"
     if path == OUT.name:
         return "tooling"
+    if path in CI_AUTOMATION:
+        return "production"
     if TOOLING.search(path):
         return "tooling"
     if DOC_NAME.search(path):
@@ -146,6 +169,8 @@ def module_of(path):
         return "patched-vendored"
     if path.startswith("antt/crates/"):
         return "antt-crate-" + path.split("/")[2]
+    if path in CI_AUTOMATION:
+        return "ci-automation"
     best = None
     for name, prefix in MODULES.items():
         if "{}" not in name and prefix and path.startswith(prefix):

@@ -15,7 +15,10 @@ class Classify(unittest.TestCase):
         self.assertEqual(r.classify("antt/third_party/x/y.rs"), "vendored")
         self.assertEqual(r.classify("rattle/tests/a.rt"), "test")
         self.assertEqual(r.classify("antt/crates/antt-lsp/src/tests.rs"), "test")
-        self.assertEqual(r.classify(".github/workflows/antt.yml"), "tooling")
+        self.assertEqual(r.classify(".github/workflows/claim.yml"), "tooling")
+        # The CI automation is product: a bug in it stalls every pull request.
+        self.assertEqual(r.classify(".github/workflows/antt.yml"), "production")
+        self.assertEqual(r.module_of(".github/scripts/ci_queue.py"), "ci-automation")
         self.assertEqual(r.classify("antt/tools/par-tests/par_tests.py"), "tooling")
         self.assertEqual(r.classify("README.md"), "docs")
         self.assertEqual(r.classify("antt/crates/antt-lsp/src/position.rs"), "production")

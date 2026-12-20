@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Negative controls for the CI automation: plant a bug, require its one test to fail.
+
+    python3 -B .github/scripts/ci_controls.py           # run every control
+    python3 -B .github/scripts/ci_controls.py --list    # name them
+
+Each control is (file under .github/, exact text, replacement, test module,
+the one test that must fail, or a tuple of the tests that must all fail when
+one bug breaks a rule several tests guard). The text must occur exactly once, so a control
+whose context moved is an error, never a silent pass. The bug is planted in a
+copy of .github/ in a temporary folder; the test module runs there, and the
+control is caught only when exactly the named tests fail and nothing errors.
+Any other result (no failure, another test failing, an import error, a crash)
+fails this script. Each bug is a plausible regression, never a raise or a
+deleted body.
+
+This is the negative-control harness of the REDTEST-CHECKLIST.yaml check
+`ci-queue`; the repo checks job runs it.
+"""
+
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+Q = "scripts/ci_queue.py"
+G = "scripts/automerge_gate.py"
+ANTT = "workflows/antt.yml"
+CLOSED = "workflows/pr-closed.yml"
+SWEEP = "workflows/ci-sweep.yml"
+
+CONTROLS = [
+    # A run whose commit is an open pull request's head is cancelled anyway
+    # when that commit also headed a pull request that closed.
+    (Q, "            if sha in heads:\n                continue\n",
+        "            if sha in heads and sha not in closed:\n                continue\n",
+     "test_ci_queue", "test_an_open_pull_requests_head_is_never_cancelled"),
+    # A closed pull request's run is cancelled even when it was made after the close.
+    (Q, "if sha in closed and made <= closed[sha]:", "if sha in closed:",
+     "test_ci_queue", "test_a_run_made_after_the_close_is_not_taken_for_the_closed_one"),
+    # A job that finished counts as not started, so a half-done run looks idle.
+    (Q, '        if job.get("status") == "completed" and job.get("conclusion") not in ("skipped", "cancelled"):\n            return True\n',
+        '',
+     "test_ci_queue", "test_queued_does_not_mean_not_started"),
+    # The sweep trusts the job read alone and cancels a run of main that is in progress.
+    (Q, 'if newest[run.get("workflow_id")] is run or run.get("status") == "in_progress":',
+        'if newest[run.get("workflow_id")] is run:',
+     "test_ci_queue", "test_a_started_run_on_main_is_never_cancelled"),
+    # The merge bot's dispatched run on main is treated as a push.
+    (Q, 'return None if event == "workflow_dispatch" else "main"', 'return "main"',
+     "test_ci_queue", "test_other_runs_on_main_are_left_alone"),
+    # A branch run is cancelled with no grace period.
+    (Q, "if run[\"head_branch\"] not in branches and now - made > BRANCH_GRACE:",
+        "if run[\"head_branch\"] not in branches:",
+     "test_ci_queue", "test_a_branch_without_an_open_pull_request_runs_nothing"),
+    # A cancelled run of main counts as the newest verdict.
+    (Q, 'if not on_main(run, repo) or run.get("conclusion") in ("cancelled", "skipped"):',
+        'if not on_main(run, repo):',
+     "test_ci_queue", "test_cancelled_runs_tested_nothing"),
+    # The sweep force-cancels every run it cancelled, runs of main included.
+    (Q, "forced = {run_id for run_id, _, force in todo if force}",
+        "forced = {run_id for run_id, _, _ in todo}",
+     "test_ci_queue", "test_a_run_on_main_is_never_force_cancelled"),
+    # The merge bot inlines its run filter and forgets that a cancelled run
+    # tested nothing, so a cancelled run decides whether main is red.
+    (G, "    for run in runs:\n        if not says_something(run, repo):\n",
+        "    for run in runs:\n        if run.get(\"event\") != \"push\" or run.get(\"head_branch\") != \"main\" "
+        "or (run.get(\"head_repository\") or {}).get(\"full_name\") != repo:\n",
+     "test_automerge_gate", ("test_cancelled_runs_are_skipped", "test_only_cancelled_or_no_runs_is_red",
+                             "test_a_page_of_cancelled_runs_is_read_past")),
+    # Pushes to main cancel the run in progress.
+    (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
+        "  cancel-in-progress: true\n",
+     "test_ci_queue", "test_main_pushes_share_one_group_and_are_never_cancelled"),
+    # The closed event's group is named by the ref, which is the base branch
+    # on a merge, so it never reaches the pull request's run.
+    (CLOSED, "  group: antt-pr-${{ github.event.pull_request.number }}\n",
+        "  group: antt-${{ github.ref }}\n",
+     "test_pr_closed", "test_each_group_is_stopped"),
+    # ci-ok stops reporting on a cancelled or failed run.
+    (ANTT, "    name: ci-ok\n    if: always()\n", "    name: ci-ok\n",
+     "test_ci_queue", "test_the_required_checks_always_report"),
+]
+
+
+def apply(base, rel, old, new):
+    path = base / ".github" / rel
+    text = path.read_text()
+    if text.count(old) != 1:
+        raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
+    path.write_text(text.replace(old, new, 1))
+
+
+RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
+
+
+def run(control):
+    rel, old, new, module, test = control
+    with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
+        base = pathlib.Path(tmp)
+        shutil.copytree(ROOT / ".github", base / ".github",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        apply(base, rel, old, new)
+        out = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", module],
+            cwd=base / ".github" / "scripts", capture_output=True, text=True, timeout=600,
+        )
+    found = RESULT.findall(out.stderr)
+    fails = {name for what, name in found if what == "FAIL"}
+    errors = {name for what, name in found if what == "ERROR"}
+    if out.returncode != 0 and not found:
+        errors = {"(the module did not run: " + (out.stderr.strip().splitlines() or ["?"])[-1] + ")"}
+    return fails, errors
+
+
+def names(test):
+    return "+".join(test) if isinstance(test, tuple) else test
+
+
+def main(argv):
+    if "--list" in argv:
+        for rel, _, _, module, test in CONTROLS:
+            print(f"{rel}: {module}.{names(test)}")
+        return 0
+    bad = 0
+    for control in CONTROLS:
+        rel, _, _, module, test = control
+        fails, errors = run(control)
+        want = set(test) if isinstance(test, tuple) else {test}
+        if fails == want and not errors:
+            print(f"caught  {module}.{names(test)}")
+            continue
+        bad += 1
+        why = "no test failed" if not fails and not errors else \
+            f"failed {sorted(fails)}, errored {sorted(errors)}"
+        print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
+    print(f"ci-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

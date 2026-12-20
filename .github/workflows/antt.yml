@@ -13,18 +13,28 @@ on:
 permissions:
   contents: read
 
-# A newer push to a PR cancels the older run. Runs on main are never
-# cancelled, and each push to main has its own group (its sha): one shared
-# group let a newer pending run replace an older one, so most main runs ended
-# cancelled and the bot had nothing finished to read.
+# A pull request has one group, named by its number: a newer push to it
+# cancels the older run, and pr-closed.yml joins the group to cancel the run
+# when the pull request closes. The number, never github.ref alone: on the
+# closed event of a merged pull request the ref is the base branch.
+# Pushes to main share one group and are never cancelled once started: one
+# run goes on to its end and the newest push waits behind it, taking the
+# place of a push that was still waiting. So the bot always gets a finished
+# run of main, and no more than one run of main ever waits. (A group for
+# each push let every merge start its own run; with forty merges in an hour
+# none of them finished, and the queue only grew: #793.)
 concurrency:
-  group: antt-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
+  group: antt-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main-push' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
     name: does this touch antt
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # a run on main asks which commit of main last passed
     outputs:
       antt: ${{ steps.diff.outputs.antt }}
       stack: ${{ steps.diff.outputs.stack }}
@@ -38,21 +48,34 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # A run dispatched on a branch other than main (the auto-merge bot's
-          # checklist PR, upstream-sync) is judged by what it changes from main.
-          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != main ]; then
-            BASE=origin/main; HEAD=HEAD
-          elif [ "$EVENT" != pull_request ]; then
-            { echo antt=true; echo stack=true; } >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Judge what the merge itself changes: a three-dot diff reads from one
-          # merge base and, with two, can hide files. A conflict runs everything.
-          if ! tree=$(git merge-tree --write-tree --no-messages "$BASE" "$HEAD"); then
-            { echo antt=true; echo stack=true; } >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          files=$(git diff --name-only "$BASE" "$tree")
+          everything() { { echo antt=true; echo stack=true; } >> "$GITHUB_OUTPUT"; exit 0; }
           touches() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
+          if [ "$EVENT" != pull_request ] && [ "$REF" = main ]; then
+            # A run on main is judged by what main changed since the commit
+            # of its newest finished run, if ci-ok passed there, so a push of
+            # only site/, docs/, rfcs/ or Markdown starts none of the heavy
+            # jobs. That commit, not the push's own parent: a push whose run
+            # was replaced while it waited was never tested, and its changes
+            # must still count. After a red run, or with none, run everything.
+            BASE=$(python3 -B .github/scripts/ci_queue.py passed-base antt.yml) || everything
+            git merge-base --is-ancestor "$BASE" HEAD 2>/dev/null || everything
+            files=$(git diff --name-only "$BASE" HEAD)
+          else
+            # A run dispatched on a branch other than main (the auto-merge bot's
+            # checklist PR, upstream-sync) is judged by what it changes from main.
+            if [ "$EVENT" = workflow_dispatch ]; then
+              BASE=origin/main; HEAD=HEAD
+            elif [ "$EVENT" != pull_request ]; then
+              everything
+            fi
+            # Judge what the merge itself changes: a three-dot diff reads from one
+            # merge base and, with two, can hide files. A conflict runs everything.
+            tree=$(git merge-tree --write-tree --no-messages "$BASE" "$HEAD") || everything
+            files=$(git diff --name-only "$BASE" "$tree")
+          fi
           {
             echo "antt=$(touches '^(antt/|\.github/workflows/antt\.yml$)')"
             echo "stack=$(touches '^(stack/|\.github/workflows/antt\.yml$)')"
@@ -197,6 +220,8 @@ jobs:
         run: python3 .github/scripts/md_links.py
       - name: Unit tests for the repo-check scripts
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Each planted CI-automation bug fails exactly its named tests
+        run: python3 -B .github/scripts/ci_controls.py
       - name: FORK-CHANGES.md lists every upstream file we change
         run: |
           git fetch --quiet --filter=blob:none https://github.com/anthropics/rattle.git main

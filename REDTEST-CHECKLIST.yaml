@@ -10,12 +10,12 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 59924
+  tracked_files: 59928
   classes:
-    production: 26591
-    test: 19138
+    production: 26598
+    test: 19139
     vendored: 12988
-    tooling: 1039
+    tooling: 1035
     docs: 168
   exclusions:
     vendored:
@@ -31,7 +31,7 @@ test_inventory:
     - harness: "javascript (bun test)"
       files: 3
     - harness: "python (unittest and self-tests)"
-      files: 30
+      files: 31
     - harness: "rattle system tests (.rt with expected .txt)"
       files: 3199
     - harness: "rust (cargo test / rustc --test)"
@@ -116,6 +116,9 @@ modules:
     production_files: 14
     check_ids: []
     gaps: [no check covers this module yet]
+  - id: ci-automation
+    production_files: 7
+    check_ids: [ci-queue]
   - id: patched-vendored
     production_files: 9
     check_ids: [antt-landing-gate]
@@ -209,6 +212,17 @@ checks:
     negative_control: {required: true, detection: null, note: "by hand: an image built without its USER line fails with 'the image does not run as nobody'"}
     freshness: {state: missing}
     status: Not tested
+  - id: ci-queue
+    labels:
+      en: "the CI queue: closed pull requests' runs are stopped, main's runs are never cut short, the merge bot reads main's colour from runs that tested something"
+    production_refs: [ci-automation]
+    automatic_entry: "python3 -B -m unittest test_ci_queue test_pr_closed test_automerge_gate (CI job: repo checks)"
+    implementation: {product: implemented, test: implemented}
+    execution: {state: not_run, evidence: null, blocked_reason: null}
+    environment: {minimum: host}
+    negative_control: {required: true, detection: null, note: "automatic: .github/scripts/ci_controls.py plants each bug in a copy of .github/ and requires exactly its named tests to fail (CI job: repo checks)"}
+    freshness: {state: missing}
+    status: Not tested
   - id: repo-checks
     labels:
       en: "workflows lint clean, every path checks out on Windows, FORK-CHANGES lists every upstream edit"
@@ -221,9 +235,9 @@ checks:
     freshness: {state: missing}
     status: Not tested
 summary:
-  checks: 6
-  status: {pass: 0, fail: 0, not_coded: 0, not_tested: 6, needs_device: 0}
-  modules: 35
+  checks: 7
+  status: {pass: 0, fail: 0, not_coded: 0, not_tested: 7, needs_device: 0}
+  modules: 36
   modules_without_a_check: 8
   unmapped: [build-manifests, rattle-antt, rattle-bootstrap, rattle-compiler, rattle-examples, rattle-logic, rattle-reference, x86-model]
   limits: Mapped is not tested; a module with a check but no current receipt is untested.

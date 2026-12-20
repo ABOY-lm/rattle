@@ -11,10 +11,10 @@
 <text x="623" y="48" font-weight="700">infrastructure</text>
 <rect x="0" y="50" width="742" height="2" fill="#000"/>
 <text x="9" y="74" font-weight="700">Status</text>
-<rect x="231" y="53" width="126" height="67" fill="#d3efd6"/>
-<text x="239" y="74" font-weight="700">Works today</text>
-<text x="239" y="91" font-weight="400">antt-lsp, AnTT</text>
-<text x="239" y="108" font-weight="400">on a Mac</text>
+<rect x="231" y="53" width="126" height="67" fill="#fbefc0"/>
+<text x="239" y="74" font-weight="700">In development</text>
+<text x="239" y="91" font-weight="400">6 of 10</text>
+<text x="239" y="108" font-weight="400">features</text>
 <rect x="359" y="53" width="126" height="67" fill="#fbefc0"/>
 <text x="367" y="74" font-weight="700">In development</text>
 <text x="367" y="91" font-weight="400">63 of 79</text>
