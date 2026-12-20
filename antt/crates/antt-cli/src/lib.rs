@@ -6319,12 +6319,16 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
         out.line(format_args!("{help}"));
         return out.ends(ExitCode::SUCCESS);
     }
-    if matches!(
-        args.first().map(String::as_str),
-        Some("help" | "--help" | "-h")
-    ) {
+    // (`--version` is no command and has no help of its own, so a help word beside it asks for antt's)
+    let of_version = of.is_some_and(|cmd| cmd == "--version");
+    if of_version
+        || matches!(
+            args.first().map(String::as_str),
+            Some("help" | "--help" | "-h")
+        )
+    {
         // `antt help NAME` for no command says so, as `antt NAME --help` does (#130)
-        if let Some(cmd) = of {
+        if let Some(cmd) = of.filter(|_| !of_version) {
             return not_a_command(cmd);
         }
         out.line(format_args!("{}", usage_text(registry)));
