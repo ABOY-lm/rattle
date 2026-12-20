@@ -378,6 +378,10 @@ impl Search<'_, '_, '_> {
                 }
                 it.done.1.push(both);
             }
+            if holes && self.may_match_linear(it, p, t) && self.is_filled(it, p) {
+                it.later.push((p, t));
+                continue;
+            }
             let mut all = Vec::new();
             let forms = match it.spelled.1.len() == SPELLED || it.spelled.0.contains(&p) {
                 true => vec![p],
@@ -394,7 +398,16 @@ impl Search<'_, '_, '_> {
                 [] if let Some(f) = self.as_a_function(it, p, t) => {
                     todo.push(Task::Below(self.kid(p, 0), f));
                 }
-                [] if holes && self.may_evaluate(p, t) => it.later.push((p, t)),
+                [] if holes
+                    && self.fits_late()
+                    && let Some((x, a, u)) = self.affine_step(p, t) =>
+                {
+                    it.later.push((p, u));
+                    todo.push(Task::Below(x, a));
+                }
+                [] if holes && (self.may_evaluate(p, t) || self.may_match_linear(it, p, t)) => {
+                    it.later.push((p, t));
+                }
                 [] => match self.a_late_way(p, t) {
                     Some(more) => todo.extend(more),
                     None => return Ok(()),
@@ -874,6 +887,83 @@ impl Search<'_, '_, '_> {
             && (self.form(t).is_some_and(value) || self.takes_a_field(p))
     }
 
+    /// Whether `p` is an affine-by-numeral pattern (`suc x`, `x + c`, `c + x`, `x - c`, `pred x`)
+    /// that may match `t` modulo linear arithmetic.
+    fn is_linear_op(&self, p: N) -> bool {
+        if matches!(self.head(p), Head::Suc) {
+            return true;
+        }
+        match self.operation(p) {
+            Some(K::Pred) => true,
+            Some(K::Add) => {
+                self.numeral(self.kid(p, 0)).is_some() || self.numeral(self.kid(p, 1)).is_some()
+            }
+            Some(K::Sub) => self.numeral(self.kid(p, 1)).is_some(),
+            _ => false,
+        }
+    }
+
+    fn may_match_linear(&mut self, it: &Fitting, p: N, t: N) -> bool {
+        (it.lets.twice || it.lets.follows) && self.is_linear_op(p) && self.is_a_number(t)
+    }
+
+    /// Splits a 1-step affine pattern `suc x`, `x + c`, or `c + x` (numeral `c ≥ 1`) into `(x, c)`.
+    fn affine_parts(&self, n: N) -> Option<(N, Int)> {
+        if matches!(self.head(n), Head::Suc) {
+            return Some((self.kid(n, 0), Int::ONE));
+        }
+        if self.operation(n) == Some(K::Add) {
+            let (a, b) = (self.kid(n, 0), self.kid(n, 1));
+            if let Some(c) = self.numeral(b).filter(|c| c.is_pos()) {
+                return Some((a, c.clone()));
+            }
+            if let Some(c) = self.numeral(a).filter(|c| c.is_pos()) {
+                return Some((b, c.clone()));
+            }
+        }
+        None
+    }
+
+    /// Matches an affine pattern `x + c` / `c + x` / `suc x` against an equivalent term `u` in `t`'s class (`suc a`, `a + c`, `c + a`).
+    fn affine_step(&self, p: N, t: N) -> Option<(N, N, N)> {
+        let (x, c) = self.affine_parts(p)?;
+        for u in self.class_alike(t) {
+            if let Some((a, d)) = self.affine_parts(u)
+                && d == c
+            {
+                return Some((x, a, u));
+            }
+        }
+        None
+    }
+
+    /// Model value of an instantiated linear term `n` without adding `n` to the graph yet.
+    fn linear_value(&mut self, n: N) -> Option<Int> {
+        if self.is_added(n) && self.is_a_number(n) {
+            return Some(self.value(n));
+        }
+        if let Some(v) = self.numeral(n) {
+            return Some(v.clone());
+        }
+        if matches!(self.head(n), Head::Suc) {
+            return Some(&self.linear_value(self.kid(n, 0))? + &Int::ONE);
+        }
+        match self.operation(n) {
+            Some(K::Add) => {
+                Some(&self.linear_value(self.kid(n, 0))? + &self.linear_value(self.kid(n, 1))?)
+            }
+            Some(K::Sub) => {
+                let d = &self.linear_value(self.kid(n, 0))? - &self.linear_value(self.kid(n, 1))?;
+                Some(if d.is_neg() { Int::ZERO } else { d })
+            }
+            Some(K::Pred) => {
+                let d = &self.linear_value(self.kid(n, 0))? - &Int::ONE;
+                Some(if d.is_neg() { Int::ZERO } else { d })
+            }
+            _ => None,
+        }
+    }
+
     /// A field of a variable of the lemma, perhaps applied, which computes once a record stands for the variable.
     fn takes_a_field(&self, p: N) -> bool {
         let field = |&n: &N| matches!(self.head(n), Head::Proj(_)).then(|| self.kid(n, 0));
@@ -886,7 +976,27 @@ impl Search<'_, '_, '_> {
             let (p, t) = it.later[k];
             let came_to = (it.lemma).and_then(|lemma| self.evaluated(lemma, &it.way, p, t));
             self.of_matching.short |= came_to.is_none();
-            if !came_to.map_or(Ok(false), |n| self.is_like(n, t))? {
+            let fits = match came_to {
+                Some(n) => {
+                    if self.is_like(n, t)? {
+                        true
+                    } else if self.is_linear_op(p)
+                        && self.is_a_number(t)
+                        && self.linear_value(n) == Some(self.value(t))
+                    {
+                        if !self.is_added(n) {
+                            self.add(n);
+                        }
+                        self.follows_eq(n, t)?
+                            .map(|eq| self.see_and_join(eq))
+                            .is_some()
+                    } else {
+                        false
+                    }
+                }
+                None => false,
+            };
+            if !fits {
                 return Ok(());
             }
         }
@@ -912,7 +1022,7 @@ impl Search<'_, '_, '_> {
 
     /// What the part comes to at the known forms of its variables' terms, at the type of `t`.
     fn evaluated(&mut self, lemma: &Lemma, way: &Way, p: N, t: N) -> Option<N> {
-        if self.takes_a_field(p) {
+        if self.takes_a_field(p) || self.is_linear_op(p) {
             let ty = self.type_of(t);
             return self.part_at(lemma, (p, ty), way);
         }

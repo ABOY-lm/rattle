@@ -13771,3 +13771,54 @@ pow_false a b h = grind arith
     }
     assert_eq!(said["pow_false"].0, "rejected", "{}", said["pow_false"].2);
 }
+
+/// Listed lemmas match closed numbers and affine-by-numeral arguments (`suc k`, `k + c`, `k - c`) modulo linear arithmetic.
+#[test]
+fn listed_lemmas_match_affine_and_closed_numbers() {
+    let said = report(
+        "affine-match",
+        "bump : ℕ → ℕ → ℕ
+bump a b = a + b + 1
+
+bump_step : (k : ℕ) → bump (k + 1) k ≡ 2 * k + 2
+unfolding bump
+bump_step k = omega arith
+
+bump_sub : (k : ℕ) → 1 ≤ k → bump (k - 1) k ≡ 2 * k
+unfolding bump
+bump_sub k h = omega arith
+
+bump_zero : (k : ℕ) → bump 0 k ≡ k + 1
+unfolding bump
+bump_zero k = omega arith
+
+g_add_ineq : (i n : ℕ) → i < n → n ≤ i + 1 → bump n i ≡ 2 * i + 2
+g_add_ineq i n h1 h2 = grind (arith, bump_step)
+
+g_sub_eq : (i n : ℕ) → i + 1 ≡ n → bump i n ≡ 2 * n
+g_sub_eq i n h = grind (arith, bump_sub)
+
+g_zero_lt1 : (i k : ℕ) → i < 1 → bump i k ≡ k + 1
+g_zero_lt1 i k h = grind (arith, bump_zero)
+
+g_add1_vs_suc : (f : ℕ → List ℕ → ℕ) (step : (k : ℕ) (xs : List ℕ) → f (k + 1) xs ≡ 42) (i : ℕ) (xs : List ℕ) → f (suc i) xs ≡ 42
+g_add1_vs_suc f step i xs = grind (arith, step)
+
+g_suc_repeated : (f : ℕ → ℕ → ℕ) (step : (k : ℕ) → f (k + 1) k ≡ 42) (i : ℕ) → f (suc i) i ≡ 42
+g_suc_repeated f step i = grind (arith, step)
+
+g_false : (i n : ℕ) → i ≤ n → bump n i ≡ 2 * i + 2
+g_false i n h = grind (arith, bump_step)
+",
+    );
+    for name in [
+        "g_add_ineq",
+        "g_sub_eq",
+        "g_zero_lt1",
+        "g_add1_vs_suc",
+        "g_suc_repeated",
+    ] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+    assert_eq!(said["g_false"].0, "rejected", "{}", said["g_false"].2);
+}

@@ -8,6 +8,7 @@ use super::keys::{Key, Lemma, With};
 use super::says::{Predicate, Says, St};
 use super::terms::{Code, Head, N};
 use crate::int::Int;
+use crate::omega::kit::K;
 use crate::roles::TurnRole;
 use antt_values::cube::FIELDS;
 use antt_values::data::any_node;
@@ -345,9 +346,9 @@ impl Search<'_, '_, '_> {
             c.wanted = whole;
         }
         if !it.listed {
-            let (shorter, near) = (self.cut_short(&keys), self.near_numbers(&keys));
-            keys.extend(shorter.into_iter().chain(near));
+            keys.extend(self.cut_short(&keys));
         }
+        keys.extend(self.near_numbers(&keys));
         if keys.iter().all(|it| it.is.is_empty()) {
             let all = self.calls_in(&stated, false, &mut |s, n| s.shows(c, n).1 < Bar::Far);
             let late = self.by_values(c, &all).into_iter();
@@ -754,14 +755,16 @@ impl Search<'_, '_, '_> {
         (self.as_a_call(inner).0 && within(&c.wanted, &both)).then(|| key(2, &[inner, b]))
     }
 
-    /// `h x x` or `h (g x) x`, with `x` a number.
+    /// `h x x`, `h (g x) x`, or `h (x + 1) (g x)`, with `x` a number.
     fn repeats_a_number(&mut self, call: N) -> bool {
         let (mut todo, mut met) = (vec![call], Set::default());
         while let Some(n) = todo.pop() {
             let new = met.insert(n);
             match self.head(n) {
                 Head::Hole(_) if !new && self.is_a_number(n) => return true,
-                Head::Op(_) if n != call => {}
+                Head::Op(_)
+                    if n != call
+                        && !matches!(self.operation(n), Some(K::Add | K::Sub | K::Pred)) => {}
                 _ if new && self.node(n).holes => todo.extend(self.as_a_call(n).1),
                 _ => {}
             }
@@ -787,12 +790,19 @@ impl Search<'_, '_, '_> {
         }))
     }
 
-    /// For keys with an argument that is a number and names no variable: the same keys, fitting where the values agree.
+    /// For keys with a closed number argument or a repeated number variable: the same keys, fitting where the values agree.
     fn near_numbers(&mut self, keys: &[Key]) -> Vec<Key> {
         let mut all = Vec::new();
         for it in keys.iter().filter(|it| it.stage == 1) {
             let args = Vec::from_iter(it.calls.iter().flat_map(|&n| self.as_a_call(n).1));
-            if (args.into_iter()).any(|x| !self.node(x).holes && self.is_a_number(x)) {
+            let closed_num = args
+                .into_iter()
+                .any(|x| !self.node(x).holes && self.is_a_number(x));
+            let repeats = it.calls.len() == 1 && self.repeats_a_number(it.calls[0]);
+            let already = keys
+                .iter()
+                .any(|k| k.by_values && k.calls == it.calls && k.is == it.is);
+            if (closed_num || repeats) && !already {
                 all.push(Key {
                     by_values: true,
                     stage: 5,
