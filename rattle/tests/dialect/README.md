@@ -169,6 +169,12 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 - **An override of an iterator's `count`, `last`, `nth` or `nth_back`,** which owes its trait's `ensures`. The lemmas `counts_anyhow`, `lasts_anyhow` and `skips_anyhow` in `core` answer that, but the first needs some value of `Item`. Otherwise leave the override out.
 - **A claim that a function ends or never panics.** A proof learns when an integer operator panics, and what it returns.
 
+A crate in the dialect needs no `proofs/` folder until it owes one of these. When it calls a proved library and checks the precondition first, as in `if a <= 10000 { lib::f(a) }`, the default tactic usually proves the call's `requires`. Then `proofs/Lib.antt` can be a single line, and the build says so when it stops at such a goal.
+
+```antt
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+```
+
 ## Why operations are rewritten after type checking
 
 - **Inference has to see the operators first.** In `let a = 1 + 2; let b: u8 = a;`, a call to `Add::add` would leave the literals as `i32`.
