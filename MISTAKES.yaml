@@ -140,6 +140,8 @@ enforcement:
   - test:.github/scripts/test_support_matrix.py::test_no_table_is_a_picture
   - test:.github/scripts/test_support_matrix.py::test_a_readme_table_fits_a_phone
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
+  - test:.github/scripts/test_fork_table.py::test_the_list_of_numbers_is_whole_and_the_readme_types_no_count
+  - test:.github/scripts/test_site_stats.py::test_the_readme_is_text_with_the_files_numbers_its_date_and_the_whole_table
   - gate:.github/scripts/support_matrix.py
   ci-queue-grew-unbounded:
   - workflow:.github/workflows/ci-sweep.yml
@@ -314,7 +316,7 @@ lessons:
     guards: [.github/scripts/test_support_matrix.py count, code and phone tests in the repo checks job, support_matrix.py --check]
   table-drawn-as-picture:
     cause: To stop a nine-column table scrolling sideways on GitHub's phone page, the README's support grids were drawn as SVG pictures (which GitHub shrank to a quarter size, about 3px text), and the web page's phone grid was the desktop grid at 1.5vw, under 6px; neither could be read, and the pictures could not be selected, searched or read aloud. The owner asked why the tables were screenshots (22 Dec 2026)
-    prevention: A table is always text. When it is too wide for a phone, change its shape, never its medium or its size: put the long axis down the page and split it into tables of at most two data columns (support_matrix.py ACROSS), keep a count on one line and put the unit and note after it in sub, and on the web page give the phone copy a fixed font size of 13px or more. Check a new table in a phone render of the place it will show
+    prevention: A table is always text. When it is too wide for a phone, change its shape, never its medium or its size: put the long axis down the page and split it into tables of at most two data columns (support_matrix.py ACROSS), keep a count on one line and put the unit and note after it in sub, and on the web page give the phone copy a fixed font size of 13px or more. Numbers that change by the minute are a text table where the job that counts them writes it (README.md of openrattleorg/stats), linked from our README, never a drawn card. Check a new table in a phone render of the place it will show
     guards: [.github/scripts/test_support_matrix.py test_no_table_is_a_picture, test_a_readme_table_fits_a_phone and test_the_site_table_stays_a_grid_on_a_phone in the repo checks job, support_matrix.py --check]
   ci-queue-grew-unbounded:
     cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished (#793)
@@ -322,7 +324,7 @@ lessons:
     guards: [.github/scripts/test_ci_queue.py and test_pr_closed.py in the repo checks job, .github/workflows/ci-sweep.yml every ten minutes and at each close, tools/hooks/pre-push]
   page-numbers-trusted-one-timer:
     cause: The README's counts were typed into the file and stayed at 40 stars while GitHub had 64, and the page's only source of newer numbers was a five-minute Actions timer that GitHub really started every three to nine hours (22 Dec 2026)
-    prevention: No count is typed by hand; tools/site-stats/numbers.json defines each number once, the README shows a picture the stats job draws, each run of the stats job starts the next one, the page asks GitHub itself when stats.json is over 15 minutes old, and the welcome workflow opens an issue when the file is 12 hours old. Never count on an Actions schedule being on time
+    prevention: No count is typed by hand; tools/site-stats/numbers.json defines each number once, the README types no count and links to the text table the stats job writes (README.md of openrattleorg/stats), each run of the stats job starts the next one, the page asks GitHub itself when stats.json is over 15 minutes old, and the welcome workflow opens an issue when the file is 12 hours old. Never count on an Actions schedule being on time
     guards: [.github/scripts/test_live_stats.py, .github/scripts/test_site_stats.py and .github/scripts/test_fork_table.py in the repo checks job, welcome workflow]
   run-status-queued-read-as-not-started:
     cause: A workflow run reads queued again each time its next job waits for a runner, so a rule that cancels queued runs of main would have cancelled runs that were half done, and the merge bot needs finished runs of main

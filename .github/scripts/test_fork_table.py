@@ -177,12 +177,15 @@ class ForkTable(unittest.TestCase):
             self.assertRegex(n["key"], r"^[a-z][a-z_]{0,30}$")
             self.assertIn(n["format"], ft.FORMATS)
             self.assertIn(n["live"], ("repo", "compare", "search", None))
-            self.assertLessEqual(set(n["shown"]), {"page", "card"})
+            self.assertLessEqual(set(n["shown"]), {"page", "readme"})
             self.assertTrue(n["label"] and n["short"] and len(n["short"]) <= 16)
         readme = (ft.ROOT / "README.md").read_text(encoding="utf-8")
         block = readme[readme.index(ft.START):readme.index(ft.END)]
-        self.assertIn("](https://raw.githubusercontent.com/openrattleorg/stats/main/card.svg)](https://openrattle.org/#forks)", block)
-        self.assertNotRegex(re.sub(r"\(https?://[^)]*\)", "", block), r"\d")  # no count, no date: the picture carries both
+        self.assertIn("](https://github.com/openrattleorg/stats#readme)", block)  # the text table the stats job writes
+        self.assertIn("](https://openrattle.org/#forks)", block)
+        self.assertNotRegex(re.sub(r"\(https?://[^)]*\)", "", block), r"\d")  # no count, no date: the live table carries both
+        self.assertNotRegex(block, r"<img|!\[|\.svg")  # text: no picture stands in for the table
+        self.assertNotIn("card.svg", readme)
         self.assertNotIn("render_md", (ft.ROOT / ".github/scripts/fork_table.py").read_text(encoding="utf-8"))
 
     def test_the_committed_page_has_both_blocks_and_they_agree(self):

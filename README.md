@@ -57,13 +57,17 @@ The last command checks AnTT's standard library. Its last line should say how ma
 
 ## How Open Rattle compares
 
-Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Drawn by the stats job in [`tools/site-stats`](tools/site-stats), which also keeps the table on the website current.
+Every fork of Rattle is ranked by its own commits, and the ranking is counted again about every six minutes by the stats job in [`tools/site-stats`](tools/site-stats). So this file types no count that could go stale: the numbers are kept, as text, where the job writes them.
 
 <!-- forks:start -->
 
-[![Open Rattle's numbers against upstream Rattle, and every fork of Rattle ranked by its own commits](https://raw.githubusercontent.com/openrattleorg/stats/main/card.svg)](https://openrattle.org/#forks)
+| Where | What it shows |
+|---|---|
+| [The live table](https://github.com/openrattleorg/stats#readme) | Our commits ahead of upstream, contributors, merged pull requests and stars, then every fork in rank order, with the time of the count |
+| [openrattle.org](https://openrattle.org/#forks) | The same table on the website |
+| [`stats.json`](https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json) | The same numbers for a program to read |
 
-<sub>A timed job counts and draws the picture again, and it carries its own date; nothing in it is typed by hand. Commits: the fork's own commits. People: who wrote them, bots left out. The same table, with links, is on [openrattle.org](https://openrattle.org/#forks).</sub>
+<sub>Commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. People: who wrote those commits, bots left out.</sub>
 
 <!-- forks:end -->
 

@@ -7,6 +7,7 @@ enforcement:
   a-table-is-text-never-a-picture:
   - test:.github/scripts/test_support_matrix.py::test_no_table_is_a_picture
   - test:.github/scripts/test_support_matrix.py::test_a_readme_table_fits_a_phone
+  - test:.github/scripts/test_fork_table.py::test_the_list_of_numbers_is_whole_and_the_readme_types_no_count
   every-cell-counts-n-of-m:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_every_cell_shows_n_of_m_and_m_grows_with_the_checklist
