@@ -16,12 +16,15 @@ files:
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
   - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links"}
   - {"path": "rattle/REPO.bazel", "change": "edited", "why": "`tests/packages` is a module of its own (#69)"}
-  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294)"}
-  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say what `as` does in `rattle build --unproved`; clarify that `cargo rattle` packs crates but is not a full package manager with an index and dependency resolution"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294); `static mut` is supported (#227)"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say what `as` does in `rattle build --unproved`; clarify that `cargo rattle` packs crates but is not a full package manager with an index and dependency resolution; `static mut` is supported (#227)"}
   - {"path": "rattle/examples/zlib/benchmark/README.md", "change": "edited", "why": "Document the warm-up for large files (#90)"}
+  - {"path": "rattle/examples/zlib/benchmark/codecs.js", "change": "edited", "why": "Read /proc/cpuinfo only when the rattle-assembly builds are asked for, so a saved report can be read on another machine"}
   - {"path": "rattle/examples/zlib/benchmark/time-batch.js", "change": "edited", "why": "Warm up even when every partner file is at least 12 MiB (#90)"}
-  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`"}
+  - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`; `process::Command` builds a command but can't start one yet (#237)"}
   - {"path": "rattle/library/std/src/net/dns/settings.rt", "change": "edited", "why": "Read a nameserver's zone as its scope id instead of skipping the line (#148, #105)"}
+  - {"path": "rattle/library/std/src/os/unix.rt", "change": "edited", "why": "`pub mod process;` for `ExitStatusExt` (#237)"}
+  - {"path": "rattle/library/third_party/rust/std/src/process.rt", "change": "edited", "why": "The modules `child`, `command`, `spawn` and `status`, and their `pub use`, for `Command`, `Stdio`, `Output`, `Child` and `ExitStatus` (#237)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.rt", "change": "edited", "why": "Test a nameserver with a zone (#148)"}
   - {"path": "rattle/library/std/tests/system/dns/messages.txt", "change": "edited", "why": "Expected output for that test (#148)"}
   - {"path": "antt/.gitignore", "change": "edited", "why": "Ignore the marker files the tool self-tests use"}
@@ -125,8 +128,8 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "Hash only the value of `--env` that counts, the last (#122)"}
   - {"path": "rattle/logic/floats/antt-project.json", "change": "edited", "why": "Enable the `char` and `string` extensions its mounted libraries use (#131)"}
   - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "`#[inline]` takes one lone word at most, and only once (#121)"}
-  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294)"}
-  - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294)"}
+  - {"path": "rattle/compiler/resolve/src/error.rt", "change": "edited", "why": "Messages name `\"win64\"` among the accepted ABIs, and the message for a safe block names it (#294); `static mut` is refused only with `#[thread_local]` (#227)"}
+  - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Export `function_abi` for pointer types (#294); A `static mut X: T` is a static of type `UnsafeCell<T>` (#227)"}
   - {"path": "rattle/compiler/resolve/src/headers/extern_function.rt", "change": "edited", "why": "Mark win64 imports and `extern \"win64\" fn` items in their signature (#294)"}
   - {"path": "rattle/compiler/resolve/src/headers/function.rt", "change": "edited", "why": "Destructure `Foreign::Function` with `..` for its new field (#294)"}
   - {"path": "rattle/compiler/resolve/src/headers/lang.rt", "change": "edited", "why": "`Win64Fn` is a struct lang item with one type parameter (#294)"}
@@ -147,7 +150,7 @@ files:
   - {"path": "rattle/compiler/types/src/lang.rt", "change": "edited", "why": "The lang item `Win64Fn`, 172, \"win64_fn\" (#294)"}
   - {"path": "rattle/library/core/src/ffi/function.rt", "change": "edited", "why": "The struct `Win64Fn` (#294)"}
   - {"path": "rattle/third_party/rust/compiler/resolve/src/scope/ty.rt", "change": "edited", "why": "Build `Win64Fn<fn(..)>` for `extern \"win64\" fn(..)` (#294)"}
-  - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in the names of types (#294)"}
+  - {"path": "rattle/compiler/typeck/src/message.rt", "change": "edited", "why": "`extern \"win64\" fn(..)` in the names of types (#294); A constant can't name a `static mut` (#227)"}
   - {"path": "rattle/compiler/types/proofs/Answers/Item/Signature.antt", "change": "edited", "why": "The hand proofs of `Signature`'s decode and encode have one more step, for the new `is_win64` field (#294)"}
   - {"path": "rattle/compiler/types/specs/Formats/Items/ItemSignature.antt", "change": "edited", "why": "Format of the new `is_win64` field (#294)"}
   - {"path": "rattle/compiler/types/src/item/members.rt", "change": "edited", "why": "`Signature::is_win64` and `make_win64` (#294)"}
@@ -158,7 +161,7 @@ files:
   - {"path": "rattle/tests/errors/foreign/transparent.stderr", "change": "edited", "why": "Expected text of the layout message (#294)"}
   - {"path": "rattle/tests/errors/linked/blocks.stderr", "change": "edited", "why": "Expected text of the message for a safe block (#294)"}
   - {"path": "rattle/tests/ffi/transparent/errors/hidden.stderr", "change": "edited", "why": "Expected text of the layout message (#294)"}
-  - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A win64 function used as a value is a `Win64Fn`, which wraps the same `ExternFn` (#294)"}
+  - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/calls.rt", "change": "edited", "why": "A win64 function used as a value is a `Win64Fn`, which wraps the same `ExternFn` (#294); Naming a `static mut` reads through `UnsafeCell::raw_get` and needs `unsafe` (#227)"}
   - {"path": "rattle/third_party/rust/compiler/typeck/src/checker/structs.rt", "change": "edited", "why": "Only the library may name the field of a `Win64Fn`, as for `PinRef`'s, since it holds an `ExternFn` that user code could call with the C convention (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/README.md", "change": "edited", "why": "Section on `\"win64\"`: what it does and what it does not (#294)"}
   - {"path": "rattle/compiler/cli/src/messages/compile.rt", "change": "edited", "why": "The two layout messages say foreign code, not C, since `\"win64\"` is foreign code too (#294)"}
@@ -166,6 +169,11 @@ files:
   - {"path": "rattle/compiler/syntax/expand/src/erase/attribute.rt", "change": "edited", "why": "Accept boolean values in inert attributes and require each literal to fill the entire value (#101)"}
   - {"path": "rattle/compiler/syntax/expand/src/fragment.rt", "change": "edited", "why": "Share the literal check with inert attribute erasure (#101)"}
   - {"path": "rattle/compiler/syntax/expand/tests/src/lib.rt", "change": "edited", "why": "Register regression tests for inert attribute values (#101)"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice/marks.rt", "change": "edited", "why": "In a macro's arguments, `total_if` and `panics_only_if` are refused only where they start a clause, and neither they nor `prove!` are refused in a `.rs` file, which has no contracts (#112)"}
+  - {"path": "rattle/compiler/syntax/expand/tests/src/nesting.rt", "change": "edited", "why": "Test which clause words a macro takes in a `.rs` and in a `.rt` file (#112)"}
+  - {"path": "rattle/tests/dialect/scopes/src/words.rs", "change": "edited", "why": "Test clause words as names in a macro's arguments (#112)"}
+  - {"path": "rattle/tests/language/errors/macro_contracts.rt", "change": "edited", "why": "Test that a macro takes no impl with a clause, and takes a clause word that starts none (#112)"}
+  - {"path": "rattle/tests/language/errors/macro_contracts.stderr", "change": "edited", "why": "Expected output for that test (#112)"}
   - {"path": "antt/mathlib/README.md", "change": "edited", "why": "Require Python 3.11.6+, as 3.10's process pool can hang `check.py` (#106)"}
   - {"path": "rattle/bootstrap/recheck/caches.sh", "change": "edited", "why": "List every cache a recheck needs, built compiler logic or not (#107)"}
   - {"path": "rattle/compiler/backend/codegen/quick/src/sweep/sets.rt", "change": "edited", "why": "Drop a repeated `#[inline(always)]` so the compiler's own sources pass the repeated-attribute rule (#121)"}
@@ -185,7 +193,7 @@ files:
   - {"path": "rattle/compiler/syntax/specs/Grammar/Items.antt", "change": "edited", "why": "impl blocks that start with a qualified path (#219)"}
   - {"path": "rattle/compiler/syntax/specs/Internal/Productions/Items.antt", "change": "edited", "why": "impl blocks that start with a qualified path (#219)"}
   - {"path": "rattle/compiler/syntax/src/parser/items.rt", "change": "edited", "why": "impl blocks that start with a qualified path (#219)"}
-  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "impl blocks that start with a qualified path (#219); hinted macro items with every path start (#115)"}
+  - {"path": "rattle/compiler/syntax/tests/src/items.rt", "change": "edited", "why": "impl blocks that start with a qualified path (#219); hinted macro items with every path start (#115); tests of `ghost` items in a body (#116)"}
   - {"path": "antt/crates/antt-text/src/parser.rs", "change": "edited", "why": "Bound parser error spans to UTF-8 boundaries and the logical block end"}
   - {"path": "antt/crates/antt-text/src/session.rs", "change": "edited", "why": "Bound parser error spans to UTF-8 boundaries and the logical block end"}
   - {"path": "antt/crates/antt-text/src/tests.rs", "change": "edited", "why": "Test UTF-8, EOF, invalid-offset and logical-block-end parser error spans"}
@@ -545,10 +553,15 @@ files:
   - {"path": "rattle/tests/library/process/variables.rs", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it expects `.so` and `lib` as the suffix and prefix of a shared library (`env::consts`)."}
   - {"path": "rattle/tests/programs/linux/others/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it makes raw Linux system calls (`pipe`, `tee`, `splice`, `select`, `renameat2`, `fstat`)."}
   - {"path": "rattle/tests/programs/linux/unclaimed/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it makes raw Linux system calls with every kind of parameter."}
+  - {"path": "rattle/tests/programs/variants.sh", "change": "edited", "why": "A `contract_mutations` check: six planted bugs in the lending, shapes and impl_trait programs that the prover must refuse"}
   - {"path": "rattle/library/core/proofs/Invariants/Panicking.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Numbers/Operators/Indices.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/examples/chunks/README.md", "change": "edited", "why": "Document the chunk specs, proofs, test limits and unproved termination of `between`"}
+  - {"path": "rattle/compiler/typeck/src/checker.rt", "change": "edited", "why": "`&raw const` and `&raw mut` of a `static mut` need no `unsafe` (#227)"}
+  - {"path": "rattle/compiler/typeck/src/checker/closures.rt", "change": "edited", "why": "A `static mut`'s value goes through `UnsafeCell::new` and needn't be `Sync` (#227)"}
+  - {"path": "rattle/compiler/typeck/src/error.rt", "change": "edited", "why": "A constant can't name a `static mut` (#227)"}
+  - {"path": "rattle/library/core/src/cell.rt", "change": "edited", "why": "Mark `UnsafeCell::new` and `UnsafeCell::raw_get` as lang items for `static mut` (#227)"}
   - {"path": "rattle/library/core/src/result.rt", "change": "edited", "why": "`mod defaulting` for `Result::map_or_default` (#881)"}
   - {"path": "rattle/library/core/src/str.rt", "change": "edited", "why": "`mod trimming` for `trim_prefix`, `trim_suffix` and `strip_circumfix` (#881)"}
   - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned` (#881)"}
@@ -567,3 +580,5 @@ files:
   - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "Declare the built-in `include_bytes!` (#231)"}
   - {"path": "rattle/tests/dialect/scopes/src/literals.rs", "change": "edited", "why": "Test `include_bytes!` on bytes that are not text (#231)"}
   - {"path": "rattle/tests/unproved/sessions.sh", "change": "edited", "why": "Test an incremental rebuild after an included byte file changes (#231)"}
+  - {"path": "rattle/compiler/syntax/src/parser/item_text.rt", "change": "edited", "why": "Treat `ghost` items as semicolon-terminated, so an item scanner does not cut them at their first brace group (#116)"}
+  - {"path": "rattle/compiler/syntax/specs/ItemText.antt", "change": "edited", "why": "The spec of the same change: `ends_in_semicolon` includes `ghost` (#116)"}

@@ -73,3 +73,9 @@ macro_rules! forgets {
 }
 
 forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {});
+
+// An impl's header can have a clause with no `fn` before it.
+forgets!(impl Weighed for u16 total_if { true } {});
+
+// These start no clause.
+forgets!(total_if, panics_only_if: bool);

@@ -10,20 +10,44 @@ on:
     branches: [main]
     paths: ["antt/**", ".github/workflows/platforms.yml"]
   pull_request:
-    paths: ["antt/**", ".github/workflows/platforms.yml"]
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["antt/**", ".github/workflows/platforms.yml", ".github/scripts/platform_lanes.py"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Adding any other label must not cancel a run, so that event gets a group of its own.
 concurrency:
-  group: platforms-${{ github.ref }}
+  group: platforms-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'platforms' && format('-{0}', github.run_id) || '' }}
   # a run on main finishes, so a lane is known red or green at each commit; a PR keeps only its newest
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  gate:
+    name: does this need every platform
+    if: github.event.action != 'labeled' || github.event.label.name == 'platforms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        # LABELS is split into words on purpose: one argument a label.
+        run: python3 -B .github/scripts/platform_lanes.py "$EVENT" "$BASE" "$HEAD" $LABELS | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: release build (${{ matrix.name }})
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:

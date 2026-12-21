@@ -17,7 +17,8 @@ from unittest import mock
 
 import ci_queue as Q
 
-WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
+HERE = Path(__file__).resolve().parent
+WORKFLOWS = HERE.parent / "workflows"
 REPO = "o/r"
 NOW = dt.datetime(2026, 12, 20, 16, 0, tzinfo=dt.timezone.utc)
 
@@ -276,7 +277,7 @@ class Sweep(unittest.TestCase):
         runs = [a_run(1, sha="gone"), a_run(2, sha="gone", status="completed")]
         self.assertEqual(planned(runs, own=1), {})
 
-    def fake(self, runs, still=(), open_prs=(), closed_prs=()):
+    def fake(self, runs, still=(), open_prs=(), closed_prs=(), caches=()):
         """An API with `runs` active; after the cancels only `still` are."""
         calls, state = [], {"runs": runs}
         quiet = mock.patch.object(Q, "log", lambda msg: None)   # not into the job's summary
@@ -286,12 +287,14 @@ class Sweep(unittest.TestCase):
         def pages(path):
             if "/pulls?" in path:
                 return list(open_prs)
+            if "/caches?" in path:
+                return list(caches)
             status = re.search(r"status=(\w+)", path)[1]
             return [r for r in state["runs"] if r["status"] == status]
 
         def api(path, *args, check=True):
             if "-X" in args:
-                calls.append(path.rsplit("/", 2)[-2:])
+                calls.append(path.rsplit("/", 2)[-2:] if "/runs/" in path else ["cache", path.rsplit("/", 1)[-1]])
                 return {}
             if path.endswith("/jobs?per_page=100"):
                 return {"jobs": []}
@@ -321,11 +324,36 @@ class Sweep(unittest.TestCase):
 
     def test_one_sweep_spends_a_bounded_share_of_the_api_budget(self):
         runs = [a_run(i, sha="gone") for i in range(1, Q.MAX_CANCELS + 50)]
-        calls, fake = self.fake(runs)
+        caches = [{"id": i, "ref": f"refs/pull/{i}/merge"} for i in range(1, Q.MAX_CACHE_DELETES + 30)]
+        calls, fake = self.fake(runs, caches=caches)
         Q.sweep(REPO, False, **fake)
-        self.assertEqual(len(calls), Q.MAX_CANCELS)
-        # Six sweeps an hour, each cancel and job read one call, the token has 1000.
-        self.assertLessEqual(6 * (2 * Q.MAX_CANCELS + Q.MAX_JOB_READS), 1500)
+        self.assertEqual(len(calls), Q.MAX_CANCELS + Q.MAX_CACHE_DELETES)
+        # Six sweeps an hour, each cancel, job read and cache delete one call, the token has 1000.
+        self.assertLessEqual(6 * (2 * Q.MAX_CANCELS + Q.MAX_JOB_READS + Q.MAX_CACHE_DELETES), 1500)
+
+    def test_default_setup_code_scanning_runs_are_force_cancelled(self):
+        scan = dict(a_run(1, "dynamic", "refs/pull/7/head", minutes=30), path="dynamic/github-code-scanning/codeql")
+        main = dict(a_run(2, "dynamic", "main", minutes=5), path="dynamic/github-code-scanning/codeql")
+        ghost = dict(a_run(3, "dynamic", "main", minutes=60 * 25), path="dynamic/github-code-scanning/codeql")
+        own = a_run(4, "push", "main", minutes=5)   # codeql.yml's own run on main stays
+        got = planned([scan, main, ghost, own], open_prs=[a_pr(7)])
+        # Even the open pull request's head: default setup is off, codeql.yml scans.
+        self.assertEqual(sorted(got), [1, 2])
+        self.assertTrue(all(force == "now" for _, force in got.values()))
+        calls, fake = self.fake([scan, main], open_prs=[a_pr(7)])
+        Q.sweep(REPO, False, **fake)
+        self.assertEqual(calls, [["1", "force-cancel"], ["2", "force-cancel"]])
+
+    def test_caches_of_closed_pull_requests_are_deleted(self):
+        caches = [{"id": 1, "ref": "refs/pull/7/merge"}, {"id": 2, "ref": "refs/pull/8/merge"},
+                  {"id": 3, "ref": "refs/heads/main"}, {"id": 4, "ref": "refs/pull/9/head"}]
+        self.assertEqual([c["id"] for c in Q.stale_caches(caches, [a_pr(7)])], [2, 4])
+        calls, fake = self.fake([], open_prs=[a_pr(7)], caches=caches)
+        Q.sweep(REPO, False, **fake)
+        self.assertEqual(calls, [["cache", "2"], ["cache", "4"]])
+        calls, fake = self.fake([], open_prs=[a_pr(7)], caches=caches)
+        Q.sweep(REPO, True, **fake)
+        self.assertEqual(calls, [])
 
     def test_past_the_job_read_limit_a_run_counts_as_started(self):
         runs = [a_run(i, "push", "main", minutes=1000 - i) for i in range(1, Q.MAX_JOB_READS + 20)]
@@ -339,6 +367,40 @@ class Sweep(unittest.TestCase):
 def main_run(id, conclusion="failure", event="push", sha=None, branch="main", repo=REPO):
     return {"id": id, "conclusion": conclusion, "event": event, "head_branch": branch,
             "head_sha": sha or f"sha{id}", "head_repository": {"full_name": repo}}
+
+
+class GcYaml(unittest.TestCase):
+    """GC.yaml is the collector's policy: each rule has a test, each limit is read."""
+    TEXT = Q.GC_YAML.read_text(encoding="utf-8")
+
+    def rules(self, text):
+        block = re.search(r"^rules:\n((?:(?:  .*)?\n)+)", text, re.M)[1]
+        return dict(re.findall(r"^  - id: ([a-z-]+)\n(?:    .*\n)*?    test: (\w+)", block, re.M))
+
+    def test_every_rule_names_a_test_that_exists(self):
+        rules = self.rules(self.TEXT)
+        self.assertGreaterEqual(len(rules), 6)
+        tests = set(re.findall(r"def (test_\w+)", Path(__file__).read_text(encoding="utf-8")))
+        for rule, test in rules.items():
+            self.assertIn(test, tests, rule)
+
+    def test_every_limit_is_read_by_the_collector(self):
+        source = Path(Q.__file__).read_text(encoding="utf-8")
+        for name in Q.gc_limits(self.TEXT):
+            self.assertIn(f'LIMITS["{name}"]', source, name)
+
+    def test_every_kind_the_collector_removes_has_a_rule(self):
+        # A collector rule this file lacks is policy no one reviewed.
+        source = Path(Q.__file__).read_text(encoding="utf-8")
+        kinds = set(re.findall(r'what == "(\w+)"', source))
+        self.assertEqual(kinds, {"scan", "pull", "branch", "main"})
+        self.assertIn("stale_caches", source)
+        self.assertIn("closed-pr-caches", self.TEXT)
+
+    def test_a_rule_without_a_test_is_caught(self):
+        bad = self.TEXT.replace("test: test_caches_of_closed_pull_requests_are_deleted", "test: test_nothing_here")
+        tests = set(re.findall(r"def (test_\w+)", Path(__file__).read_text(encoding="utf-8")))
+        self.assertNotIn(self.rules(bad)["closed-pr-caches"], tests)
 
 
 class PassedBase(unittest.TestCase):
@@ -377,6 +439,10 @@ STUB = "import os, sys\nb = os.environ.get('STUB_BASE')\n" \
        "if sys.argv[1:] != ['passed-base', 'antt.yml'] or not b: sys.exit(1)\nprint(b)\n"
 
 
+STACK_TEST_SH = 'CRATES=(\n  "a:rattle_a:"\n  "b:rattle_b:rattle_a"\n  "c:rattle_c:"\n)\n'
+STACK_CONTROLS = 'CONTROLS = [("a", "a/x.rs"), ("b", "b/x.rs"), ("b", "a/x.rs"), ("c", "c/x.rs")] + [("c", "c/y.rs")] * 900\n'
+
+
 class WhatAPushToMainStarts(unittest.TestCase):
     """Runs the `changes` job's own script from antt.yml in a small repository."""
 
@@ -387,7 +453,9 @@ class WhatAPushToMainStarts(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         (self.dir / "run.sh").write_text(step_script("antt.yml", "diff"))
         self.first = self.commit({"antt/a.rs": "1", "stack/s.rs": "1", "docs/d.md": "1",
-                                  ".github/scripts/ci_queue.py": STUB, ".gitignore": "run.sh\nout\n"})
+                                  ".github/scripts/ci_queue.py": STUB, ".gitignore": "run.sh\nout\n",
+                                  ".github/scripts/stack_scope.py": (HERE / "stack_scope.py").read_text(),
+                                  "stack/test.sh": STACK_TEST_SH, "stack/controls.py": STACK_CONTROLS})
 
     def git(self, *args):
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
@@ -411,7 +479,30 @@ class WhatAPushToMainStarts(unittest.TestCase):
         if passed:
             env["STUB_BASE"] = passed
         subprocess.run(["bash", "-e", "run.sh"], cwd=self.dir, env=env, check=True, capture_output=True)
-        return dict(line.split("=") for line in out.read_text().split())
+        self.all = dict(line.split("=", 1) for line in out.read_text().splitlines())
+        return {k: v for k, v in self.all.items() if k in ("antt", "stack")}
+
+    def scope(self):
+        return self.all["stack_crates"], self.all["stack_controls"], self.all["stack_parts"]
+
+    def test_a_pull_request_runs_only_the_controls_its_crates_can_break(self):
+        self.git("checkout", "-q", "-b", "topic")
+        a = self.commit({"stack/a/x.rs": "2"})
+        self.outputs("pull_request", "7/merge", base=self.first, head=a)
+        self.assertEqual(self.scope(), ("a b", "true", "[1]"))
+        docs = self.commit({"docs/d.md": "3"})
+        self.outputs("pull_request", "7/merge", base=a, head=docs)
+        self.assertEqual(self.scope(), ("", "false", "[1]"))
+        shared = self.commit({"stack/test.sh": STACK_TEST_SH + "\n"})
+        self.outputs("pull_request", "7/merge", base=docs, head=shared)
+        self.assertEqual(self.scope(), ("", "true", "[1,2,3,4]"))
+
+    def test_main_runs_every_control(self):
+        self.commit({"stack/c/y.rs": "2"})
+        self.assertEqual(self.outputs(passed=self.first), {"antt": "false", "stack": "true"})
+        self.assertEqual(self.scope(), ("", "true", "[1,2,3,4]"))
+        self.outputs()  # no commit passed: everything()
+        self.assertEqual(self.scope(), ("", "true", "[1,2,3,4]"))
 
     def test_a_push_of_only_pages_and_docs_starts_no_heavy_job(self):
         self.commit({"docs/d.md": "2", "site/index.html": "2", "rfcs/r.md": "2", "README.md": "2"})

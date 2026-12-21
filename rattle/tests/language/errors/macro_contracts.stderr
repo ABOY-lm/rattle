@@ -64,4 +64,10 @@ error: a contract can't be passed to a macro
 75 | forgets!(fn documented() spec /** This doesn't hide the clause. */ { false } {});
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-found 11 errors
+error: a contract can't be passed to a macro
+  --> macro_contracts.rt:78:1
+   |
+78 | forgets!(impl Weighed for u16 total_if { true } {});
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 12 errors

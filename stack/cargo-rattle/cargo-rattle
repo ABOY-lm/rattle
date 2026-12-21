@@ -27,6 +27,7 @@ index (rfcs/0000-packages.md, step 5).
                                 print the exact entry that the index expects
   cargo rattle yank NAME VERSION REASON      the entry that yanks a version
   cargo rattle yank NAME VERSION --undo      the entry that takes the yank back
+  cargo rattle bench [FILTER]   time the programs in benches/, as `cargo bench` does
   cargo rattle test [FILTER]    run the rattle_test targets of this Bazel module
   cargo rattle install --path DIR
                                 build the program of a Bazel module, install it into
@@ -39,10 +40,13 @@ does every `cargo-NAME` program, and passes `rattle` as the first argument.
 
 import argparse
 import base64
+import fnmatch
 import hashlib
 import io
 import json
+import math
 import os
+import random
 import re
 import shutil
 import struct
@@ -82,6 +86,8 @@ def _skip(path, folder):
         return True
     if path.suffix == ".bzl":
         return True
+    if rel.parts[0] == "target" and len(rel.parts) > 1:
+        return True  # what `bench` writes (and, as in `cargo package`, no build output ships)
     return path.name.lower() in _SKIP
 
 
@@ -2522,16 +2528,25 @@ def _crate_closure(name, crates):
 
 def build_command(compiler, crates, test, example, output):
     """The `rattle build` command line for one example. `crates` is {name: (root, deps)}."""
+    needs = crates[test.crate][1]
+    direct = [test.crate] + [d for d in needs if d in crates and d != test.crate]
+    return app_command(compiler, crates, direct, example, output)
+
+
+def app_command(compiler, crates, direct, example, output):
+    """The `rattle build` command line for a program, `example`, that uses the crates `direct`
+    of the package (each one's own crates below it are built first)."""
     libraries = [lib for lib in _DOC_LIBRARIES if (compiler / "std" / (lib + ".rti")).is_file()]
     command = [str(compiler / "rattle"), "build", "--unproved", "--crate-name", "app",
                "--output", str(output), "--library-crates", ",".join(libraries)]
     command += ["%s=%s" % (lib, compiler / "std" / (lib + ".rti")) for lib in libraries]
-    needs = crates[test.crate][1]
-    for crate in _crate_closure(test.crate, crates):
+    order = []
+    for name in direct:
+        order += [c for c in _crate_closure(name, crates) if c not in order]
+    for crate in order:
         below = [d for d in crates[crate][1] if d in crates]
         command.append("%s=%s" % (crate, ",".join([str(crates[crate][0]), "core", "alloc", "std"]
                                                    + below)))
-    direct = [test.crate] + [d for d in needs if d in crates and d != test.crate]
     command.append("app=%s" % ",".join([str(example), "core", "std"] + direct))
     return command
 
@@ -2645,6 +2660,327 @@ def run_doc_tests(package, args):
               % ("FAILED" if failures else "ok", passed, len(failures),
                  sum(1 for v, _ in results if v == "ignored"), len(found) - len(chosen)))
     return tuple(totals)
+
+
+# ---------------------------------------------------------------------------
+# bench: `cargo bench` and criterion, for a package's `benches/`. Each `benches/NAME.rt` (or
+# `benches/NAME/main.rt`, `.rs` too) is a whole program, as Cargo's bench targets are, and it is
+# built against the libraries of the package like a doc test (`rattle build --unproved`: this
+# compiler has one mode, and no optimization switch). What is timed is one run of the program,
+# from `fork` to exit, with the clock of this command (`time.perf_counter`), not a clock inside
+# the program: `std::time::Instant` reads `clock_gettime`, which is Linux only, and a program
+# that times itself has to be written for it. The statistics are criterion's (its user guide,
+# "Command-Line Output" and "Analysis Process"), with one run for a sample.
+
+_BENCH_RUN_SECONDS = 600
+_BENCH_RESAMPLES = 2000  # bootstrap resamples: criterion takes 100,000, and a run here is slow
+_BENCH_CONFIDENCE = 0.95
+_BENCH_SIGNIFICANCE = 0.05  # criterion's significance level
+_BENCH_NOISE = 0.02  # a change smaller than this is noise (criterion's guide: +-2%)
+_BENCH_LEAST_SAMPLES = 10  # criterion refuses fewer
+_BENCH_FOLDER = ("target", "rattle-bench")  # where the programs and the saved samples go
+_BENCH_FORMAT = 1
+
+
+def bench_targets(package):
+    """[(name, file)] of the benchmark programs of a package, by name: `benches/NAME.rt` and
+    `benches/NAME/main.rt` (and `.rs`), as Cargo finds its bench targets."""
+    folder = package / "benches"
+    if not folder.is_dir():
+        return []
+    found = {}
+    for entry in sorted(folder.iterdir()):
+        if entry.is_file() and entry.suffix in (".rt", ".rs"):
+            name, file = entry.stem, entry
+        elif entry.is_dir():
+            file = next((entry / ("main" + ext) for ext in (".rt", ".rs")
+                         if (entry / ("main" + ext)).is_file()), None)
+            name = entry.name
+        else:
+            continue
+        if file is None:
+            continue
+        if name in found:
+            die("two bench targets are named `%s`: %s and %s" % (name, found[name], file))
+        found[name] = file
+    return sorted(found.items())
+
+
+def _mean(values):
+    return sum(values) / len(values)
+
+
+def _percentile(ordered, fraction):
+    """The value at `fraction` (0 to 1) of an ascending list, by linear interpolation."""
+    place = (len(ordered) - 1) * fraction
+    low = int(place)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (place - low)
+
+
+def _draw(values, count, rng):
+    return [values[rng.randrange(len(values))] for _ in range(count)]
+
+
+def _resample(values, rng):
+    return _draw(values, len(values), rng)
+
+
+def _interval(draws, level):
+    ordered = sorted(draws)
+    return _percentile(ordered, (1 - level) / 2), _percentile(ordered, 1 - (1 - level) / 2)
+
+
+def bench_estimate(samples, seed=1):
+    """(low, mean, high) in the samples' unit: the mean of the samples, and the bounds of its
+    95% confidence interval by the bootstrap (criterion prints `time: [low best high]`, and takes
+    the slope of a line through its samples for `best`; one run is one sample here, so the mean)."""
+    rng = random.Random(seed)
+    mean = _mean(samples)
+    low, high = _interval([_mean(_resample(samples, rng)) for _ in range(_BENCH_RESAMPLES)],
+                          _BENCH_CONFIDENCE)
+    return min(low, mean), mean, max(high, mean)
+
+
+def bench_outliers(samples):
+    """{"low severe", "low mild", "high mild", "high severe": count}, by Tukey's fences at
+    1.5 and 3 times the interquartile range (criterion's "Analysis Process"). Outliers stay in the
+    data; they are only counted."""
+    ordered = sorted(samples)
+    q1, q3 = _percentile(ordered, 0.25), _percentile(ordered, 0.75)
+    iqr = q3 - q1
+    counts = {"low severe": 0, "low mild": 0, "high mild": 0, "high severe": 0}
+    for x in ordered:
+        if x < q1 - 3 * iqr:
+            counts["low severe"] += 1
+        elif x < q1 - 1.5 * iqr:
+            counts["low mild"] += 1
+        elif x > q3 + 3 * iqr:
+            counts["high severe"] += 1
+        elif x > q3 + 1.5 * iqr:
+            counts["high mild"] += 1
+    return counts
+
+
+def _t(new, old):
+    """Welch's t of two lists of times; infinite when they differ and have no spread."""
+    gap = _mean(new) - _mean(old)
+    spread = 0.0
+    for part in (new, old):
+        if len(part) > 1:
+            m = _mean(part)
+            spread += sum((x - m) ** 2 for x in part) / (len(part) - 1) / len(part)
+    if spread == 0:
+        return 0.0 if gap == 0 else math.copysign(math.inf, gap)
+    return gap / math.sqrt(spread)
+
+
+def bench_change(new, old, seed=1):
+    """(low, change, high, p) for new samples against saved ones: the relative change of the
+    mean (-0.1 is 10% faster) with its 95% bootstrap interval, and the p that a difference
+    this large comes from chance (criterion: a bootstrapped t-test, from the pooled samples)."""
+    rng = random.Random(seed)
+    change = _mean(new) / _mean(old) - 1
+    low, high = _interval([_mean(_resample(new, rng)) / _mean(_resample(old, rng)) - 1
+                           for _ in range(_BENCH_RESAMPLES)], _BENCH_CONFIDENCE)
+    pool = new + old
+    seen = abs(_t(new, old))
+    as_large = sum(1 for _ in range(_BENCH_RESAMPLES)
+                   if abs(_t(_draw(pool, len(new), rng), _draw(pool, len(old), rng))) >= seen)
+    return min(low, change), change, max(high, change), as_large / _BENCH_RESAMPLES
+
+
+def bench_verdict(low, high, p):
+    """The sentence criterion prints under a change line."""
+    if p >= _BENCH_SIGNIFICANCE:
+        return "No change in performance detected."
+    if low > _BENCH_NOISE and high > _BENCH_NOISE:
+        return "Performance has regressed."
+    if low < -_BENCH_NOISE and high < -_BENCH_NOISE:
+        return "Performance has improved."
+    return "Change within noise threshold."
+
+
+def format_time(nanoseconds, micro="\u00b5"):
+    """`12.345 ms`: the unit that keeps the number from 1 to 1000, five digits (as criterion)."""
+    for unit, size in (("s", 1e9), ("ms", 1e6), (micro + "s", 1e3), ("ns", 1.0)):
+        if nanoseconds >= size or unit == "ns":
+            value = nanoseconds / size
+            decimals = 4 if value < 10 else 3 if value < 100 else 2 if value < 1000 else 1
+            return "%.*f %s" % (decimals, value, unit)
+
+
+def format_percent(fraction):
+    return "%+.3f%%" % (fraction * 100)
+
+
+def bench_report(name, samples, saved, micro="\u00b5"):
+    """The lines for one benchmark, as criterion prints them: the time, the change against `saved`
+    (a list of times, or None), and the outliers."""
+    low, mean, high = bench_estimate(samples)
+    lines = [] if len(name) < 24 else [name]  # a long name has a line of its own
+    lines.append("%stime:   [%s %s %s]" % (
+        name.ljust(24) if len(name) < 24 else " " * 24,
+        format_time(low, micro), format_time(mean, micro), format_time(high, micro)))
+    if saved:
+        lo, ch, hi, p = bench_change(samples, saved)
+        lines.append("%schange: [%s %s %s] (p = %.2f %s %.2f)" % (
+            " " * 24, format_percent(lo), format_percent(ch), format_percent(hi), p,
+            "<" if p < _BENCH_SIGNIFICANCE else ">", _BENCH_SIGNIFICANCE))
+        lines.append(" " * 24 + bench_verdict(lo, hi, p))
+    counts = bench_outliers(samples)
+    total = sum(counts.values())
+    if total:
+        lines.append("Found %d outlier%s among %d measurements (%.2f%%)" % (
+            total, "" if total == 1 else "s", len(samples), 100 * total / len(samples)))
+        lines += ["  %d (%.2f%%) %s" % (n, 100 * n / len(samples), kind)
+                  for kind, n in counts.items() if n]
+    return lines
+
+
+def _saved_path(package, name):
+    return package.joinpath(*_BENCH_FOLDER, name + ".json")
+
+
+def read_saved_samples(path):
+    """(samples in nanoseconds, None) from a file of an earlier run, (None, None) when there is
+    none, and (None, why) when it is there and cannot be used."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None, None
+    except (OSError, UnicodeDecodeError) as error:
+        return None, str(error)
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return None, "not JSON (%s)" % error
+    samples = data.get("samples_ns") if type(data) is dict else None
+    if (type(data) is not dict or data.get("format") != _BENCH_FORMAT or type(samples) is not list
+            or len(samples) < 2
+            or not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in samples)):
+        return None, "not a list of at least two times of format %d" % _BENCH_FORMAT
+    return [float(x) for x in samples], None
+
+
+def write_saved_samples(path, name, samples):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {"format": _BENCH_FORMAT, "bench": name, "unit": "ns",
+              "samples_ns": [max(1, round(x)) for x in samples]}
+    path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+
+def _run_once(program, folder):
+    """(seconds, returncode, stderr) of one run of a benchmark program; its stdout is dropped."""
+    started = time.perf_counter()
+    done = subprocess.run([str(program)], cwd=folder, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace", timeout=_BENCH_RUN_SECONDS,
+                          check=False)
+    return time.perf_counter() - started, done.returncode, done.stderr or ""
+
+
+def _run_failure(shown, status, text):
+    return "the benchmark %s (status %d)\n%s" % (
+        "panicked" if status in _PANICKED else "ended", status, text[-2000:].rstrip())
+
+
+def run_bench(name, program, package, seconds_warming, size, micro):
+    """Warm `program` up, time `size` runs and print the report. Returns an error text, or None."""
+    print("Benchmarking %s: Warming up for %s" % (name, format_time(seconds_warming * 1e9)
+                                                  if seconds_warming else "0 s (one run)"))
+    try:
+        began = time.perf_counter()
+        while True:  # at least one run, then as many as fit in the time
+            _, status, text = _run_once(program, package)
+            if status != 0:
+                return _run_failure(name, status, text)
+            if time.perf_counter() - began >= seconds_warming:
+                break
+        print("Benchmarking %s: Collecting %d samples (one run of the program each)"
+              % (name, size))
+        samples = []
+        for _ in range(size):
+            seconds, status, text = _run_once(program, package)
+            if status != 0:
+                return _run_failure(name, status, text)
+            samples.append(seconds * 1e9)
+    except subprocess.TimeoutExpired:
+        return "the benchmark ran for more than %d seconds" % _BENCH_RUN_SECONDS
+    path = _saved_path(package, name)
+    saved, why = read_saved_samples(path)
+    if why:
+        print("cargo rattle: the saved samples %s are unusable (%s); no change is shown"
+              % (path, why), file=sys.stderr)
+    for line in bench_report(name, samples, saved, micro):
+        print(line)
+    write_saved_samples(path, name, samples)
+    return None
+
+
+def cmd_bench(args):
+    """`cargo rattle bench [FILTER] [--bench NAME] [--no-run] [--sample-size N]
+    [--warm-up-time SECONDS] [--compiler DIR]`; exit 101 if a benchmark fails to build or run."""
+    package = package_root(Path.cwd().resolve())
+    if package is None:
+        die("no %s in %s or above it: benchmarks belong to a package" % (MANIFEST, Path.cwd()))
+    if args.sample_size < _BENCH_LEAST_SAMPLES:
+        die("--sample-size has to be at least %d (criterion's rule)" % _BENCH_LEAST_SAMPLES)
+    if args.warm_up_time < 0:
+        die("--warm-up-time cannot be negative")
+    targets = bench_targets(package)
+    for wanted in args.bench:
+        if not any(fnmatch.fnmatchcase(n, wanted) for n, _ in targets):
+            die("no bench target named `%s` in %s (found: %s)"
+                % (wanted, package, ", ".join(n for n, _ in targets) or "none"))
+    chosen = [(n, f) for n, f in targets
+              if (not args.bench or any(fnmatch.fnmatchcase(n, w) for w in args.bench))
+              and (not args.filter or args.filter in n)]
+    if not chosen:
+        print("cargo rattle: no benchmarks in %s%s" % (
+            package, " match %r" % args.filter if args.filter and targets else ""))
+        return
+    crates = {name: (root, deps) for name, root, deps in doc_crates(package)}
+    compiler = find_compiler(args.compiler)
+    if compiler is None:
+        die("%d benchmark%s, and no compiler to build them: name a compiler package (`rattle` and "
+            "`std/`) with --compiler or $RATTLE_COMPILER" % (len(chosen), "" if len(chosen) == 1
+                                                              else "s"))
+    unknown = sorted({d for _, _, deps in doc_crates(package) for d in deps
+                      if d not in crates and d not in _DOC_LIBRARIES})
+    if unknown:
+        die("the package depends on %s, which is not a crate of this package or of the compiler's "
+            "std, so its benchmarks cannot be built here" % ", ".join(unknown))
+    folder = package.joinpath(*_BENCH_FOLDER)
+    folder.mkdir(parents=True, exist_ok=True)
+    encoding = getattr(sys.stdout, "encoding", None)
+    micro = "\u00b5" if _printable("\u00b5", encoding) == "\u00b5" else "u"
+    failed = []
+    for name, file in chosen:
+        program = folder / (name + ".bin")
+        command = app_command(compiler, crates, sorted(crates), file, program)
+        shown = file.relative_to(package).as_posix()
+        try:
+            built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace",
+                                   timeout=_DOC_BUILD_SECONDS, check=False)
+            problem = (None if built.returncode == 0
+                       else "the benchmark did not compile:\n" + _output_of(built))
+        except subprocess.TimeoutExpired:
+            problem = "the build took more than %d seconds" % _DOC_BUILD_SECONDS
+        if problem is None and args.no_run:
+            print("  Executable %s (%s)" % (shown, program))
+            continue
+        if problem is None:
+            print("     Running %s" % shown)
+            problem = run_bench(name, program, package, args.warm_up_time, args.sample_size, micro)
+        if problem is not None:
+            print("\n---- %s ----\n%s" % (shown, problem))
+            failed.append(name)
+            break  # as `cargo bench`, which stops at the first executable that fails
+    if failed:
+        print("\nerror: benchmark `%s` failed" % failed[0], file=sys.stderr)
+        sys.exit(FAILED)
 
 
 # ---------------------------------------------------------------------------
@@ -3483,6 +3819,28 @@ def main():
     p.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1), metavar="N",
                    help="build this many doc tests at once (default: %(default)s)")
     p.set_defaults(fn=cmd_test)
+
+    p = sub.add_parser(
+        "bench", help="time the programs in benches/, as `cargo bench` and criterion do",
+        description="Build each program of the `benches/` folder of the package that you are in "
+                    "(benches/NAME.rt, or benches/NAME/main.rt) against its libraries, run it a "
+                    "few times to warm up, then time --sample-size runs and print criterion's "
+                    "lines: the time with its 95%% confidence interval, the change against the "
+                    "last run (saved under target/rattle-bench), and the outliers. One run of "
+                    "the whole program is one sample. Nothing is proved.")
+    p.add_argument("filter", nargs="?", help="only the benchmarks whose name has this text")
+    p.add_argument("--bench", action="append", default=[], metavar="NAME",
+                   help="only this bench target (repeatable; * and ? match, as Cargo's does)")
+    p.add_argument("--no-run", action="store_true", help="build the benchmarks, do not run them")
+    p.add_argument("--sample-size", type=int, default=20, metavar="N",
+                   help="runs to time, at least %d (default: %%(default)s)" % _BENCH_LEAST_SAMPLES)
+    p.add_argument("--warm-up-time", type=float, default=1.0, metavar="SECONDS",
+                   help="run the program for this long before timing, at least once "
+                        "(default: %(default)s)")
+    p.add_argument("--compiler", metavar="DIR",
+                   help="the folder with `rattle` and `std/` that builds the benchmarks "
+                        "(default: $RATTLE_COMPILER)")
+    p.set_defaults(fn=cmd_bench)
 
     p = sub.add_parser(
         "update", help="take newer versions of the packages, within their bounds",

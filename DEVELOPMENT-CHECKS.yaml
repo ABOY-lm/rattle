@@ -10,7 +10,7 @@ scripts:
   automerge_gate.py: Decides whether a pull request may merge with no maintainer.
   build_site.sh: Builds site/ for Cloudflare Pages (sitemap dates, fork table).
   ci_controls.py: Negative controls for the CI scripts.
-  ci_queue.py: Cancels workflow runs nobody waits for.
+  ci_queue.py: The collector GC.yaml describes; cancels workflow runs nobody waits for and deletes closed pull requests' caches.
   codeowners.py: Checks CODEOWNERS owners against MAINTAINERS.
   crate_index.py: The package index record format and validator.
   crate_index_bot.py: The read-only bot of the package index.
@@ -27,11 +27,13 @@ scripts:
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   no_secrets.py: Refuses a change that adds a key, token or key file.
+  platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   site_assets.py: Versions stylesheet and script links by content hash.
   site_faq.py: Keeps the FAQ markup and the visible questions equal.
   skill_models.py: Checks that the shipped skills keep their specialist step.
+  stack_scope.py: Picks the stack crates whose negative controls a pull request runs, and on how many parts (main runs all).
   support_matrix.py: Renders the support grid into the site and the README.
   trusted_base.py: Fails a trusted-base change with no soundness section.
   windows_paths.py: Refuses paths Git for Windows cannot check out.

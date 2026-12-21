@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 346
   openrattle_state_counts:
-    "Yes": 234
-    "No": 103
+    "Yes": 235
+    "No": 102
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -136,9 +136,14 @@ rows:
     area: language
     feature: "static mut"
     rust: "static mut"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 227
-    reason: "REFERENCE.md lists static mut as missing; a static with a lock covers most uses."
+    origin: fork
+    achieved_at: 2026-12-21
+    evidence: [rattle/compiler/resolve/src/headers.rt, rattle/third_party/rust/compiler/typeck/src/checker/calls.rt]
+    test_file: rattle/tests/language/mutable_statics/src/main.rt
+    test_name: "fn raw_borrows"
+    reason: "A static mut X: T is a static of type UnsafeCell<T>; naming it needs unsafe, except under &raw const or &raw mut, and a constant can't name it. A #[thread_local] static mut is still refused."
   - id: lang-union
     area: language
     feature: "union types"
@@ -206,7 +211,7 @@ rows:
     rust: "cargo new; cargo run"
     openrattle: "No"
     issue: 10
-    reason: "rattle/tests/programs/hello exists upstream; the timing against Rust is not done."
+    reason: "Built, run and timed against Rust on x86-64 Linux with the fork's own unverified bootstrapped compiler; the programs, script, raw numbers and caveats are in rattle/docs/hello-world-timing.md. It stays No: no test fails when a number moves, the machine was loaded, the compiler is unverified, and the issue's comment and tutorial PR are not done."
   - id: compiler-reproducible-bootstrap
     area: compiler
     feature: "Bootstrap the compiler from source and get the same bytes"
@@ -2502,7 +2507,7 @@ rows:
     rust: "Rust UI libraries: i18n helpers"
     openrattle: "No"
     issue: 882
-    reason: "Nothing in stack/ui picks text by locale."
+    reason: "Catalog lookup, key fallback and reactive locale changes are implemented and tested; browser locale negotiation, pluralization and interpolation remain."
   - id: lang-inline-format-args
     area: language
     feature: "Variables named inside format strings"
@@ -2782,7 +2787,7 @@ rows:
     rust: "Rust UI libraries: terminal renderers"
     openrattle: "No"
     issue: 885
-    reason: "stack/ui renders to HTML and the browser only."
+    reason: "A minimal text terminal renderer exists; layout and interactive drawing remain absent."
   - id: ui-async-handlers
     area: frontend
     feature: "Async closures as event handlers"
