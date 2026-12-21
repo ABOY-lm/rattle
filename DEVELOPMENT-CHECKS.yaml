@@ -35,6 +35,7 @@ scripts:
   skill_models.py: Checks that the shipped skills keep their specialist step.
   stack_scope.py: Picks the stack crates whose negative controls a pull request runs, and on how many parts (main runs all).
   support_matrix.py: Renders the support grid into the site and the README.
+  tracked_binaries.py: Refuses an executable build output or a file over 8 MB in the index.
   trusted_base.py: Fails a trusted-base change with no soundness section.
   windows_paths.py: Refuses paths Git for Windows cannot check out.
   workflow_limits.py: Fails a workflow job with no time limit, a workflow with no concurrency group, and a missing codeql.yml or one that runs on pull requests.

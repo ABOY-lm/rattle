@@ -12,8 +12,8 @@ inventory:
   discovery: git ls-files
   tracked_files: 60597
   classes:
-    production: 26858
-    test: 19383
+    production: 26856
+    test: 19384
     vendored: 12981
     tooling: 1201
     docs: 174
@@ -31,7 +31,7 @@ test_inventory:
     - harness: "javascript (bun test)"
       files: 5
     - harness: "python (unittest and self-tests)"
-      files: 69
+      files: 70
     - harness: "rattle system tests (.rt with expected .txt)"
       files: 3289
     - harness: "rust (cargo test / rustc --test)"
@@ -113,7 +113,7 @@ modules:
     production_files: 630
     check_ids: [antt-landing-gate]
   - id: build-manifests
-    production_files: 96
+    production_files: 94
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
