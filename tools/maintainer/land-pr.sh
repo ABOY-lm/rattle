@@ -7,17 +7,20 @@
 #      unread script of the PR runs in the steps below;
 #   3. regenerate REDTEST-CHECKLIST.yaml so main never holds a stale one;
 #   4. run the offline repo checks;
-#   5. push to the PR branch (the author's fork when maintainers may edit it)
-#      and merge with a merge commit;
+#   5. push to the PR branch (the author's fork when maintainers may edit it),
+#      wait until ci-ok passes on that exact commit, and merge it with a merge
+#      commit. A red or missing ci-ok never merges, whoever runs this;
 #   6. publish the web page to Cloudflare Pages when the PR changed it.
 # Any other conflict stops the script for a person to resolve.
 #
 # Usage: tools/maintainer/land-pr.sh PR_NUMBER --reviewed SHA [--no-merge]
 #   SHA is the PR head commit whose diff you read (gh pr view N --json headRefOid).
+#   When CI takes long, use --no-merge, and run this again once ci-ok is green:
+#   a reviewed head that is green and still merges cleanly lands without a new push.
 set -euo pipefail
 usage="usage: land-pr.sh PR_NUMBER --reviewed SHA [--no-merge]"
 pr=${1:?$usage}; shift
-reviewed= nomerge=
+reviewed='' nomerge=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --reviewed) reviewed=${2:?$usage}; shift 2 ;;
@@ -44,6 +47,9 @@ others=$(git for-each-ref --format='%(refname:short)' 'refs/heads/land-*' | grep
 git fetch -q origin main
 git fetch -q https://github.com/anthropics/rattle.git main:refs/upstream/main
 git switch -q main && git merge -q --ff-only origin/main
+# main's own copy, kept aside: the PR's copy must not judge the PR.
+ci_ok=$(mktemp); trap 'rm -f "$ci_ok"' EXIT
+cp tools/maintainer/ci_ok.py "$ci_ok"
 main_before=$(git rev-parse HEAD)
 git branch -D "land-$pr" >/dev/null 2>&1 || true
 git fetch -q "https://github.com/$owner/$name.git" "$ref:land-$pr"
@@ -58,7 +64,9 @@ case "$(git rev-parse "$before")" in
      git switch -q main; exit 1 ;;
 esac
 
+clean=1
 if ! git merge -q --no-edit origin/main; then
+  clean=''
   # Two files resolve themselves: FORK-CHANGES.yaml keeps both sides' rows,
   # and REDTEST-CHECKLIST.yaml is regenerated just below, so either side does.
   # Anything else is resolved by hand.
@@ -88,9 +96,11 @@ PY
   git commit -q --no-edit
 fi
 
+# Two generated parts: the feature totals and the checklist that hashes the tree.
+python3 -B .github/scripts/functionality_checklist.py --fix >/dev/null
 python3 -B .github/scripts/redtest_checklist.py >/dev/null
-if ! git diff --quiet REDTEST-CHECKLIST.yaml; then
-  git commit -q -m "REDTEST-CHECKLIST.yaml: regenerate for #$pr" -m "No-lesson: routine reconcile when landing a PR" REDTEST-CHECKLIST.yaml
+if ! git diff --quiet FUNCTIONALITY-CHECKLIST.yaml REDTEST-CHECKLIST.yaml; then
+  git commit -q -m "Regenerate the checklists for #$pr" -m "No-lesson: routine reconcile when landing a PR" FUNCTIONALITY-CHECKLIST.yaml REDTEST-CHECKLIST.yaml
 fi
 
 python3 -B .github/scripts/windows_paths.py >/dev/null
@@ -101,13 +111,22 @@ python3 -B .github/scripts/mistakes.py >/dev/null
 python3 -B .github/scripts/redtest_checklist.py --check >/dev/null
 [ ! -f antt/tools/american/american.py ] || python3 -B antt/tools/american/american.py --check >/dev/null
 
-if [ "$(git rev-parse HEAD)" != "$before" ]; then
-  git push -q --no-verify "https://github.com/$owner/$name.git" "HEAD:$ref"
+head=$(git rev-parse HEAD)
+if [ "$head" != "$before" ]; then
+  if [ -n "$clean" ] && [ -z "$nomerge" ] && python3 -B "$ci_ok" "$before"; then
+    head=$before  # CI passed on what was reviewed, and the checks above passed on it merged with main
+  else
+    git push -q --no-verify "https://github.com/$owner/$name.git" "HEAD:$ref"
+  fi
 fi
 git switch -q main
 [ -n "$nomerge" ] && { echo "land-pr: #$pr is ready"; exit 0; }
-sleep 5
-gh pr merge "$pr" -R "$repo" --merge --admin --delete-branch
+# --admin passes every required check, so this wait is what keeps a red commit off main.
+if ! python3 -B "$ci_ok" "$head" --wait; then
+  git branch -D "land-$pr" >/dev/null
+  echo "land-pr: #$pr is not merged: ci-ok has not passed on $head" >&2; exit 1
+fi
+gh pr merge "$pr" -R "$repo" --merge --admin --delete-branch --match-head-commit "$head"
 # GitHub can take a moment to show the merge; wait for it before reading main.
 merged=$(gh pr view "$pr" -R "$repo" --json mergeCommit --jq .mergeCommit.oid)
 for _ in $(seq 20); do

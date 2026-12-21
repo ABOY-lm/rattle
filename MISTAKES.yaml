@@ -2,6 +2,14 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  landed-before-ci-finished:
+  - test:.github/scripts/test_land_pr.py::test_a_red_commit_is_never_merged
+  - test:.github/scripts/test_land_pr.py::test_a_green_commit_is_merged_at_that_commit
+  - test:.github/scripts/test_land_pr.py::test_a_new_merge_with_main_waits_for_its_own_verdict
+  - test:.github/scripts/test_land_pr.py::test_no_verdict_is_never_a_pass
+  stored-totals-break-on-merge:
+  - test:.github/scripts/test_functionality_checklist.py::test_wrong_totals
+  - test:.github/scripts/test_functionality_checklist.py::test_fix_recounts
   stack-controls-run-whole-on-every-pr:
   - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
   - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
@@ -301,3 +309,11 @@ lessons:
     cause: The only sweep ran as an Actions job, so when 110 runs piled up it waited in the same queue it was meant to clear, and core maintainers could not merge for hours while the owner cleared runs by hand (21 Dec 2026); code scanning's default-setup runs needed a force-cancel the sweep never gave them
     prevention: GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer's desktop runs the same collector every five minutes (tools/gc/gc.py install: launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository's Actions, so the sweep never needs a free runner and never rests on one machine
     guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]
+  landed-before-ci-finished:
+    cause: land-pr.sh pushed the merge with main, slept 5 seconds and merged with --admin, which passes a red or missing ci-ok; two pull requests with an unquoted shell variable in a workflow (#1127, #1129) landed that way, their runs were cancelled before they finished, and repo checks then failed on every open pull request (22 Dec 2026)
+    prevention: land-pr.sh merges only after ci_ok.py sees ci-ok pass on the exact commit, and passes that commit to --match-head-commit; no agent merges with a bare gh pr merge --admin
+    guards: [.github/scripts/test_land_pr.py runs land-pr.sh against a small repository in the repo checks job, tools/maintainer/ci_ok.py]
+  stored-totals-break-on-merge:
+    cause: FUNCTIONALITY-CHECKLIST.yaml stores how many rows it has per state, and the gate failed on a wrong total; two pull requests that each finish a row write the same new total, git merges them without a conflict, and main and every pull request after it fail though no row is wrong (22 Dec 2026)
+    prevention: A number that can be counted from the file is a warning when it is off, never a failure; land-pr.sh recounts it with --fix
+    guards: [.github/scripts/test_functionality_checklist.py test_wrong_totals in the repo checks job]

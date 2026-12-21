@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check FUNCTIONALITY-CHECKLIST.yaml, so it stays honest.
 
-  --check        fail on any bad row, a wrong total, or a row deleted since BASE
+  --check        fail on any bad row or a row deleted since BASE; warn of a wrong total
   --fix          rewrite meta.row_count and the state counts from the rows
   --base REF     the git commit to compare with for deleted rows
                  (default: origin/main when it exists)
@@ -17,9 +17,12 @@ What it refuses:
   - an evidence path or test_file that git does not track, or a test_file
     that does not contain test_name
   - an owner state without owner_decision, or "Others" without a reason
-  - totals that differ from the rows, and an id that BASE had and HEAD lacks
-    (the file is append-only; a row that names the old id in renamed_from
-    keeps it)
+  - an id that BASE had and HEAD lacks (the file is append-only; a row that
+    names the old id in renamed_from keeps it)
+
+Totals that differ from the rows only warn: they are derived from the rows, and
+two pull requests that each finish a row leave them wrong on main although both
+passed. land-pr.sh runs --fix.
 
 The file is read with a small parser for the one shape it uses (block rows of
 `key: value`, flow lists of paths), so it needs nothing outside Python.
@@ -165,7 +168,13 @@ def problems(meta: dict, rows: list[dict], files: set[str]) -> list[str]:
                 out.append(f"{where} test_file {test_file} is not tracked")
             elif str(row.get("test_name", "")) not in (ROOT / test_file).read_text():
                 out.append(f"{where} {test_file} does not contain {row.get('test_name')!r}")
-    counts = {s: 0 for s in allowed}
+    return out
+
+
+def stale_totals(meta: dict, rows: list[dict]) -> list[str]:
+    """The stored totals that the rows no longer add up to."""
+    out: list[str] = []
+    counts = {s: 0 for s in meta["allowed_states"]}
     for row in rows:
         if row.get("openrattle") in counts:
             counts[row["openrattle"]] += 1
@@ -234,6 +243,8 @@ def main(argv: list[str]) -> int:
     found = problems(meta, rows, tracked()) + deleted(rows, args.base)
     for p in found:
         print(f"{NAME}: {p}", file=sys.stderr)
+    for p in stale_totals(meta, rows):
+        print(f"::warning file={NAME}::{p}")
     if found:
         return 1
     print(f"{NAME}: {len(rows)} rows OK")

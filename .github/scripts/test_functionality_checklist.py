@@ -102,8 +102,11 @@ class Checklist(unittest.TestCase):
         self.assertTrue(any("repeated id" in p for p in found), found)
 
     def test_wrong_totals(self):
-        found = run(GOOD_YES + GOOD_NO, yes=2, no=0)
-        self.assertTrue(any("state_counts differ" in p for p in found), found)
+        """They warn and never fail: two pull requests that each finish a row leave main's total wrong."""
+        text = HEAD.format(n=2, yes=2, no=0, others=0) + GOOD_YES + GOOD_NO
+        meta, rows = fc.parse(text)
+        self.assertTrue(any("state_counts differ" in p for p in fc.stale_totals(meta, rows)))
+        self.assertEqual(run(GOOD_YES + GOOD_NO, yes=2, no=0), [])
 
     def test_unknown_area(self):
         found = run(GOOD_YES + GOOD_NO.replace("area: backend", "area: kitchen"))
@@ -127,6 +130,7 @@ class Checklist(unittest.TestCase):
         meta, rows = fc.parse(text)
         fixed = fc.fix(text, rows, meta["allowed_states"])
         meta, rows = fc.parse(fixed)
+        self.assertEqual(fc.stale_totals(meta, rows), [])
         self.assertEqual(fc.problems(meta, rows, fc.tracked()), [])
 
 
