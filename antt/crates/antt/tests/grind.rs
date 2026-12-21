@@ -2478,6 +2478,22 @@ ill-typed = grind arith
     assert_eq!(said["value-written"].0, "admitted");
 }
 
+/// A bound met in the search names, in the refusal itself, the hypotheses
+/// of which the first search took no instance: the line under a refusal
+/// that says it is left out in a trial, and in minted text.
+#[test]
+fn a_bound_met_names_the_hypotheses_it_took_no_instance_of() {
+    let said = report(
+        "untaken",
+        "chain : (f : ℕ → ℕ) → ((n : ℕ) → f n ≤ f (suc n)) → f 0 ≤ f 9
+chain f h = grind arith steps 10
+",
+    );
+    let (_, code, words) = &said["chain"];
+    assert_eq!(code, "grind-count-met", "{words}");
+    assert!(words.contains("took no instance of `h`"), "{words}");
+}
+
 /// What does not unfold is named in a row and at a count, also behind an abbreviation and in a field.
 #[test]
 fn what_does_not_unfold_is_named_where_it_was_read() {

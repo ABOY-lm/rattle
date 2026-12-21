@@ -1159,7 +1159,13 @@ impl Worded for Finding {
                 reason,
                 ..
             } => {
-                to.words("`").term(of).words("` has no field ");
+                // A record type can run to kilobytes; the fields are listed below either way, so
+                // cut only a monster here and let merely long terms take the computed appendix.
+                let shown = match of.print().len() > 1000 {
+                    true => of.clone().clipped(300),
+                    false => of.clone(),
+                };
+                to.words("`").term(&shown).words("` has no field ");
                 ticked(to, label);
                 the_nearest_field(to, fields, label);
                 its_fields_are(to, fields, Some(label));
