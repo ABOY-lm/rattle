@@ -12,6 +12,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/observe.rs`](src/observe.rs) | `Observers`: resize and visibility events on elements, from the renderer's layout reports, with no polling |
 | [`src/coroutine.rs`](src/coroutine.rs) | `Coroutine` (a task that lives as long as its component), `Handle` (sends it messages) and `Writer` (its signal writes, applied between renders) |
 | [`src/globals.rs`](src/globals.rs) | `Global` signals and memos declared once at module level; `Globals` is each app's own copy |
+| [`src/i18n.rs`](src/i18n.rs) | `Translations`: a message catalog with a locale signal and low-level subscriptions |
 | `src/components.rs` | `Tree` and `Scope`: plain-function components with typed props and children as a prop; each instance keeps its state by key or place and reruns only when its props, its state or a signal it read changed |
 | `src/signals.rs` | `Signals<T>`: values that remember who read them, so a write wakes only those readers |
 | [`src/reactive.rs`](src/reactive.rs) | `Reactive<T>` tracks memo and effect inputs, settles derived values and runs effects after a view update |
@@ -21,6 +22,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/keyed.rs`](src/keyed.rs) | `Keyed<S>` keeps each row's state across changes to list order |
 | [`src/lifecycle.rs`](src/lifecycle.rs) | `Lifecycle` runs mount, ready and destroy hooks for a component tree |
 | [`src/events.rs`](src/events.rs), [`src/events/data.rs`](src/events/data.rs) | Every standard event with typed data, listener lookup, cancellation, and `unsupported` for what a renderer can't deliver |
+| [`src/shortcuts.rs`](src/shortcuts.rs) | `Shortcut` and `ShortcutRegistry`: register key/modifier combinations, report conflicts with the registered priority, simulate triggers and unregister, with no OS API |
 | [`src/router.rs`](src/router.rs) | Typed routes, links, redirects and in-memory history |
 | [`src/links.rs`](src/links.rs) | Links that navigate inside the app, and the clicks left to the browser |
 | [`src/layouts.rs`](src/layouts.rs) | Nested layouts with an outlet for the page, kept mounted between pages that share them |
@@ -31,6 +33,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | `src/runtime.rs` | `App` and `Runtime`: messages in, patches out, in the Elm style the RFC prefers for proofs |
 | [`src/sorted.rs`](src/sorted.rs) | `read_sorted_by_key` and `peek_sorted_by_key` sort references to list items |
 | [`src/selector.rs`](src/selector.rs) | `Selector<K>` wakes readers of the previous and newly selected keys |
+| [`src/mapped.rs`](src/mapped.rs) | `Mapped<T, U>` borrows a field or another part of a signal for read-only access |
+| `src/render_writes.rs` | The debug-build warning for a signal written while a component renders |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | The properties below |
 
 ## What it keeps
@@ -47,6 +51,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | A store write wakes only that leaf's readers; adding, removing or moving an item wakes only the list's order readers, and an item keeps its handles when it moves | `stores::a_store_wakes_like_a_plain_model_over_generated_runs`, `stores::a_write_to_one_field_wakes_only_its_readers` |
 | A removed item's handles read nothing, even after a new item takes its key | `stores::a_removed_item_never_comes_back_through_an_old_handle` |
 | A child reads its nearest provider, and switching scopes moves the signal subscription | `descendants_read_the_nearest_provider_of_each_type`, `changing_context_moves_the_effect_subscription` |
+| A locale change wakes only the signal readers that subscribed; numeric-reader wake/reread is tested | `i18n::locale_reads_subscribe_and_wake_only_their_readers`, `i18n::locale_is_normalized_at_entry` |
+| An app runtime renders translated text after locale messages using untracked reads, not component subscriptions | `i18n::an_app_renders_translations_and_fallbacks_when_locale_changes` |
 | A write wakes every reader of that signal once, in the order they first read it, and no one else | `signals_wake_exactly_their_readers_in_order`, against a plain model over 400 generated runs |
 | A handle to a dropped signal never reads the value that took its slot | `a_dropped_handle_never_reads_the_value_that_reused_its_slot` |
 | Handles from another component cannot overwrite signals or remove effects | `a_foreign_handle_cannot_mutate_or_drop_the_same_slot`, `handles_from_another_component_cannot_alias_local_slots` |
@@ -85,6 +91,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | A hook waits for every pending boundary above it, and for no other | `after_suspense::a_hook_waits_for_every_pending_boundary_above_it`, `after_suspense::a_pending_boundary_holds_back_only_its_own_subtree` |
 | A value a nested component provides at the root reaches the root, siblings and components already live | `root_context::a_nested_component_provides_for_the_root_its_siblings_and_live_components` |
 | Selecting among 10,000 rows reruns the two that change and scans no other key | `selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change`, `selector::a_selection_among_ten_thousand_keys_does_not_scan_them` |
+| A mapped signal borrows its part of the parent's latest value, and a write to the parent wakes its readers once | `mapped::a_mapped_signal_borrows_the_field_from_the_parents_latest_value`, `mapped::a_write_to_the_parent_wakes_each_mapped_reader_once` |
+| Each signal write in a render warns once in debug builds, even when it changes memos | `render_writes::a_set_or_an_update_during_render_warns_and_names_the_component`, `render_writes::a_write_warns_for_the_source_but_not_its_memos` |
 
 These are tests today, not proofs, as in `ui`.
 
@@ -397,6 +405,48 @@ assert_eq!(ui.peek(doubled), Some(&6));
 Looking up a signal gives its handle. Read it through `cx.read` in the same
 graph to subscribe. To provide two signals in one scope, give them distinct
 types such as `struct Count(Signal)` and `struct Limit(Signal)`.
+
+## Translations
+
+Keep `Translations` in app state. It combines [`ui::i18n::Catalog`](../ui/src/i18n.rs)
+with a locale signal. The pure catalog and the low-level signal API are separate
+concerns:
+
+```rust
+use ui::i18n::Catalog;
+use ui_state::i18n::Translations;
+use ui_state::signals::Reader;
+
+let catalog = Catalog::new("en")
+    .with("en", "title", "Welcome")
+    .with("fr", "title", "Bienvenue");
+let mut messages = Translations::new(catalog, "en");
+let reader: Reader = 1; // a low-level test id, not a Scope::reader
+assert_eq!(messages.read_text("title", reader), "Welcome");
+messages.set_locale("fr");
+assert_eq!(messages.take_woken(), [reader]);
+assert_eq!(messages.read_text("title", reader), "Bienvenue");
+```
+
+`get` and `read` return `Option<&str>` when a message is missing;
+`text` and `read_text` use the key itself as the last resort. `get` and `text`
+do not subscribe. The example uses a numeric `Reader` to test only the signal
+API. `Scope::reader()` returns a `Reader`, but `Scope::get` returns `&T`,
+while `read` and `read_text` require `&mut self`. The translation tests do
+not exercise the complete `Scope::reader` → `take_woken` → `Tree::wake`
+path or prove a component rerender.
+
+`set_locale` normalizes the locale before comparing and storing it, so
+equivalent spellings do not wake readers, and `unsubscribe` forgets a reader
+that leaves. `App::view` has the same `&State` constraint; with a plain
+`Translations` state, use `get` or `text` for untracked reads. The test `an_app_renders_translations_and_fallbacks_when_locale_changes`
+covers only that Runtime/HTML path. The tests
+`locale_reads_subscribe_and_wake_only_their_readers` and
+`locale_is_normalized_at_entry` cover numeric-reader wake/reread at signal
+level, not component integration.
+
+Browser locale negotiation, plural forms and value interpolation remain out
+of this slice.
 
 ## Props, callbacks and pure children
 
@@ -927,6 +977,70 @@ for every reader in `Rendered::dropped`. A row that stays but gets another
 key calls `unsubscribe(cx.reader())` before it reads, or it is still woken
 for the old key too. Where nothing may be selected, use an `Option` key such as
 `Selector::new(None::<u32>)`.
+
+## Mapped signals
+
+Give a component one field of a signal, without the rest and without the
+means to write it.
+
+```rust
+use ui_state::mapped::Mapped;
+use ui_state::signals::Signals;
+
+struct User { name: String, visits: u32 }
+
+let mut signals = Signals::new();
+let user = signals.create(User { name: "Ada".into(), visits: 1 });
+let name = Mapped::new(user, |user: &User| user.name.as_str());
+
+assert_eq!(name.read(&mut signals, 7), Some("Ada")); // borrowed, not cloned
+signals.update(user, |old| User { name: "Grace".into(), visits: old.visits }).unwrap();
+assert_eq!(signals.take_woken(), [7]);
+assert_eq!(name.peek(&signals), Some("Grace"));
+```
+
+A `Mapped<User, str>` is `Copy` and compares equal to its copies, so it
+works as a prop. The function that picks the part captures nothing. A view
+tracks the whole parent. A write that leaves the field equal still wakes its
+readers. To be woken by one field alone, use a memo or a `Store`. Once the
+parent is dropped, or in another `Signals`, a view reads `None`.
+
+## Writes during a render
+
+A component that writes a signal while it renders can wake itself, or leave
+a component that already rendered with an old value. In a debug build each
+such write logs a warning to the attached `devtools` sinks. The write still
+happens.
+
+```rust
+use std::cell::RefCell;
+use ui::element::Element;
+use ui_state::components::{Scope, Tree};
+use ui_state::devtools::{self, Memory};
+use ui_state::signals::{Signal, Signals};
+
+thread_local! {
+    static STORE: RefCell<Signals<u32>> = RefCell::new(Signals::new());
+}
+
+fn counter(count: &Signal, _: &mut Scope) -> Element {
+    STORE.with_borrow_mut(|store| store.set(*count, 1)).unwrap(); // the mistake
+    Element::text("counter")
+}
+
+let warnings = Memory::new(); // or Terminal(std::io::stderr())
+devtools::attach(warnings.clone());
+let count = STORE.with_borrow_mut(|store| store.create(0));
+Tree::new().render(counter, count);
+if cfg!(debug_assertions) {
+    assert_eq!(warnings.records()[0].source, "/counter");
+}
+```
+
+Write the signal in an event handler or an effect instead. `Prop::receive`
+belongs in a render and does not warn. A write through `Reactive` warns once
+for the source, even if several memos update. Builds without
+`debug_assertions` omit the warning.
 
 ## Headless tests
 

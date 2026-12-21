@@ -38,6 +38,10 @@ jobs:
     outputs:
       antt: ${{ steps.diff.outputs.antt }}
       stack: ${{ steps.diff.outputs.stack }}
+      # Which crates' negative controls run, and on how many parts (stack_scope.py).
+      stack_crates: ${{ steps.diff.outputs.stack_crates }}
+      stack_controls: ${{ steps.diff.outputs.stack_controls }}
+      stack_parts: ${{ steps.diff.outputs.stack_parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +55,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          everything() { { echo antt=true; echo stack=true; } >> "$GITHUB_OUTPUT"; exit 0; }
+          everything() {
+            { echo antt=true; echo stack=true; } >> "$GITHUB_OUTPUT"
+            python3 -B .github/scripts/stack_scope.py --all < /dev/null >> "$GITHUB_OUTPUT"
+            exit 0
+          }
           touches() { if grep -qE "$1" <<< "$files"; then echo true; else echo false; fi; }
           if [ "$EVENT" != pull_request ] && [ "$REF" = main ]; then
             # A run on main is judged by what main changed since the commit
@@ -78,8 +86,11 @@ jobs:
           fi
           {
             echo "antt=$(touches '^(antt/|\.github/workflows/antt\.yml$)')"
-            echo "stack=$(touches '^(stack/|\.github/workflows/antt\.yml$)')"
+            echo "stack=$(touches '^(stack/|\.github/workflows/antt\.yml$|\.github/scripts/stack_scope\.py$)')"
           } >> "$GITHUB_OUTPUT"
+          # main runs every control; a pull request only those its change can break.
+          all=; if [ "$EVENT" != pull_request ] && [ "$REF" = main ]; then all=--all; fi
+          printf '%s\n' "$files" | python3 -B .github/scripts/stack_scope.py $all >> "$GITHUB_OUTPUT"
 
   landing:
     name: devloop --landing (Linux x86-64)
@@ -152,27 +163,38 @@ jobs:
     needs: changes
     if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The first part builds and tests every crate; each part runs its share of
+    # the controls: 9 to 14 minutes in December 2026, so 15 cut off parts whose every
+    # control passed. More time costs no extra runner, unlike more parts.
+    timeout-minutes: 25
     # The negative controls are split over this many runners; each takes every
     # PARTS-th control (stack/controls.py --shard). The one key `part` only
     # makes the jobs: which part a job runs comes from strategy.job-index, so
     # no two jobs run the same part, and job-total is the number of parts.
+    # One part for every 300 controls in scope: all of them on main, a pull
+    # request only its crates' and their dependents' (.github/scripts/stack_scope.py).
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: ${{ fromJSON(needs.changes.outputs.stack_parts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The stack crates are Rattle's Rust dialect, so rustc builds and tests
       # them today; the proved build waits for the Rattle compiler in CI.
+      # The tests run once; the other parts only run their share of the controls.
       - name: Build and run every stack crate's tests
+        if: strategy.job-index == 0
         run: |
           rustc --version
           stack/test.sh
       # Each control plants one realistic bug in a copy of stack/ and must
       # make exactly its named test fail, so the tests above can't go blind.
       - name: Negative controls (each planted bug must be caught)
-        run: python3 -B stack/controls.py --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}"
+        if: needs.changes.outputs.stack_controls == 'true'
+        env:
+          # Empty means every crate; crate folder names never hold a space.
+          CRATES: ${{ needs.changes.outputs.stack_crates }}
+        run: python3 -B stack/controls.py --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" $CRATES
 
   repo:
     name: repo checks (workflows, Windows paths, fork changes)

@@ -7,7 +7,16 @@ import fs from "fs";
 
 // Each codec's builds in programs, and all the levels at which it compresses.
 export const CODECS = {
-  "rattle-assembly": { builds: [""], first: 1, last: 10 },
+  "rattle-assembly": {
+    // Reporting saved timings only needs the levels, not the local CPU.
+    get builds() {
+      const processor = fs.readFileSync("/proc/cpuinfo");
+      const features = ["vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq"];
+      return features.every(feature => processor.includes("avx512" + feature)) ? [""] : [];
+    },
+    first: 1,
+    last: 10,
+  },
   "rattle-faster": { builds: [""], first: 1, last: 10 },
   "rattle-lean-zip": { builds: [""], first: 1, last: 10 },
   "lean-zip-pgo": { builds: ["-gcc", "-clang"], first: 1, last: 10 },
@@ -19,11 +28,6 @@ export const CODECS = {
   "miniz_oxide": { builds: [""], first: 1, last: 10 },
   "zlib": { builds: ["-gcc", "-clang"], first: 1, last: 9 },
 };
-
-const processor = fs.readFileSync("/proc/cpuinfo");
-for (const feature of ["vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq"]) {
-  if (!processor.includes("avx512" + feature)) CODECS["rattle-assembly"].builds = [];
-}
 
 // The kind of process, and the format.
 export const EXPERIMENTS = [

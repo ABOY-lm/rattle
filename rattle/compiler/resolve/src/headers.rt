@@ -59,8 +59,8 @@ pub(crate) use type_definition::{
 };
 use types::proved::Inference;
 use types::{
-    Generics, Head, Implementation, Initializer, Inline, Interner, Item, ItemKind, Items, Lifetime,
-    Owner, Signature, Ty, Visibility,
+    Generics, Head, Implementation, Initializer, Inline, Interner, Item, ItemKind, Items, LangItem,
+    Lifetime, Owner, Signature, Ty, Visibility,
 };
 
 /// It takes a witness for a trait with no associated type only if its type has to hold one.
@@ -180,12 +180,24 @@ pub(crate) fn constant<'a>(
 {
     let thread_local = attributes::find_only(entry.item.attributes(), "thread_local")?;
     let owner = function::owner_of(definitions.items(), entry);
+    let mut is_mutable = false;
     let (written, value, is_static) = match entry.item.kind() {
         Written::Static {
             is_mutable: true,
             name,
             ..
-        } => return Err((name.span(), Error::Unsupported(Feature::MutableStatic))),
+        } if thread_local.is_some() => {
+            return Err((name.span(), Error::Unsupported(Feature::MutableStatic)));
+        }
+        Written::Static {
+            is_mutable: true,
+            ty,
+            value: Some(_),
+            ..
+        } => {
+            is_mutable = true;
+            (ty, None, true)
+        }
         Written::Static { ty, value, .. } if thread_local.is_some() || value.is_some() => {
             (ty, None, true)
         }
@@ -202,7 +214,14 @@ pub(crate) fn constant<'a>(
     scope.set_elision(Elision::Always(Lifetime::Static));
     // An impl may copy what its trait declares.
     scope.declare_values(matches!(owner, Owner::Module | Owner::Impl(_)));
-    let resolved = scope.declared_type(types, written)?;
+    let mut resolved = scope.declared_type(types, written)?;
+    if is_mutable {
+        // A `static mut X: T` is a static of type `UnsafeCell<T>`, and naming it needs `unsafe`.
+        let Some(cell) = definitions.items().lang(LangItem::UnsafeCell) else {
+            return Err((entry.item.span(), Error::MissingLangItem(LangItem::UnsafeCell)));
+        };
+        resolved = types.make(Head::Named(cell), &[], &[resolved]);
+    }
     let stage = local_stage(&mut scope, thread_local, is_static)?;
 
     let is_method = is_method(definitions.items(), entry);

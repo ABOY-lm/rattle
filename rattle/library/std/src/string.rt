@@ -3,10 +3,12 @@
 
 //! Text that can grow.
 
+mod capacity;
 mod decoding;
 mod drain;
 mod editing;
 mod from_str;
+mod lossy;
 mod splicing;
 mod unproved;
 

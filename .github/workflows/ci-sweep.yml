@@ -1,10 +1,12 @@
 # Cancels the workflow runs nobody waits for, so the queue for the 20 free
-# runners cannot grow without end (#793). .github/scripts/ci_queue.py says
-# which: runs of a closed pull request or of a commit that is no longer a
+# runners cannot grow without end (#793). GC.yaml is the policy and
+# .github/scripts/ci_queue.py the collector; it cancels runs of a closed pull request or of a commit that is no longer a
 # pull request's head, runs on main that have not started while a newer one
 # waits, and runs on a branch with no open pull request. It also reaches the
-# runs that no file here controls (code scanning starts one per pull request
-# and one per push to main).
+# runs that no file here controls (code scanning's default setup), and it
+# deletes the caches of pull requests no longer open. The owner's Mac runs the
+# same collector every five minutes, so the queue is swept even when this job
+# itself waits for a runner.
 #
 # It runs when a pull request closes (pr-closed.yml starts it) and every ten
 # minutes. One sweep runs and at most one waits, so the sweep itself never

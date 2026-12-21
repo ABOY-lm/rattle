@@ -15,6 +15,7 @@ body:
     LICENSE: Apache 2.0, from upstream.
     NOTICE: Upstream notices plus the fork notice.
     MISTAKES.yaml: Lessons, each bound to its check.
+    GC.yaml: What the collector cancels and deletes from GitHub Actions on its own, with its limits and a test per rule.
     TODO.yaml: Open work only.
     FUNCTIONALITY-CHECKLIST.yaml: Every feature next to Rust's, Yes or No; the only ledger of missing features.
     MYTHOS-QUESTIONS.yaml: Open questions batched for one Mythos consultation.

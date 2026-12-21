@@ -119,6 +119,7 @@ impl Sort {
             FailedOperator => Sort::Function,
             ShiftAmount | SaturatingCast | RawTag => Sort::Function,
             ExternFnNew | DestroyLocals | EnterMain | LeaveMain => Sort::Function,
+            UnsafeCellNew | UnsafeCellRawGet => Sort::Function,
             LoosePartialEq | LooseEq | LoosePartialOrd | LooseOrd | LooseHash => Sort::Trait,
             LooseBorrow | LooseEquivalent | LooseComparable => Sort::Trait,
             Spelled | FmtWrite => Sort::Trait,
@@ -642,6 +643,8 @@ fn parameters_of_lang(lang: LangItem) -> Option<usize>
         LangItem::RangeInclusiveNew
         | LangItem::WrappingAdd
         | LangItem::ExternFnNew
+        | LangItem::UnsafeCellNew
+        | LangItem::UnsafeCellRawGet
         | LangItem::BoxPin => Some(1),
         LangItem::OpenRef | LangItem::OpenMut | LangItem::OpenBox | LangItem::PinSlice => Some(2),
 

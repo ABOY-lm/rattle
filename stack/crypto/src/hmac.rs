@@ -1,4 +1,5 @@
-//! HMAC-SHA-256, HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, with the test vectors of RFC 4231).
+//! HMAC-SHA-256, HMAC-SHA-384 and HMAC-SHA-512 (RFC 2104, with the test vectors of RFC 4231), and
+//! HMAC-SHA-1 for one-time codes only (RFC 2202 vectors; see `sha1`: do not use it for anything new).
 //!
 //! The construction is `H((K xor opad) || H((K xor ipad) || m))`, where `H` is
 //! SHA-256, `K` is the key made as long as one block (64 bytes) and `ipad` and
@@ -19,6 +20,7 @@
 //! The constant-time compare lives in `ct`.
 
 use crate::ct;
+use crate::sha1::{sha1, Sha1};
 use crate::sha2::{sha256, sha384, sha512, Sha256, Sha384, Sha512};
 
 const BLOCK: usize = 64;
@@ -163,6 +165,68 @@ hmac512!(
     /// HMAC-SHA-512 that takes the message in pieces. It holds the key schedule, so it has no `Debug`.
     HmacSha512, Sha512, sha512, 64, hmac_sha512
 );
+
+/// The length of an HMAC-SHA-1 tag in bytes.
+pub const TAG_LEN_SHA1: usize = 20;
+
+/// HMAC-SHA-1 that takes the message in pieces, with the block of 64 bytes of
+/// [`HmacSha256`]. **For HOTP and TOTP (RFC 4226, RFC 6238) only**: SHA-1 is not
+/// a choice for anything new (see `sha1`). It holds the key schedule, so it has
+/// no `Debug`.
+#[derive(Clone)]
+pub struct HmacSha1 {
+    inner: Sha1,
+    outer_pad: [u8; BLOCK],
+}
+
+impl HmacSha1 {
+    /// Starts an HMAC under `key`, which may have any length (RFC 2104, section 2).
+    pub fn new(key: &[u8]) -> Self {
+        let mut k = [0u8; BLOCK];
+        if key.len() > BLOCK {
+            k[..TAG_LEN_SHA1].copy_from_slice(&sha1(key));
+        } else {
+            k[..key.len()].copy_from_slice(key);
+        }
+        let mut ipad = [0u8; BLOCK];
+        let mut outer_pad = [0u8; BLOCK];
+        for (i, byte) in k.iter().enumerate() {
+            ipad[i] = byte ^ 0x36;
+            outer_pad[i] = byte ^ 0x5c;
+        }
+        let mut inner = Sha1::new();
+        inner.update(&ipad);
+        HmacSha1 { inner, outer_pad }
+    }
+
+    /// Adds `data` to the message.
+    pub fn update(&mut self, data: &[u8]) {
+        self.inner.update(data);
+    }
+
+    /// The tag of everything given to `update`.
+    pub fn finish(self) -> [u8; TAG_LEN_SHA1] {
+        let inner_hash = self.inner.finish();
+        let mut outer = Sha1::new();
+        outer.update(&self.outer_pad);
+        outer.update(&inner_hash);
+        outer.finish()
+    }
+
+    /// True iff `tag` is the whole tag of everything given to `update` (a shorter or longer one
+    /// is refused). The compare is `ct::eq`.
+    pub fn verify(self, tag: &[u8]) -> bool {
+        let own = self.finish();
+        ct::eq(&own, tag)
+    }
+}
+
+/// HMAC-SHA-1 of `msg` under `key`, for one-time codes only.
+pub fn hmac_sha1(key: &[u8], msg: &[u8]) -> [u8; TAG_LEN_SHA1] {
+    let mut mac = HmacSha1::new(key);
+    mac.update(msg);
+    mac.finish()
+}
 
 #[cfg(test)]
 mod tests {
@@ -392,5 +456,62 @@ mod tests {
         let mut flipped = tag;
         flipped[47] ^= 1;
         assert!(!m.verify(&flipped));
+    }
+
+    #[test]
+    fn hmac_sha1_known_answers() {
+        // RFC 2202, section 3, test cases 1 to 7. Case 5 gives the tag cut to 96 bits too.
+        let case7 = b"Test Using Larger Than Block-Size Key and Larger Than One Block-Size Data";
+        let cases: [(Vec<u8>, &[u8], &str); 7] = [
+            (vec![0x0b; 20], b"Hi There", "b617318655057264e28bc0b6fb378c8ef146be00"),
+            (b"Jefe".to_vec(), b"what do ya want for nothing?", "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"),
+            (vec![0xaa; 20], &[0xdd; 50], "125d7342b9ac11cd91a39af48aa17b4f63f175d3"),
+            ((1..=25).collect(), &[0xcd; 50], "4c9007f4026250c6bc8414f9bf50c86c2d7235da"),
+            (vec![0x0c; 20], b"Test With Truncation", "4c1a03424b55e07fe7f27be1d58bb9324a9a5a04"),
+            (vec![0xaa; 80], b"Test Using Larger Than Block-Size Key - Hash Key First", "aa4ae5e15272d00e95705637ce8a3b55ed402112"),
+            (vec![0xaa; 80], case7, "e8e99d0f45237d786d6bbaa7965c7808bbff1a91"),
+        ];
+        for (n, (key, data, want)) in cases.iter().enumerate() {
+            assert_eq!(hex(&hmac_sha1(key, data)), *want, "RFC 2202 case {}", n + 1);
+        }
+        // Keys and messages at the borders of the 64-byte block, from Python's hmac.
+        let mut all = Vec::new();
+        for k in [0, 1, 19, 20, 21, 63, 64, 65, 127, 128, 129] {
+            for m in [0, 1, 55, 56, 63, 64, 65, 119, 120] {
+                all.extend_from_slice(&hmac_sha1(&pattern(k, 13, 7), &pattern(m, 7, 3)));
+            }
+        }
+        assert_eq!(hex(&sha1(&all)), "e9fd274bf3b69c7a3cbc2667d9eb5e6217d415fb");
+        // A key of exactly one block is used as it is, and one byte more is hashed first.
+        assert_ne!(hmac_sha1(&[0xa5; 64], b"d"), hmac_sha1(&sha1(&[0xa5; 64]), b"d"));
+        assert_eq!(hmac_sha1(&[0xa5; 65], b"d"), hmac_sha1(&sha1(&[0xa5; 65]), b"d"));
+    }
+
+    #[test]
+    fn hmac_sha1_in_pieces_and_verify_wants_the_whole_tag() {
+        let (key, msg) = (pattern(70, 9, 4), pattern(300, 7, 1));
+        for size in [1, 3, 63, 64, 65, 150] {
+            let mut mac = HmacSha1::new(&key);
+            msg.chunks(size).for_each(|piece| mac.update(piece));
+            assert_eq!(mac.finish(), hmac_sha1(&key, &msg), "pieces of {size}");
+        }
+        let tag = hmac_sha1(b"key", b"message");
+        let mac = || {
+            let mut mac = HmacSha1::new(b"key");
+            mac.update(b"message");
+            mac
+        };
+        assert!(mac().verify(&tag));
+        for i in 0..TAG_LEN_SHA1 {
+            let mut bad = tag;
+            bad[i] ^= 1;
+            assert!(!mac().verify(&bad), "byte {i}");
+        }
+        for n in [0, 1, 10, 19] {
+            assert!(!mac().verify(&tag[..n]), "the first {n} bytes");
+        }
+        let mut longer = tag.to_vec();
+        longer.push(0);
+        assert!(!mac().verify(&longer));
     }
 }

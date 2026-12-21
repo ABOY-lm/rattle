@@ -4,7 +4,7 @@
 "Antigravity", "Claude", "Cursor" or "an LLM" says too little: the same tool
 runs many models, and a model name with no version says nothing about which.
 A declaration is `Harness (model-with-version)`, for example
-`Claude Code (claude-opus-5-5)` or `Antigravity (gemini-4.0-pro)`.
+`Claude Code (claude-opus-5-5)` or `Antigravity (gemini-4-neon)`.
 
 It judges two things:
   - The PR description: when the "An LLM helped" box is ticked, the Model(s)
@@ -30,7 +30,7 @@ VAGUE = {"auto", "latest", "default", "unknown", "any", "best", "max", "fast", "
 # Addresses AI tools sign co-authored commits with.
 AI_MAIL = re.compile(r"<[^>]*(anthropic\.com|openai\.com|cursor\.(com|sh)|copilot|codeium|windsurf|"
                      r"antigravity|gemini|google-labs|devin|aider|cognition)[^>]*>", re.I)
-EXAMPLE = "Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro)"
+EXAMPLE = "Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon)"
 
 
 def declaration_problem(text):

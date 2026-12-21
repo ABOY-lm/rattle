@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,7 +23,50 @@ jobs:
 """
 
 
+CODEQL = """\
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 3 * * 0"
+concurrency:
+  group: codeql
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+"""
+
+
+def codeql_root(tmp, text):
+    wf = Path(tmp) / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    if text is not None:
+        (wf / "codeql.yml").write_text(text)
+    return Path(tmp)
+
+
 class WorkflowLimits(unittest.TestCase):
+    def test_codeql_on_main_and_a_schedule_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(workflow_limits.codeql_problems(codeql_root(tmp, CODEQL)), [])
+
+    def test_a_missing_codeql_workflow_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                workflow_limits.codeql_problems(codeql_root(tmp, None)),
+                ["codeql.yml: missing; code scanning must be a workflow in the repo"],
+            )
+
+    def test_codeql_on_pull_requests_is_refused(self):
+        text = CODEQL.replace("  schedule:", "  pull_request:\n  schedule:")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                workflow_limits.codeql_problems(codeql_root(tmp, text)),
+                ["codeql.yml: runs on pull_request; scan main and a schedule only"],
+            )
+
     def test_the_repository_follows_the_rule(self):
         self.assertEqual(workflow_limits.check(ROOT), [])
 

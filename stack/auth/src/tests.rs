@@ -1,4 +1,6 @@
+use crate::base32;
 use crate::bearer::{self, Error, Refused as BearerRefused};
+use crate::otp::{self, Algorithm, Totp};
 use crate::password::{self, Refused, MIN_ITERATIONS};
 use crate::token::{self, Failure, IssueError, KeyError, Keys, Policy};
 use crypto::hmac_sha256;
@@ -345,4 +347,385 @@ fn a_token_longer_than_the_limit_or_without_three_parts_is_invalid() {
     for bad in [String::new(), good.replace('.', ""), format!("{good}."), format!("{good}.x")] {
         assert_eq!(token::verify(&keys, &bad, 0, &Policy::new()), Err(Failure::Invalid), "{bad}");
     }
+}
+
+// ---- base32 ----
+
+#[test]
+fn base32_writes_the_vectors_of_rfc_4648_without_padding() {
+    // RFC 4648 section 10, with the "=" taken off.
+    for (bytes, text) in [
+        (&b""[..], ""),
+        (b"f", "MY"),
+        (b"fo", "MZXQ"),
+        (b"foo", "MZXW6"),
+        (b"foob", "MZXW6YQ"),
+        (b"fooba", "MZXW6YTB"),
+        (b"foobar", "MZXW6YTBOI"),
+    ] {
+        assert_eq!(base32::encode(bytes), text, "{bytes:?}");
+        assert_eq!(base32::decode(text).as_deref(), Ok(bytes), "{text}");
+        assert_eq!(base32::encoded_len(bytes.len()), text.len());
+    }
+}
+
+#[test]
+fn base32_of_every_length_reads_back_in_either_case() {
+    for n in 0..=45usize {
+        let bytes: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
+        let text = base32::encode(&bytes);
+        assert_eq!(text.len(), base32::encoded_len(n));
+        assert_eq!(base32::decode(&text).as_deref(), Ok(&bytes[..]), "{n} bytes");
+        assert_eq!(base32::decode(&text.to_ascii_lowercase()).as_deref(), Ok(&bytes[..]), "{n} bytes, small letters");
+    }
+    // The seed of RFC 4226, which apps show as this text.
+    assert_eq!(base32::encode(b"12345678901234567890"), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+}
+
+#[test]
+fn base32_reads_only_what_encode_writes() {
+    for bad in [
+        "MY======", // padding
+        "MZXW6YQ=",
+        "MY ", // white space
+        " MY",
+        "MZ XQ",
+        "M-Y",
+        "MY\n",
+        "0Y", "1Y", "8Y", "9Y", // digits that are not in the alphabet
+        "M\u{c4}", // not ASCII
+        "M",       // one character carries 5 bits: no byte
+        "MZX",     // three characters carry 15 bits
+        "MZXW6Y",  // six carry 30
+        "MZ",      // the unused bits are not zero: "MY" is the one byte
+        "MZXW6YR", // the same, at the end of a longer text
+        "MZXW6YTBOJ", // and with six bytes
+        "A", "AAA", "AAAAAA", // zero bits, but still no whole byte
+    ] {
+        assert_eq!(base32::decode(bad), Err(base32::NotCanonical), "{bad:?}");
+    }
+}
+
+// ---- hotp ----
+
+/// RFC 4226 appendix D: the secret of the test, and the 6-digit codes of counters 0 to 9.
+const HOTP_SECRET: &[u8] = b"12345678901234567890";
+const HOTP_CODES: [&str; 10] = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"];
+
+#[test]
+fn hotp_gives_the_values_of_rfc_4226_appendix_d() {
+    for (counter, want) in HOTP_CODES.iter().enumerate() {
+        assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, counter as u64, 6).as_deref(), Ok(*want), "counter {counter}");
+    }
+}
+
+#[test]
+fn hotp_of_more_digits_is_the_same_number_with_more_of_it() {
+    // From Python: the 31-bit numbers of appendix D (1284755224, 1094287082, ...) modulo 10^7 and 10^8.
+    let seven = ["4755224", "4287082", "7359152", "6969429", "0338314", "8254676", "8287922", "2162583", "3399871", "5520489"];
+    let eight = ["84755224", "94287082", "37359152", "26969429", "40338314", "68254676", "18287922", "82162583", "73399871", "45520489"];
+    for counter in 0..10u64 {
+        assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, counter, 7).as_deref(), Ok(seven[counter as usize]));
+        assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, counter, 8).as_deref(), Ok(eight[counter as usize]));
+    }
+}
+
+#[test]
+fn a_code_keeps_its_leading_zeros() {
+    // RFC 6238 appendix B, time 1111111109 (step 37037036): 8 digits 07081804, so 6 are 081804.
+    assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, 37037036, 6).as_deref(), Ok("081804"));
+    assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, 37037036, 8).as_deref(), Ok("07081804"));
+    // Appendix D, counter 4, with 7 digits.
+    assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, 4, 7).as_deref(), Ok("0338314"));
+}
+
+#[test]
+fn the_counter_is_eight_bytes_big_endian() {
+    // From Python: hmac.new(secret, struct.pack(">Q", n), "sha1"), cut as RFC 4226 says, 8 digits.
+    assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, (1 << 32) + 1, 8).as_deref(), Ok("39108930"));
+    assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, u64::MAX, 8).as_deref(), Ok("63094451"));
+}
+
+#[test]
+fn hotp_refuses_a_short_or_long_secret_and_digits_outside_6_to_8() {
+    for len in [0, 1, 15] {
+        assert_eq!(otp::hotp(Algorithm::Sha1, &vec![7u8; len], 0, 6), Err(otp::Refused::Secret), "{len} bytes");
+    }
+    assert!(otp::hotp(Algorithm::Sha1, &[7u8; 16], 0, 6).is_ok());
+    assert!(otp::hotp(Algorithm::Sha1, &[7u8; otp::MAX_SECRET], 0, 6).is_ok());
+    assert_eq!(otp::hotp(Algorithm::Sha1, &[7u8; otp::MAX_SECRET + 1], 0, 6), Err(otp::Refused::Secret));
+    for digits in [0, 1, 5, 9, 10, 100, u32::MAX] {
+        assert_eq!(otp::hotp(Algorithm::Sha1, HOTP_SECRET, 0, digits), Err(otp::Refused::Digits), "{digits} digits");
+    }
+}
+
+#[test]
+fn hotp_verify_looks_ahead_and_says_which_counter() {
+    let ok = |given: &str, counter, ahead| otp::hotp_verify(Algorithm::Sha1, HOTP_SECRET, given, 6, counter, ahead);
+    assert_eq!(ok("755224", 0, 0), Ok(Some(0)));
+    assert_eq!(ok("359152", 0, 0), Ok(None));
+    assert_eq!(ok("359152", 0, 2), Ok(Some(2)));
+    assert_eq!(ok("359152", 0, 1), Ok(None));
+    assert_eq!(ok("359152", 2, 0), Ok(Some(2)));
+    // Behind the counter is not looked at: that code was used.
+    assert_eq!(ok("755224", 1, 5), Ok(None));
+    assert_eq!(ok("755224", 0, otp::MAX_LOOK_AHEAD + 1), Err(otp::Refused::Window));
+    assert_eq!(ok("000000", u64::MAX, otp::MAX_LOOK_AHEAD), Ok(None));
+    assert_eq!(otp::hotp_verify(Algorithm::Sha1, &[0u8; 15], "755224", 6, 0, 0), Err(otp::Refused::Secret));
+    assert_eq!(otp::hotp_verify(Algorithm::Sha1, HOTP_SECRET, "755224", 5, 0, 0), Err(otp::Refused::Digits));
+}
+
+// ---- totp ----
+
+/// RFC 6238 appendix B. The seed is the ASCII digits "1234567890" repeated to 20 bytes for SHA-1,
+/// 32 for SHA-256 and 64 for SHA-512: each hash has a seed as long as its own output.
+const SEED_SHA1: &[u8] = b"12345678901234567890";
+const SEED_SHA256: &[u8] = b"12345678901234567890123456789012";
+const SEED_SHA512: &[u8] = b"1234567890123456789012345678901234567890123456789012345678901234";
+/// (time, SHA-1, SHA-256, SHA-512), 8 digits, a step of 30 seconds.
+const TOTP_VECTORS: [(u64, &str, &str, &str); 6] = [
+    (59, "94287082", "46119246", "90693936"),
+    (1111111109, "07081804", "68084774", "25091201"),
+    (1111111111, "14050471", "67062674", "99943326"),
+    (1234567890, "89005924", "91819424", "93441116"),
+    (2000000000, "69279037", "90698825", "38618901"),
+    (20000000000, "65353130", "77737706", "47863826"),
+];
+
+#[test]
+fn totp_gives_the_values_of_rfc_6238_appendix_b_for_the_three_hashes() {
+    for (time, sha1, sha256, sha512) in TOTP_VECTORS {
+        for (algorithm, seed, want) in [
+            (Algorithm::Sha1, SEED_SHA1, sha1),
+            (Algorithm::Sha256, SEED_SHA256, sha256),
+            (Algorithm::Sha512, SEED_SHA512, sha512),
+        ] {
+            let totp = Totp::new(algorithm, 8, 30).unwrap();
+            assert_eq!(totp.code(seed, time).as_deref(), Ok(want), "{algorithm:?} at {time}");
+            assert_eq!(totp.verify(seed, want, time, 0, None), Ok(Some(time / 30)), "{algorithm:?} at {time}");
+        }
+    }
+}
+
+#[test]
+fn a_step_is_the_whole_periods_since_1970() {
+    let totp = Totp::default();
+    assert_eq!((totp.algorithm(), totp.digits(), totp.period()), (Algorithm::Sha1, 6, 30));
+    assert_eq!([totp.step(0), totp.step(29), totp.step(30), totp.step(59), totp.step(60)], [0, 0, 1, 1, 2]);
+    let minute = Totp::new(Algorithm::Sha1, 6, 60).unwrap();
+    assert_eq!([minute.step(59), minute.step(60), minute.step(119)], [0, 1, 1]);
+    // A step of 60 seconds is not one of 30: the same time has another counter, so another code.
+    assert_eq!(minute.code(SEED_SHA1, 1111111109), otp::hotp(Algorithm::Sha1, SEED_SHA1, 18518518, 6));
+    assert_ne!(minute.code(SEED_SHA1, 1111111109), totp.code(SEED_SHA1, 1111111109));
+    // The largest time does not overflow.
+    assert_eq!(Totp::new(Algorithm::Sha1, 6, 1).unwrap().step(u64::MAX), u64::MAX);
+}
+
+#[test]
+fn totp_refuses_digits_and_periods_it_cannot_use() {
+    for digits in [0, 5, 9] {
+        assert_eq!(Totp::new(Algorithm::Sha1, digits, 30), Err(otp::Refused::Digits));
+    }
+    for period in [0, otp::MAX_PERIOD + 1, u64::MAX] {
+        assert_eq!(Totp::new(Algorithm::Sha1, 6, period), Err(otp::Refused::Period), "{period}");
+    }
+    assert!(Totp::new(Algorithm::Sha1, 6, 1).is_ok());
+    assert!(Totp::new(Algorithm::Sha1, 6, otp::MAX_PERIOD).is_ok());
+}
+
+/// The 6-digit SHA-1 codes of the steps around 37037036 (time 1111111109), from Python.
+const AROUND: [(u64, &str); 7] = [
+    (37037033, "404137"),
+    (37037034, "150727"),
+    (37037035, "731029"),
+    (37037036, "081804"),
+    (37037037, "050471"),
+    (37037038, "266759"),
+    (37037039, "306183"),
+];
+
+#[test]
+fn a_code_is_taken_in_the_window_and_the_step_that_matched_is_told() {
+    let totp = Totp::default();
+    let now = 1111111109;
+    let at = |code: &str, window| totp.verify(SEED_SHA1, code, now, window, None);
+    // The default of one step either side takes the step before, this one and the next.
+    assert_eq!(at("731029", otp::DEFAULT_WINDOW), Ok(Some(37037035)));
+    assert_eq!(at("081804", otp::DEFAULT_WINDOW), Ok(Some(37037036)));
+    assert_eq!(at("050471", otp::DEFAULT_WINDOW), Ok(Some(37037037)));
+    // Two steps away is outside it, on both sides.
+    assert_eq!(at("150727", otp::DEFAULT_WINDOW), Ok(None));
+    assert_eq!(at("266759", otp::DEFAULT_WINDOW), Ok(None));
+    assert_eq!(at("404137", otp::DEFAULT_WINDOW), Ok(None));
+    assert_eq!(at("306183", otp::DEFAULT_WINDOW), Ok(None));
+    // A window of 0 is this step alone, and of 2 reaches two either side but not three.
+    assert_eq!(at("081804", 0), Ok(Some(37037036)));
+    assert_eq!(at("731029", 0), Ok(None));
+    assert_eq!(at("050471", 0), Ok(None));
+    assert_eq!(at("150727", 2), Ok(Some(37037034)));
+    assert_eq!(at("266759", 2), Ok(Some(37037038)));
+    assert_eq!(at("404137", 2), Ok(None));
+    assert_eq!(at("306183", 2), Ok(None));
+    for (step, code) in AROUND {
+        let want = if step.abs_diff(37037036) <= 3 { Some(step) } else { None };
+        assert_eq!(at(code, 3), Ok(want), "step {step}");
+    }
+    // The first and the last second of the step make no difference.
+    for time in [1111111080, 1111111109] {
+        assert_eq!(totp.verify(SEED_SHA1, "081804", time, 0, None), Ok(Some(37037036)), "time {time}");
+    }
+    assert_eq!(totp.verify(SEED_SHA1, "081804", 1111111110, 0, None), Ok(None));
+}
+
+#[test]
+fn the_window_stops_at_the_start_of_time_and_at_its_end() {
+    let totp = Totp::default();
+    // Step 0 has no step before it: nothing wraps round to the largest number.
+    let code0 = totp.code(SEED_SHA1, 0).unwrap();
+    assert_eq!(code0, "755224");
+    assert_eq!(totp.verify(SEED_SHA1, &code0, 0, 1, None), Ok(Some(0)));
+    assert_eq!(totp.verify(SEED_SHA1, &code0, 29, 3, None), Ok(Some(0)));
+    let wrapped = otp::hotp(Algorithm::Sha1, SEED_SHA1, u64::MAX, 6).unwrap();
+    assert_eq!(totp.verify(SEED_SHA1, &wrapped, 0, 10, None), Ok(None));
+    // The same at the other end, with a step of one second.
+    let second = Totp::new(Algorithm::Sha1, 6, 1).unwrap();
+    assert_eq!(second.verify(SEED_SHA1, &wrapped, u64::MAX, 1, None), Ok(Some(u64::MAX)));
+    assert_eq!(second.verify(SEED_SHA1, &code0, u64::MAX, 10, None), Ok(None));
+}
+
+#[test]
+fn a_step_that_was_used_is_not_taken_again() {
+    let totp = Totp::default();
+    let now = 1111111109;
+    let used = totp.verify(SEED_SHA1, "081804", now, 1, None).unwrap();
+    assert_eq!(used, Some(37037036));
+    // The caller stores the step. The same code is now refused, and so is an earlier one.
+    assert_eq!(totp.verify(SEED_SHA1, "081804", now, 1, used), Ok(None));
+    assert_eq!(totp.verify(SEED_SHA1, "731029", now, 1, used), Ok(None));
+    // The next step's code is still good.
+    assert_eq!(totp.verify(SEED_SHA1, "050471", now, 1, used), Ok(Some(37037037)));
+    // A code is refused when its step is the stored one, and taken when the stored one is before it.
+    assert_eq!(totp.verify(SEED_SHA1, "731029", now, 1, Some(37037034)), Ok(Some(37037035)));
+    assert_eq!(totp.verify(SEED_SHA1, "731029", now, 1, Some(37037035)), Ok(None));
+    // A stored step at the end of the numbers refuses everything, and does not wrap.
+    assert_eq!(totp.verify(SEED_SHA1, "081804", now, 10, Some(u64::MAX)), Ok(None));
+    assert_eq!(totp.verify(SEED_SHA1, "081804", now, 10, Some(u64::MAX - 1)), Ok(None));
+}
+
+#[test]
+fn a_code_that_differs_in_any_digit_is_refused() {
+    // The compare is over all digits: a wrong digit anywhere, whichever it is, is a wrong code.
+    for digits in [6, 7, 8] {
+        let totp = Totp::new(Algorithm::Sha1, digits, 30).unwrap();
+        let good = totp.code(SEED_SHA1, 1111111109).unwrap();
+        assert_eq!(totp.verify(SEED_SHA1, &good, 1111111109, 0, None), Ok(Some(37037036)));
+        for at in 0..digits as usize {
+            for other in b'0'..=b'9' {
+                if other == good.as_bytes()[at] {
+                    continue;
+                }
+                let mut bad = good.clone().into_bytes();
+                bad[at] = other;
+                let bad = String::from_utf8(bad).unwrap();
+                // The window is 0, so no neighbor's code can match it by chance.
+                assert_eq!(totp.verify(SEED_SHA1, &bad, 1111111109, 0, None), Ok(None), "{bad} for {good}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_code_of_the_wrong_length_or_of_other_characters_is_just_wrong() {
+    let totp = Totp::default();
+    for given in [
+        "", "0", "08180", "0818040", "08180400", "081804 ", " 081804", "08 1804", "08-1804", "08180\u{0}",
+        "08180a", "0x1804", "\u{660}\u{668}\u{661}\u{668}\u{660}\u{664}", "\u{ff10}\u{ff18}\u{ff11}\u{ff18}\u{ff10}\u{ff14}",
+        "08180\u{ff14}", "\n", "081804\n", "+81804", "-81804", "08180\u{e9}", "\u{10ffff}",
+        "99999999999999999999999999999999999999999999999999999999999999999999999999999999",
+    ] {
+        assert_eq!(totp.verify(SEED_SHA1, given, 1111111109, 1, None), Ok(None), "{given:?}");
+        assert_eq!(otp::hotp_verify(Algorithm::Sha1, SEED_SHA1, given, 6, 0, 3), Ok(None), "{given:?}");
+    }
+    // Eight digits asked for: a code of six is wrong.
+    let eight = Totp::new(Algorithm::Sha1, 8, 30).unwrap();
+    assert_eq!(eight.verify(SEED_SHA1, "081804", 1111111109, 1, None), Ok(None));
+    assert_eq!(eight.verify(SEED_SHA1, "07081804", 1111111109, 1, None), Ok(Some(37037036)));
+}
+
+#[test]
+fn verify_refuses_a_short_secret_and_a_wide_window() {
+    let totp = Totp::default();
+    assert_eq!(totp.verify(&[1u8; 15], "081804", 0, 1, None), Err(otp::Refused::Secret));
+    assert_eq!(totp.verify(&[], "081804", 0, 1, None), Err(otp::Refused::Secret));
+    assert_eq!(totp.verify(&[1u8; 16], "081804", 0, 1, None), Ok(None));
+    assert_eq!(totp.verify(SEED_SHA1, "081804", 0, otp::MAX_WINDOW + 1, None), Err(otp::Refused::Window));
+    assert_eq!(totp.verify(SEED_SHA1, "081804", 0, u64::MAX, None), Err(otp::Refused::Window));
+    assert_eq!(totp.verify(SEED_SHA1, "081804", 0, otp::MAX_WINDOW, None), Ok(None));
+    assert_eq!(totp.code(&[1u8; 15], 0), Err(otp::Refused::Secret));
+}
+
+// ---- secrets and the link ----
+
+#[test]
+fn a_secret_is_from_the_random_source_and_at_least_128_bits() {
+    for len in [0, 1, 15, otp::MAX_SECRET + 1, usize::MAX] {
+        assert_eq!(otp::generate_secret(len), Err(otp::Refused::Secret), "{len}");
+    }
+    let a = otp::generate_secret(otp::RECOMMENDED_SECRET).unwrap();
+    let b = otp::generate_secret(otp::RECOMMENDED_SECRET).unwrap();
+    assert_eq!((a.len(), b.len()), (20, 20));
+    assert_ne!(a, b);
+    assert_ne!(a, vec![0u8; 20]);
+    assert_eq!(otp::generate_secret(otp::MIN_SECRET).unwrap().len(), 16);
+    assert_eq!(otp::generate_secret(otp::MAX_SECRET).unwrap().len(), 128);
+    // What it makes, the app reads: base32 and back, and a code can be made with it.
+    assert_eq!(base32::decode(&base32::encode(&a)).as_deref(), Ok(&a[..]));
+    assert!(Totp::default().code(&a, 0).is_ok());
+}
+
+#[test]
+fn the_link_for_a_known_example() {
+    let totp = Totp::default();
+    assert_eq!(
+        otp::uri("Example", "alice@example.com", SEED_SHA1, &totp).as_deref(),
+        Ok("otpauth://totp/Example:alice%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30") // not-a-secret: the test seed of RFC 6238
+    );
+    let strong = Totp::new(Algorithm::Sha512, 8, 60).unwrap();
+    let link = otp::uri("Example", "alice@example.com", SEED_SHA512, &strong).unwrap();
+    let want = format!(
+        "otpauth://totp/Example:alice%40example.com?secret={}&issuer=Example&algorithm=SHA512&digits=8&period=60",
+        base32::encode(SEED_SHA512)
+    );
+    assert_eq!(link, want);
+    let sha256 = Totp::new(Algorithm::Sha256, 7, 45).unwrap();
+    let link = otp::uri("Example", "bob", SEED_SHA256, &sha256).unwrap();
+    assert!(link.ends_with("&algorithm=SHA256&digits=7&period=45"), "{link}");
+}
+
+#[test]
+fn the_link_encodes_the_issuer_and_the_account_and_keeps_to_its_parts() {
+    let link = otp::uri("A&B Corp #1?", "j\u{e9} d\u{f6}e+x/y%z", SEED_SHA1, &Totp::default()).unwrap();
+    // Space is %20, never +; a letter outside ASCII is the percent-encoding of its UTF-8 bytes.
+    assert_eq!(
+        link,
+        "otpauth://totp/A%26B%20Corp%20%231%3F:j%C3%A9%20d%C3%B6e%2Bx%2Fy%25z?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=A%26B%20Corp%20%231%3F&algorithm=SHA1&digits=6&period=30" // not-a-secret: the test seed of RFC 6238
+    );
+    // One "?" and four "&", whatever the names hold.
+    assert_eq!(link.matches('?').count(), 1);
+    assert_eq!(link.matches('&').count(), 4);
+    // The unreserved characters are not encoded.
+    assert!(otp::uri("a-b.c_d~E9", "x", SEED_SHA1, &Totp::default()).unwrap().starts_with("otpauth://totp/a-b.c_d~E9:x?"));
+}
+
+#[test]
+fn the_link_refuses_a_bad_secret_or_label() {
+    let totp = Totp::default();
+    assert_eq!(otp::uri("Example", "a", &SEED_SHA1[..15], &totp), Err(otp::Refused::Secret));
+    for (issuer, account) in [("", "a"), ("Example", ""), ("Exa:mple", "a"), ("Example", "a:b"), (":", ":")] {
+        assert_eq!(otp::uri(issuer, account, SEED_SHA1, &totp), Err(otp::Refused::Label), "{issuer:?} {account:?}");
+    }
+    let long = "x".repeat(otp::MAX_LABEL + 1);
+    assert_eq!(otp::uri(&long, "a", SEED_SHA1, &totp), Err(otp::Refused::Label));
+    assert_eq!(otp::uri("a", &long, SEED_SHA1, &totp), Err(otp::Refused::Label));
+    assert!(otp::uri(&"x".repeat(otp::MAX_LABEL), "a", SEED_SHA1, &totp).is_ok());
 }

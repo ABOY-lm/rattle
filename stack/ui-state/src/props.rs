@@ -36,6 +36,9 @@ impl Prop {
     /// This render's value. Returns whether it differed from the last one,
     /// that is whether the hooks that read it will rerun.
     pub fn receive<T: PartialEq>(self, graph: &mut Reactive<T>, value: T) -> Result<bool, Error> {
+        // Receiving a prop is part of rendering, so it earns no warning.
+        #[cfg(debug_assertions)]
+        let _paused = crate::render_writes::pause();
         if graph.peek(self.signal).ok_or(Error::UnknownSignal(self.signal))? == &value {
             return Ok(false);
         }

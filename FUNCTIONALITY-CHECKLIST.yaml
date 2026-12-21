@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 346
   openrattle_state_counts:
-    "Yes": 234
-    "No": 103
+    "Yes": 235
+    "No": 102
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -136,9 +136,14 @@ rows:
     area: language
     feature: "static mut"
     rust: "static mut"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 227
-    reason: "REFERENCE.md lists static mut as missing; a static with a lock covers most uses."
+    origin: fork
+    achieved_at: 2026-12-21
+    evidence: [rattle/compiler/resolve/src/headers.rt, rattle/third_party/rust/compiler/typeck/src/checker/calls.rt]
+    test_file: rattle/tests/language/mutable_statics/src/main.rt
+    test_name: "fn raw_borrows"
+    reason: "A static mut X: T is a static of type UnsafeCell<T>; naming it needs unsafe, except under &raw const or &raw mut, and a constant can't name it. A #[thread_local] static mut is still refused."
   - id: lang-union
     area: language
     feature: "union types"
@@ -206,7 +211,7 @@ rows:
     rust: "cargo new; cargo run"
     openrattle: "No"
     issue: 10
-    reason: "rattle/tests/programs/hello exists upstream; the timing against Rust is not done."
+    reason: "Built, run and timed against Rust on x86-64 Linux with the fork's own unverified bootstrapped compiler; the programs, script, raw numbers and caveats are in rattle/docs/hello-world-timing.md. It stays No: no test fails when a number moves, the machine was loaded, the compiler is unverified, and the issue's comment and tutorial PR are not done."
   - id: compiler-reproducible-bootstrap
     area: compiler
     feature: "Bootstrap the compiler from source and get the same bytes"
@@ -1471,7 +1476,7 @@ rows:
     rust: "h2"
     openrattle: "No"
     issue: 272
-    reason: "stack/http2 encodes and decodes HPACK header blocks (RFC 7541, checked against Appendix C.3 to C.5) and reads and writes all ten frame types (RFC 9113, section 6 rules checked) and keeps the server's stream states and flow-control windows (sections 5.1 and 6.9), and runs one server connection from bytes to request events and back. Still missing: hooking it to the server's sockets and TLS (ALPN h2)."
+    reason: "stack/http2 encodes and decodes HPACK header blocks (RFC 7541, checked against Appendix C.3 to C.5) and reads and writes all ten frame types (RFC 9113, section 6 rules checked) and keeps the server's stream states and flow-control windows (sections 5.1 and 6.9), and runs one server connection from bytes to request events and back. The server accepts cleartext HTTP/2 with prior knowledge on the same socket as HTTP/1.1. Still missing: TLS (ALPN h2)."
   - id: server-http3
     area: backend
     feature: "HTTP/3 over QUIC"
@@ -1873,6 +1878,7 @@ rows:
     rust: "tch-rs"
     openrattle: "No"
     issue: 303
+    reason: "CPU example in rattle/examples/pytorch needs test_ops.py run against the joined Rattle library on x86-64 Linux."
   - id: lang-modules-visibility
     area: language
     feature: "Modules, use paths, glob imports and pub(crate) visibility"
@@ -2501,7 +2507,7 @@ rows:
     rust: "Rust UI libraries: i18n helpers"
     openrattle: "No"
     issue: 882
-    reason: "Nothing in stack/ui picks text by locale."
+    reason: "Catalog lookup, key fallback and reactive locale changes are implemented and tested; browser locale negotiation, pluralization and interpolation remain."
   - id: lang-inline-format-args
     area: language
     feature: "Variables named inside format strings"
@@ -2781,7 +2787,7 @@ rows:
     rust: "Rust UI libraries: terminal renderers"
     openrattle: "No"
     issue: 885
-    reason: "stack/ui renders to HTML and the browser only."
+    reason: "A minimal text terminal renderer exists; layout and interactive drawing remain absent."
   - id: ui-async-handlers
     area: frontend
     feature: "Async closures as event handlers"

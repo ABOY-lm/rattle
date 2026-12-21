@@ -8,6 +8,25 @@ enforcement:
   - workflow:.github/workflows/trusted-base.yml
   - test:.github/scripts/test_merge_audit.py::test_a_core_maintainer_merging_an_owner_path_is_reported
   - workflow:.github/workflows/ci-sweep.yml
+  stack-controls-run-whole-on-every-pr:
+  - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
+  - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
+  - test:.github/scripts/test_stack_scope.py::test_antt_yml_feeds_the_stack_job_from_the_scope
+  - test:.github/scripts/test_ci_queue.py::test_a_pull_request_runs_only_the_controls_its_crates_can_break
+  - gate:.github/scripts/stack_scope.py
+  advisory-lanes-on-every-pull-request:
+  - test:.github/scripts/test_platform_lanes.py::test_a_plain_change_skips_the_lanes
+  - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
+  - test:.github/scripts/test_platform_lanes.py::test_the_lanes_wait_for_the_gate
+  - gate:.github/scripts/platform_lanes.py
+  sweep-waits-in-the-queue-it-sweeps:
+  - test:.github/scripts/test_ci_queue.py::test_every_rule_names_a_test_that_exists
+  - test:.github/scripts/test_ci_queue.py::test_every_limit_is_read_by_the_collector
+  - test:.github/scripts/test_ci_queue.py::test_default_setup_code_scanning_runs_are_force_cancelled
+  - test:.github/scripts/test_ci_queue.py::test_caches_of_closed_pull_requests_are_deleted
+  - test:.github/scripts/test_gc_desktop.py::test_only_a_fine_grained_token_is_used
+  - test:.github/scripts/test_gc_desktop.py::test_the_collector_gets_the_token_and_nothing_of_the_users
+  - gate:.github/scripts/ci_queue.py
   owner-paths-judged-by-author:
   - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
@@ -18,6 +37,11 @@ enforcement:
   - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
   - test:.github/scripts/test_model_declaration.py::test_an_ai_co_author_needs_an_assisted_by
   - workflow:.github/workflows/trusted-base.yml
+  codeql-in-the-repo:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_missing_codeql_workflow_is_refused
+  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  - workflow:.github/workflows/codeql.yml
   job-without-time-limit:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
@@ -265,9 +289,25 @@ lessons:
     guards: [.github/scripts/test_trusted_base.py test_the_owners_paths_fail_whoever_wrote_the_pr in the repo checks job, trusted-base workflow]
   vague-model-declaration:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
-    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
+    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
   gate-run-from-the-pr:
     cause: trusted-base.yml runs on pull_request, which runs the PR's own copy of the workflow, and a required check is matched by name, so a PR could edit that file (or add a job named trusted-base) and report a passing check; a core maintainer, who may merge past code-owner review, could then land the owner's paths (Mythos CI audit F-17, 21 Dec 2026)
     prevention: The gate checks out the base with persist-credentials false and reads the PR only as git data; pull_request_target and org-required workflows are not available here (startup_failure, free plan), so ci-sweep audits every merge of an owner-only path for one of its CODEOWNERS owners as merger and opens an issue otherwise
     guards: [.github/scripts/test_trusted_base.py test_the_gate_runs_the_bases_script_on_the_prs_data and test_merge_audit.py in the repo checks job, ci_controls.py controls on both, merge_audit.py in ci-sweep]
+  codeql-in-the-repo:
+    cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
+    prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  stack-controls-run-whole-on-every-pr:
+    cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
+    prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them; a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part
+    guards: [.github/scripts/test_stack_scope.py in the repo checks job, test_ci_queue.py WhatAPushToMainStarts, ci_controls.py control on stack_scope.py]
+  advisory-lanes-on-every-pull-request:
+    cause: platforms.yml built Linux arm64 and both Windows lanes, about an hour of runners, on every push to every pull request that touched antt/ (83 runs in one day), though the lanes do not gate a merge; with only so many runners at once, 100 runs waited and core could not merge (22 Dec 2026)
+    prevention: each push to main builds every lane; a pull request builds them only when platform_lanes.py finds a platform path or a changed line that names a platform, or the label platforms
+    guards: [.github/scripts/test_platform_lanes.py in the repo checks job, ci_controls.py control on platform_lanes.py]
+  sweep-waits-in-the-queue-it-sweeps:
+    cause: The only sweep ran as an Actions job, so when 110 runs piled up it waited in the same queue it was meant to clear, and core maintainers could not merge for hours while the owner cleared runs by hand (21 Dec 2026); code scanning's default-setup runs needed a force-cancel the sweep never gave them
+    prevention: GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer's desktop runs the same collector every five minutes (tools/gc/gc.py install: launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository's Actions, so the sweep never needs a free runner and never rests on one machine
+    guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]

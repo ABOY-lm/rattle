@@ -98,6 +98,7 @@ pub enum Error {
     AwaitOutsideAsync,
     NeedsUnsafe,
     ThreadLocalInConstant,
+    MutableStaticInConstant,
     ForeignThreadLocal,
     NoStage,
     OffsetBehindPointer,

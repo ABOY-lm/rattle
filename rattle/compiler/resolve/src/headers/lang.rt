@@ -53,6 +53,8 @@ fn shape(lang: LangItem) -> (Kind, Option<(u8, u8)>) {
         | LangItem::EnterMain
         | LangItem::LeaveMain
         | LangItem::ExternFnNew
+        | LangItem::UnsafeCellNew
+        | LangItem::UnsafeCellRawGet
         | LangItem::DestroyLocals
         | LangItem::PinSlice
         | LangItem::RangeInclusiveNew => (Kind::Function, None),
