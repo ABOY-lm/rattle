@@ -4,6 +4,9 @@ document: UI-DESIGN
 enforcement:
   the-support-grid-stays-a-grid-on-a-phone:
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
+  a-table-is-text-never-a-picture:
+  - test:.github/scripts/test_support_matrix.py::test_no_table_is_a_picture
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_table_fits_a_phone
   every-cell-counts-n-of-m:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_every_cell_shows_n_of_m_and_m_grows_with_the_checklist
@@ -19,7 +22,8 @@ enforcement:
   - test:.github/scripts/test_crate_site.py::test_the_404_page_works_at_any_depth
   - test:.github/scripts/test_crate_site.py::test_the_site_is_right_under_a_path_and_at_the_root_in_both_layouts
 body:
-  the-support-grid-stays-a-grid-on-a-phone: The support table keeps its rows and columns on a narrow screen; nothing is hidden and nothing scrolls sideways (site/fit.js zooms a wide table to fit).
+  the-support-grid-stays-a-grid-on-a-phone: The support table keeps rows and columns on a narrow screen and nothing scrolls sideways. A phone shows the same cells as narrow tables, platforms down and two capabilities across, at 13px or more; site/fit.js zooms out only a table that is still too wide.
+  a-table-is-text-never-a-picture: Every table on the page and in the README is text that can be selected, searched and read aloud. A table too wide for a phone changes shape (turned on its side, split into narrow tables); it is never drawn as an image and never shrunk below a readable size.
   every-cell-counts-n-of-m: Each support cell shows "N of M" from the functionality checklist, never a bare code.
   a-new-stylesheet-is-never-served-stale: Every stylesheet and script link carries a hash of its content, so a deploy never pairs a new page with yesterday's CSS.
   the-faq-markup-matches-the-visible-questions: The FAQ's structured data and the questions a reader sees are the same text.

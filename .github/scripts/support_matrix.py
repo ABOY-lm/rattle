@@ -1,10 +1,14 @@
 """Render the support grid from site/support.json into the site and the README.
 
-One data file, three readers: the web page gets HTML tables; README.md
-gets one SVG picture per grid, which shrinks to fit a phone screen
-(GitHub scrolls a wide Markdown table sideways and its styles cannot be
-changed), with the linked Markdown table folded under it. With --check it only
-reports drift, so CI fails when someone edits one copy by hand. 
+One data file, two readers, both real text (selectable, searchable, read by
+screen readers and cheap for an agent; never a picture). README.md gets
+Markdown tables that fit GitHub's phone page, whose styles cannot be changed
+and which leaves a table about 320px: platforms go down, at most ACROSS
+capabilities go across, and a grid with more is split into several tables.
+The web page gets each grid twice, and its style sheet shows one: the wide
+grid on a wide screen, the same narrow tables on a phone. With --check it only reports drift, so CI fails when
+someone edits one copy by hand.
+
 Usage: support_matrix.py [--check]
 """
 import html
@@ -19,10 +23,12 @@ DATA = ROOT / "site/support.json"
 ISSUES = "https://github.com/openrattleorg/rattle/issues/"
 START, END = "<!-- support:start -->", "<!-- support:end -->"
 TARGETS = {"site/index.html": "html", "README.md": "md"}
-FILL = {"yes": "#d3efd6", "dev": "#fbefc0", "plan": "#ead9c6", "research": "#e6dcf3", "no": "#f6d3d3"}
 NOT_PLANNED = "Not planned"
-FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-HEAD_W, COL_W, LINE, PAD = 230, 128, 17, 9
+# Capabilities across in one narrow table (the README's, and the web page's
+# on a phone). GitHub pads every cell 13px a side
+# and a phone leaves the table about 320px, so a third one scrolls sideways
+# (measured in a phone render of github.com, 22 Dec 2026).
+ACROSS = 2
 
 
 def done_of(rows):
@@ -93,58 +99,6 @@ def from_checklist(data, rows):
     return {**data, "grids": grids}
 
 
-def svg_path(grid):
-    return f"site/support-{grid['id']}.svg"
-
-
-def wrap(text, width):
-    """Greedy word wrap by character count; SVG text has no wrapping of its own."""
-    lines, line = [], ""
-    for word in text.split():
-        if line and len(line) + 1 + len(word) > width:
-            lines.append(line)
-            line = word
-        else:
-            line = f"{line} {word}".strip()
-    return lines + [line] if line else lines
-
-
-def render_svg(legend, grid):
-    """One grid as a standalone SVG, sized by its content and scaled by the reader."""
-    cols = grid["columns"]
-    width = HEAD_W + COL_W * len(cols)
-    out, y = [], 0
-
-    def text_lines(x, top, lines, weight=400):
-        for i, line in enumerate(lines):
-            out.append(f'<text x="{x}" y="{top + PAD + 13 + i * LINE}" font-weight="{weight}">{html.escape(line)}</text>')
-
-    heads = [wrap(c, 15) for c in cols]
-    head_h = max(map(len, heads)) * LINE + 2 * PAD
-    for i, lines in enumerate(heads):
-        text_lines(HEAD_W + i * COL_W + PAD, head_h - 2 * PAD - len(lines) * LINE + PAD, lines, 700)
-    y = head_h
-    out.append(f'<rect x="0" y="{y - 2}" width="{width}" height="2" fill="#000"/>')
-    for row in grid["rows"]:
-        cells = [[legend[c[0]][1]] + wrap(cell_words(c), 15) for c in row["cells"]]
-        name = wrap(row["capability"], 28)
-        h = max(len(name), *map(len, cells)) * LINE + 2 * PAD
-        text_lines(PAD, y, name, 700)
-        for i, ((status, *_), lines) in enumerate(zip(row["cells"], cells)):
-            x = HEAD_W + i * COL_W
-            out.append(f'<rect x="{x + 1}" y="{y + 1}" width="{COL_W - 2}" height="{h - 2}" fill="{FILL[status]}"/>')
-            text_lines(x + PAD, y, lines[:1], 700)
-            text_lines(x + PAD, y + LINE, lines[1:])
-        y += h
-    title = html.escape(grid["title"])
-    return "\n".join([
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" aria-label="{title}">',
-        f"<title>{title}</title>",
-        f'<rect width="{width}" height="{y}" fill="#fff"/>',
-        f'<g font-family="{FONT}" font-size="14" fill="#1a1a1a">',
-        *out, "</g>", "</svg>", ""])
-
-
 def cell_words(cell):
     """The progress, then the note: "3 of 8 features, machine code"."""
     _, note, _, count = cell
@@ -152,12 +106,47 @@ def cell_words(cell):
 
 
 def cell_text(legend, cell, fmt):
-    status, _, issue, _ = cell
-    text = f"{legend[status][0]} {cell_words(cell)}"
+    status, note, issue, count = cell
     if fmt == "html":
-        text = html.escape(text)
+        text = html.escape(f"{legend[status][0]} {cell_words(cell)}")
         return f'<a href="{ISSUES}{issue}">{text}</a>' if issue else text
-    return f"[{text}]({ISSUES}{issue})" if issue else text
+    # GitHub has no font sizes, but it keeps <sub>: the count stays full
+    # size, and its unit, the note and the issue follow it, small (on a
+    # phone they wrap under it). The issue is a reference link; md_links() gives its address
+    # once for the whole block, so the source stays short to read.
+    number, unit = count, ""
+    for word in (" features", " checks"):
+        if count.endswith(word):
+            # "0 of 64" stays on one line: no-break spaces
+            number, unit = count[:-len(word)].replace(" ", "&nbsp;"), word.strip()
+    small = " · ".join(([unit] if unit else []) + ([note] if note else []) + ([f"[#{issue}]"] if issue else []))
+    return f"{legend[status][0]} {number}" + (f" <sub>{small}</sub>" if small else "")
+
+
+def md_links(data):
+    """One "[#N]: address" line for each issue the grids name, in number order."""
+    issues = sorted({cell[2] for grid in data["grids"] for row in grid["rows"] for cell in row["cells"] if cell[2]})
+    return [f"[#{n}]: {ISSUES}{n}" for n in issues]
+
+
+def across(grid):
+    """The grid's capabilities, ACROSS at a time: each lot is one narrow table."""
+    return [grid["rows"][at:at + ACROSS] for at in range(0, len(grid["rows"]), ACROSS)]
+
+
+def md_tables(legend, grid):
+    """The grid as Markdown tables on their side: one row per platform, ACROSS capabilities across."""
+    out = []
+    for rows in across(grid):
+        out += ["", "| | " + " | ".join(row["capability"] for row in rows) + " |", "|---|" + "---|" * len(rows)]
+        for i, col in enumerate(grid["columns"]):
+            cells = " | ".join(cell_text(legend, row["cells"][i], "md") for row in rows)
+            # "Web (WebAssembly)": the words in brackets go under the name,
+            # small, or that one long word sets the width of the column.
+            name, _, more = col.partition(" (")
+            small = f"<br><sub>({more}</sub>" if more else ""
+            out.append(f"| **{name}**{small} | {cells} |")
+    return out
 
 
 def legend_line(legend, fmt):
@@ -182,24 +171,31 @@ def render(data, fmt):
                     raise ValueError(f"{grid['id']}: unknown status {status!r}")
         if fmt == "html":
             out.append(f"<h3>{html.escape(grid['title'])}</h3>")
-            out.append('<div class="scroll"><table class="support">')
-            heads = "".join(f"<th>{html.escape(c)}</th>" for c in grid["columns"])
+            # The same cells twice, and site/style.css shows one copy: the
+            # wide grid from 961px up, the narrow tables (the README's shape)
+            # on a phone, where nine columns would be too small to read.
+            out.append('<div class="scroll wide"><table class="support">')
+            heads = "".join(f'<th scope="col">{html.escape(c)}</th>' for c in grid["columns"])
             out.append(f"<thead><tr><th></th>{heads}</tr></thead><tbody>")
             for row in grid["rows"]:
                 cells = "".join(
                     f'<td class="s-{c[0]}" data-label="{html.escape(col)}">{cell_text(legend, c, fmt)}</td>'
                     for col, c in zip(grid["columns"], row["cells"]))
-                out.append(f"<tr><th>{html.escape(row['capability'])}</th>{cells}</tr>")
+                out.append(f'<tr><th scope="row">{html.escape(row["capability"])}</th>{cells}</tr>')
             out.append("</tbody></table></div>")
+            for rows in across(grid):
+                out.append('<div class="scroll narrow"><table class="support">')
+                heads = "".join(f'<th scope="col">{html.escape(row["capability"])}</th>' for row in rows)
+                out.append(f"<thead><tr><th></th>{heads}</tr></thead><tbody>")
+                for i, col in enumerate(grid["columns"]):
+                    cells = "".join(f'<td class="s-{row["cells"][i][0]}">{cell_text(legend, row["cells"][i], fmt)}</td>'
+                                    for row in rows)
+                    out.append(f'<tr><th scope="row">{html.escape(col)}</th>{cells}</tr>')
+                out.append("</tbody></table></div>")
         else:
-            # Nothing folded, and nothing to scroll sideways: a wide markdown
-            # table scrolls on GitHub, the image fits the page and zooms.
-            # The tracking issues are linked from the same grid on the site.
-            alt = html.escape(grid["title"])
-            out += ["", f"**{grid['title']}**", "",
-                    f'<a href="{svg_path(grid)}"><img src="{svg_path(grid)}" alt="{alt}" width="100%"></a>']
+            out += ["", f"**{grid['title']}**", *md_tables(legend, grid)]
     if fmt == "md":
-        out.append("")
+        out += ["", *md_links(data), ""]
     out.append(END)
     return "\n".join(out)
 
@@ -217,8 +213,6 @@ def main(argv):
     stale = []
     wanted = {rel: (lambda rel=rel, fmt=fmt: splice((ROOT / rel).read_text(encoding="utf-8"), render(data, fmt)))
               for rel, fmt in TARGETS.items()}
-    for grid in data["grids"]:
-        wanted[svg_path(grid)] = lambda grid=grid: render_svg(data["legend"], grid)
     for rel, make in wanted.items():
         path = ROOT / rel
         old = path.read_text(encoding="utf-8") if path.exists() else None
