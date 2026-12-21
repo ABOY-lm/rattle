@@ -52,7 +52,7 @@ enforcement:
   - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
   - gate:.github/scripts/tracked_binaries.py
   one-server-error-ends-the-bot:
-  - test:.github/scripts/test_automerge_bot.py::test_a_read_is_tried_again_after_a_server_error
+  - test:.github/scripts/test_automerge_bot.py::test_a_503_on_a_read_is_asked_again
   - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
   - gate:.github/scripts/automerge_bot.py
   - workflow:.github/workflows/automerge.yml
