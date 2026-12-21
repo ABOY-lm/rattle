@@ -18,9 +18,28 @@ enforcement:
   - workflow:.github/workflows/antt.yml
   merge-only-the-reviewed-head:
   - test:.github/scripts/test_land_pr.py::test_reviewed_head_is_checked_before_any_pr_code_runs
+  gating-jobs-are-short-and-on-linux:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_long_job_beside_the_gate_is_refused
+  - test:.github/scripts/test_workflow_limits.py::test_a_required_job_on_macos_is_refused
+  limits-are-twice-the-slowest-run:
+  - gate:.github/scripts/job_times.py
+  - workflow:.github/workflows/job-times.yml
+  - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
+  long-lanes-run-on-request:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_long_advisory_lane_on_every_pull_request_is_refused
+  - test:.github/scripts/test_workflow_limits.py::test_an_unsharded_step_in_a_sharded_job_is_refused
+  bots-act-on-green-runs-only:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_workflow_run_without_a_conclusion_filter_is_refused
 body:
   every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
   every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
   closed-prs-stop-their-runs: Runs for a closed pull request are cancelled; the head of an open one never is.
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
   merge-only-the-reviewed-head: A maintainer lands a pull request at the commit they reviewed, after the full check list passes.
+  gating-jobs-are-short-and-on-linux: Every job ci-ok needs runs on ubuntu-* within 60 minutes; longer or scarcer lanes live in their own workflows and are advisory.
+  limits-are-twice-the-slowest-run: A gating job's limit is at least twice its slowest green run, checked daily, and a limit over an hour is listed with its reason.
+  long-lanes-run-on-request: A job over an hour runs on a pull request only under the platforms label, and a sharded job runs each part's share once.
+  bots-act-on-green-runs-only: A workflow_run bot skips runs that did not succeed and keeps one queued run, never cancelling it.

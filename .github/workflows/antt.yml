@@ -81,43 +81,15 @@ jobs:
             echo "stack=$(touches '^(stack/|\.github/workflows/antt\.yml$)')"
           } >> "$GITHUB_OUTPUT"
 
-  landing:
-    name: devloop --landing (Linux x86-64)
+  build:
+    # Linux, not macOS: a required job runs only where GitHub always has a
+    # free runner. The macOS build is a lane of platforms.yml (MISTAKES:
+    # required-check-on-scarce-runner).
+    name: release build (Linux x86-64)
     needs: changes
     if: needs.changes.outputs.antt == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 350
-    defaults:
-      run:
-        working-directory: antt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The gate checks its table of invisible characters against Python's
-      # Unicode data, which must be 15.1.0: CPython 3.13 has it, the runner's
-      # own 3.14 has 16.0.0 (antt/tools/invisible-characters/README.md).
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # devloop builds in DEVLOOP_TARGET_DIR, not in antt/target
-          workspaces: antt -> target/devloop/target
-      - name: Gate
-        env:
-          FMT_CHECK: "1"
-          DEVLOOP_TARGET_DIR: target/devloop
-          # One lane at a time: all at once peaked at 38 GB; the runner has 16.
-          DEVLOOP_SERIAL: "1"
-        run: ./devloop.sh --landing
-
-  macos:
-    name: release build (macOS arm64)
-    needs: changes
-    if: needs.changes.outputs.antt == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: antt
@@ -152,7 +124,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Twice the slowest green part of the last week (13.5 min), never the
+    # usual time (MISTAKES: time-limit-at-observed-time).
+    timeout-minutes: 30
     # The negative controls are split over this many runners; each takes every
     # PARTS-th control (stack/controls.py --shard). The one key `part` only
     # makes the jobs: which part a job runs comes from strategy.job-index, so
@@ -165,7 +139,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The stack crates are Rattle's Rust dialect, so rustc builds and tests
       # them today; the proved build waits for the Rattle compiler in CI.
+      # Once, in part 1: controls.py runs test.sh itself in its own copy, so
+      # the other parts would only repeat it and multiply its flake odds
+      # (MISTAKES: same-suite-in-every-shard).
       - name: Build and run every stack crate's tests
+        if: matrix.part == 1
         run: |
           rustc --version
           stack/test.sh
@@ -261,7 +239,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, macos, stack, repo]
+    needs: [changes, build, stack, repo]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

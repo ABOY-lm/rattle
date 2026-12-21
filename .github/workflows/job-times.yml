@@ -1,0 +1,36 @@
+# Fails when a gating job's slowest green run on main in the last seven days
+# took more than half its timeout-minutes, so a limit is raised before a slow
+# runner cuts the job and turns a required check red with nothing wrong
+# (MISTAKES: time-limit-at-observed-time). .github/scripts/job_times.py does
+# the reading; it reads run data from the API and main's workflow files only.
+name: job-times
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: job-times
+  cancel-in-progress: false
+
+jobs:
+  times:
+    name: gating jobs stay within half their limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Compare run times with limits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B .github/scripts/job_times.py

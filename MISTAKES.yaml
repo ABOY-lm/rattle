@@ -116,6 +116,35 @@ enforcement:
   - test:.github/scripts/test_free_ports.py::test_a_port_from_a_dropped_listener_is_refused
   - test:.github/scripts/test_free_ports.py::test_the_tree_has_none
   - workflow:.github/workflows/antt.yml
+  long-job-holds-gating-run:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_long_job_beside_the_gate_is_refused
+  - workflow:.github/workflows/landing.yml
+  - workflow:.github/workflows/antt.yml
+  required-check-on-scarce-runner:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_required_job_on_macos_is_refused
+  - workflow:.github/workflows/antt.yml
+  time-limit-at-observed-time:
+  - gate:.github/scripts/job_times.py
+  - test:.github/scripts/test_job_times.py::test_a_job_over_half_its_limit_is_reported
+  - workflow:.github/workflows/job-times.yml
+  trigger-on-every-completion:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_workflow_run_without_a_conclusion_filter_is_refused
+  - workflow:.github/workflows/automerge.yml
+  same-suite-in-every-shard:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_an_unsharded_step_in_a_sharded_job_is_refused
+  - workflow:.github/workflows/antt.yml
+  advisory-lane-on-every-push:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_long_advisory_lane_on_every_pull_request_is_refused
+  - workflow:.github/workflows/platforms.yml
+  limit-present-but-unbounded:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
+  - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
   env-signal-across-forkserver:
     cause: Self-tests set os.environ in the parent to steer stand-in programs run by pool workers; from Python 3.14 Linux defaults to forkserver, whose workers keep the server's start-time environment, so CI on ubuntu-latest (26.04) failed
@@ -261,3 +290,31 @@ lessons:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
     prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
+  long-job-holds-gating-run:
+    cause: antt.yml's devloop --landing job (350 min) ran in the same workflow as ci-ok, so every push to main kept antt's run open for hours and the next push waited behind it in the one main group (Mythos F-01, 21 Dec 2026)
+    prevention: Put a job over an hour in its own workflow with its own group; a ci-ok workflow keeps every job within 60 minutes
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  required-check-on-scarce-runner:
+    cause: ci-ok needed antt's macOS release build; GitHub's macOS arm64 pool often never gives a free account a runner, the job was cancelled as not acquired, and ci-ok went red on PRs that changed nothing on macOS (#998, Mythos F-02)
+    prevention: Every job ci-ok needs runs on ubuntu-*; macOS, Windows and arm64 lanes are advisory in platforms.yml and listed in automerge_gate.ADVISORY
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  time-limit-at-observed-time:
+    cause: The stack job's 15-minute limit sat at its usual run time, so a slow runner cut it and ci-ok went red with nothing wrong (Mythos F-03)
+    prevention: Set a limit at least twice the slowest green run; job-times.yml compares each gating job's slowest green run on main in seven days with half its limit every day
+    guards: [.github/workflows/job-times.yml daily, .github/scripts/test_job_times.py in the repo checks job]
+  trigger-on-every-completion:
+    cause: automerge.yml ran on every completed antt run, failed ones included, and its workflow-level group let each new start cancel the one waiting, so the bot spent runners on red runs and lost the green one (Mythos F-09)
+    prevention: A workflow_run trigger on completed tests github.event.workflow_run.conclusion before doing work, and a bot keeps one job-level group with cancel-in-progress false
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  same-suite-in-every-shard:
+    cause: The stack matrix split the negative controls into parts, but every part also rebuilt and ran every stack crate's tests, so four runners did the same 10 minutes of work (Mythos F-10)
+    prevention: Every run step in a sharded job reads its part (matrix. or strategy.job-) or runs under if: matrix.part == 1
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  advisory-lane-on-every-push:
+    cause: platforms.yml built every platform for up to 150 minutes on every PR push though no check waits for it, filling the 20 free runners ahead of required jobs (Mythos F-11)
+    prevention: A job over an hour runs on a pull request only under a label (platforms) or with pr_ok in workflow_limits.LONG_JOBS, and on main after merge
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  limit-present-but-unbounded:
+    cause: job-without-time-limit's gate accepted any number, so jobs set 240 to 350 minutes passed it and each could hold a runner for hours unseen (Mythos F-20)
+    prevention: A limit over 60 minutes needs a LONG_JOBS row in workflow_limits.py with its ceiling and reason, and the job may not exceed that ceiling
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]

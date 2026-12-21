@@ -1,7 +1,12 @@
 # AnTT on more platforms, on free GitHub-hosted runners (public repo: no cost).
 # Each lane builds the release binary and checks the standard library, as the
-# macOS lane in antt.yml does. These are not required checks while the ports
-# are new: a red lane is a to-do on ROADMAP.yaml, not a broken main.
+# required Linux x86-64 build in antt.yml does. These are not required checks:
+# macOS arm64 runners are scarce on the free pool (a job GitHub never starts
+# reads as cancelled), and the other ports are new, so a red lane is a to-do
+# on ROADMAP.yaml, not a broken main.
+# A pull request runs the lanes only with the `platforms` label: hours of
+# advisory lanes on every push starved the required checks
+# (MISTAKES: advisory-lane-on-every-push).
 #   Linux ARM64: #21   Windows x86-64: #16   Windows ARM64: #17
 name: platforms
 
@@ -10,6 +15,7 @@ on:
     branches: [main]
     paths: ["antt/**", ".github/workflows/platforms.yml"]
   pull_request:
+    types: [labeled, synchronize]
     paths: ["antt/**", ".github/workflows/platforms.yml"]
   workflow_dispatch:
 
@@ -24,10 +30,12 @@ concurrency:
 jobs:
   build:
     name: release build (${{ matrix.name }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'platforms')
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { name: macOS arm64, os: macos-latest, exe: "", experimental: false }
           - { name: Linux arm64, os: ubuntu-24.04-arm, exe: "", experimental: false }
           # Windows checks the tree out since #33; until a build passes there (#16, #17) a red lane is known, not a broken main.
           - { name: Windows x86-64, os: windows-latest, exe: ".exe", experimental: true }

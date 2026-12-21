@@ -27,6 +27,7 @@ scripts:
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   no_secrets.py: Refuses a change that adds a key, token or key file.
+  job_times.py: Fails when a gating job's slowest green run nears its limit (daily).
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   site_assets.py: Versions stylesheet and script links by content hash.
@@ -35,4 +36,4 @@ scripts:
   support_matrix.py: Renders the support grid into the site and the README.
   trusted_base.py: Fails a trusted-base change with no soundness section.
   windows_paths.py: Refuses paths Git for Windows cannot check out.
-  workflow_limits.py: Fails a workflow job with no time limit.
+  workflow_limits.py: Fails a job with no time limit, a gating job over an hour or off Linux, and a long lane on every PR.

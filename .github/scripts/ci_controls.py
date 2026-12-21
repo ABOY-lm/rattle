@@ -32,6 +32,8 @@ G = "scripts/automerge_gate.py"
 ANTT = "workflows/antt.yml"
 CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
+W = "scripts/workflow_limits.py"
+J = "scripts/job_times.py"
 
 CONTROLS = [
     # A rule with no check slips through: only refs that are listed get looked at.
@@ -104,6 +106,31 @@ CONTROLS = [
     # ci-ok stops reporting on a cancelled or failed run.
     (ANTT, "    name: ci-ok\n    if: always()\n", "    name: ci-ok\n",
      "test_ci_queue", "test_the_required_checks_always_report"),
+    # A long job is let stay beside ci-ok when it is listed.
+    (W, "        if gated:\n            out.append(", "        if gated and row is None:\n            out.append(",
+     "test_workflow_limits", "test_a_long_job_beside_the_gate_is_refused"),
+    # A listed job may run to twice its listed ceiling.
+    (W, "elif minutes > row[0]:", "elif minutes > row[0] * 2:",
+     "test_workflow_limits", "test_a_listed_job_over_its_listed_limit_is_refused"),
+    # Any runner counts for a required job.
+    (W, 'if not runs_on.startswith("ubuntu-"):', "if not runs_on:",
+     "test_workflow_limits", "test_a_required_job_on_macos_is_refused"),
+    # A listed long lane runs on every pull request whether pr_ok says so or not.
+    (W, 'not (row and row[1]) and "labels"', 'not row and "labels"',
+     "test_workflow_limits", "test_a_long_advisory_lane_on_every_pull_request_is_refused"),
+    # The shard test reads the job, not the step, so every step passes.
+    (W, 'and "strategy.job-" not in step:', 'and "strategy.job-" not in body:',
+     "test_workflow_limits", "test_an_unsharded_step_in_a_sharded_job_is_refused"),
+    # The trigger rule looks at the wrong workflow_run type.
+    (W, r"types: \[[^\]]*completed", r"types: \[[^\]]*requested",
+     "test_workflow_limits", ("test_workflow_run_without_a_conclusion_filter_is_refused",
+                              "test_the_repository_follows_the_rule")),
+    # job-times waits for the limit itself instead of half of it.
+    (J, "if took > limit / 2]", "if took > limit]",
+     "test_job_times", "test_a_job_over_half_its_limit_is_reported"),
+    # job-times counts GitHub's bookkeeping after the last step.
+    (J, 'max(s["completed_at"] for s in steps)', 'job["completed_at"]',
+     "test_job_times", "test_bookkeeping_after_the_last_step_is_not_counted"),
 ]
 
 

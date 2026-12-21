@@ -43,9 +43,18 @@ def triggers(text):
 
 
 def concurrency(text):
-    """(group, cancel-in-progress) as written at the top level, or None."""
+    """(group, cancel-in-progress) as written at the top level, or, when
+    every job has the same one, on the jobs; else None."""
     m = re.search(r"^concurrency:\n  group: (.+)\n(?:  #.*\n)*(?:  cancel-in-progress: (.+)\n)?", text, re.M)
-    return (m[1].strip(), (m[2] or "false").strip()) if m else None
+    if m:
+        return (m[1].strip(), (m[2] or "false").strip())
+    found = set()
+    for body in jobs(text).values():
+        j = re.search(r"^    concurrency:\n      group: (.+)\n(?:      cancel-in-progress: (.+)\n)?", body, re.M)
+        if not j:
+            return None
+        found.add((j[1].strip(), (j[2] or "false").strip()))
+    return found.pop() if len(found) == 1 else None
 
 
 def jobs(text):
@@ -526,7 +535,7 @@ class Workflows(unittest.TestCase):
         # (a skipped required check reads as passed).
         self.assertIn("    if: always()\n", ci_ok)
         needs = re.search(r"^    needs: \[(.+)\]$", ci_ok, re.M)[1].split(", ")
-        self.assertLessEqual({"changes", "macos", "stack", "repo"}, set(needs))
+        self.assertLessEqual({"changes", "build", "stack", "repo"}, set(needs))
 
     def test_the_repo_checks_job_runs_these_tests(self):
         repo = jobs(self.texts["antt.yml"])["repo"]
