@@ -34,7 +34,7 @@ POLICY = G.load_policy((ROOT / ".github/automerge.yaml").read_text())
 GOOD_PR = {
     "number": 1, "state": "open", "draft": False, "base_ref": "main", "mergeable": True,
     "labels": [], "changes_requested": False, "author_id": 7, "author_login": "ada",
-    "author_type": "User", "commit_author_ids": [7, None], "commits": 2,
+    "author_type": "User", "commit_author_ids": [7, 7], "commits": 2,
     "head_sha": "x", "head_ref": "fix", "same_repo": False, "age_minutes": 30,
 }
 GOOD_CHECKS = [
@@ -164,7 +164,7 @@ class Gate(unittest.TestCase):
         self.held("main-red", edits={"docs/a.md": "a\n"}, main_red=True)
 
     def test_draft_conflict_or_other_base_is_held(self):
-        for pr in ({"draft": True}, {"mergeable": False}, {"mergeable": None}, {"base_ref": "dev"},
+        for pr in ({"draft": True}, {"mergeable": False}, {"base_ref": "dev"},
                    {"state": "closed"}):
             self.held("state", edits={"docs/a.md": "a\n"}, pr=pr)
 
@@ -179,6 +179,12 @@ class Gate(unittest.TestCase):
 
     def test_foreign_commit_author_is_held(self):
         self.held("identity", edits={"docs/a.md": "a\n"}, pr={"commit_author_ids": [7, 8]})
+
+    def test_a_commit_with_no_account_is_held(self):
+        self.held("identity", edits={"docs/a.md": "a\n"}, pr={"commit_author_ids": [7, None]})
+
+    def test_an_unknown_mergeable_flag_is_not_a_hold(self):
+        self.assertEqual(self.judge({"docs/a.md": "a\n"}, pr={"mergeable": None}), ("auto", []))
 
     def test_workflow_edit_is_held(self):
         self.held("owned", edits={".github/workflows/ci.yml": "name: pwned\n"})
@@ -318,9 +324,17 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.judge({"docs/a.md": "See https://openrattle.org/docs\n"}), ("auto", []))
 
     def test_axiom_is_held(self):
-        for line in ("axiom cheat : False", "  pub axiom x : T", "theorem t : P := sorry",
+        for line in ("axiom cheat : False", "  pub axiom x : T",
                      "\"axioms\": [\"x\"]", "antt check --unproved"):
             self.held("axiom", edits={"rattle/examples/x.rt": line + "\n"})
+
+    def test_an_axiom_in_a_proof_file_is_held(self):
+        self.held("axiom", edits={"rattle/examples/X.lean": "theorem t : P := sorry\n"})
+        self.held("axiom", edits={"rattle/examples/m.json": "\"axioms\": [\"x\"]\n"})
+
+    def test_sorry_in_a_python_comment_is_not_an_axiom(self):
+        for path in ("rattle/examples/x.py", "docs/notes.yaml", "rattle/examples/x.rt"):
+            self.assertEqual(self.judge({path: "# sorry, slow\n"}), ("auto", []), path)
 
     def test_ci_must_be_finished_and_green(self):
         pending = [dict(GOOD_CHECKS[0], status="in_progress", conclusion=None)] + GOOD_CHECKS[1:]
@@ -328,6 +342,22 @@ class Gate(unittest.TestCase):
                                  "app": "github-actions"}]
         for checks in ([], pending, failed, GOOD_CHECKS[1:]):
             self.held("ci", edits={"docs/a.md": "a\n"}, checks=checks)
+
+    def test_an_older_cancelled_run_of_a_check_is_superseded(self):
+        old = {"id": 1, "name": "trusted-base", "status": "completed", "conclusion": "cancelled",
+               "app": {"slug": "github-actions"}}
+        new = dict(old, id=2, conclusion="success")
+        self.assertEqual(G.newest_checks([new, old]),
+                         [{"name": "trusted-base", "status": "completed", "conclusion": "success",
+                           "app": "github-actions"}])
+
+    def test_a_newer_failed_run_still_holds(self):
+        old = {"id": 1, "name": "x", "status": "completed", "conclusion": "success",
+               "app": {"slug": "github-actions"}}
+        self.assertEqual(G.newest_checks([old, dict(old, id=2, conclusion="failure")])[0]["conclusion"],
+                         "failure")
+        other = dict(old, id=3, app={"slug": "someone-else"}, conclusion="failure")
+        self.assertEqual(len(G.newest_checks([old, other])), 2)
 
     def test_foreign_check_is_ignored(self):
         fake = [dict(GOOD_CHECKS[0], app="someone-else"), GOOD_CHECKS[1]]
@@ -492,9 +522,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(runs, [".github/scripts/redtest_checklist.py"])
 
 
-def run(id, conclusion="success", event="push", branch="main", repo="o/r"):
+def run(id, conclusion="success", event="push", branch="main", repo="o/r", status="completed"):
     return {"id": id, "conclusion": conclusion, "event": event, "head_branch": branch,
-            "head_repository": {"full_name": repo}}
+            "head_repository": {"full_name": repo}, "status": status}
 
 
 class MainRed(unittest.TestCase):
@@ -514,9 +544,28 @@ class MainRed(unittest.TestCase):
         self.assertTrue(self.red([run(1, "cancelled")]))
         self.assertTrue(self.red([]))
 
-    def test_dispatch_fork_or_other_branch_runs_are_ignored(self):
-        for other in (run(1, event="workflow_dispatch"), run(1, repo="x/r"), run(1, branch="pr")):
+    def test_fork_or_other_branch_runs_are_ignored(self):
+        for other in (run(1, event="pull_request"), run(1, repo="x/r"), run(1, branch="pr")):
             self.assertTrue(self.red([other, run(2)]), other)
+
+    def test_a_dispatched_main_run_counts(self):
+        # The bot dispatches antt.yml on main after it merges (Mythos F-04).
+        self.assertFalse(self.red([run(1, event="workflow_dispatch"), run(2)]))
+
+    def test_a_running_run_with_ci_ok_done_decides_main(self):
+        # Advisory jobs keep the run open long after ci-ok has its verdict.
+        self.assertFalse(self.red([run(1, None, status="in_progress"), run(2)]))
+        self.JOBS[3] = [{"name": "ci-ok", "status": "in_progress", "conclusion": None}]
+        self.addCleanup(self.JOBS.pop, 3)
+        # ci-ok still running: the run before it decides.
+        self.assertFalse(self.red([run(3, None, status="in_progress"), run(1)]))
+        self.assertTrue(self.red([run(3, None, status="in_progress"), run(2)]))
+
+    def test_red_main_with_no_run_for_tip_dispatches_one(self):
+        self.assertTrue(G.needs_main_run([]))
+        self.assertTrue(G.needs_main_run([run(1, "cancelled")]))
+        self.assertFalse(G.needs_main_run([run(1, None, status="queued")]))
+        self.assertFalse(G.needs_main_run([run(1, "failure")]))
 
     def test_a_page_of_cancelled_runs_is_read_past(self):
         # Pushes to main share one group: a busy day leaves a whole page of

@@ -113,11 +113,6 @@ def pr_facts(raw):
     """The gate's view of a PR, from the REST objects."""
     number = raw["number"]
     full = gh(f"repos/{REPO}/pulls/{number}")
-    for _ in range(3):  # GitHub computes `mergeable` lazily
-        if full.get("mergeable") is not None:
-            break
-        time.sleep(3)
-        full = gh(f"repos/{REPO}/pulls/{number}")
     reviews = gh_pages(f"repos/{REPO}/pulls/{number}/reviews?per_page=100")
     latest = {}
     for r in reviews:
@@ -168,15 +163,13 @@ def open_threads(number):
 
 
 def head_checks(sha):
-    runs = gh_pages(f"repos/{REPO}/commits/{sha}/check-runs?per_page=100")
-    return [{"name": r["name"], "status": r["status"], "conclusion": r.get("conclusion"),
-             "app": (r.get("app") or {}).get("slug")} for r in runs]
+    return G.newest_checks(gh_pages(f"repos/{REPO}/commits/{sha}/check-runs?per_page=100"))
 
 
 def main_red():
-    """True unless the newest finished push run of antt.yml on main passed ci-ok."""
+    """True unless the newest run of antt.yml on main with a ci-ok verdict passed."""
     runs = G.main_runs(lambda page: (gh(
-        f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main&event=push&status=completed"
+        f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main"
         f"&per_page=100&page={page}") or {}).get("workflow_runs", []), REPO)
     return G.main_red(runs, REPO,
                       lambda run_id: (gh(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100") or {}).get("jobs", []))
@@ -380,6 +373,15 @@ def dispatch_main_gates(paths):
         subprocess.run(["gh", "workflow", "run", wf, "--ref", "main"], check=True)
 
 
+def ensure_main_run():
+    """Start antt.yml on main when red main has no run for its tip, once per tip."""
+    tip = gh(f"repos/{REPO}/commits/main")["sha"]
+    runs = (gh(f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main&head_sha={tip}")
+            or {}).get("workflow_runs", [])
+    if G.needs_main_run(runs):
+        subprocess.run(["gh", "workflow", "run", "antt.yml", "--ref", "main"], check=True)
+
+
 def checklist_stale():
     git("fetch", "--quiet", "origin", "main")
     fresh = regenerate()
@@ -391,6 +393,8 @@ def merge():
     ctx = base_context()
     policy = ctx["policy"]
     ctx["main_red"] = main_red()
+    if ctx["main_red"]:
+        ensure_main_run()
     per_author, total = merges_today()
     stale, fresh = checklist_stale()
     ctx["regenerated"] = fresh

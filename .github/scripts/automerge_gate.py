@@ -36,7 +36,8 @@ REASONS = {
     "objection": "it carries the `hold` label or a review asks for changes",
     "threads": "a review conversation is still open: resolve it, or a maintainer will",
     "author": "the author is blocked or is a bot",
-    "identity": "a commit is authored by someone other than the PR's author",
+    "identity": "a commit is authored by someone other than the PR's author, or by an email "
+                "that belongs to no GitHub account (set git config user.email to your GitHub address)",
     "owned": "it touches a path with an owner in .github/CODEOWNERS (the trusted base, CI, tools, site or a root file)",
     "mode": "it adds, removes or changes the mode of a symlink, submodule or executable file",
     "build-file": "it changes a build, dependency or toolchain file",
@@ -89,7 +90,12 @@ GENERATED = {RECONCILE_FILE}
 
 LINK = re.compile(r"https?://([A-Za-z0-9.-]+)")
 OPAQUE = re.compile(r"[A-Za-z0-9+/=_-]{120,}")
-AXIOM = re.compile(r"^\s*(pub\s+)?axiom\b|\"axioms\"|--unproved|\bsorry\b")
+AXIOM = re.compile(r"^\s*(pub\s+)?axiom\b|\"axioms\"|--unproved")
+SORRY = re.compile(r"\bsorry\b")
+# The files an axiom or an unproved switch can hide in: proof sources, their
+# build manifests and the JSON manifests that list axioms. A script, a YAML
+# lesson or a comment elsewhere that says "sorry" proves nothing (Mythos F-16).
+PROOF_FILE = re.compile(r"\.(lean|agda|antt|rt|rs|json|bazel|sh)$|(^|/)(lakefile\.[a-z]+|Cargo\.toml|BUILD)$")
 MAX_LINE = 500
 
 
@@ -166,8 +172,12 @@ def _git(args, cwd=ROOT, text=False):
 
 
 def says_something(run, repo):
-    """A push run of main in this repo that was not cancelled."""
-    return (run.get("event") == "push" and run.get("head_branch") == "main"
+    """A push or dispatched run of main in this repo that was not cancelled.
+
+    The bot starts main's gates by workflow_dispatch after it merges, so a
+    dispatched run is as much main's verdict as a push run.
+    """
+    return (run.get("event") in ("push", "workflow_dispatch") and run.get("head_branch") == "main"
             and (run.get("head_repository") or {}).get("full_name") == repo
             and run.get("conclusion") != "cancelled")
 
@@ -190,20 +200,35 @@ def main_runs(page_of, repo, pages=5):
 
 
 def main_red(runs, repo, jobs_of):
-    """True unless the newest finished push run of main in this repo passed ci-ok.
+    """True unless the newest run of main in this repo with a verdict passed ci-ok.
 
-    runs: workflow runs newest first; jobs_of(run_id) lists a run's jobs.
-    Cancelled runs say nothing and are skipped. With no run that says
-    anything, main counts as red: the bot pauses rather than guess.
+    runs: workflow runs newest first, any state; jobs_of(run_id) lists a
+    run's jobs. The verdict is the ci-ok job's own, read as soon as that job
+    finishes: a run's overall state can lag its gating job by hours while
+    advisory jobs still run. A run whose ci-ok has not finished, and that has
+    not finished itself, says nothing yet and the run before it decides.
+    Cancelled runs say nothing. With no run that says anything, main counts
+    as red: the bot pauses rather than guess, and ensure_main_run starts one.
     """
     for run in runs:
         if not says_something(run, repo):
             continue
-        for j in jobs_of(run["id"]):
-            if j.get("name") == "ci-ok":
-                return j.get("conclusion") != "success"
-        return run.get("conclusion") != "success"
+        jobs = jobs_of(run["id"])
+        gate = [j for j in jobs if j.get("name") == "ci-ok"]
+        if gate and gate[0].get("status", "completed") == "completed":
+            return gate[0].get("conclusion") != "success"
+        if run.get("status", "completed") == "completed":
+            return run.get("conclusion") != "success"
     return True
+
+
+def needs_main_run(tip_runs):
+    """True when main's tip has no run that is queued, running or finished uncancelled.
+
+    Red main pauses merging, and only a merge started main's gates, so a red
+    flag with no run for the tip would never clear.
+    """
+    return not any(r.get("conclusion") != "cancelled" for r in tip_runs)
 
 
 def merge_result(base, head, cwd=ROOT):
@@ -406,9 +431,24 @@ def file_reasons(f, ctx):
         for m in LINK.finditer(line):
             if m.group(1).lower().rstrip(".") not in ctx["known_hosts"]:
                 out.add("link")
-        if not is_md and AXIOM.search(line):
+        if PROOF_FILE.search(path) and (AXIOM.search(line)
+                                        or (path.endswith(".lean") and SORRY.search(line))):
             out.add("axiom")
     return out
+
+
+def newest_checks(runs):
+    """The newest check run per (app, name): a re-run replaces the run before it.
+
+    A commit keeps every check run it ever had, so a cancelled run that a
+    re-run replaced would hold the PR for ever (Mythos F-12). Ids rise with
+    time; a newer failing run still holds.
+    """
+    newest = {}
+    for r in sorted(runs, key=lambda r: r["id"]):
+        newest[((r.get("app") or {}).get("slug"), r["name"])] = r
+    return [{"name": r["name"], "status": r["status"], "conclusion": r.get("conclusion"),
+             "app": (r.get("app") or {}).get("slug")} for r in newest.values()]
 
 
 def checks_reasons(checks):
@@ -454,7 +494,10 @@ def judge(pr, files, checks, ctx):
     if not policy["enabled"] or ctx.get("switch") != "on":
         reasons.add("off")
     if pr.get("draft") or pr.get("state") != "open" or pr.get("base_ref") != "main" \
-            or pr.get("mergeable") is not True:
+            or pr.get("mergeable") is False:
+        # GitHub computes `mergeable` lazily and leaves it null for minutes on
+        # a busy base; collect() builds the real merge and fails on a conflict,
+        # so null says nothing (Mythos F-14).
         reasons.add("state")
     labels = {x.lower() for x in pr.get("labels", [])}
     if "hold" in labels or pr.get("changes_requested"):
@@ -486,7 +529,7 @@ def judge(pr, files, checks, ctx):
         reasons.add("author")
     allowed = {pr.get("author_id")} | set(policy["fixup_author_ids"])
     for cid in pr.get("commit_author_ids", []):
-        if cid is not None and cid not in allowed:
+        if cid not in allowed:  # None: no GitHub account behind the commit
             reasons.add("identity")
     if len(files) > policy["max_files"] or pr.get("commits", 0) > policy["max_commits"]:
         reasons.add("size")
