@@ -2798,7 +2798,7 @@ rows:
     rust: "Rust UI libraries: async event handlers"
     openrattle: "No"
     issue: 887
-    reason: "Handlers are plain closures; async work goes through coroutines."
+    reason: "The async App/Runtime API is partial: no renderer polls Runtime::event_at_async; ui-web and ui-live still call event_at, and there is no end-to-end async renderer test."
   - id: ui-server-only-code
     area: frontend
     feature: "Code marked to run only on the server"

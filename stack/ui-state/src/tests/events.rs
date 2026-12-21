@@ -1,9 +1,11 @@
 use super::{Counter, CounterState};
 use crate::events::{Control, Event};
 use crate::reactive::Reactive;
-use crate::runtime::{App, MAX_MESSAGES, Outbox, Runaway, Runtime};
+use crate::runtime::{App, EventHandler, MAX_MESSAGES, Outbox, Runaway, Runtime};
 use crate::signals::Signal;
 use std::cell::Cell;
+use std::future::{Future, poll_fn};
+use std::task::{Context, Poll, Waker};
 use ui::diff::{Patch, apply};
 use ui::element::{Element, Node};
 
@@ -214,4 +216,94 @@ fn a_runaway_keeps_cancellation_and_the_last_view() {
     assert!(result.control.default_prevented());
     assert_eq!(*app.state(), MAX_MESSAGES - 1);
     assert_eq!(app.shown(), &Loop::view(&0));
+}
+
+struct AsyncPage;
+
+impl App for AsyncPage {
+    type State = Vec<String>;
+    type Msg = ();
+
+    fn view(state: &Vec<String>) -> Element {
+        let button = Node::new("button")
+            .unwrap()
+            .attr("data-on-click", "save")
+            .unwrap();
+        let root = Node::new("div").unwrap();
+        let root = root.child(Element::node(button)).unwrap();
+        Element::node(root.child(Element::text(&state.join(","))).unwrap())
+    }
+
+    fn message(_: &str) -> Option<()> {
+        None
+    }
+
+    fn update(state: &mut Vec<String>, _: (), _: &mut Outbox<()>) {
+        state.push("follow-up".into());
+    }
+
+    fn on_event_async<'a>(
+        state: &'a mut Vec<String>,
+        name: &'a str,
+        event: Event<'a>,
+        control: &'a mut Control,
+        send: &'a mut Outbox<()>,
+    ) -> EventHandler<'a> {
+        Box::pin(async move {
+            assert_eq!(name, "save");
+            assert!(matches!(event, Event::Click { x: 7, y: 2 }));
+            let mut waiting = true;
+            poll_fn(move |cx| {
+                if waiting {
+                    waiting = false;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(())
+                }
+            })
+            .await;
+            state.push("async".into());
+            control.prevent_default();
+            send.send(());
+        })
+    }
+}
+
+#[test]
+fn an_async_handler_finishes_before_the_result_is_returned() {
+    let mut app = Runtime::<AsyncPage>::new(Vec::new());
+    let mut screen = app.shown().clone();
+    let result = {
+        let mut future = std::pin::pin!(app.event_at_async(&[0], Event::Click { x: 7, y: 2 }));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(future.as_mut().poll(&mut cx).is_pending());
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(result) => result,
+            Poll::Pending => panic!("async handler did not finish"),
+        }
+    };
+    assert!(result.control.default_prevented());
+    assert_eq!(app.state().join(","), "async,follow-up");
+    let patches = result.patches.unwrap();
+    assert!(!patches.is_empty());
+    apply(&mut screen, &patches).unwrap();
+    assert_eq!(&screen, app.shown());
+}
+
+#[test]
+fn async_dispatch_preserves_synchronous_handlers_and_bubbling() {
+    let mut app = Page::start();
+    let result = {
+        let mut future = std::pin::pin!(app.event_at_async(&[1, 0], Event::Click { x: 7, y: 2 }));
+        let mut cx = Context::from_waker(Waker::noop());
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(result) => result,
+            Poll::Pending => panic!("synchronous handler returned pending"),
+        }
+    };
+    assert!(result.control.default_prevented());
+    assert!(!result.control.propagation_stopped());
+    assert_eq!(app.state().calls, ["button", "parent", "follow-up"]);
+    assert!(!result.patches.unwrap().is_empty());
 }

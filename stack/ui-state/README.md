@@ -70,6 +70,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | Submitting a valid form collects five control types by name | `editing_then_submitting_collects_all_five_controls_by_name` |
 | Field and cross-field errors prevent submission | `invalid_submit_shows_field_and_cross_field_errors_without_sending` |
 | A click bubbles from the button until stopped, with one view update for all signal writes | `a_click_bubbles_from_the_button_unless_stopped` |
+| An async handler finishes before its follow-ups and patches | `an_async_handler_finishes_before_the_result_is_returned` |
+| Async dispatch keeps the synchronous handler and bubbling behavior | `async_dispatch_preserves_synchronous_handlers_and_bubbling` |
 | An invalid target cannot trigger ancestor handlers | `invalid_targets_never_trigger_ancestor_handlers` |
 | Routes round-trip through links and back/forward visits three pages | `routes_round_trip_and_history_visits_three_pages` |
 | Query and fragment fields round-trip, and a bad page number identifies the field | `typed_query_and_fragment_round_trip_special_characters`, `bad_query_values_report_the_field` |
@@ -211,6 +213,22 @@ bubbling, before the single call to `view`. A handler can call
 `control.stop_propagation()` to skip ancestors or `control.prevent_default()`
 to cancel the native action. The renderer must honor both flags on
 `result.control` even if `result.patches` reports `Runaway`.
+
+### Async event handlers
+
+Use `Runtime::event_at_async` when a listener needs to await. Override
+`App::on_event_async` and return an `EventHandler<'a>` with
+`Box::pin(async move { ... })`. Its default implementation calls
+`App::on_event`, so `event_at_async` also works for existing synchronous
+apps. A caller that supports async dispatch must poll the returned future
+with its task context. No renderer currently polls it; `ui-web` and `ui-live`
+still use `event_at`. This is therefore a partial API slice, not an
+end-to-end async handler feature.
+
+When driven by a caller, bubbling, cancellation, follow-up messages, the
+`MAX_MESSAGES` budget and the single final diff are the same as for
+`event_at`. `event_at` remains the synchronous entry point; async dispatch
+does not change its behavior.
 
 ## Controlled forms
 
