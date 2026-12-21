@@ -10,12 +10,12 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60460
+  tracked_files: 60464
   classes:
     production: 26761
-    test: 19361
+    test: 19362
     vendored: 12982
-    tooling: 1186
+    tooling: 1189
     docs: 170
   exclusions:
     vendored:
@@ -31,7 +31,7 @@ test_inventory:
     - harness: "javascript (bun test)"
       files: 3
     - harness: "python (unittest and self-tests)"
-      files: 65
+      files: 66
     - harness: "rattle system tests (.rt with expected .txt)"
       files: 3286
     - harness: "rust (cargo test / rustc --test)"
@@ -42,7 +42,7 @@ test_inventory:
 modules:
   - id: antt-crate-antt
     production_files: 4
-    check_ids: [antt-landing-gate, antt-release-macos]
+    check_ids: [antt-landing-gate, antt-release-linux, antt-release-macos]
   - id: antt-crate-antt-appendvec
     production_files: 7
     check_ids: [antt-landing-gate]
@@ -51,7 +51,7 @@ modules:
     check_ids: [antt-landing-gate]
   - id: antt-crate-antt-cli
     production_files: 6
-    check_ids: [antt-landing-gate, antt-release-macos, first-proof-tutorial]
+    check_ids: [antt-landing-gate, antt-release-linux, antt-release-macos, first-proof-tutorial]
   - id: antt-crate-antt-core
     production_files: 12
     check_ids: [antt-landing-gate]
@@ -140,7 +140,7 @@ modules:
     gaps: [no check covers this module yet]
   - id: rattle-library
     production_files: 2758
-    check_ids: [antt-release-macos]
+    check_ids: [antt-release-linux, antt-release-macos]
   - id: rattle-logic
     production_files: 1392
     check_ids: []
@@ -168,11 +168,22 @@ checks:
     negative_control: {required: true, detection: null, note: "not yet: no mutation has been run against the landing gate"}
     freshness: {state: missing}
     status: Not tested
+  - id: antt-release-linux
+    labels:
+      en: "release build on Linux x86-64 checks the standard library, twice (cold and cached); required by ci-ok"
+    production_refs: [antt-crate-antt, antt-crate-antt-cli, rattle-library]
+    automatic_entry: "CI job: release build (Linux x86-64)"
+    implementation: {product: implemented, test: implemented}
+    execution: {state: not_run, evidence: null, blocked_reason: null}
+    environment: {minimum: linux_host}
+    negative_control: {required: true, detection: null, note: "not yet: no mutation has been run against the std check"}
+    freshness: {state: missing}
+    status: Not tested
   - id: antt-release-macos
     labels:
-      en: "release build on macOS arm64 checks the standard library, twice (cold and cached)"
+      en: "release build on macOS arm64 checks the standard library, twice (cold and cached); advisory lane"
     production_refs: [antt-crate-antt, antt-crate-antt-cli, rattle-library]
-    automatic_entry: "CI job: release build (macOS arm64)"
+    automatic_entry: "CI job: release build (macOS arm64), platforms.yml"
     implementation: {product: implemented, test: implemented}
     execution: {state: not_run, evidence: null, blocked_reason: null}
     environment: {minimum: host}
@@ -183,10 +194,10 @@ checks:
     labels:
       en: "the first-proof tutorial shows what antt really prints"
     production_refs: [antt-crate-antt-cli]
-    automatic_entry: "python3 .github/scripts/first_proof.py (CI job: release build (macOS arm64))"
+    automatic_entry: "python3 .github/scripts/first_proof.py (CI job: release build (Linux x86-64))"
     implementation: {product: implemented, test: implemented}
     execution: {state: not_run, evidence: null, blocked_reason: null}
-    environment: {minimum: host}
+    environment: {minimum: linux_host}
     negative_control: {required: true, detection: null, note: "not yet"}
     freshness: {state: missing}
     status: Not tested
@@ -235,8 +246,8 @@ checks:
     freshness: {state: missing}
     status: Not tested
 summary:
-  checks: 7
-  status: {pass: 0, fail: 0, not_coded: 0, not_tested: 7, needs_device: 0}
+  checks: 8
+  status: {pass: 0, fail: 0, not_coded: 0, not_tested: 8, needs_device: 0}
   modules: 36
   modules_without_a_check: 8
   unmapped: [build-manifests, rattle-antt, rattle-bootstrap, rattle-compiler, rattle-examples, rattle-logic, rattle-reference, x86-model]
