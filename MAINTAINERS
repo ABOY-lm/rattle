@@ -86,6 +86,10 @@ F:	stack/
 F:	/stack/crypto/
 F:	/stack/tls/
 F:	/stack/controls.py
+F:	/stack/cargo-rattle/
+F:	/stack/chrome.py
+F:	/stack/rattle.sh
+F:	/stack/test.sh
 
 CI AND GITHUB ACTIONS
 M:	@noler-projects

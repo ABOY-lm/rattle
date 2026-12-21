@@ -73,6 +73,19 @@ class Checklist(unittest.TestCase):
         found = run(GOOD_YES + GOOD_NO.replace("    issue: 69\n", ""))
         self.assertTrue(any("needs the issue" in p for p in found), found)
 
+    def test_yes_whose_test_no_ci_job_runs(self):
+        row = GOOD_YES.replace("stack/server/src/tests.rs", "rattle/tests/language/mutable_statics/src/main.rt")
+        found = run(row.replace("a_panicking_handler_gets_500", "raw_borrows") + GOOD_NO)
+        self.assertEqual(found, ["server-serve: no CI job runs rattle/tests/language/mutable_statics/src/main.rt"
+                                 " (RUNNERS in this script)"])
+
+    def test_every_runner_is_still_in_its_workflow(self):
+        for pattern, workflow, words in fc.RUNNERS:
+            with self.subTest(pattern=pattern):
+                text = (fc.ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+                self.assertTrue(any(words in line for line in text.splitlines()
+                                    if not line.lstrip().startswith("#")))
+
     def test_yes_whose_test_is_not_there(self):
         found = run(GOOD_YES.replace("a_panicking_handler_gets_500", "no_such_test") + GOOD_NO)
         self.assertTrue(any("does not contain" in p for p in found), found)

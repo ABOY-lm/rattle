@@ -49,10 +49,10 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / openrattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 346
+  row_count: 394
   openrattle_state_counts:
-    "Yes": 236
-    "No": 101
+    "Yes": 238
+    "No": 147
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -157,7 +157,7 @@ rows:
     rust: "#[repr(C)], #[repr(packed)]"
     openrattle: "No"
     issue: 229
-    reason: "REFERENCE.md lists repr(C) and repr(packed) as missing; C and Python interop need repr(C)."
+    reason: "repr(C) on a struct works. REFERENCE.md lists repr(packed), and repr(C) on an enum with fields, as missing."
   - id: lang-inline-asm
     area: language
     feature: "Inline assembly (asm!) and core::arch intrinsics"
@@ -170,8 +170,8 @@ rows:
     feature: "include_bytes! and include_str!"
     rust: "include_bytes!, include_str!"
     openrattle: "No"
-    issue: 231
-    reason: "REFERENCE.md lists include_bytes! as missing; a web app wants to embed its assets."
+    issue: 640
+    reason: "Both work and rattle/tests has tests for them (#231), but no CI job runs those tests yet."
   - id: lang-build-scripts
     area: language
     feature: "Build scripts that run before a crate compiles"
@@ -343,7 +343,7 @@ rows:
   # ------------------------------------------------------------------
   - id: lib-collections
     area: library
-    feature: "Vec, String, HashMap, BTreeMap, VecDeque, BinaryHeap and sets"
+    feature: "Vec, String, HashMap, BTreeMap and sets"
     rust: "std::collections"
     openrattle: "Yes"
     origin: upstream
@@ -357,7 +357,7 @@ rows:
     evidence: [rattle/library/std/src/fs]
   - id: lib-net-tcp-udp
     area: library
-    feature: "TCP and UDP sockets, IP addresses, DNS lookup"
+    feature: "TCP and UDP sockets, IPv4 addresses"
     rust: "std::net"
     openrattle: "Yes"
     origin: upstream
@@ -419,7 +419,7 @@ rows:
     rust: "getrandom, rand"
     openrattle: "No"
     issue: 242
-    reason: "Needed for session ids and TLS."
+    reason: "os::linux::getrandom is in std and seeds HashMap's RandomState; there is no portable random-number API yet."
   - id: lib-crypto-hash
     area: library
     feature: "SHA-2, HMAC and constant-time compare"
@@ -455,7 +455,7 @@ rows:
     feature: "A language server for Rattle source in editors"
     rust: "rust-analyzer"
     openrattle: "No"
-    issue: 45
+    issue: 1163
     reason: "antt-lsp serves AnTT files; Rattle source has no server yet."
   - id: tool-antt-lsp
     area: tooling
@@ -502,7 +502,7 @@ rows:
     rust: "cargo test"
     openrattle: "No"
     issue: 245
-    reason: "rattle/tests uses Bazel; stack/ uses stack/test.sh with plain rustc. Needs the package manager."
+    reason: "`cargo rattle test` exists, but CI runs it only against stand-ins for Bazel and the compiler, never the real ones."
   - id: tool-docs-generator
     area: tooling
     feature: "API docs generated from doc comments"
@@ -590,6 +590,7 @@ rows:
     test_file: stack/ui-state/src/tests/components.rs
     test_name: changing_one_childs_props_reruns_only_that_child
     achieved_at: 2026-12-20
+    reason: "Tested with rustc. stack/rattle.sh leaves these tests out under Rattle, where a function item is not Any (#1165)."
   - id: ui-hooks-effects
     area: frontend
     feature: "Effects and memos that rerun when their inputs change"
@@ -1177,7 +1178,6 @@ rows:
     test_file: stack/ui-live/src/tests.rs
     test_name: a_counter_survives_a_dropped_socket_and_resyncs
     achieved_at: 2026-12-20
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
   - id: ui-native-gpu-renderer
     area: frontend
     feature: "A GPU-drawn native renderer with no web view"
@@ -1323,7 +1323,7 @@ rows:
     rust: "Rust UI libraries: escaping by default"
     openrattle: "No"
     issue: 361
-    reason: "stack/ui has the element tree, SSR, diffing, signals and a runtime; this is not built yet."
+    reason: "Text and attribute values are escaped (stack/ui/src/render.rs). Still open: tests for URL schemes and for script and style bodies, and the opt-in for raw HTML (ui-raw-html-opt-in)."
 
   # ------------------------------------------------------------------
   # backend: servers and APIs
@@ -1405,7 +1405,7 @@ rows:
     origin: fork
     evidence: [stack/server/src/lib.rs]
     test_file: stack/server/src/tests.rs
-    test_name: the_server_answers_over_a_real_socket_and_survives_a_panic
+    test_name: past_the_connection_limit_a_new_connection_gets_503
     achieved_at: 2026-12-20
   - id: server-overload
     area: backend
@@ -1421,12 +1421,9 @@ rows:
     area: backend
     feature: "A handler that panics gets 500 and the server keeps running"
     rust: "tower-http CatchPanic"
-    openrattle: "Yes"
-    origin: fork
-    evidence: [stack/server/src/lib.rs]
-    test_file: stack/server/src/tests.rs
-    test_name: a_panicking_handler_gets_500
-    achieved_at: 2026-12-20
+    openrattle: "No"
+    issue: 1162
+    reason: "Holds only when built with rustc. Under Rattle a panic aborts, so one panicking handler ends the server; stack/rattle.sh lists the test as failing."
   - id: server-example-app
     area: backend
     feature: "An example app: accounts, a page and a JSON API from the whole stack"
@@ -1461,9 +1458,12 @@ rows:
     area: backend
     feature: "An async server instead of a thread per connection"
     rust: "tokio + hyper"
-    openrattle: "No"
-    issue: 270
-    reason: "Needs lib-async-executor."
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/server/src/asynch.rs, stack/server/README.md]
+    test_file: stack/server/src/tests/asynch.rs
+    test_name: a_slow_reader_does_not_hold_the_event_loop
+    achieved_at: 2026-12-22
   - id: server-tls
     area: backend
     feature: "HTTPS (TLS 1.3)"
@@ -1545,7 +1545,7 @@ rows:
     rust: "axum with_graceful_shutdown"
     openrattle: "No"
     issue: 279
-    reason: "A program can stop the server cleanly (Stopper in stack/server/src/lib.rs); nothing catches SIGTERM yet, which needs unsafe or a crate."
+    reason: "A program can stop the server cleanly (Stopper in stack/server/src/lib.rs), and std can catch signals (lib-unix-signals); nothing connects SIGTERM to the Stopper yet."
   - id: http-client
     area: backend
     feature: "An HTTP client"
@@ -1605,8 +1605,9 @@ rows:
     origin: fork
     evidence: [stack/jobs/src/queue.rs, stack/jobs/src/cron.rs, stack/jobs/src/schedule.rs]
     test_file: stack/jobs/src/tests.rs
-    test_name: a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully
+    test_name: a_scheduler_hands_each_due_task_to_the_queue_once
     achieved_at: 2026-12-20
+    reason: "A job that panics is retried only when built with rustc: under Rattle a panic aborts the process (#1162)."
 
   # ------------------------------------------------------------------
   # cloud: running it somewhere
@@ -1748,6 +1749,7 @@ rows:
     rust: "x86_64-pc-windows-msvc, aarch64-pc-windows-msvc"
     openrattle: "No"
     issue: 294
+    reason: "An unproved x86-64 Windows target exists (rattle/docs/REFERENCE.md); there is no ARM64 target."
   - id: platform-target-ios
     area: platform
     feature: "Compile libraries for iOS and iPadOS"
@@ -1860,11 +1862,11 @@ rows:
     issue: 24
   - id: compute-simd
     area: compute
-    feature: "Portable SIMD on the CPU"
+    feature: "CPU-specific SIMD instructions beside the portable vectors"
     rust: "std::simd, core::arch"
     openrattle: "No"
     issue: 301
-    reason: "core::arch is missing (lang-inline-asm)."
+    reason: "Portable vectors exist (lib-simd); core::arch and its intrinsics are missing (lang-inline-asm)."
   - id: python-extension
     area: compute
     feature: "Write Python extension modules and ship wheels"
@@ -2274,9 +2276,9 @@ rows:
     area: compiler
     feature: "Start a new crate from the command line"
     rust: "cargo new"
-    openrattle: "Yes"
-    origin: upstream
-    evidence: [rattle/compiler/cli/src]
+    openrattle: "No"
+    issue: 1154
+    reason: "The compiler has no new or init step, and stack/cargo-rattle has no new command; `app new` in stack/app starts a web app only."
   - id: lib-option-result
     area: library
     feature: "Option and Result with their combinators"
@@ -2458,7 +2460,7 @@ rows:
     rust: "cargo bench, criterion"
     openrattle: "No"
     issue: 880
-    reason: "No benchmark harness; stack/ crates time by hand."
+    reason: "`cargo rattle bench` exists, but CI runs it only against a stand-in for the compiler."
   - id: tool-coverage
     area: tooling
     feature: "Code coverage reports"
@@ -2479,7 +2481,7 @@ rows:
     rust: "rustdoc --test"
     openrattle: "No"
     issue: 880
-    reason: "Doc comments are kept for docs, but their code blocks are never run."
+    reason: "`cargo rattle test` runs doc examples, but CI runs it only against a stand-in for the compiler."
   - id: tool-workspaces-features
     area: tooling
     feature: "Workspaces, feature flags and a lock file"
@@ -2490,7 +2492,7 @@ rows:
   - id: tool-build-system
     area: tooling
     feature: "Hermetic builds of many crates"
-    rust: "cargo build; Bazel rules_rust"
+    rust: "Bazel rules_rust"
     openrattle: "Yes"
     origin: upstream
     evidence: [rattle/compiler/cli/defs.bzl, rattle/tests/defs.bzl]
@@ -2888,46 +2890,391 @@ rows:
     rust: "cargo publish"
     openrattle: "No"
     issue: 405
-    reason: "There is no package index yet."
+    reason: "`cargo rattle publish` writes and checks the index entry; there is no public index to receive it yet."
   - id: tool-cargo-search
     area: tooling
     feature: "Search the package index from the command line"
     rust: "cargo search"
     openrattle: "No"
     issue: 405
-    reason: "There is no package index yet."
+    reason: "`cargo rattle search` works against an index folder; there is no public index yet."
   - id: tool-cargo-tree
     area: tooling
     feature: "Print the dependency graph"
     rust: "cargo tree"
-    openrattle: "No"
-    issue: 897
-    reason: "stack/cargo-rattle has no tree command."
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_tree.py
+    test_name: test_the_tree_is_drawn_like_cargo_tree
+    achieved_at: 2026-12-22
   - id: tool-cargo-vendor
     area: tooling
     feature: "Copy every dependency's source into the repo"
     rust: "cargo vendor"
-    openrattle: "No"
-    issue: 897
-    reason: "stack/cargo-rattle has no vendor command."
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_vendor.py
+    test_name: test_every_package_is_copied_into_its_folder_and_the_paths_are_printed
+    achieved_at: 2026-12-22
   - id: tool-cargo-install
     area: tooling
     feature: "Build and install a binary package"
     rust: "cargo install"
     openrattle: "No"
     issue: 897
-    reason: "stack/cargo-rattle has no install command."
+    reason: "`cargo rattle install` builds a program in a local module with Bazel and copies it; it cannot install a package by name yet."
   - id: tool-cargo-update
     area: tooling
     feature: "Move dependencies to newer versions within their bounds"
     rust: "cargo update"
     openrattle: "No"
     issue: 897
-    reason: "Dependencies are pinned by sha256 and changed by hand."
+    reason: "`cargo rattle update` works against an index folder; there is no public index to update from yet (#405)."
   - id: tool-cargo-metadata
     area: tooling
     feature: "Machine-readable package and dependency data"
     rust: "cargo metadata"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_metadata.py
+    test_name: test_format_version_and_one_line
+    achieved_at: 2026-12-22
+  - id: lang-generators
+    area: language
+    feature: "Generators: functions that yield values and resume"
+    rust: "gen blocks and coroutines (nightly; gen is reserved in Rust 2024)"
     openrattle: "No"
-    issue: 897
-    reason: "stack/cargo-rattle has no metadata command."
+    issue: 1150
+    reason: "rattle/docs/REFERENCE.md says there are no generators; iterators are written by hand."
+  - id: lang-iterator-method-overrides
+    area: language
+    feature: "An iterator type overrides any provided method of Iterator"
+    rust: "impl Iterator with its own fold, try_fold, advance_by and the rest"
+    openrattle: "No"
+    issue: 1150
+    reason: "rattle/docs/REFERENCE.md: an iterator may override only size_hint, nth, nth_back, count and last."
+  - id: lang-custom-unsized-types
+    area: language
+    feature: "A struct whose last field has no fixed size, and coercion to it"
+    rust: "struct S { n: u8, tail: [u8] }; Box<S<[u8]>> from Box<S<[u8; 4]>>"
+    openrattle: "No"
+    issue: 1150
+    reason: "rattle/docs/REFERENCE.md: every type has a size; str, [T] and dyn exist only behind a pointer and are not types of their own."
+  - id: lang-abi-unwind
+    area: language
+    feature: "Foreign functions that may unwind through Rattle frames"
+    rust: "extern \"C-unwind\" (Rust 1.71)"
+    openrattle: "No"
+    issue: 1150
+    reason: "A panic aborts and there are no unwind tables (lang-panic-unwind, compiler-debug-info), so nothing can unwind across a call."
+  - id: lang-enum-repr-128
+    area: language
+    feature: "A 128-bit integer representation on an enum"
+    rust: "#[repr(u128)], #[repr(i128)] on an enum"
+    openrattle: "No"
+    issue: 1150
+    reason: "rattle/docs/REFERENCE.md lists a 128-bit repr on an enum as missing."
+  - id: lang-target-feature
+    area: language
+    feature: "Functions compiled for a CPU feature, chosen at run time"
+    rust: "#[target_feature(enable = ..)], is_x86_feature_detected!"
+    openrattle: "No"
+    issue: 230
+    reason: "Neither target_feature nor is_x86_feature_detected occurs in rattle/compiler or rattle/library; it needs the core::arch work."
+  - id: lang-naked-global-asm
+    area: language
+    feature: "Whole functions and whole files written in assembly"
+    rust: "global_asm!, #[unsafe(naked)] (Rust 1.88)"
+    openrattle: "No"
+    issue: 230
+    reason: "Neither global_asm nor naked occurs in rattle/compiler; asm! itself is missing."
+  - id: lang-link-section-used
+    area: language
+    feature: "Put an item in a named section and keep it when unused"
+    rust: "#[link_section = ..], #[used]"
+    openrattle: "No"
+    issue: 1150
+    reason: "link_section does not occur in rattle/compiler and no test places an item in a section."
+  - id: compiler-explain-errors
+    area: compiler
+    feature: "A long explanation of an error, looked up by its code"
+    rust: "rustc --explain E0502; the error code index"
+    openrattle: "No"
+    issue: 1151
+    reason: "The compiler's step and flag lists (rattle/compiler/cli/src/arguments.rt) have no explain."
+  - id: compiler-print-info
+    area: compiler
+    feature: "Print what the compiler knows: targets, cfg values, its own paths"
+    rust: "rustc --print target-list, cfg, sysroot"
+    openrattle: "No"
+    issue: 1151
+    reason: "The compiler's flag list (rattle/compiler/cli/src/arguments.rt) has no print."
+  - id: lib-env-set-var
+    area: library
+    feature: "Set and remove environment variables of the running process"
+    rust: "std::env::set_var, remove_var (unsafe since Rust 2024)"
+    openrattle: "No"
+    issue: 1152
+    reason: "set_var and remove_var do not occur in rattle/library; std::env only reads."
+  - id: lib-async-combinators
+    area: library
+    feature: "Wait for several futures at once: all of them, or the first"
+    rust: "futures::join!, futures::select!, tokio::select!"
+    openrattle: "No"
+    issue: 1153
+    reason: "stack/runtime has an executor, timers and non-blocking sockets; it has no join and no select over several futures."
+  - id: tool-cargo-init
+    area: tooling
+    feature: "Turn an existing folder into a package"
+    rust: "cargo init"
+    openrattle: "No"
+    issue: 1154
+    reason: "stack/cargo-rattle has no init command."
+  - id: tool-cargo-run
+    area: tooling
+    feature: "Build a package with its dependencies and run it, in one command"
+    rust: "cargo run"
+    openrattle: "No"
+    issue: 1154
+    reason: "stack/cargo-rattle has no run or build command; a program is built by calling the compiler or Bazel."
+  - id: tool-cargo-check
+    area: tooling
+    feature: "Check a package and its dependencies without producing a program"
+    rust: "cargo check"
+    openrattle: "No"
+    issue: 1154
+    reason: "stack/cargo-rattle has no check command; the compiler's typing step works on one crate."
+  - id: tool-cargo-clean
+    area: tooling
+    feature: "Remove a package's build outputs"
+    rust: "cargo clean"
+    openrattle: "No"
+    issue: 1154
+    reason: "stack/cargo-rattle has no clean command."
+  - id: tool-cargo-remove
+    area: tooling
+    feature: "Remove a dependency from the command line"
+    rust: "cargo remove"
+    openrattle: "No"
+    issue: 1154
+    reason: "stack/cargo-rattle has add and no remove."
+  - id: tool-cargo-fix
+    area: tooling
+    feature: "Apply the compiler's suggested fixes, and move a crate to a newer edition"
+    rust: "cargo fix, cargo fix --edition, cargo clippy --fix"
+    openrattle: "No"
+    issue: 1154
+    reason: "The compiler gives no machine-readable suggestions (compiler-machine-diagnostics), so nothing can apply them."
+  - id: tool-cargo-login-owner
+    area: tooling
+    feature: "Sign in to the package index and manage a package's owners"
+    rust: "cargo login, cargo logout, cargo owner"
+    openrattle: "No"
+    issue: 405
+    reason: "stack/cargo-rattle has no login, logout or owner command; the index site is not up yet."
+  - id: tool-cargo-audit
+    area: tooling
+    feature: "Warn when a dependency has a known vulnerability"
+    rust: "cargo audit and the RustSec advisory database"
+    openrattle: "No"
+    issue: 1156
+    reason: "There is no advisory list for packages and no command reads one."
+  - id: tool-git-dependencies
+    area: tooling
+    feature: "Depend on a package at a git commit, tag or branch"
+    rust: "foo = { git = .., rev = .. }"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle takes a dependency from an archive URL or the index; it reads no git source."
+  - id: tool-dev-build-dependencies
+    area: tooling
+    feature: "Dependencies used only by tests, or only by build scripts"
+    rust: "[dev-dependencies], [build-dependencies]"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle reads one dependency list; neither dev-dependencies nor build-dependencies occurs in it."
+  - id: tool-optional-target-dependencies
+    area: tooling
+    feature: "Optional dependencies, and dependencies for some targets only"
+    rust: "optional = true; [target.'cfg(..)'.dependencies]"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle has no optional dependencies and no per-target dependency tables; feature flags are missing too (tool-workspaces-features)."
+  - id: tool-build-profiles
+    area: tooling
+    feature: "Named build profiles in the manifest: optimization, debug info, overflow checks"
+    rust: "[profile.dev], [profile.release]"
+    openrattle: "No"
+    issue: 1155
+    reason: "The compiler takes --profile; stack/cargo-rattle reads no profile from the manifest."
+  - id: tool-patch-overrides
+    area: tooling
+    feature: "Replace a dependency anywhere in the graph with a local or fixed copy"
+    rust: "[patch], [replace]"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle has no patch table; vendor copies sources but does not redirect one package."
+  - id: tool-alternate-registries
+    area: tooling
+    feature: "Use a private or second package index beside the default one"
+    rust: "[registries], --registry"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle knows one index; no registry setting occurs in it."
+  - id: tool-rust-version
+    area: tooling
+    feature: "A package states the oldest compiler it supports, and the resolver obeys"
+    rust: "rust-version in Cargo.toml (MSRV-aware resolver, Rust 1.84)"
+    openrattle: "No"
+    issue: 1155
+    reason: "stack/cargo-rattle reads no compiler version bound from a manifest."
+  - id: tool-cargo-config-aliases
+    area: tooling
+    feature: "Per-user and per-project settings files and command aliases"
+    rust: "config.toml in .cargo, [alias]"
+    openrattle: "No"
+    issue: 1155
+    reason: "No alias occurs in stack/cargo-rattle; commands are fixed and take their settings from flags."
+  - id: tool-toolchain-manager
+    area: tooling
+    feature: "Update, pin and switch compiler versions, and add targets"
+    rust: "rustup update, rustup target add, rust-toolchain.toml"
+    openrattle: "No"
+    issue: 1157
+    reason: "No prebuilt compiler is published yet (compiler-prebuilt-release), so nothing installs, pins or updates one."
+  - id: tool-debugger
+    area: tooling
+    feature: "Step through a program by source line and inspect variables"
+    rust: "lldb and gdb with Rust pretty-printers"
+    openrattle: "No"
+    issue: 1157
+    reason: "Programs carry no debug information (compiler-debug-info); after line tables, variables still need type and location records."
+  - id: tool-docs-search-links
+    area: tooling
+    feature: "Search in generated docs, and links between items by path"
+    rust: "rustdoc search, intra-doc links"
+    openrattle: "No"
+    issue: 1157
+    reason: "stack/docs renders pages from doc comments; no search index or path link occurs in stack/docs/src."
+  - id: tool-bindgen
+    area: tooling
+    feature: "Generate foreign declarations from C headers, and C headers from a crate"
+    rust: "bindgen, cbindgen"
+    openrattle: "No"
+    issue: 1157
+    reason: "Foreign declarations are written by hand (stack/foreign); nothing reads a C header or writes one."
+  - id: platform-target-bare-metal
+    area: platform
+    feature: "Programs with no operating system: kernels and firmware"
+    rust: "#![no_std], #![no_main], #[panic_handler]; x86_64-unknown-none"
+    openrattle: "No"
+    issue: 1158
+    reason: "panic_handler does not occur in rattle/compiler; std's system layers are Linux and (unproved) Windows only."
+  - id: platform-target-bsd
+    area: platform
+    feature: "Compile programs for FreeBSD, NetBSD, OpenBSD and illumos"
+    rust: "x86_64-unknown-freebsd, x86_64-unknown-netbsd, x86_64-unknown-illumos"
+    openrattle: "No"
+    issue: 1158
+    reason: "rattle/library/std/src/os has linux, unix and windows; no BSD or illumos system layer exists."
+  - id: ui-raw-html-opt-in
+    area: frontend
+    feature: "Insert trusted raw HTML by an explicit, greppable opt-in"
+    rust: "Rust UI libraries: raw HTML attributes"
+    openrattle: "No"
+    issue: 361
+    reason: "stack/ui escapes all text and attributes and has no way to insert raw HTML at all."
+  - id: ui-portals
+    area: frontend
+    feature: "Render children into another place in the page, outside their parent"
+    rust: "Rust UI libraries: portals"
+    openrattle: "No"
+    issue: 1159
+    reason: "No portal occurs in stack/ui or stack/ui-state."
+  - id: ui-debounce
+    area: frontend
+    feature: "Debounce a callback: run it once the calls stop for a set time"
+    rust: "Rust UI libraries: debounce hooks"
+    openrattle: "No"
+    issue: 893
+    reason: "No debounce occurs in stack/; intervals and timeouts are still missing too (ui-timers)."
+  - id: ui-persistent-storage
+    area: frontend
+    feature: "Signals that are saved and restored across runs of the app"
+    rust: "Rust UI libraries: persistent storage hooks"
+    openrattle: "No"
+    issue: 1159
+    reason: "stack/ui-state has no signal backed by browser storage or a file."
+  - id: ui-geolocation-notifications
+    area: frontend
+    feature: "Device location and system notifications from components"
+    rust: "Rust UI libraries: geolocation and notification hooks"
+    openrattle: "No"
+    issue: 1159
+    reason: "No geolocation occurs in stack/, and no test shows a system notification."
+  - id: ui-fullstack-desktop-client
+    area: frontend
+    feature: "A desktop app that calls the server's functions over the network"
+    rust: "Rust UI libraries: server functions from desktop clients"
+    openrattle: "No"
+    issue: 1160
+    reason: "There is no desktop renderer to call them from (ui-desktop-renderer); no test calls a server function from a native app."
+  - id: ui-desktop-file-dialogs
+    area: frontend
+    feature: "Native open and save file dialogs"
+    rust: "Rust UI libraries: native file dialogs"
+    openrattle: "No"
+    issue: 1160
+    reason: "There is no desktop renderer (ui-desktop-renderer); file inputs work in the browser only."
+  - id: ui-desktop-asset-protocol
+    area: frontend
+    feature: "Serve bundled assets to the desktop window with no network port"
+    rust: "Rust UI libraries: custom asset protocols"
+    openrattle: "No"
+    issue: 1160
+    reason: "There is no desktop renderer (ui-desktop-renderer); assets are served over HTTP by stack/app."
+  - id: ui-native-headless
+    area: frontend
+    feature: "Render natively to pixels with no window, for tests and screenshots"
+    rust: "Rust UI libraries: headless native rendering"
+    openrattle: "No"
+    issue: 1160
+    reason: "There is no native renderer (ui-native-gpu-renderer); ui_state::testing::Screen checks the tree, not pixels."
+  - id: ui-app-updater
+    area: frontend
+    feature: "Signed in-app updates for a shipped desktop app"
+    rust: "Rust UI libraries: app updaters"
+    openrattle: "No"
+    issue: 1160
+    reason: "Nothing bundles a desktop app yet (ui-bundle-installers), so nothing updates one."
+  - id: ui-cli-doctor
+    area: frontend
+    feature: "A CLI command that checks the machine has what a build needs"
+    rust: "Rust UI libraries: a doctor command"
+    openrattle: "No"
+    issue: 1161
+    reason: "stack/app has new, serve and bundle; no command checks the tools a build needs."
+  - id: ui-cli-shell-completions
+    area: frontend
+    feature: "Shell completions for the project CLI"
+    rust: "Rust UI libraries: shell completion scripts"
+    openrattle: "No"
+    issue: 1161
+    reason: "No completion script occurs in stack/app."
+  - id: ui-editor-extension
+    area: frontend
+    feature: "An editor extension: format and translate markup from the editor"
+    rust: "Rust UI libraries: editor extensions for markup"
+    openrattle: "No"
+    issue: 1161
+    reason: "No editor extension in the tree calls the markup formatter or the HTML translator of stack/ui."
+  - id: lang-any-function-items
+    area: language
+    feature: "The type of a function is Any, so it has a TypeId"
+    rust: "TypeId::of::<F>() for a function item F"
+    openrattle: "No"
+    issue: 1165
+    reason: "A function item is not Any under Rattle, so stack/rattle.sh leaves out the tests that pass components as functions."
