@@ -253,7 +253,9 @@ fn map(at: usize, len: usize) -> Option<usize> {
 fn large_pages(a: &Arena) {
     #[cfg(target_os = "linux")]
     // SAFETY: the range is within the mapping, or empty, and this advice changes no byte.
-    unsafe { madvise(a.base + (1 << 23), a.size.saturating_sub(1 << 23), 14) };
+    unsafe {
+        madvise(a.base + (1 << 23), a.size.saturating_sub(1 << 23), 14)
+    };
     #[cfg(not(target_os = "linux"))]
     let _ = a;
 }

@@ -1,4 +1,4 @@
-# Builds the compiler on Apple Silicon from the last release, checks that it reproduces itself,
+# Builds the compiler on Apple Silicon from source (Stage 0 AnTT), checks that it reproduces itself,
 # and runs the programs that it builds on macOS and on ARM64 Linux.
 name: macOS port
 
@@ -34,18 +34,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The AnTT library comes from the release too, so this does not test changes to its Rust code.
-      - name: Download the bootstrap compiler
-        env:
-          TAG: v0.1.3-arm64-macos
-          SHA256: d9e568c10e820b5a668ec6dab0b3279d76e84242a28b14b96c6b6e0050ea1510
-        run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/rattle.tar.gz" \
-            "https://github.com/xymoxy/rattle/releases/download/$TAG/rattle-$TAG.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/rattle.tar.gz" | shasum -a 256 -c
-          mkdir -p build
-          tar -xzf "$RUNNER_TEMP/rattle.tar.gz" -C build
-
       - name: Restore antt
         id: antt
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -58,8 +46,18 @@ jobs:
         working-directory: antt
         run: cargo build --release --locked --bin antt
 
-      - name: Rebuild the compiler until it reproduces itself
-        run: python3 -B rattle/bootstrap/macos/rebuild_local.py
+      # No downloaded compiler: Stage 0 (AnTT) builds Stage 1 from this tree, so the
+      # library's lang items always match the compiler that reads them.
+      - name: Build Stage 1 from source through Stage 0
+        run: |
+          python3 -B rattle/bootstrap/macos/generate_mounts.py
+          python3 -B rattle/bootstrap/macos/generate_sources.py
+          python3 -B rattle/bootstrap/macos/build_rattle.py write-manifest compiler/cli/bootstrap build/stage1/bootstrap.crates
+          python3 -B rattle/bootstrap/macos/compile.py -j 3 --work build/stage1/bootstrap.work \
+            build/stage1/bootstrap.crates build/stage1/bootstrap
+
+      - name: Self-host Stage 2 to Stage 4 until it reproduces itself
+        run: python3 -B rattle/bootstrap/macos/build_rattle.py self-host build/stage1/bootstrap -j 3
 
       - name: Self-test
         run: ./rattle/bootstrap/macos/rattle-macos self-test
