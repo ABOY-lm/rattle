@@ -85,9 +85,11 @@ jobs:
               std=library/std/src/lib.rt,core,os,access,heap,global,alloc \
               "$name=$source,core,os,std"
           }
-          for program in "suite $tests/linux_arm64_suite/src/main.rt" "fs_test $tests/fs_test/src/main.rt"; do
-            build $program baseline --baseline
-            build $program o3 -O3 --whole-program --no-fallback
+          for program in suite:linux_arm64_suite fs_test:fs_test; do
+            name=${program%%:*}
+            source="$tests/${program#*:}/src/main.rt"
+            build "$name" "$source" baseline --baseline
+            build "$name" "$source" o3 -O3 --whole-program --no-fallback
           done
           ./bootstrap/macos/rattle-macos prove "$tests/proved_demo/proved_demo.rt" -o "$out/proved_demo" \
             --proof "Lib.antt=$tests/proved_demo/proofs.antt" --target aarch64-linux
