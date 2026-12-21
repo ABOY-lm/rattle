@@ -89,11 +89,10 @@ GENERATED = {RECONCILE_FILE}
 LINK = re.compile(r"https?://([A-Za-z0-9.-]+)")
 OPAQUE = re.compile(r"[A-Za-z0-9+/=_-]{120,}")
 AXIOM = re.compile(r"^\s*(pub\s+)?axiom\b|\"axioms\"|--unproved")
+# Only Lean reads sorry as a hole in a proof. A comment elsewhere that says it
+# proves nothing, but an axiom or --unproved counts in every file: any script
+# can start an unproved build (Mythos F-16).
 SORRY = re.compile(r"\bsorry\b")
-# The files an axiom or an unproved switch can hide in: proof sources, their
-# build manifests and the JSON manifests that list axioms. A script, a YAML
-# lesson or a comment elsewhere that says "sorry" proves nothing (Mythos F-16).
-PROOF_FILE = re.compile(r"\.(lean|agda|antt|rt|rs|json|bazel|sh)$|(^|/)(lakefile\.[a-z]+|Cargo\.toml|BUILD)$")
 MAX_LINE = 500
 
 
@@ -429,8 +428,7 @@ def file_reasons(f, ctx):
         for m in LINK.finditer(line):
             if m.group(1).lower().rstrip(".") not in ctx["known_hosts"]:
                 out.add("link")
-        if PROOF_FILE.search(path) and (AXIOM.search(line)
-                                        or (path.endswith(".lean") and SORRY.search(line))):
+        if not is_md and (AXIOM.search(line) or (path.endswith(".lean") and SORRY.search(line))):
             out.add("axiom")
     return out
 
@@ -440,7 +438,9 @@ def newest_checks(runs):
 
     A commit keeps every check run it ever had, so a cancelled run that a
     re-run replaced would hold the PR for ever (Mythos F-12). Ids rise with
-    time; a newer failing run still holds.
+    time; a newer failing run still holds. A green run may replace a red one
+    only because nothing but a change under .github/ can add a job of the same
+    name, and such a change is held as `owned`.
     """
     newest = {}
     for r in sorted(runs, key=lambda r: r["id"]):

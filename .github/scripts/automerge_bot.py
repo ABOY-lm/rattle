@@ -14,6 +14,7 @@ to only report), GITHUB_STEP_SUMMARY (optional).
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,18 +38,39 @@ def log(msg):
             fh.write(msg + "\n")
 
 
+SERVER_ERROR = re.compile(r"HTTP 5\d\d")
+WAITS = (2, 10, 30)  # seconds before each new try of a read
+
+
+def read(cmd):
+    """The output of a `gh api` read, tried again when GitHub answers 5xx.
+
+    Only a read: a write whose answer was lost may have happened.
+    """
+    n = 0
+    while True:
+        try:
+            return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+        except subprocess.CalledProcessError as e:
+            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):
+                raise
+        time.sleep(WAITS[n])
+        n += 1
+
+
 def gh(*args, data=None):
     """`gh api` returning parsed JSON (or None for an empty answer)."""
     cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json", *args]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True,
-                         input=json.dumps(data) if data is not None else None).stdout
+    if data is None and "-X" not in args:
+        out = read(cmd)
+    else:
+        out = subprocess.run(cmd, check=True, capture_output=True, text=True,
+                             input=json.dumps(data) if data is not None else None).stdout
     return json.loads(out) if out.strip() else None
 
 
 def gh_pages(path):
-    out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], check=True,
-                         capture_output=True, text=True).stdout
-    pages = json.loads(out)
+    pages = json.loads(read(["gh", "api", "--paginate", "--slurp", path]))
     items = []
     for p in pages:
         items.extend(p if isinstance(p, list) else p.get("workflow_runs", p.get("check_runs", [])))
@@ -374,7 +396,11 @@ def dispatch_main_gates(paths):
 
 
 def ensure_main_run():
-    """Start antt.yml on main when red main has no run for its tip, once per tip."""
+    """Start antt.yml on main when red main has no run for its tip, once per tip.
+
+    A tip whose only runs were cancelled gets another; the bot's ten-minute
+    schedule keeps that to one per tick.
+    """
     tip = gh(f"repos/{REPO}/commits/main")["sha"]
     runs = (gh(f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main&head_sha={tip}")
             or {}).get("workflow_runs", [])

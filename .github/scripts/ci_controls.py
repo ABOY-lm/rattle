@@ -29,6 +29,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 Q = "scripts/ci_queue.py"
 G = "scripts/automerge_gate.py"
+B = "scripts/automerge_bot.py"
 ANTT = "workflows/antt.yml"
 CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
@@ -116,11 +117,17 @@ CONTROLS = [
     # A commit with no account passes as the author's (Mythos F-15).
     (G, '        if cid not in allowed:', '        if cid is not None and cid not in allowed:',
      "test_automerge_gate", "test_a_commit_with_no_account_is_held"),
-    # The proof-source rule runs on every file type (Mythos F-16).
-    (G, '        if PROOF_FILE.search(path) and (AXIOM.search(line)\n'
-        '                                        or (path.endswith(".lean") and SORRY.search(line))):\n',
-        '        if not is_md and (AXIOM.search(line) or SORRY.search(line)):\n',
+    # The sorry rule runs on every file type (Mythos F-16).
+    (G, 'or (path.endswith(".lean") and SORRY.search(line))):\n', 'or SORRY.search(line)):\n',
      "test_automerge_gate", "test_sorry_in_a_python_comment_is_not_an_axiom"),
+    # The axiom rule skips scripts that are not proof sources (review of #1118).
+    (G, "        if not is_md and (AXIOM.search(line)",
+        '        if not path.endswith((".md", ".py", ".ps1")) and (AXIOM.search(line)',
+     "test_automerge_gate", "test_an_unproved_switch_in_any_script_is_held"),
+    # One answer of 503 ends the bot's run (run 50904669029).
+    (B, '            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):\n',
+        '            if True:\n',
+     "test_automerge_bot", "test_a_read_is_tried_again_after_a_server_error"),
     # Pushes to main cancel the run in progress.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",

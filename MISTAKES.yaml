@@ -2,6 +2,11 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  one-server-error-ends-the-bot:
+  - test:.github/scripts/test_automerge_bot.py::test_a_read_is_tried_again_after_a_server_error
+  - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
+  - gate:.github/scripts/automerge_bot.py
+  - workflow:.github/workflows/automerge.yml
   verdict-waits-for-whole-run:
   - test:.github/scripts/test_automerge_gate.py::test_a_running_run_with_ci_ok_done_decides_main
   - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_main_run_counts
@@ -27,6 +32,7 @@ enforcement:
   soundness-regex-on-all-files:
   - test:.github/scripts/test_automerge_gate.py::test_sorry_in_a_python_comment_is_not_an_axiom
   - test:.github/scripts/test_automerge_gate.py::test_an_axiom_in_a_proof_file_is_held
+  - test:.github/scripts/test_automerge_gate.py::test_an_unproved_switch_in_any_script_is_held
   - gate:.github/scripts/automerge_gate.py
   - workflow:.github/workflows/automerge.yml
   stack-controls-run-whole-on-every-pr:
@@ -316,6 +322,10 @@ lessons:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  one-server-error-ends-the-bot:
+    cause: GitHub answered one read with 503 and the merge bot's whole run ended there, so no pull request was looked at (run 50904669029, 21 Dec 2026)
+    prevention: A read is tried again three times after a 5xx; a write never is, since it may have happened
+    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_bot.py]
   verdict-waits-for-whole-run:
     cause: The merge bot read only completed push runs of main, so a dispatched run the bot itself started never counted and a run still busy with advisory jobs hid a finished ci-ok; it said main-red for 56 PRs after main was clean (Mythos F-04, 21 Dec 2026)
     prevention: Read main's runs of either event in any state and take the first whose ci-ok job has finished; the run's own state decides only when it has no ci-ok
@@ -338,7 +348,7 @@ lessons:
     guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
   soundness-regex-on-all-files:
     cause: The axiom pattern ran over every added line of every non-Markdown file, so a Python comment or a YAML lesson saying sorry held the PR (Mythos F-16)
-    prevention: A content rule names the file kinds it means: axiom, axioms and --unproved in proof sources and manifests, sorry in Lean only
+    prevention: A content rule names the file kinds it means, and only as far as the false hold needs: sorry in Lean only, axiom, axioms and --unproved in every file but Markdown
     guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)

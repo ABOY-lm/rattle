@@ -332,6 +332,10 @@ class Gate(unittest.TestCase):
         self.held("axiom", edits={"rattle/examples/X.lean": "theorem t : P := sorry\n"})
         self.held("axiom", edits={"rattle/examples/m.json": "\"axioms\": [\"x\"]\n"})
 
+    def test_an_unproved_switch_in_any_script_is_held(self):
+        for path in ("rattle/examples/run.py", "rattle/examples/run.ps1"):
+            self.held("axiom", edits={path: "rattle build --unproved\n"})
+
     def test_sorry_in_a_python_comment_is_not_an_axiom(self):
         for path in ("rattle/examples/x.py", "docs/notes.yaml", "rattle/examples/x.rt"):
             self.assertEqual(self.judge({path: "# sorry, slow\n"}), ("auto", []), path)
