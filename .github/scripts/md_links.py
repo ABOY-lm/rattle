@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 # [text](target) or [text](target "title"); not images of web URLs, not code.
@@ -44,7 +45,7 @@ def broken(rel, text):
         for target in LINK.findall(line):
             if target.startswith(SKIP):
                 continue
-            path = target.split("#", 1)[0].split("?", 1)[0]
+            path = unquote(target.split("#", 1)[0].split("?", 1)[0])
             if not path:
                 continue
             where = ROOT / path.lstrip("/") if path.startswith("/") else base / path

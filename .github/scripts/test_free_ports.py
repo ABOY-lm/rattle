@@ -18,6 +18,15 @@ class FreePorts(unittest.TestCase):
                      'let p = TcpListener::bind("[::1]:0").expect("bind").local_addr().unwrap().port();\n'):
             self.assertEqual(len(free_ports.problems("a.rs", text)), 1, text)
 
+    def test_wrapped_chain_reports_the_bind_line_only(self):
+        call = 'TcpListener::bind("127.0.0.1:0")\n    .unwrap()\n    .local_addr().unwrap().port();'
+        found = free_ports.problems("a.rs", "\nlet p = " + call)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("a.rs:2:"))
+        for example in ["// free-port-probe: closed\n" + call, "/* " + call + " */",
+                        "// " + call.replace("\n", ""), 'r#"' + call + '"#']:
+            self.assertEqual(free_ports.problems("a.rs", example), [])
+
     def test_a_kept_listener_passes(self):
         text = ('let listener = TcpListener::bind("127.0.0.1:0").unwrap();\n'
                 'let port = listener.local_addr().unwrap().port();\n')

@@ -126,7 +126,7 @@ def world(forks=(), **ours):
 
 
 def play(w, runs=1, **job):
-    out = subprocess.run(["node", "-e", HARNESS, str(JOB / "src/stats.js")], capture_output=True, text=True, timeout=120,
+    out = subprocess.run(["node", "-e", HARNESS, (JOB / "src/stats.js").as_uri()], capture_output=True, text=True, timeout=120,
                          input=json.dumps({"world": w, "runs": runs, "now": T0, **job}))
     if out.returncode:
         raise AssertionError(out.stderr)

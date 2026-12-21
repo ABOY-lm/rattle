@@ -1,5 +1,8 @@
 """Tests for md_links.py."""
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import md_links as M
 
@@ -11,6 +14,13 @@ def bad(text, rel="ROADMAP.yaml"):
 class Links(unittest.TestCase):
     def test_existing_files_and_anchors_pass(self):
         self.assertEqual(bad("[a](CONTRIBUTING.yaml) [b](rattle/docs/THREAT_MODEL.md#scope) [c](/README.md)"), [])
+
+    def test_decode_local_paths_once_after_removing_query_and_fragment(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(M, "ROOT", Path(tmp)):
+            for name in ["part_1.md", "a b+#.md", "%20.md"]:
+                (M.ROOT / name).touch()
+            self.assertEqual(bad("[a](part%5F1.md) [b](a%20b+%23.md?q=1#top) [c](%2520.md)"), [])
+            self.assertEqual(bad("[d](missing%20file.md)"), ["missing%20file.md"])
 
     def test_relative_to_the_file(self):
         self.assertEqual(bad("[t](THREAT_MODEL.md)", "rattle/docs/x.md"), [])

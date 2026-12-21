@@ -26,13 +26,24 @@ DROPPED = re.compile(r"TcpListener::bind\([^;]*?(?::|,\s*)0\b[^;]*?\)\s*"
 MARK = "free-port-probe:"
 
 
+# Skip comments and strings as starting points. Match the entire call chain
+# before moving on so address literals remain visible to DROPPED.
+TOKENS = re.compile(
+    r'//[^\n]*|/\*.*?\*/|r(?P<hashes>#+)".*?"(?P=hashes)|"(?:[^"\\]|\\.)*"'
+    r'|(?P<dropped>' + DROPPED.pattern + r')', re.DOTALL,
+)
+
+
 def problems(path: str, text: str) -> list[str]:
     found = []
     lines = text.splitlines()
-    for number, line in enumerate(lines, 1):
-        if not DROPPED.search(line):
+    if "TcpListener::bind" not in text:
+        return found
+    for match in TOKENS.finditer(text):
+        if match["dropped"] is None:
             continue
-        if MARK in line or (number > 1 and MARK in lines[number - 2]):
+        number = text.count("\n", 0, match.start()) + 1
+        if MARK in lines[number - 1] or (number > 1 and MARK in lines[number - 2]):
             continue
         found.append(f"{path}:{number}: a port picked by a dropped listener; keep the listener "
                      f"or let the server bind port 0 itself (MISTAKES.yaml test-port-picked-then-dropped)")
@@ -45,7 +56,8 @@ def main(argv: list[str]) -> int:
     found = []
     for path in filter(None, paths):
         try:
-            text = open(path, encoding="utf-8", errors="replace").read()
+            with open(path, encoding="utf-8", errors="replace") as source:
+                text = source.read()
         except FileNotFoundError:
             continue
         found += problems(path, text)
