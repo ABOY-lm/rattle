@@ -198,6 +198,29 @@ jobs:
           # shellcheck disable=SC2086 # CRATES is split into words on purpose
           python3 -B stack/controls.py --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" $CRATES
 
+  # The tests in stack/ that stack/test.sh does not run: the package manager's,
+  # and those that drive a real browser (Chrome is on the runner).
+  stack-tools:
+    name: stack tools (cargo rattle, browser tests)
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: cargo rattle's own tests
+        run: python3 -B -m unittest discover -s stack/cargo-rattle/tests
+      - name: The browser tests build for WebAssembly
+        run: rustup target add wasm32-unknown-unknown
+      - name: The renderer, hydration, custom elements and JavaScript interop in Chrome
+        run: python3 -B stack/ui-web/test.py
+      - name: Lazy chunks in Chrome
+        run: python3 -B stack/ui-web/test_lazy.py
+      - name: Streamed pages in Chrome
+        run: python3 -B stack/ui-web/test_stream.py
+      - name: Hot reload in Chrome
+        run: python3 -B stack/app/test.py
+
   repo:
     name: repo checks (workflows, Windows paths, fork changes)
     runs-on: ubuntu-latest
@@ -285,7 +308,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, macos, stack, repo]
+    needs: [changes, macos, stack, stack-tools, repo]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

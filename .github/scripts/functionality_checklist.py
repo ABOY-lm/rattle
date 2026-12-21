@@ -42,6 +42,32 @@ FIELDS = {
 OWNER_STATES = {"Owner don't need it", "Owner added function", "Owner override"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+# Which CI job runs a row's test: a pattern for the test file, the workflow, and
+# the words in that workflow that run it. A test that no job runs breaks unseen.
+RUNNERS = [
+    (r"stack/[^/]+/src/.+\.rs", "antt.yml", "stack/test.sh"),
+    (r"stack/cargo-rattle/tests/test_\w+\.py", "antt.yml", "unittest discover -s stack/cargo-rattle/tests"),
+    (r"stack/ui-web/(test\.py|tests\.js)", "antt.yml", "stack/ui-web/test.py"),
+    (r"stack/ui-web/test_lazy\.py", "antt.yml", "stack/ui-web/test_lazy.py"),
+    (r"stack/ui-web/(test_stream\.py|tests/(check\.js|stream\.rs))", "antt.yml", "stack/ui-web/test_stream.py"),
+    (r"stack/app/test\.py", "antt.yml", "stack/app/test.py"),
+    (r"stack/cloud/smoke\.sh", "stack-cloud.yml", "smoke.sh"),
+    (r"antt/crates/.+\.rs", "antt.yml", "devloop.sh --landing"),
+]
+# Rows whose test needs the Rattle compiler, which no CI job has yet (#640).
+# Never add a row here: leave a new one "No" until a job runs its test.
+NOT_RUN_YET = {"lang-static-mut", "compiler-panic-messages"}
+
+
+def ci_runs(test_file: str) -> bool:
+    if test_file.startswith(".github/workflows/"):
+        return True
+    for pattern, workflow, words in RUNNERS:
+        if re.fullmatch(pattern, test_file):
+            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            return any(words in line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return False
+
 
 def scalar(text: str):
     text = text.strip()
@@ -154,6 +180,8 @@ def problems(meta: dict, rows: list[dict], files: set[str]) -> list[str]:
                 for key in ("test_file", "test_name", "achieved_at"):
                     if not row.get(key):
                         out.append(f"{where} a fork row needs {key}")
+                if row.get("test_file") and rid not in NOT_RUN_YET and not ci_runs(row["test_file"]):
+                    out.append(f"{where} no CI job runs {row['test_file']} (RUNNERS in this script)")
         if row.get("achieved_at") and not DATE.match(str(row["achieved_at"])):
             out.append(f"{where} achieved_at must be YYYY-MM-DD")
         for path in row.get("evidence") or []:

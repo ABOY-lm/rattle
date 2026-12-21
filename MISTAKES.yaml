@@ -96,6 +96,9 @@ enforcement:
   - test:.github/scripts/test_fork_table.py::test_contributors_count_every_page_and_leave_out_bots
   fork-table-died-on-rate-limit:
   - test:.github/scripts/test_fork_table.py::test_a_rate_limited_read_waits_and_tries_again
+  tests-that-no-job-runs:
+  - test:.github/scripts/test_functionality_checklist.py::test_yes_whose_test_no_ci_job_runs
+  - test:.github/scripts/test_functionality_checklist.py::test_every_runner_is_still_in_its_workflow
 # key -> cause, prevention, guards; a fix commit adds or cites one with a Mistake: KEY trailer
   changed-skill-model-name:
   - gate:.github/scripts/skill_models.py
@@ -301,3 +304,7 @@ lessons:
     cause: The only sweep ran as an Actions job, so when 110 runs piled up it waited in the same queue it was meant to clear, and core maintainers could not merge for hours while the owner cleared runs by hand (21 Dec 2026); code scanning's default-setup runs needed a force-cancel the sweep never gave them
     prevention: GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer's desktop runs the same collector every five minutes (tools/gc/gc.py install: launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository's Actions, so the sweep never needs a free runner and never rests on one machine
     guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]
+  tests-that-no-job-runs:
+    cause: Twelve checklist rows said Yes and named a test that no CI job ran; one of them, the browser test of streamed pages, no longer built after the server gained two dependencies, and nobody saw it (22 Dec 2026)
+    prevention: A Yes row must name a test that a workflow runs; functionality_checklist.py maps each test file to its workflow step (RUNNERS) and refuses a row with none, and the stack tools job runs the package manager's tests and the browser tests
+    guards: [.github/scripts/functionality_checklist.py --check in the repo checks job, .github/scripts/test_functionality_checklist.py, stack tools job in antt.yml]

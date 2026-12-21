@@ -56,6 +56,11 @@
 /x86-model/lakefile.lean       @noler-projects @openrattleorg/core-maintainers
 **/lean-toolchain              @noler-projects @openrattleorg/core-maintainers
 **/third_party/                @noler-projects @openrattleorg/core-maintainers
+# What installs packages, and the scripts that decide whether stack/'s tests pass.
+/stack/cargo-rattle/           @noler-projects @openrattleorg/core-maintainers
+/stack/chrome.py               @noler-projects @openrattleorg/core-maintainers
+/stack/rattle.sh               @noler-projects @openrattleorg/core-maintainers
+/stack/test.sh                 @noler-projects @openrattleorg/core-maintainers
 # Cryptography: a wrong cipher can pass its tests (rfcs/0000-https.md, step 0).
 /stack/crypto/                 @noler-projects @openrattleorg/core-maintainers
 /stack/tls/                    @noler-projects @openrattleorg/core-maintainers
