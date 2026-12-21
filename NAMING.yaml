@@ -55,6 +55,7 @@ words:
   - {"word": "json", "meaning": "JSON"}
   - {"word": "limits", "meaning": "Limits"}
   - {"word": "live", "meaning": "Updated live from the server"}
+  - {"word": "load", "meaning": "Load: many requests sent to a server to measure it, and long runs to see it hold"}
   - {"word": "log", "meaning": "Logging"}
   - {"word": "logic", "meaning": "Logic (proofs)"}
   - {"word": "lsp", "meaning": "The Language Server Protocol, which editors speak"}

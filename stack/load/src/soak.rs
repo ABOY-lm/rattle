@@ -1,0 +1,178 @@
+//! A long run that fails when the server grows or starts to fail.
+//!
+//! Owns: `Bounds`, `judge`, `soak`, and the `Meter` that reads a process. A soak test is
+//! the usual load for hours, to find what a short test cannot: a leak of memory or of open
+//! files, or a failure that comes only after a while. It is not part of `test.sh`: the
+//! tests here run it for a second or two.
+//!
+//! The server is measured from outside, by its process id: `VmRSS` of `/proc/PID/status`
+//! (the memory it holds in RAM) and the entries of `/proc/PID/fd` (its open files and
+//! sockets). That is Linux only; on another system nothing is measured, the report says so,
+//! and only the failures are judged (reading the working set of a process on Windows needs
+//! a call into the system that this crate does not make).
+//!
+//! The properties it keeps, tested in `tests.rs`: the first point at or after the warm-up is
+//! the baseline, so what a server takes at its start is not growth; the run fails when the
+//! most memory seen after the baseline passes it by more than `rss_growth` bytes, or the most
+//! open files by more than `fd_growth`, or the failures counted after the baseline are more
+//! than `failures`, and a value exactly at its bound passes; it fails when no request was
+//! answered, when the server's numbers can no longer be read after they could, and when
+//! there is no sample; a system that cannot be measured is said to be not measured, not
+//! passed; `parse_vm_rss` reads kibibytes from the status text of Linux.
+
+use crate::run::{start, Config};
+use crate::report::Report;
+use std::time::{Duration, Instant};
+
+/// What one look at the server's process found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sample {
+    /// Resident memory, in bytes.
+    pub rss: Option<u64>,
+    /// Open files and sockets.
+    pub fds: Option<u64>,
+}
+
+pub trait Meter {
+    fn sample(&mut self) -> Sample;
+}
+
+/// Reads a process of this machine by its id.
+pub struct ProcessMeter {
+    pid: u32,
+}
+
+impl ProcessMeter {
+    pub fn new(pid: u32) -> ProcessMeter {
+        ProcessMeter { pid }
+    }
+
+    /// Whether this system can be read at all.
+    pub fn supported() -> bool {
+        cfg!(target_os = "linux")
+    }
+}
+
+impl Meter for ProcessMeter {
+    fn sample(&mut self) -> Sample {
+        if !ProcessMeter::supported() {
+            return Sample::default();
+        }
+        let rss = std::fs::read_to_string(format!("/proc/{}/status", self.pid)).ok().and_then(|text| parse_vm_rss(&text));
+        let fds = std::fs::read_dir(format!("/proc/{}/fd", self.pid)).ok().map(|entries| entries.count() as u64);
+        Sample { rss, fds }
+    }
+}
+
+/// `VmRSS:   1234 kB` of `/proc/PID/status`, in bytes. The unit written there is kibibytes.
+pub fn parse_vm_rss(status: &str) -> Option<u64> {
+    let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"))?;
+    let mut words = line.split_whitespace();
+    let kib: u64 = words.next()?.parse().ok()?;
+    if words.next()? != "kB" {
+        return None;
+    }
+    kib.checked_mul(1024)
+}
+
+/// One look, and when and with how many failures so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub at: Duration,
+    pub sample: Sample,
+    pub failed: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bounds {
+    /// Before this much time the server may still be filling its caches and pools.
+    pub warmup: Duration,
+    /// The most that memory may grow over its value at the baseline, in bytes.
+    pub rss_growth: u64,
+    /// The most open files and sockets that may be added to the baseline's.
+    pub fd_growth: u64,
+    /// The most failures that may come after the baseline.
+    pub failures: u64,
+}
+
+impl Default for Bounds {
+    fn default() -> Bounds {
+        Bounds { warmup: Duration::from_secs(30), rss_growth: 64 * 1024 * 1024, fd_growth: 16, failures: 0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Verdict {
+    /// Why the run failed; empty if it passed.
+    pub problems: Vec<String>,
+    /// What was not measured.
+    pub notes: Vec<String>,
+}
+
+impl Verdict {
+    pub fn passed(&self) -> bool {
+        self.problems.is_empty()
+    }
+}
+
+/// Judges the points of a run.
+pub fn judge(points: &[Point], answered: u64, bounds: &Bounds) -> Verdict {
+    let mut verdict = Verdict::default();
+    let Some(first) = points.first() else {
+        verdict.problems.push("no sample was taken".to_string());
+        return verdict;
+    };
+    if answered == 0 {
+        verdict.problems.push("no request was answered".to_string());
+    }
+    let base = points.iter().position(|p| p.at >= bounds.warmup).unwrap_or(0);
+    let (baseline, later) = (points.get(base).unwrap_or(first), &points[base..]);
+    if base == 0 && baseline.at < bounds.warmup {
+        verdict.notes.push("the run ended before the warm-up did, so the baseline is its first sample".to_string());
+    }
+    let mut measure = |what: &str, unit: &str, read: fn(&Sample) -> Option<u64>, limit: u64| match read(&baseline.sample) {
+        None if !ProcessMeter::supported() => verdict.notes.push(format!("{what} was not measured: this system cannot be read")),
+        None => verdict.problems.push(format!("{what} could not be read at the baseline")),
+        Some(start) => {
+            if later.iter().any(|p| read(&p.sample).is_none()) {
+                verdict.problems.push(format!("{what} could not be read after the baseline: has the server exited?"));
+            }
+            let most = later.iter().filter_map(|p| read(&p.sample)).max().unwrap_or(start);
+            let grew = most.saturating_sub(start);
+            if grew > limit {
+                verdict.problems.push(format!("{what} grew by {grew} {unit} (from {start} to {most}), over the bound of {limit}"));
+            }
+        }
+    };
+    measure("memory", "bytes", |s| s.rss, bounds.rss_growth);
+    measure("open files", "files", |s| s.fds, bounds.fd_growth);
+    let failed = points.last().map_or(0, |p| p.failed).saturating_sub(baseline.failed);
+    if failed > bounds.failures {
+        verdict.problems.push(format!("{failed} requests failed after the baseline, over the bound of {}", bounds.failures));
+    }
+    verdict
+}
+
+/// Runs `config` and looks at `meter` at the start, every `interval` and at the end.
+pub fn soak(config: Config, bounds: &Bounds, interval: Duration, meter: &mut dyn Meter) -> std::io::Result<(Report, Vec<Point>, Verdict)> {
+    let running = start(config)?;
+    let mut points = Vec::new();
+    loop {
+        points.push(Point { at: running.elapsed(), sample: meter.sample(), failed: running.failed() });
+        if running.is_finished() {
+            break;
+        }
+        let until = Instant::now() + interval;
+        while !running.is_finished() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(50)));
+        }
+    }
+    let answered = running.answered();
+    let report = running.finish();
+    let verdict = judge(&points, answered, bounds);
+    Ok((report, points, verdict))
+}

@@ -47,6 +47,7 @@ CRATES=(
   "https:https:http,http3,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
   "client:client:http,ws,server,tls,x509,crypto"
+  "load:load:http,server,client"
   "middleware:middleware:http,server,compress,no_panic"
   "object-store:object_store:http,crypto,tls,x509,server,https,client"
   "log:log:http,json,server,datetime"
