@@ -13,8 +13,8 @@ run (MISTAKES: limit-present-but-unbounded). A workflow with a ci-ok job
 holds no long job, so its run ends when the verdict does
 (long-job-holds-gating-run); each job ci-ok needs runs on ubuntu, the one
 free runner class GitHub always has (required-check-on-scarce-runner). A long
-job runs on a pull request only with a label or a named reason
-(advisory-lane-on-every-push), and a trigger on a finished workflow_run
+job runs on a pull request only with a label, a named reason, or behind a
+gate job that runs platform_lanes.py (advisory-lane-on-every-push), and a trigger on a finished workflow_run
 filters on that run's conclusion (trigger-on-every-completion). In a job
 sharded by strategy.job-index, every run step uses its shard or runs in one
 part only (same-suite-in-every-shard).
@@ -113,6 +113,8 @@ def limit_problems(name, text):
     jobs_text = bodies(text)
     events = triggers(text)
     gated = "ci-ok" in jobs_text
+    # platform_lanes.py builds a pull request's lanes only for a platform change or the label.
+    lanes_gate = "platform_lanes.py" in jobs_text.get("gate", "")
     for job, body in jobs_text.items():
         raw = value(body, "timeout-minutes")
         minutes = int(raw) if raw and raw.isdigit() else None
@@ -125,7 +127,8 @@ def limit_problems(name, text):
             out.append(f"{name}: job `{job}` runs {minutes} min; over an hour needs a LONG_JOBS row")
         elif minutes > row[0]:
             out.append(f"{name}: job `{job}` runs {minutes} min; LONG_JOBS allows {row[0]}")
-        elif "pull_request" in events and not (row and row[1]) and "labels" not in (value(body, "if") or ""):
+        elif "pull_request" in events and not (row and row[1]) and "labels" not in (value(body, "if") or "") \
+                and not (lanes_gate and "needs.gate.outputs." in (value(body, "if") or "")):
             out.append(f"{name}: job `{job}` runs {minutes} min on every pull request; ask for a label in its if:")
     for job, body in jobs_text.items():
         if "strategy.job-index" not in body:

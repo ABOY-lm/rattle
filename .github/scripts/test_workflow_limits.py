@@ -168,6 +168,11 @@ class Bounds(unittest.TestCase):
                          ["platforms.yml: job `build` runs 150 min on every pull request; ask for a label in its if:"])
         labelled = text.replace("    runs-on:", "    if: contains(github.event.pull_request.labels.*.name, 'platforms')\n    runs-on:")
         self.assertEqual(workflow_limits.problems("platforms.yml", labelled), [])
+        gate = "  gate:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: python3 -B .github/scripts/platform_lanes.py\n"
+        gated = text.replace("  build:\n", "  build:\n    if: needs.gate.outputs.build == 'true'\n").replace("jobs:\n", "jobs:\n" + gate)
+        self.assertEqual(workflow_limits.problems("platforms.yml", gated), [])
+        no_decider = gated.replace("platform_lanes.py", "true")
+        self.assertEqual(len(workflow_limits.problems("platforms.yml", no_decider)), 1)
 
     def test_workflow_run_without_a_conclusion_filter_is_refused(self):
         text = GOOD.replace("  push:\n", "  workflow_run:\n    workflows: [antt]\n    types: [completed]\n")

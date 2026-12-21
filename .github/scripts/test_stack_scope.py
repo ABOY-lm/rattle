@@ -96,7 +96,8 @@ class Workflow(unittest.TestCase):
         self.assertRegex(job, r"if: strategy\.job-index == 0\n\s+run: \|\n\s+rustc --version\n\s+stack/test\.sh")
         self.assertIn("if: needs.changes.outputs.stack_controls == 'true'", job)
         self.assertRegex(job, r'controls\.py --shard "[^"]+" \$CRATES')
-        changes = text[text.index("\n  changes:\n"):text.index("\n  landing:\n")]
+        start = text.index("\n  changes:\n") + 1
+        changes = text[start:re.compile(r"\n  [A-Za-z0-9_-]+:\n").search(text, start).start()]
         self.assertEqual(len(re.findall(r"stack_scope\.py", changes)), 3, "outputs comment, everything(), the diff")
 
 
