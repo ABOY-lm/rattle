@@ -88,10 +88,33 @@ CONTROLS = [
     # The merge bot inlines its run filter and forgets that a cancelled run
     # tested nothing, so a cancelled run decides whether main is red.
     (G, "    for run in runs:\n        if not says_something(run, repo):\n",
-        "    for run in runs:\n        if run.get(\"event\") != \"push\" or run.get(\"head_branch\") != \"main\" "
+        "    for run in runs:\n        if run.get(\"event\") not in (\"push\", \"workflow_dispatch\") "
+        "or run.get(\"head_branch\") != \"main\" "
         "or (run.get(\"head_repository\") or {}).get(\"full_name\") != repo:\n",
      "test_automerge_gate", ("test_cancelled_runs_are_skipped", "test_only_cancelled_or_no_runs_is_red",
                              "test_a_page_of_cancelled_runs_is_read_past")),
+    # The bot waits for the whole run, which lags ci-ok by hours (Mythos F-04).
+    (G, '        if gate and gate[0].get("status", "completed") == "completed":\n',
+        '        if gate:\n',
+     "test_automerge_gate", "test_a_running_run_with_ci_ok_done_decides_main"),
+    # Red main with no run for its tip is never re-tested (Mythos F-05).
+    (G, '    return not any(r.get("conclusion") != "cancelled" for r in tip_runs)\n',
+        '    return False\n',
+     "test_automerge_gate", "test_red_main_with_no_run_for_tip_dispatches_one"),
+    # A replaced check run still counts (Mythos F-12).
+    (G, '    for r in sorted(runs, key=lambda r: r["id"]):\n', '    for r in runs:\n',
+     "test_automerge_gate", "test_an_older_cancelled_run_of_a_check_is_superseded"),
+    # GitHub's lazy mergeable flag holds the PR (Mythos F-14).
+    (G, '            or pr.get("mergeable") is False:\n', '            or pr.get("mergeable") is not True:\n',
+     "test_automerge_gate", "test_an_unknown_mergeable_flag_is_not_a_hold"),
+    # A commit with no account passes as the author's (Mythos F-15).
+    (G, '        if cid not in allowed:', '        if cid is not None and cid not in allowed:',
+     "test_automerge_gate", "test_a_commit_with_no_account_is_held"),
+    # The proof-source rule runs on every file type (Mythos F-16).
+    (G, '        if PROOF_FILE.search(path) and (AXIOM.search(line)\n'
+        '                                        or (path.endswith(".lean") and SORRY.search(line))):\n',
+        '        if not is_md and (AXIOM.search(line) or SORRY.search(line)):\n',
+     "test_automerge_gate", "test_sorry_in_a_python_comment_is_not_an_axiom"),
     # Pushes to main cancel the run in progress.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",

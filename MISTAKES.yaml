@@ -2,6 +2,33 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  verdict-waits-for-whole-run:
+  - test:.github/scripts/test_automerge_gate.py::test_a_running_run_with_ci_ok_done_decides_main
+  - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_main_run_counts
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  red-flag-with-no-way-out:
+  - test:.github/scripts/test_automerge_gate.py::test_red_main_with_no_run_for_tip_dispatches_one
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  stale-duplicate-check-counts:
+  - test:.github/scripts/test_automerge_gate.py::test_an_older_cancelled_run_of_a_check_is_superseded
+  - test:.github/scripts/test_automerge_gate.py::test_a_newer_failed_run_still_holds
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  lazy-api-field-read-as-fact:
+  - test:.github/scripts/test_automerge_gate.py::test_an_unknown_mergeable_flag_is_not_a_hold
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  unknown-identity-passes:
+  - test:.github/scripts/test_automerge_gate.py::test_a_commit_with_no_account_is_held
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  soundness-regex-on-all-files:
+  - test:.github/scripts/test_automerge_gate.py::test_sorry_in_a_python_comment_is_not_an_axiom
+  - test:.github/scripts/test_automerge_gate.py::test_an_axiom_in_a_proof_file_is_held
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
   owner-paths-judged-by-author:
   - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
@@ -64,7 +91,7 @@ enforcement:
   main-red-read-cancelled-runs-as-green:
   - test:.github/scripts/test_automerge_gate.py::test_only_cancelled_or_no_runs_is_red
   - test:.github/scripts/test_automerge_gate.py::test_a_page_of_cancelled_runs_is_read_past
-  - test:.github/scripts/test_automerge_gate.py::test_dispatch_fork_or_other_branch_runs_are_ignored
+  - test:.github/scripts/test_automerge_gate.py::test_fork_or_other_branch_runs_are_ignored
   bot-merged-code-ci-ok-never-tested:
   - test:.github/scripts/test_automerge_gate.py::test_antt_code_waits_for_the_landing_gate
   land-pr-ran-pr-scripts-before-sha-check:
@@ -270,3 +297,27 @@ lessons:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  verdict-waits-for-whole-run:
+    cause: The merge bot read only completed push runs of main, so a dispatched run the bot itself started never counted and a run still busy with advisory jobs hid a finished ci-ok; it said main-red for 56 PRs after main was clean (Mythos F-04, 21 Dec 2026)
+    prevention: Read main's runs of either event in any state and take the first whose ci-ok job has finished; the run's own state decides only when it has no ci-ok
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  red-flag-with-no-way-out:
+    cause: Red main paused merging, and only a bot merge started a fresh run of main, so a stale red flag could never clear (Mythos F-05)
+    prevention: Every pause names the action that clears it and the bot takes it: on red main with no live run for the tip, the bot dispatches antt.yml on main once per tip
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  stale-duplicate-check-counts:
+    cause: The bot read every check run on a head as current, so a cancelled trusted-base that a re-run had replaced held #877 and others for ever (Mythos F-12)
+    prevention: Keep the newest check run per (app, name), as GitHub's own required-check logic does; a newer failing run still holds
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  lazy-api-field-read-as-fact:
+    cause: GitHub computes mergeable lazily; with main moving every few minutes it stayed null past the bot's 9-second wait and ten PRs were held as state, unreadable (Mythos F-14)
+    prevention: Only mergeable false holds; null says nothing, and the bot's own merge of the head into main decides whether it merges cleanly
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  unknown-identity-passes:
+    cause: The identity check skipped commits whose email maps to no GitHub account, so anyone's commit could ride in a PR under an unlinked email (Mythos F-15)
+    prevention: Allow-lists reject null: a commit with no account behind it holds the PR, and the hold text says to set git config user.email to the GitHub address
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  soundness-regex-on-all-files:
+    cause: The axiom pattern ran over every added line of every non-Markdown file, so a Python comment or a YAML lesson saying sorry held the PR (Mythos F-16)
+    prevention: A content rule names the file kinds it means: axiom, axioms and --unproved in proof sources and manifests, sorry in Lean only
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
