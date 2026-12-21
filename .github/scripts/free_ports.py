@@ -26,17 +26,19 @@ DROPPED = re.compile(r"TcpListener::bind\([^;]*?(?::|,\s*)0\b[^;]*?\)\s*"
 MARK = "free-port-probe:"
 
 
-# Skip comments and strings as starting points. Match the entire call chain
+# Skip comments and literals as starting points. Match the entire call chain
 # before moving on so address literals remain visible to DROPPED.
 TOKENS = re.compile(
-    r'//[^\n]*|/\*.*?\*/|r(?P<hashes>#+)".*?"(?P=hashes)|"(?:[^"\\]|\\.)*"'
+    r'//[^\n]*|/\*.*?\*/'
+    r"""|(?:\bb)?'(?:[^'\\\n\r\t]|\\(?:[nrt\\0'"]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}))'"""
+    r'|(?<!\w)[bc]?r(?P<hashes>#*)".*?"(?P=hashes)|"(?:[^"\\]|\\.)*"'
     r'|(?P<dropped>' + DROPPED.pattern + r')', re.DOTALL,
 )
 
 
 def problems(path: str, text: str) -> list[str]:
     found = []
-    lines = text.splitlines()
+    lines = text.split("\n")
     if "TcpListener::bind" not in text:
         return found
     for match in TOKENS.finditer(text):
