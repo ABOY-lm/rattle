@@ -37,6 +37,10 @@ W = "scripts/workflow_limits.py"
 J = "scripts/job_times.py"
 
 CONTROLS = [
+    # A refused checklist PR is only logged, so a wrong repo setting stays unseen for days.
+    (B, '        git("checkout", "--quiet", "--detach", "origin/main", check=False)\n        return 1\n',
+     '        git("checkout", "--quiet", "--detach", "origin/main", check=False)\n        return 0\n',
+     "test_automerge_merge", "test_a_refused_reconcile_fails_the_run_after_merging"),
     # The merged tree is not checked, so two changes that pass alone turn main red together.
     (B, 'broken = None if reconcile_case else merge_breaks(facts["head_sha"])', "broken = None",
      "test_automerge_merge", "test_a_pr_that_breaks_main_once_merged_is_not_merged"),

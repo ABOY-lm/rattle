@@ -115,3 +115,10 @@ class MergeRun(unittest.TestCase):
         self.assertEqual(self.run_merge(breaks="md_links.py: broken"), 0)
         self.assertEqual(self.merged, [])
         self.assertIn("stale-base", self.said[0])
+
+    def test_a_refused_reconcile_fails_the_run_after_merging(self):
+        self.assertEqual(self.run_merge(stale=True, refuse=True), 1)
+        self.assertEqual(len(self.merged), 1)
+
+    def test_a_reconcile_that_works_passes_the_run(self):
+        self.assertEqual(self.run_merge(stale=True), 0)

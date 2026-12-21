@@ -2,6 +2,8 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  setting-assumed-not-checked:
+  - test:.github/scripts/test_automerge_merge.py::test_a_refused_reconcile_fails_the_run_after_merging
   green-alone-red-together:
   - test:.github/scripts/test_automerge_merge.py::test_a_merge_result_with_a_broken_link_is_held
   - test:.github/scripts/test_automerge_merge.py::test_a_pr_that_breaks_main_once_merged_is_not_merged
@@ -228,6 +230,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  setting-assumed-not-checked:
+    cause: 'The merge bot opens its checklist PR only if a repository setting lets Actions open pull requests. The setting was off, the refusal was logged as a plain line and the run ended green, so nobody saw it (Mythos F-23, 21 Dec 2026)'
+    prevention: 'A refused step finishes the other work first, then ends the run red with the setting named in the error'
+    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_merge.py]
   green-alone-red-together:
     cause: 'The merge bot trusted the checks on a PR''s head. They ran against main as it was then: a PR that links to a file, and another that removes it, each pass alone and turn main red together (Mythos F-06, 21 Dec 2026)'
     prevention: 'Before a merge, run main''s quick whole-tree checks on the tree the merge would make, not on the branch'

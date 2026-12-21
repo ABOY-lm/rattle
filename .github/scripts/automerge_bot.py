@@ -353,13 +353,14 @@ def reconcile():
 
 
 def try_reconcile():
-    """reconcile(), but a refusal (such as GitHub not letting Actions open a PR) never stops merging."""
+    """reconcile(), but a refusal never stops merging: it returns 1, and the run ends red."""
     try:
         return reconcile()
     except subprocess.CalledProcessError as e:
-        log(f"reconcile: refused, merging goes on: {(e.stderr or '').strip()[:300]}")
+        log(f"::error::reconcile refused, merging goes on: {(e.stderr or '').strip()[:300]}. If GitHub does not "
+            "let Actions open a pull request, the owner turns that on under Settings, Actions, General.")
         git("checkout", "--quiet", "--detach", "origin/main", check=False)
-        return 0
+        return 1
 
 
 # ---------- merge ----------
@@ -509,9 +510,8 @@ def merge():
     log("| PR | verdict | reasons |\n|---|---|---|")
     for number, verdict, reasons in rows:
         log(f"| #{number} | {verdict} | {', '.join(reasons)} |")
-    if stale:
-        try_reconcile()
-    return 0
+    # Still stale here means the last merge's reconcile was refused or never ran.
+    return try_reconcile() if stale else 0
 
 
 if __name__ == "__main__":
