@@ -21,7 +21,7 @@
 //! What it takes from the proved crates are only names that they now make `pub`, with their bodies and contracts
 //! as they were.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 
 pub mod dll;
 pub mod enter;

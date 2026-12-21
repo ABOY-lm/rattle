@@ -371,7 +371,7 @@ impl Build {
         } else {
             outcome?;
         }
-        super::note_unproved()
+        super::note_unproved(arguments)
     }
 
     #[never_panics]

@@ -1,4 +1,5 @@
-# Every PR: no commit of it may add a key, token or key file (no_secrets.py).
+# Every PR: no commit of it may add a key, token or key file (no_secrets.py),
+# and an AI disclosure names the harness and the exact model (model_declaration.py).
 #
 # A PR that touches the trusted base (the paths in .github/CODEOWNERS) must say
 # why the change is sound, in a `## Soundness` section of its description.
@@ -74,6 +75,16 @@ jobs:
           PR_AUTHOR=$(jq -r '.user.login // ""' "$RUNNER_TEMP/pr.json")
           export PR_BODY PR_AUTHOR
           python3 .github/scripts/trusted_base.py "$BASE" refs/pr/head
+      - name: An AI disclosure names the harness and the exact model
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+        run: |
+          # The base's copy judges the PR; before the gate itself has landed there is none.
+          [ -f .github/scripts/model_declaration.py ] || { echo "::notice::model_declaration.py is not on the base yet"; exit 0; }
+          PR_BODY=$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")
+          export PR_BODY
+          python3 -B .github/scripts/model_declaration.py "$BASE" refs/pr/head
       - name: No key, token or key file in any commit of the PR
         env:
           BASE: ${{ steps.pr.outputs.base }}

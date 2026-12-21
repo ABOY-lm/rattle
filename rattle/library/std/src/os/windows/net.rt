@@ -37,7 +37,7 @@
 //! |---|---|---|
 //! | `socket` | `WSASocketW` (after `WSAStartup`, once) | `sockets` |
 //! | `bind`, `listen`, `connect`, `shutdown`, `getsockname`, `getpeername` | same name in Winsock | `sockets` |
-//! | `accept4` | `accept`, then the mode and inheritance that its flags ask for | `sockets` |
+//! | `accept4`, `accept`, `accept4_no_address` | `accept`, then the mode and inheritance that its flags ask for (none for `accept`) | `sockets` |
 //! | `ioctl_fionbio` | `ioctlsocket(FIONBIO)` | `sockets` |
 //! | `sendto`, `recvfrom`, `recvfrom_no_address` | `send`, `sendto`, `recv`, `recvfrom` | `stream` |
 //! | `poll` | `WSAPoll` | `poll` |
@@ -74,7 +74,8 @@ pub use options::{
 };
 pub use poll::poll;
 pub use sockets::{
-    accept4, bind, close_socket, connect, getpeername, getsockname, ioctl_fionbio, listen, shutdown, socket,
+    accept, accept4, accept4_no_address, bind, close_socket, connect, getpeername, getsockname, ioctl_fionbio, listen,
+    shutdown, socket,
 };
 pub use stream::{read_socket, recvfrom, recvfrom_no_address, sendto, write_socket};
 pub use vector::{Buffer, read_vector, write_vector};

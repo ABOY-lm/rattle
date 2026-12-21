@@ -23,7 +23,6 @@ KNOWN = {
     "programs_linux_options__options": ("by design", "raw `setsockopt` of options that Windows has no counterpart of (`reuseport`, `quickack`, "
                                         "`user_timeout`, `rto_max_ms`, `rto_min_us`): ENOPROTOOPT (92), see os/windows/net/options.rt"),
     "programs_linux_tcp__tcp": ("by design", "raw `tcp_info`, `user_timeout`, `quickack`: ENOPROTOOPT, see os/windows/net/options.rt"),
-    "programs_linux_sockets__sockets": ("missing", "raw `accept` and `accept4_no_address`: ENOSYS"),
     "library_io__vectored": ("by design", "`read_vectored` of a pipe stops after the first buffer that gave bytes (4 bytes on Linux, 2 here): "
                              "os/windows/files/vectored.rt gives the reason, a second `read` could wait for ever"),
     "library_io__failed_writes": ("missing", "`dup2` (ENOSYS) of a pipe's end onto descriptors 1 and 2: the test cannot make its stdout fail"),

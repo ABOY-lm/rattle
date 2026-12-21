@@ -2,6 +2,16 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  owner-paths-judged-by-author:
+  - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
+  - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
+  - gate:.github/scripts/trusted_base.py
+  - workflow:.github/workflows/trusted-base.yml
+  vague-model-declaration:
+  - gate:.github/scripts/model_declaration.py
+  - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
+  - test:.github/scripts/test_model_declaration.py::test_an_ai_co_author_needs_an_assisted_by
+  - workflow:.github/workflows/trusted-base.yml
   job-without-time-limit:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
@@ -101,6 +111,11 @@ enforcement:
   run-status-queued-read-as-not-started:
   - test:.github/scripts/test_ci_queue.py::test_queued_does_not_mean_not_started
   - test:.github/scripts/test_ci_queue.py::test_past_the_job_read_limit_a_run_counts_as_started
+  test-port-picked-then-dropped:
+  - gate:.github/scripts/free_ports.py
+  - test:.github/scripts/test_free_ports.py::test_a_port_from_a_dropped_listener_is_refused
+  - test:.github/scripts/test_free_ports.py::test_the_tree_has_none
+  - workflow:.github/workflows/antt.yml
 lessons:
   env-signal-across-forkserver:
     cause: Self-tests set os.environ in the parent to steer stand-in programs run by pool workers; from Python 3.14 Linux defaults to forkserver, whose workers keep the server's start-time environment, so CI on ubuntu-latest (26.04) failed
@@ -234,3 +249,15 @@ lessons:
     cause: Seven jobs (claim, pages, release-stale-claims, upstream-sync, two in welcome, x86-run) had no timeout-minutes, so a hung one would hold a free runner for GitHub's six-hour default, and claim.yml had no concurrency group, so two /claim comments on one issue could race (21 Dec 2026)
     prevention: Give every job timeout-minutes a few times its usual run, and every workflow a concurrency group at the top or on every job
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py]
+  test-port-picked-then-dropped:
+    cause: stack/tls's two OpenSSL tests each bound port 0, read the number, dropped the listener and handed it to openssl s_server; run at once, both could end on one port, one server took both clients and reset one (Connection reset by peer), so main's antt run failed and the automerge bot held every PR as main-red
+    prevention: Never pass a port from a dropped listener; keep the listener, or let the server bind port 0 itself and read back the port it prints (s_server prints ACCEPT host:port without -quiet); a probe that wants a closed port says free-port-probe on the line above
+    guards: [.github/scripts/free_ports.py in the repo checks job, test_free_ports.py]
+  owner-paths-judged-by-author:
+    cause: The ruleset lets the core team merge any PR past code-owner review, but trusted_base.py held a PR to the owner's paths only when its author was a core maintainer, so a core maintainer could merge a second account's PR, or push to the owner's own PR, that rewrote .github/workflows, CODEOWNERS or MAINTAINERS (21 Dec 2026)
+    prevention: Judge the files, never the author; a PR touching a path whose CODEOWNERS line lacks the core team fails for everyone, the owner included, and only the owner's admin merge (land-pr) lands it; widen the core team's paths in CODEOWNERS instead of trusting who wrote the PR
+    guards: [.github/scripts/test_trusted_base.py test_the_owners_paths_fail_whoever_wrote_the_pr in the repo checks job, trusted-base workflow]
+  vague-model-declaration:
+    cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
+    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
+    guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]

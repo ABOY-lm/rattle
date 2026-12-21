@@ -69,7 +69,9 @@ socket net
 socketpair net
 bind net
 listen net
+accept net
 accept4 net
+accept4_no_address net
 connect net
 shutdown net
 getsockname net
@@ -87,3 +89,15 @@ getsockopt_* net
 chown refuse:1
 fchown refuse:1
 lchown refuse:1
+# files, the calls that are another way to say one of the above (winstdgaps)
+open files
+stat files
+unlink files
+rename files
+renameat files
+dup files
+dup2 files
+dup3 files
+access files
+faccessat files
+faccessat2 files

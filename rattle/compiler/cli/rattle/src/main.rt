@@ -3,7 +3,7 @@
 
 //! The `rattle` command: `cli`'s steps that compile, and those that optimize, prove and interpret.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };

@@ -34,16 +34,21 @@ The drift check reads its ownerless exceptions and existing rule order as-is;
 rooted F: entries mirror the owned selectors so missing rules are detectable.
 
 Core maintainers are the GitHub team @openrattleorg/core-maintainers, which
-only the owner changes. On the core paths that CODEOWNERS gives them, a core
-maintainer's approval is enough for another person's PR, and a core
-maintainer may merge their own core PR once CI is green, with no second
-review. Build files, toolchain pins, vendored code, .github/ and tools/ stay
-the owner's alone: the trusted-base check fails a core maintainer's PR that
-touches them, and the owner lands it.
-Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion
+only the owner changes. A core maintainer may merge any PR once CI is green,
+their own or another person's, with no second review: everything outside the
+owner's paths, vendored code and new top-level folders included. The owner's
+paths are what could take the repo over: .github/ (bar the templates),
+tools/, skills/, the site, MAINTAINERS, AGENTS.md, CLAUDE.md, SECURITY.yaml,
+LICENSE, NOTICE, build files and toolchain pins. The trusted-base check fails
+every PR that touches them, whoever wrote it, and the owner lands it. The
+prose lines at the end of CODEOWNERS (READMEs, CONTRIBUTING, ROADMAP,
+templates, the site's text) are the core team's too, and need no Soundness
+section.
+Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion @liamlharris @KunjMaheshwari
 
 THE WHOLE TREE (fallback)
 M:	@noler-projects
+M:	@openrattleorg/core-maintainers
 S:	Maintained
 F:	*
 
@@ -51,13 +56,19 @@ PROJECT PROCESS AND DOCS
 M:	@noler-projects
 S:	Maintained
 L:	A-docs
-F:	README.md
-F:	CONTRIBUTING.yaml
-F:	ROADMAP.yaml
-F:	SECURITY.yaml
-F:	MAINTAINERS
 F:	rfcs/
-F:	site/
+
+GOVERNANCE, AGENT RULES, SITE AND LICENSE (owner only)
+M:	@noler-projects
+S:	Maintained
+L:	A-docs
+F:	/MAINTAINERS
+F:	/AGENTS.md
+F:	/CLAUDE.md
+F:	/SECURITY.yaml
+F:	/LICENSE
+F:	/NOTICE
+F:	/site/
 
 STACK: UI, SERVER AND CLOUD LIBRARIES
 M:	@noler-projects
@@ -143,6 +154,7 @@ F:	x86-model/x86-examples/
 
 ARM64 PROCESSOR MODEL
 M:	@noler-projects
+M:	@openrattleorg/core-maintainers
 S:	Odd fixes
 L:	O-arm64
 F:	arm64-model/
@@ -161,14 +173,34 @@ M:	@noler-projects
 S:	Maintained
 L:	A-ci
 F:	/tools/
-F:	skills/
+F:	/skills/
 
-CROSS-TREE TOOLCHAINS AND VENDORED SOURCES
+CROSS-TREE TOOLCHAINS
 M:	@noler-projects
 S:	Maintained
 L:	A-ci
 F:	**/lean-toolchain
+
+VENDORED SOURCES
+M:	@noler-projects
+M:	@openrattleorg/core-maintainers
+S:	Maintained
 F:	**/third_party/
+
+PROSE (READMES, CONTRIBUTING, ROADMAP, TEMPLATES, SITE TEXT)
+M:	@noler-projects
+M:	@openrattleorg/core-maintainers
+S:	Maintained
+F:	/README.md
+F:	/CONTRIBUTING.yaml
+F:	/ROADMAP.yaml
+F:	/antt/README.md
+F:	/rattle/README.md
+F:	/arm64-model/README.md
+F:	/.github/ISSUE_TEMPLATE/
+F:	/.github/pull_request_template.md
+F:	/site/index.html
+F:	/site/llms.txt
 
 ARM64 (AARCH64) TARGET
 S:	Planned

@@ -5,6 +5,9 @@
 //! folder). `NOTES_KEY` is the key that signs cookies, 32 bytes or more; without
 //! it a new key is made at each start, and everyone signs in again after a
 //! restart. `NOTES_SECURE=1` says that a proxy ends TLS in front of the app.
+//! `NOTES_CLIENT_HEADER` names the header in which that proxy puts the client's
+//! address (for example `X-Real-IP`), for the limit on sign in attempts; leave it
+//! out unless the proxy always replaces that header.
 
 use notes::store::Store;
 use notes::Config;
@@ -28,7 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = Store::open(&path, notes::MAX_USERS, notes::MAX_NOTES)?;
     let server = server::Server::new(TcpListener::bind(&address)?)?;
     let secure = server.is_secure() || std::env::var("NOTES_SECURE").is_ok_and(|v| v == "1");
-    let router = notes::app(Config::new(keys, secure), store)?;
+    let mut config = Config::new(keys, secure);
+    config.client_header = std::env::var("NOTES_CLIENT_HEADER").ok().filter(|name| !name.is_empty());
+    let router = notes::app(config, store)?;
     eprintln!("notes: listening on http://{address}, database {}", path.display());
     server.serve(router)?;
     Ok(())

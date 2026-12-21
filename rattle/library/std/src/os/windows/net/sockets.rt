@@ -238,6 +238,22 @@ pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, numbe
     adopt(accepted)
 }
 
+/// `accept(socket, address, size)`: `accept4` with no flags.
+#[partial]
+#[unconfined]
+pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
+    unsafe { accept4(number_1, buffer_2, buffer_3, 0) }
+}
+
+/// `accept4(socket, NULL, NULL, flags)`. The two slots of the address and its size are always 0 here, as the ones of
+/// `recvfrom_no_address` are.
+#[partial]
+#[unconfined]
+pub unsafe fn accept4_no_address(number_1: u32, number_2: usize, number_3: usize, number_4: u32) -> isize {
+    let _ = (number_2, number_3);
+    unsafe { accept4(number_1, 0 as *mut u8, 0 as *mut u8, number_4) }
+}
+
 /// `connect(socket, address, size)`. A non-blocking connect that has not finished answers `WSAEWOULDBLOCK`, which is
 /// `EINPROGRESS` on Linux (the page: win32/api/winsock2/nf-winsock2-connect). A second `connect` while one is going on
 /// is `WSAEALREADY` (`EALREADY`), and one on a connected socket is `WSAEISCONN` (`EISCONN`): the table has them.

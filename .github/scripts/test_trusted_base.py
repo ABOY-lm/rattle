@@ -1,4 +1,5 @@
 """Tests for trusted_base.py: which paths are trusted, and what counts as a reason."""
+import os
 import unittest
 
 import trusted_base as T
@@ -71,6 +72,50 @@ class CoreSelfMerge(unittest.TestCase):
     def test_the_owners_paths_stay_the_owners(self):
         files = [".github/workflows/a.yml", "tools/x.py", "README.md", "antt/kernels/build.rs", "antt/kernels/b.rs"]
         self.assertEqual(T.owner_only(files, self.CO), files[:4])
+
+    def test_prose_lines_are_the_core_teams_and_not_trusted(self):
+        co = self.CO + "/README.md @o @openrattleorg/core-maintainers # prose\n/.github/a.md @o @openrattleorg/core-maintainers # prose\n"
+        self.assertEqual(T.owner_only(["README.md", ".github/a.md", ".github/workflows/a.yml"], co),
+                         [".github/workflows/a.yml"])
+        pats = T.patterns(co)
+        self.assertNotIn("/README.md", pats)
+        self.assertFalse(T.trusted("README.md", pats))
+        self.assertIn("/antt/kernels/", pats)
+
+    def test_the_real_prose_lines_leave_agents_and_workflows_the_owners(self):
+        self.assertEqual(T.owner_only(["README.md", "site/index.html", "AGENTS.md", ".github/workflows/a.yml",
+                                       ".github/CODEOWNERS", "site/_headers"]),
+                         ["AGENTS.md", ".github/workflows/a.yml", ".github/CODEOWNERS", "site/_headers"])
+
+    def test_core_maintainers_may_merge_everything_that_cannot_take_the_repo_over(self):
+        self.assertEqual(T.owner_only(["antt/third_party/x.rs", "rattle/library/third_party/std/a.rt",
+                                       "ptx-model/a.lean", "win-model/win-user/b.lean", "NAMING.yaml",
+                                       "MISTAKES.yaml", "arm64-model/a.lean", "rattle/compiler/x.rt"]), [])
+
+    def test_what_could_take_the_repo_over_stays_the_owners(self):
+        files = ["MAINTAINERS", "AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md",
+                 "site/app.js", "tools/maintainer/land-pr.sh", ".github/CODEOWNERS", ".github/workflows/ci.yml",
+                 ".github/scripts/trusted_base.py", "antt/Cargo.lock", "antt/rust-toolchain.toml",
+                 "rattle/bazel/a.bzl", "antt/lean-toolchain"]
+        self.assertEqual(T.owner_only(files), files)
+
+    def test_the_owners_paths_fail_whoever_wrote_the_pr(self):
+        # A core maintainer may merge any PR, so a second account's PR (or a push to the owner's own PR)
+        # must fail as well: the author is never consulted.
+        import io, contextlib
+        saved = T.changed_files, os.environ.get("PR_AUTHOR"), os.environ.get("PR_BODY")
+        T.changed_files = lambda base, head: [".github/workflows/ci.yml"]
+        os.environ["PR_BODY"] = "## Soundness\nfine\n"
+        try:
+            for author in ("noler-projects", "AlxcBTW", "a-new-account", ""):
+                os.environ["PR_AUTHOR"] = author
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(T.main(["a", "b"]), 1, author)
+                self.assertIn("owner's alone, whoever wrote the PR", out.getvalue())
+        finally:
+            T.changed_files = saved[0]
+            for k, v in (("PR_AUTHOR", saved[1]), ("PR_BODY", saved[2])):
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
     def test_the_core_list_is_read_from_maintainers(self):
         self.assertEqual(T.core_maintainers("x\nCore maintainers: @AlxcBTW @Bo\ny\n"), {"alxcbtw", "bo"})

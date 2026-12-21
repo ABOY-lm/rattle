@@ -26,4 +26,4 @@
 ## LLM use
 
 - [ ] No LLM was used.
-- [ ] An LLM helped. Model(s): <!-- e.g. Claude Opus 5.5 --> and what it did: <!-- code / proofs / tests / docs --> The commits carry an `Assisted-by:` or `Co-authored-by:` trailer naming it.
+- [ ] An LLM helped. Model(s): <!-- Harness (exact model), e.g. Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro); never a bare tool name --> and what it did: <!-- code / proofs / tests / docs --> Each commit carries an `Assisted-by: Harness (model)` trailer.

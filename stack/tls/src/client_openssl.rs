@@ -89,6 +89,23 @@ fn line(server: &Server, wanted: &str) {
     panic!("the server did not print {wanted:?}");
 }
 
+/// The port `s_server` bound, from the `ACCEPT 127.0.0.1:PORT` line it prints once it listens.
+fn listening_port(server: &Server) -> u16 {
+    let started = Instant::now();
+    while started.elapsed() < LIMIT {
+        match server.lines.recv_timeout(Duration::from_millis(200)) {
+            Ok(heard) => {
+                if let Some(port) = heard.trim_end().strip_prefix("ACCEPT ").and_then(|at| at.rsplit_once(':')) {
+                    return port.1.parse().expect("ACCEPT names a port");
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    panic!("s_server never said which port it listens on");
+}
+
 #[test]
 fn the_client_finishes_with_openssl_s_server_and_sends_lines_across_key_updates() {
     live(false);
@@ -134,9 +151,12 @@ fn live(ask_for_retry: bool) {
     assert_eq!(spki.len(), 91);
     let public = crypto::p256::VerifyingKey::from_bytes(&spki[26..]).expect("a P-256 point");
 
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // `s_server` binds port 0 itself and prints `ACCEPT 127.0.0.1:PORT` once it listens. Picking a free port here
+    // and handing it over raced: the two tests run at once, and between our probe closing the port and `s_server`
+    // binding it the other test could take it, so one server took both clients and reset one (MISTAKES.yaml
+    // test-port-picked-then-dropped). Without `-quiet` the server also prints its session details; `line` skips them.
     let mut child = Command::new("openssl")
-        .args(["s_server", "-accept", &format!("127.0.0.1:{port}"), "-tls1_3", "-quiet"])
+        .args(["s_server", "-accept", "127.0.0.1:0", "-tls1_3"])
         .args(["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256", "-alpn", "h2,http/1.1"])
         .args(["-cert", cert_arg, "-certform", "DER", "-key", key_arg, "-keyform", "DER"])
         .stdin(Stdio::piped())
@@ -155,6 +175,7 @@ fn live(ask_for_retry: bool) {
         }
     });
     let server = Server { child, lines };
+    let port = listening_port(&server);
 
     let started = Instant::now();
     let mut stream = loop {

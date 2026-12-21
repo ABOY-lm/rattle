@@ -220,8 +220,10 @@ pub from Rattle.resolve.crate.invariants.Resolver.Checks {𝓁} use
     resolver-checks-check_aliases, resolver-checks-check_each, resolver-checks-check_members
 pub from Rattle.resolve.crate.invariants.Resolver.Checks.Cycles {𝓁} use
     resolver-checks-cycles-inside, resolver-checks-cycles-named_constants,
-    resolver-checks-cycles-push_all, resolver-checks-cycles-push_block,
-    resolver-checks-cycles-push_inside_control
+    resolver-checks-cycles-push_arguments, resolver-checks-cycles-push_all,
+    resolver-checks-cycles-push_block, resolver-checks-cycles-push_bounds,
+    resolver-checks-cycles-push_inside_control, resolver-checks-cycles-push_path,
+    resolver-checks-cycles-push_types
 pub from Rattle.resolve.crate.invariants.Resolver.Forms {𝓁} use
     resolver-forms-follow, resolver-forms-has_forms, resolver-forms-read_forms_of,
     resolver-forms-refuse_forms

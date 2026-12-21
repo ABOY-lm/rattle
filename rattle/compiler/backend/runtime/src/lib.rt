@@ -7,7 +7,7 @@
 //! A routine is called like any function. It uses at most 16 bytes of stack, or a page more to read a
 //! clock. That much is reserved below the stack's limit, so it never overflows.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total]
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Fragment, Is, Meets };

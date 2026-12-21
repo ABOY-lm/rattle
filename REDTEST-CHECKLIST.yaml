@@ -10,12 +10,12 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60478
+  tracked_files: 60519
   classes:
-    production: 26789
-    test: 19351
+    production: 26796
+    test: 19378
     vendored: 12984
-    tooling: 1183
+    tooling: 1190
     docs: 171
   exclusions:
     vendored:
@@ -25,15 +25,15 @@ test_inventory:
   note: Counts are files per harness, discovered from paths; test identities are listed by each runner, not here.
   harnesses:
     - harness: "antt fixtures (.antt)"
-      files: 9500
+      files: 9501
     - harness: "data and expected outputs"
-      files: 5428
+      files: 5441
     - harness: "javascript (bun test)"
       files: 3
     - harness: "python (unittest and self-tests)"
-      files: 62
+      files: 65
     - harness: "rattle system tests (.rt with expected .txt)"
-      files: 3291
+      files: 3301
     - harness: "rust (cargo test / rustc --test)"
       files: 1067
   rust_test_functions_in_production_files: 879
@@ -113,7 +113,7 @@ modules:
     production_files: 630
     check_ids: [antt-landing-gate]
   - id: build-manifests
-    production_files: 15
+    production_files: 17
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
@@ -127,7 +127,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-bootstrap
-    production_files: 286
+    production_files: 287
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-compiler
@@ -139,7 +139,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-library
-    production_files: 2748
+    production_files: 2751
     check_ids: [antt-release-macos]
   - id: rattle-logic
     production_files: 1392
@@ -150,7 +150,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: stack
-    production_files: 330
+    production_files: 331
     check_ids: [stack-cloud, ui-library]
   - id: x86-model
     production_files: 1247

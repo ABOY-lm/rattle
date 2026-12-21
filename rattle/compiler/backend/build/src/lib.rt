@@ -4,7 +4,7 @@
 //! The backend's entry point. [`build`] takes a program's MIR to an executable, through the stages
 //! that a [`Config`] picks.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![never_panics]
 
 mod config;

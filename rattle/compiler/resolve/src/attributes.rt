@@ -55,7 +55,8 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
             attribute.name().span(),
             Error::MalformedAttribute,
         )),
-        "ignore" | "should_panic" => Ok(()),
+        "ignore" => check_ignore(attribute),
+        "should_panic" => check_should_panic(attribute),
         _ if attribute.changes_contracts() || declares_form(attribute) => Ok(()),
         _ => Err((
             attribute.name().span(),
@@ -73,7 +74,18 @@ pub(crate) fn is_unknown(attribute: Attribute<'_>) -> bool {
 }
 
 fn is_bare(attribute: Attribute<'_>) -> bool {
-    attribute.value().is_none() && attribute.arguments().is_empty()
+    attribute.value().is_none() && !attribute.has_arguments()
+}
+
+fn check_ignore(attribute: Attribute<'_>) -> Outcome<()> {
+    if attribute.has_arguments() {
+        return Err((attribute.name().span(), Error::MalformedAttribute));
+    }
+    match attribute.value() {
+        None => Ok(()),
+        Some(value) if string_in(value).is_some() => Ok(()),
+        Some(_) => Err((attribute.name().span(), Error::MalformedAttribute)),
+    }
 }
 
 /// A mark that nothing reads would silently claim nothing.
@@ -495,8 +507,8 @@ pub(crate) fn has_io_clause(item: Item<'_>) -> bool {
 fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
     let arguments = attribute.arguments();
     let literal = match (attribute.value(), arguments.len()) {
-        (None, 0) => return Some(Vec::new()),
-        (Some(value), 0) => value,
+        (None, 0) if !attribute.has_arguments() => return Some(Vec::new()),
+        (Some(value), 0) if !attribute.has_arguments() => value,
         (None, 1) => match arguments.get(0)?.kind() {
             ExprKind::Assign {
                 op: None,
@@ -508,6 +520,14 @@ fn expected_message(attribute: Attribute<'_>) -> Option<Vec<u8>> {
         _ => return None,
     };
     unescape(string_in(literal)?.as_bytes(), Escapes::Characters)
+}
+
+fn check_should_panic(attribute: Attribute<'_>) -> Outcome<()> {
+    if expected_message(attribute).is_some() {
+        Ok(())
+    } else {
+        Err((attribute.name().span(), Error::MalformedAttribute))
+    }
 }
 
 pub(crate) fn is_non_exhaustive(attributes: Attributes<'_>) -> bool {

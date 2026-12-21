@@ -234,6 +234,7 @@ pub struct Attribute<'a> {
     name: Ident<'a>,
     value: Option<Expr<'a>>,
     arguments: List<'a, Expr<'a>>,
+    has_arguments: bool,
 }
 
 impl<'a> Attribute<'a> {
@@ -260,6 +261,12 @@ impl<'a> Attribute<'a> {
     {
         self.arguments
     }
+
+    pub fn has_arguments(self) -> bool
+        ensures { result ≡ self.has_arguments }
+    {
+        self.has_arguments
+    }
 }
 
 impl HasRole for Attribute<'_> {
@@ -280,6 +287,7 @@ impl<'a> View<'a> for Attribute<'a> {
             name: node.get(1),
             value: node.get(2),
             arguments: node.get(3),
+            has_arguments: node.get(3),
         }
     }
 }

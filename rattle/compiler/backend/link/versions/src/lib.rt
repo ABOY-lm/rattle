@@ -11,7 +11,7 @@
 //! A version leaves out names, so a stale object still links if a `pub use` changed. A specialized object
 //! copies bodies from its dependencies, so those have a version too.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

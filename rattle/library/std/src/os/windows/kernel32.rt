@@ -347,3 +347,25 @@ unsafe extern "win64" {
     /// of the group, which share this one's console. 0 on failure (no console, for one).
     pub fn GenerateConsoleCtrlEvent(control: u32, process_group: u32) -> Bool;
 }
+
+// ---- Copying a file and the standard handles (a block of its own, for `std::fs::copy` and `dup2` of 0 to 2)
+
+unsafe extern "win64" {
+    /// win32/api/winbase/nf-winbase-copyfileexw. Copies the file (data, attributes, times, alternate data streams) and
+    /// follows a symbolic link at `existing`. `progress` and `data` are the routine that is told how it goes (0 and null:
+    /// none, and `std` takes no routine, so a program that copies needs no callback), `cancel` a flag that stops the copy
+    /// (null), `flags` 0 as Rust's `std::fs::copy` passes it. Fails with `ERROR_SHARING_VIOLATION` when both names are
+    /// the same file, and with `ERROR_ACCESS_DENIED` when `existing` is a directory. 0 on failure.
+    pub fn CopyFileExW(
+        existing: *const u16,
+        new_name: *const u16,
+        progress: usize,
+        data: *mut u8,
+        cancel: *mut i32,
+        flags: u32,
+    ) -> Bool;
+
+    /// win32/console/setstdhandle. `which` is `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` or `STD_ERROR_HANDLE`. It changes
+    /// what `GetStdHandle` answers from then on, for this process only, and closes nothing. 0 on failure.
+    pub fn SetStdHandle(which: u32, handle: Handle) -> Bool;
+}

@@ -1214,7 +1214,8 @@ fn connecting_has_a_deadline_too() {
     assert!(matches!(result, Err(Error::Timeout)), "{:?}", result.err());
     assert!(start.elapsed() < Duration::from_millis(1100));
     fake.finish();
-    // Nothing listens: refused, which is not a timeout.
+    // Nothing listens: refused, which is not a timeout. The probe is dropped on purpose, so the port is closed.
+    // free-port-probe: nothing listens here
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     assert!(matches!(Connection::connect(&Config::new("127.0.0.1", port, "u"), &options()), Err(Error::Connect(_))));
 }
