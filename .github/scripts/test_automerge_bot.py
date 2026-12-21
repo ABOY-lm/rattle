@@ -29,7 +29,11 @@ class Calls(unittest.TestCase):
 
     def test_a_read_is_tried_again_after_a_server_error(self):
         run = answers(("fail", "gh: HTTP 503"), ("fail", "gh: HTTP 502"), ("ok", '[[{"id": 1}]]'))
-        self.assertEqual(self.call(run, bot.gh_pages, "x"), [{"id": 1}])
+        try:
+            got = self.call(run, bot.gh_pages, "x")
+        except subprocess.CalledProcessError as e:
+            self.fail(f"gave up at the first {e.stderr}")
+        self.assertEqual(got, [{"id": 1}])
 
     def test_a_read_gives_up_in_the_end(self):
         run = answers(*[("fail", "gh: HTTP 503")] * 9)

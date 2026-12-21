@@ -146,7 +146,7 @@ CONTROLS = [
     # One answer of 503 ends the bot's run (run 50904669029).
     (B, '            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):\n',
         '            if True:\n',
-     "test_automerge_bot", "test_a_read_is_tried_again_after_a_server_error"),
+     "test_automerge_bot", ("test_a_read_is_tried_again_after_a_server_error", "test_a_read_gives_up_in_the_end")),
     # Pushes to main cancel the run in progress.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",
