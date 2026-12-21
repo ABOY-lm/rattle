@@ -36,6 +36,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/selector.rs`](src/selector.rs) | `Selector<K>` wakes readers of the previous and newly selected keys |
 | [`src/mapped.rs`](src/mapped.rs) | `Mapped<T, U>` borrows a field or another part of a signal for read-only access |
 | `src/render_writes.rs` | The debug-build warning for a signal written while a component renders |
+| [`src/timers.rs`](src/timers.rs) | `Timers` and the `Scope::interval` and `Scope::timeout` hooks cancel timers on unmount |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | The properties below |
 
 ## What it keeps
@@ -102,6 +103,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | A query's readers are woken only when that query starts or stops matching | `window::a_query_wakes_its_readers_only_when_it_starts_or_stops_matching` |
 | A reader of several signals is woken once, size readers first | `window::a_reader_of_several_signals_is_woken_once_size_readers_first` |
 | Unsubscribe forgets a reader in both the size and the query signals, and a signal of another window reads nothing | `window::unsubscribe_forgets_a_reader_in_both_the_size_and_the_query_signals`, `window::a_query_signal_from_another_window_reads_nothing` |
+| Removing a component, or any above it, cancels its timers and releases their callbacks | `timers::removing_a_parent_cancels_its_descendants_timers_and_releases_their_bodies` |
 
 These are tests today, not proofs, as in `ui`.
 
@@ -1098,6 +1100,41 @@ Write the signal in an event handler or an effect instead. `Prop::receive`
 belongs in a render and does not warn. A write through `Reactive` warns once
 for the source, even if several memos update. Builds without
 `debug_assertions` omit the warning.
+
+## Timers
+
+Keep one `Timers` per app. The renderer passes elapsed time from a monotonic
+clock to `advance` between renders. Use `next_deadline` to decide when to
+wake up. A late interval ticks once and keeps its original schedule.
+
+```rust
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+use ui::element::Element;
+use ui_state::components::{Scope, Tree};
+use ui_state::timers::Timers;
+
+let timers = Timers::new();
+let ticks = Rc::new(Cell::new(0));
+let count = ticks.clone();
+let mut tree = Tree::new();
+tree.render(move |clock: &Timers, cx: &mut Scope| {
+    let count = count.clone();
+    cx.interval(clock, Duration::from_secs(1), move || count.set(count.get() + 1));
+    Element::text("running")
+}, timers.clone());
+
+assert_eq!(timers.advance(Duration::from_secs(1)), 1);
+assert_eq!(ticks.get(), 1);
+drop(tree);
+assert!(timers.next_deadline().is_none());
+```
+
+Use `cx.timeout` for a single call. Call the hooks in the same order on
+each render. A new clock or delay restarts a timer. Otherwise the callback
+sees the latest props and a completed timeout stays finished. Removing the
+component cancels its timers. A zero wait is due on the next `advance`.
 
 ## Headless tests
 

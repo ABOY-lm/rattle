@@ -430,7 +430,7 @@ rows:
     test_file: stack/crypto/src/hmac.rs
     test_name: hmac_known_answers
     issue: 243
-    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq; tested, not proved (PR #385 by Zdgsd)."
+    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq, tested (PR #385 by Zdgsd); its SHA-256 and HMAC-SHA-256 are proved equal to FIPS 180-4 and FIPS 198-1, the rest is not proved (#1037)."
     achieved_at: 2026-12-20
 
   # ------------------------------------------------------------------
@@ -952,7 +952,7 @@ rows:
     rust: "Rust UI libraries: compile-time asset pipelines"
     openrattle: "No"
     issue: 323
-    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and gives an import map for modules (stack/assets/test.py loads a built site in Chrome and checks minified sheets read the same); the compile-time check waits for build scripts (#232), and minifying JavaScript and images are not built yet."
+    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and scripts, and gives an import map for modules (stack/assets/test.py loads a built site in Chrome, checks minified sheets read the same there and minified scripts parse to the same syntax trees in Node); the compile-time check waits for build scripts (#232), and images are not built yet."
   - id: ui-css-modules
     area: frontend
     feature: "Scoped CSS modules with typed class names"
@@ -1483,6 +1483,7 @@ rows:
     rust: "quinn, h3"
     openrattle: "No"
     issue: 273
+    reason: "stack/http3 reads, writes and protects the packets of QUIC version 1 (RFC 9000, RFC 9001), compresses header fields with QPACK (RFC 9204, checked against Appendix B), and reads and writes the frames, settings, requests and responses of HTTP/3 (RFC 9114). Still missing: the connection (TLS handshake, streams, loss recovery, congestion control) and the server's UDP socket."
   - id: server-websocket
     area: backend
     feature: "WebSockets"

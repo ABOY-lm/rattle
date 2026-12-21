@@ -997,3 +997,144 @@ fn the_table_of_slowed_names_is_bounded_and_a_flood_of_names_resets_none() {
     throttle.succeeded("nobody");
     assert_eq!(throttle.wait("nobody", 5000), None);
 }
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn the_command_line_is_an_address_and_optionally_tls_with_two_files() {
+    let plain = |address: &str| crate::Options { address: address.into(), tls: None };
+    assert_eq!(crate::parse_args(&args(&[]), None), Ok(plain("0.0.0.0:8080")));
+    assert_eq!(crate::parse_args(&args(&[]), Some("9000")), Ok(plain("0.0.0.0:9000")));
+    assert_eq!(crate::parse_args(&args(&["127.0.0.1:1"]), Some("9000")), Ok(plain("127.0.0.1:1")));
+    let tls = Some(("c.pem".into(), "k.pem".into()));
+    let with = |address: &str| crate::Options { address: address.into(), tls: tls.clone() };
+    assert_eq!(crate::parse_args(&args(&["--tls", "c.pem", "k.pem"]), None), Ok(with("0.0.0.0:8080")));
+    assert_eq!(crate::parse_args(&args(&["--tls", "c.pem", "k.pem", "[::1]:8443"]), None), Ok(with("[::1]:8443")));
+    assert_eq!(crate::parse_args(&args(&["[::1]:8443", "--tls", "c.pem", "k.pem"]), Some("1")), Ok(with("[::1]:8443")));
+    assert!(crate::parse_args(&args(&["--tsl", "a", "b"]), None).unwrap_err().starts_with("unknown option --tsl"));
+    for bad in [&["--tls"][..], &["--tls", "c.pem"], &["--tls", "a", "b", "--tls", "c", "d"], &["--tsl", "a", "b"], &["a:1", "b:2"]] {
+        let message = crate::parse_args(&args(bad), None).unwrap_err();
+        assert!(message.ends_with(crate::USAGE), "{bad:?}: {message}");
+    }
+}
+
+/// A self-signed certificate for `localhost` and its key, made with `openssl` in `dir` (`chain.pem`, `key.pem`).
+fn certificate(dir: &std::path::Path) -> https::Tls {
+    std::fs::create_dir_all(dir).unwrap();
+    let made = std::process::Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", "key.pem", "-out", "chain.pem"])
+        .args(["-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    https::Tls::from_pem_files(&dir.join("chain.pem"), &dir.join("key.pem")).unwrap()
+}
+
+#[test]
+fn with_tls_the_same_routes_are_served_over_https_and_without_it_over_http() {
+    let present = |tool: &str, flag: &str| std::process::Command::new(tool).arg(flag).output().is_ok();
+    if !present("openssl", "version") || !present("curl", "--version") {
+        eprintln!("skipped: openssl or curl is not installed");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("notes-tls-test-{}", std::process::id()));
+    let tls = certificate(&dir);
+    // Two apps with a database file each: one over TLS, one plain. The clock is the system's, since the
+    // servers run on threads of their own.
+    let start = |name: &str, tls: Option<https::Tls>| {
+        let mut config = Config::new(keys(&KEY), false);
+        config.iterations = auth::password::MIN_ITERATIONS;
+        let store = Store::open(&dir.join(name), MAX_USERS, MAX_NOTES).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let _ = crate::serve(listener, tls, config, store).is_ok();
+        });
+        port
+    };
+    let (secure_port, plain_port) = (start("secure.db", Some(tls)), start("plain.db", None));
+    let curl = |jar: &str, args: &[&str]| {
+        let out = std::process::Command::new("curl")
+            .args(["-sS", "--max-time", "30", "--cacert"])
+            .arg(dir.join("chain.pem"))
+            .arg("--resolve")
+            .arg(format!("localhost:{secure_port}:127.0.0.1"))
+            .arg("-c")
+            .arg(dir.join(jar))
+            .arg("-b")
+            .arg(dir.join(jar))
+            .args(args)
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let https = |path: &str| format!("https://localhost:{secure_port}{path}");
+    let http = |path: &str| format!("http://127.0.0.1:{plain_port}{path}");
+    let person = r#"{"name": "ana", "password": "correct horse"}"#;
+    // over TLS: the whole flow, with the `Secure` cookie of the `__Host-` kind that only TLS allows
+    assert_eq!(curl("a", &[&https("/health")]), (true, "ok".to_string()));
+    let (ok, reply) = curl("a", &["-i", "-X", "POST", "-d", person, &https("/api/signup")]);
+    assert!(ok && reply.starts_with("HTTP/1.1 201"), "{reply}");
+    assert!(reply.contains("__Host-sid=") && reply.contains("Secure"), "{reply}");
+    assert_eq!(curl("a", &["-X", "POST", "-d", r#"{"text": "over tls"}"#, &https("/api/notes")]), (true, r#"{"id":1,"text":"over tls"}"#.to_string()));
+    assert_eq!(curl("a", &[&https("/api/notes")]), (true, r#"{"notes":[{"id":1,"text":"over tls"}]}"#.to_string()));
+    assert_eq!(curl("none", &[&https("/api/notes")]), (true, "sign in first".to_string()));
+    // without it: plain HTTP, the cookie as `sid` and not `Secure`
+    let (ok, reply) = curl("b", &["-i", "-X", "POST", "-d", person, &http("/api/signup")]);
+    assert!(ok && reply.starts_with("HTTP/1.1 201"), "{reply}");
+    assert!(reply.contains("sid=") && !reply.contains("__Host-") && !reply.contains("Secure"), "{reply}");
+    assert_eq!(curl("b", &[&http("/api/notes")]), (true, r#"{"notes":[]}"#.to_string()));
+    // and plain HTTP to the TLS port, and TLS to the plain one, get nothing of the app
+    assert!(!curl("c", &[&format!("http://127.0.0.1:{secure_port}/health")]).1.contains("ok"));
+    assert!(!curl("c", &[&format!("https://localhost:{plain_port}/health"), "--resolve", &format!("localhost:{plain_port}:127.0.0.1"), "--max-time", "2"]).0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn over_tls_the_limits_on_sign_in_attempts_hold_as_they_do_over_http() {
+    let present = |tool: &str, flag: &str| std::process::Command::new(tool).arg(flag).output().is_ok();
+    if !present("openssl", "version") || !present("curl", "--version") {
+        eprintln!("skipped: openssl or curl is not installed");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("notes-tls-limit-test-{}", std::process::id()));
+    let tls = certificate(&dir);
+    // Two tries for each client, named by a header (a loopback peer without one is not counted), and the
+    // same app on both transports. The system clock: the servers run on threads of their own.
+    let start = |name: &str, tls: Option<https::Tls>| {
+        let mut config = Config::new(keys(&KEY), false);
+        config.iterations = auth::password::MIN_ITERATIONS;
+        config.attempts = 2;
+        config.client_header = Some("X-Real-IP".to_string());
+        let store = Store::open(&dir.join(name), MAX_USERS, MAX_NOTES).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let _ = crate::serve(listener, tls, config, store).is_ok();
+        });
+        port
+    };
+    let (secure_port, plain_port) = (start("secure.db", Some(tls)), start("plain.db", None));
+    let post = |url: &str, client: &str, body: &str| {
+        let out = std::process::Command::new("curl")
+            .args(["-sS", "--max-time", "30", "-o", "/dev/null", "-w", "%{http_code}", "--cacert"])
+            .arg(dir.join("chain.pem"))
+            .arg("--resolve")
+            .arg(format!("localhost:{secure_port}:127.0.0.1"))
+            .args(["-H", &format!("X-Real-IP: {client}"), "-X", "POST", "-d", body, url])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let wrong = r#"{"name": "ana", "password": "wrong password"}"#;
+    for url in [format!("https://localhost:{secure_port}/api/login"), format!("http://127.0.0.1:{plain_port}/api/login")] {
+        // the third try of one client is turned away before any hashing, another client is not
+        let first = [post(&url, "198.51.100.1", wrong), post(&url, "198.51.100.1", wrong), post(&url, "198.51.100.1", wrong)];
+        assert_eq!(first, ["401", "401", "429"], "{url}");
+        assert_eq!(post(&url, "198.51.100.2", wrong), "401", "{url}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

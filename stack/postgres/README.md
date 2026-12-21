@@ -71,7 +71,7 @@ The module doc of `pool` cites the rules of r2d2, Go's `database/sql` and deadpo
 
 ## Signing in
 
-SCRAM-SHA-256 as in RFC 5802 with the details of RFC 7677 and the PostgreSQL docs ("SCRAM-SHA-256 Authentication"). The nonce comes from `Options::nonce`, which is `crypto::random::fill` by default (`/dev/urandom` on Unix, so Unix only: on Windows sign-in fails with the error `this system has no source of random bytes here` until `crypto::random` has a source there) and which a test or a caller can replace. PBKDF2 is built on `crypto::hmac_sha256`. The client checks that:
+SCRAM-SHA-256 as in RFC 5802 with the details of RFC 7677 and the PostgreSQL docs ("SCRAM-SHA-256 Authentication"). The nonce comes from `Options::nonce`, which is `crypto::random::fill` by default (`/dev/urandom` on Unix and `ProcessPrng` on Windows; on any other system sign-in fails with the error `this system has no source of random bytes here`) and which a test or a caller can replace. PBKDF2 is built on `crypto::hmac_sha256`. The client checks that:
 
 - the server's nonce begins with ours and adds to it;
 - the iteration count is at most `Options::max_iterations` (default 600,000; PostgreSQL uses 4,096), before any hashing is done, so a server cannot keep us busy;

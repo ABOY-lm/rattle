@@ -317,7 +317,7 @@ impl Transport for Plain {
 /// A listener ready to serve. Take a `Stopper` from it before `serve`, and
 /// give that to whatever decides when to stop (a signal thread, a test).
 /// `Server` is plain HTTP; `Server::with_transport` serves another transport
-/// (TLS is the next step of the HTTPS plan).
+/// (the `https` crate has TLS).
 pub struct Server<T: Transport = Plain> {
     listener: TcpListener,
     shared: Arc<Shared>,
@@ -823,7 +823,9 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
                     return Ok(answer.response.take_over().map(|then| (then, buffer)));
                 }
             };
-            put(stream, life, &closing(refusal).to_bytes())?;
+            let refusal = closing(refusal);
+            // A refused switch still answers a `HEAD` with no body.
+            put(stream, life, &if answer.head { refusal.to_head_bytes() } else { refusal.to_bytes() })?;
             stream.flush()?;
             return Ok(None);
         }
@@ -906,6 +908,11 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
     let keep = framing == Framing::Length(0) && !request.wants_close();
     let head = request.method == "HEAD";
     let answer = |response| Ok(Some(Answer { response, head, keep }));
+    // Past the parsing, an error still answers a `HEAD` with no body; the
+    // connection closes, since the body was not read in full or the handler
+    // panicked. `end` above is only for errors before the method could be
+    // read.
+    let failed = |response| Ok(Some(Answer { response, head, keep: false }));
     if length > MAX_BODY {
         return Ok(Some(Answer { response: Response::text(413, "body too large"), head, keep: false }));
     }
@@ -930,7 +937,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
     let body = if framing == Framing::Chunked {
         match read_chunked(stream, buffer, life, deadline)? {
             Ok(body) => body,
-            Err(response) => return end(response),
+            Err(response) => return failed(response),
         }
     } else {
         let mut body = std::mem::take(buffer);
@@ -939,7 +946,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
             before_read(life, deadline)?;
             let n = stream.read(&mut chunk[..(length - body.len()).min(4096)])?;
             if n == 0 {
-                return end(Response::text(400, "the body ended early"));
+                return failed(Response::text(400, "the body ended early"));
             }
             body.extend_from_slice(&chunk[..n]);
         }
@@ -952,7 +959,7 @@ fn answer(stream: &mut (impl Read + Write), router: &Router<Handler>, buffer: &m
             let response = if request.version == (1, 0) { response.until_close() } else { response };
             Ok(Some(Answer { response, head, keep: !request.wants_close() }))
         }
-        Err(_) => end(Response::text(500, "internal server error")),
+        Err(_) => failed(Response::text(500, "internal server error")),
     }
 }
 

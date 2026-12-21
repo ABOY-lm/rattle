@@ -1,25 +1,17 @@
 //! SHA-2: 256, 384 and 512.
 //!
-//! FIPS 180-4. SHA-384 is SHA-512 with other starting values, cut to 48 bytes. The compression round is the part most worth proving;
-//! here it is a straight transcription so the vectors pass first and the
-//! proof lands later.
+//! FIPS 180-4. SHA-384 is SHA-512 with other starting values, cut to 48 bytes.
+//!
+//! SHA-256 is proved: the text between the marks `BEGIN src/sha256.rt` and
+//! `END src/sha256.rt` is that of `src/sha256.rt` without its contracts, which
+//! Rattle proves equal to FIPS 180-4 (`specs/Lib.antt`). The README says what
+//! the proof covers. SHA-512 and SHA-384 are tested and not proved.
 
+// BEGIN src/sha256.rt, without its clauses. The test `proved::text_is_that_of_sha256_rt` checks it.
 const H256: [u32; 8] = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
 ];
-const H512: [u64; 8] = [
-    0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b,
-    0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f,
-    0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
-];
-
-const H384: [u64; 8] = [
-    0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17,
-    0x152fecd8f70e5939, 0x67332667ffc00b31, 0x8eb44a8768581511,
-    0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4,
-];
-
 const K256: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
     0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -32,29 +24,6 @@ const K256: [u32; 64] = [
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
     0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
     0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
-const K512: [u64; 80] = [
-    0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
-    0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
-    0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
-    0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
-    0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
-    0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
-    0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
-    0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
-    0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
-    0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
-    0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
-    0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
-    0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
-    0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
-    0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
-    0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
-    0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
-    0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
-    0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
-    0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
 ];
 
 fn pad(msg: &[u8], block_len: usize, bitlen: u128, len_bytes: usize) -> Vec<u8> {
@@ -107,6 +76,116 @@ fn compress256(h: &mut [u32; 8], block: &[u8]) {
     h[6] = h[6].wrapping_add(g); h[7] = h[7].wrapping_add(hh);
 }
 
+/// The digest of a message once its whole blocks have left the hash value `h`:
+/// `rest` is the bytes after them, and `bitlen` the length of the whole
+/// message in bits. `sha256` and `Sha256::finish` both end here.
+fn finish256(mut h: [u32; 8], rest: &[u8], bitlen: u128) -> [u8; 32] {
+    let padded = pad(rest, 64, bitlen, 8);
+    for block in padded.chunks(64) {
+        compress256(&mut h, block);
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 {
+        out[4 * i..4 * i + 4].copy_from_slice(&h[i].to_be_bytes());
+    }
+    out
+}
+
+/// SHA-256 of `msg` (FIPS 180-4).
+pub fn sha256(msg: &[u8]) -> [u8; 32] {
+    finish256(H256, msg, (msg.len() as u128) * 8)
+}
+
+/// Streaming SHA-256: feed the message in pieces, finish once.
+///
+/// For TLS records and large uploads, where the whole message is not in memory
+/// at once. `new`, `update`, `finish` mirror the shape every hasher has; the
+/// compression round is the same `compress256` the one-shot `sha256` uses, and
+/// both end in `finish256`, so there is one implementation to prove, not two.
+///
+/// `Clone` copies the state so far. `h.clone().finish()` reads the digest of
+/// what `h` has seen, and `h` goes on: this is how TLS 1.3 reads its transcript
+/// hash in the middle of the handshake (RFC 9846, section 4.1). The copy holds
+/// at most 63 buffered bytes, so it is cheap.
+#[derive(Clone)]
+pub struct Sha256 {
+    state: [u32; 8],
+    buf: Vec<u8>,
+    len: u128,
+}
+
+impl Sha256 {
+    pub fn new() -> Self {
+        Sha256 { state: H256, buf: Vec::new(), len: 0 }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.len += data.len() as u128;
+        // First the block that an earlier call left unfinished.
+        if !self.buf.is_empty() {
+            let take = data.len().min(64 - self.buf.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.buf.len() < 64 {
+                return;
+            }
+            compress256(&mut self.state, &self.buf);
+            self.buf.clear();
+        }
+        // Whole blocks are read where they lie. Only the rest is kept, at
+        // most 63 bytes, so the time grows with the length of the data.
+        let blocks = data.chunks_exact(64);
+        self.buf.extend_from_slice(blocks.remainder());
+        for block in blocks {
+            compress256(&mut self.state, block);
+        }
+    }
+
+    pub fn finish(self) -> [u8; 32] {
+        finish256(self.state, &self.buf, self.len * 8)
+    }
+}
+
+impl Default for Sha256 {
+    fn default() -> Self { Self::new() }
+}
+// END src/sha256.rt
+
+const H512: [u64; 8] = [
+    0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b,
+    0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f,
+    0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
+];
+
+const H384: [u64; 8] = [
+    0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17,
+    0x152fecd8f70e5939, 0x67332667ffc00b31, 0x8eb44a8768581511,
+    0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4,
+];
+
+const K512: [u64; 80] = [
+    0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
+    0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
+    0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
+    0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
+    0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+    0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
+    0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
+    0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
+    0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
+    0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+    0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
+    0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
+    0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
+    0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
+    0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+    0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
+    0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
+    0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
+    0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
+    0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
+];
+
 fn compress512(h: &mut [u64; 8], block: &[u8]) {
     let mut w = [0u64; 80];
     for i in 0..16 {
@@ -142,20 +221,6 @@ fn compress512(h: &mut [u64; 8], block: &[u8]) {
     h[2] = h[2].wrapping_add(c); h[3] = h[3].wrapping_add(d);
     h[4] = h[4].wrapping_add(e); h[5] = h[5].wrapping_add(f);
     h[6] = h[6].wrapping_add(g); h[7] = h[7].wrapping_add(hh);
-}
-
-/// SHA-256 of `msg` (FIPS 180-4).
-pub fn sha256(msg: &[u8]) -> [u8; 32] {
-    let mut h = H256;
-    let padded = pad(msg, 64, (msg.len() as u128) * 8, 8);
-    for block in padded.chunks(64) {
-        compress256(&mut h, block);
-    }
-    let mut out = [0u8; 32];
-    for i in 0..8 {
-        out[4 * i..4 * i + 4].copy_from_slice(&h[i].to_be_bytes());
-    }
-    out
 }
 
 /// SHA-512 of `msg` (FIPS 180-4).
@@ -287,76 +352,6 @@ impl Sha384 {
 }
 
 impl Default for Sha384 {
-    fn default() -> Self { Self::new() }
-}
-
-/// Streaming SHA-256: feed the message in pieces, finish once.
-///
-/// For TLS records and large uploads, where the whole message is not in memory
-/// at once. `new`, `update`, `finish` mirror the shape every hasher has; the
-/// compression round is the same `compress256` the one-shot `sha256` uses, so
-/// there is one implementation to prove, not two.
-///
-/// `Clone` copies the state so far. `h.clone().finish()` reads the digest of
-/// what `h` has seen, and `h` goes on: this is how TLS 1.3 reads its transcript
-/// hash in the middle of the handshake (RFC 9846, section 4.1). The copy holds
-/// at most 63 buffered bytes, so it is cheap.
-#[derive(Clone)]
-pub struct Sha256 {
-    state: [u32; 8],
-    buf: Vec<u8>,
-    len: u128,
-}
-
-impl Sha256 {
-    pub fn new() -> Self {
-        Sha256 { state: H256, buf: Vec::new(), len: 0 }
-    }
-
-    pub fn update(&mut self, mut data: &[u8]) {
-        self.len += data.len() as u128;
-        // First the block that an earlier call left unfinished.
-        if !self.buf.is_empty() {
-            let take = data.len().min(64 - self.buf.len());
-            self.buf.extend_from_slice(&data[..take]);
-            data = &data[take..];
-            if self.buf.len() < 64 {
-                return;
-            }
-            compress256(&mut self.state, &self.buf);
-            self.buf.clear();
-        }
-        // Whole blocks are read where they lie. Only the rest is kept, at
-        // most 63 bytes, so the time grows with the length of the data.
-        let blocks = data.chunks_exact(64);
-        self.buf.extend_from_slice(blocks.remainder());
-        for block in blocks {
-            compress256(&mut self.state, block);
-        }
-    }
-
-    pub fn finish(mut self) -> [u8; 32] {
-        let bitlen = self.len * 8;
-        let len_bytes = (bitlen as u64).to_be_bytes();
-        self.buf.push(0x80);
-        while self.buf.len() % 64 != 56 {
-            self.buf.push(0);
-        }
-        self.buf.extend_from_slice(&len_bytes);
-        while self.buf.len() >= 64 {
-            let block: [u8; 64] = self.buf[..64].try_into().unwrap();
-            compress256(&mut self.state, &block);
-            self.buf.drain(..64);
-        }
-        let mut out = [0u8; 32];
-        for (i, w) in self.state.iter().enumerate() {
-            out[i*4..i*4+4].copy_from_slice(&w.to_be_bytes());
-        }
-        out
-    }
-}
-
-impl Default for Sha256 {
     fn default() -> Self { Self::new() }
 }
 
@@ -543,5 +538,60 @@ mod tests {
             "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce\
              47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"
         );
+    }
+
+}
+
+/// The proof is of `src/sha256.rt`, and rustc builds this file: the code
+/// between the marks must be that file's. This test is not in `tests`, whose
+/// failures `stack/controls.py` counts: a control that plants a bug between
+/// the marks wants only the test of the behavior to fail.
+#[cfg(test)]
+mod proved {
+    /// `src/sha256.rt` without what rustc can't read: its header (inner
+    /// attributes, comments, `ghost` imports and blank lines), and each
+    /// `requires` or `ensures` clause, to the line where its braces close. A
+    /// signature whose clauses go takes back the `{` that followed them.
+    fn without_clauses(rt: &str) -> Vec<String> {
+        let header = |l: &str| {
+            l.starts_with("#![") || l.starts_with("//") || l.starts_with("ghost {") || l.trim().is_empty()
+        };
+        let mut out: Vec<String> = Vec::new();
+        let mut depth = 0i64;
+        let mut after_clause = false;
+        for line in rt.lines().skip_while(|l| header(l)) {
+            let text = line.trim_start();
+            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
+            if depth > 0 {
+                depth += braces;
+                after_clause = depth == 0;
+            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
+                depth = braces;
+                after_clause = depth == 0;
+            } else if after_clause && text == "{" {
+                out.last_mut().expect("a signature before its clauses").push_str(" {");
+                after_clause = false;
+            } else {
+                out.push(line.to_string());
+                after_clause = false;
+            }
+        }
+        while out.last().is_some_and(|l| l.is_empty()) {
+            out.pop();
+        }
+        out
+    }
+
+    #[test]
+    fn text_is_that_of_sha256_rt() {
+        let here = include_str!("sha2.rs");
+        let begin = here.lines().position(|l| l.starts_with("// BEGIN src/sha256.rt")).expect("the mark BEGIN");
+        let end = here.lines().position(|l| l == "// END src/sha256.rt").expect("the mark END");
+        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
+        let proved = without_clauses(include_str!("sha256.rt"));
+        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
+            assert_eq!(a, b, "line {} after the mark BEGIN differs from src/sha256.rt", i + 1);
+        }
+        assert_eq!(between.len(), proved.len(), "sha2.rs and src/sha256.rt have different lengths");
     }
 }

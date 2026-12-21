@@ -6,11 +6,12 @@
 //!
 //! Owns: the hashed name of each file, the rewriting of the references in a
 //! style sheet to the hashed names, taking out of a sheet what a browser does
-//! not need (`css::minify`, when asked), the manifest from each name to its
+//! not need (`css::minify`, when asked) and the same for a script
+//! (`js::minify`), the manifest from each name to its
 //! hashed one, the import map that sends JavaScript modules to theirs, and
 //! writing it all into a folder. Never absorbs: serving the folder (`files`,
 //! whose `immutable(true)` says the names never change), the pages that link
-//! to the files, or minifying JavaScript.
+//! to the files.
 //!
 //! The properties it keeps, tested in `tests.rs`:
 //! - a file's hashed name depends on its bytes alone, and a style sheet's
@@ -24,6 +25,9 @@
 //! - a minified sheet has the same tokens as the sheet it came from, with
 //!   only comments and whitespace that mean nothing taken out, and what a
 //!   browser keeps as written left as it is;
+//! - a minified script has the same tokens as the script it came from,
+//!   and keeps every line end where a semicolon could be inserted; a script
+//!   that cannot be read with certainty is left as it is;
 //! - sheets that import each other in a circle are an error, since no order
 //!   of hashing exists for them;
 //! - a name that needs escaping in a URL, or that could reach outside the
@@ -39,6 +43,7 @@ use std::path::{Path, PathBuf};
 use json::Value;
 
 pub mod css;
+pub mod js;
 
 /// The manifest's file name in the output folder.
 pub const MANIFEST: &str = "assets.json";
@@ -233,6 +238,11 @@ fn gather(source: &Path) -> Result<BTreeMap<String, Vec<u8>>, AssetError> {
     Ok(found)
 }
 
+/// Whether `path` is a script, by its extension.
+fn is_script(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ext)| ["js", "mjs", "cjs"].iter().any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
 /// Whether `path` is a style sheet, by its extension.
 fn is_sheet(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("css"))
@@ -355,6 +365,9 @@ pub struct Options {
     /// Take out of each style sheet what a browser does not need
     /// (`css::minify`), before it is hashed.
     pub minify_css: bool,
+    /// Take out of each script (`.js`, `.mjs`, `.cjs`) what an engine does
+    /// not need (`js::minify`), before it is hashed.
+    pub minify_js: bool,
 }
 
 /// The hashed paths of all files, sheets after the files they name, and the
@@ -366,7 +379,9 @@ fn hash_all(files: &BTreeMap<String, Vec<u8>>, options: Options) -> Result<BTree
     }
     let mut done: BTreeMap<String, (String, Vec<u8>)> = BTreeMap::new();
     for (path, bytes) in files.iter().filter(|(path, _)| !is_sheet(path)) {
-        done.insert(path.clone(), (hashed_name(path, &digest(bytes)), bytes.clone()));
+        let minified = if options.minify_js && is_script(path) { js::minify(bytes) } else { None };
+        let bytes = minified.unwrap_or_else(|| bytes.clone());
+        done.insert(path.clone(), (hashed_name(path, &digest(&bytes)), bytes));
     }
     // Depth first, with the sheets on the way down kept to name a circle.
     for start in targets.keys() {

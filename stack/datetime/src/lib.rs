@@ -4,9 +4,10 @@
 //!
 //! Owns: `calendar` (dates and weekdays), `zone` (offsets, POSIX rules and
 //! TZif zone files), `DateTime` here (an instant written in one offset,
-//! with RFC 3339 text) and `http` (HTTP dates). Never absorbs: reading the
-//! clock or the disk; "now" and a zone file's bytes are arguments, so each
-//! rule can be tested on its own. No crates and no `unsafe`.
+//! with RFC 3339 text), `http` (HTTP dates) and `pattern` (a `DateTime`
+//! written by a pattern of fields). Never absorbs: reading the clock or the
+//! disk; "now" and a zone file's bytes are arguments, so each rule can be
+//! tested on its own. No crates and no `unsafe`.
 //!
 //! The properties `DateTime` keeps, tested in `tests.rs`: an instant and
 //! its date and time in any offset convert both ways, across leap days and
@@ -18,6 +19,7 @@
 
 pub mod calendar;
 pub mod http;
+pub mod pattern;
 pub mod zone;
 
 use calendar::Date;
@@ -111,6 +113,12 @@ impl DateTime {
     /// Read RFC 3339 text (`date-time` of section 5.6). `T` and `Z` may be
     /// lower case; a fraction past nine digits is cut.
     pub fn parse_rfc3339(text: &str) -> Option<DateTime> {
+        // RFC 3339 is ASCII-only; rejecting non-ASCII upfront also guarantees
+        // that every byte index below is a char boundary, so the `&str`
+        // slices cannot panic on multi-byte UTF-8.
+        if !text.is_ascii() {
+            return None;
+        }
         let b = text.as_bytes();
         if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't') || b[13] != b':' || b[16] != b':' {
             return None;

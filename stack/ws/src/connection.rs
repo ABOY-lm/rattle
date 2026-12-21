@@ -122,16 +122,20 @@ impl Connection {
     }
 
     pub fn ping(&mut self, data: &[u8]) -> Result<Vec<u8>, SendError> {
-        self.encoder.ping(data).and_then(|frame| self.unless_peer_closed(frame))
+        // After the peer's close nobody reads a ping: refuse it before the
+        // encoder, so a client's mask key is not consumed for a frame that
+        // is not written (the encoder stays as it was, see `SendError`).
+        if self.received_close && !self.encoder.is_closed() {
+            return Err(SendError::PeerClosed);
+        }
+        self.encoder.ping(data)
     }
 
     pub fn pong(&mut self, data: &[u8]) -> Result<Vec<u8>, SendError> {
-        self.encoder.pong(data).and_then(|frame| self.unless_peer_closed(frame))
-    }
-
-    /// After the peer's close nobody reads a ping or a pong.
-    fn unless_peer_closed(&self, frame: Vec<u8>) -> Result<Vec<u8>, SendError> {
-        if self.received_close { Err(SendError::PeerClosed) } else { Ok(frame) }
+        if self.received_close && !self.encoder.is_closed() {
+            return Err(SendError::PeerClosed);
+        }
+        self.encoder.pong(data)
     }
 
     /// Starts the closing handshake with a code and a reason of ours.

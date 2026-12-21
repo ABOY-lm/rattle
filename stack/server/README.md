@@ -111,7 +111,7 @@ SIGTERM doesn't stop it yet: std can't catch a signal, and `stack/` allows neith
 
 ## Transports
 
-`Server` is plain HTTP. `Server::with_transport(listener, transport)` serves another way of turning a socket into a stream, a type that implements `Transport` (TLS will be one: [the plan](../../rfcs/0000-https.md), step 8); the accept loop, the limits, the timeouts and `stop` are the same code for all of them.
+`Server` is plain HTTP. `Server::with_transport(listener, transport)` serves another way of turning a socket into a stream, a type that implements `Transport` ([`https`](../https/README.md) has the one for TLS); the accept loop, the limits, the timeouts and `stop` are the same code for all of them.
 
 ```rust
 pub trait Transport: Send + Sync + 'static {
@@ -137,7 +137,7 @@ pub trait Transport: Send + Sync + 'static {
 
 ## HTTPS
 
-There is no TLS here yet ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)). Until there is, put a reverse proxy in front that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
+There is no TLS in this crate: it stays small, and a plain-HTTP program does not build or link the crypto. [`https`](../https/README.md) serves the same routes over TLS 1.3 (`https::serve(listener, router, tls)`), as a `Transport` (see above). It is tested and not proved and has had no outside review, so until it has ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)) put a reverse proxy in front of a public server that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
 
 - **Bind to an address that only the proxy can reach**: `127.0.0.1`, or a private network. Never a public address. Whoever reaches this server directly sends passwords and cookies in the clear.
 - **Let the proxy redirect `http://` to `https://`, and turn on HSTS there** (`Strict-Transport-Security`), so that a browser doesn't try plain HTTP again.

@@ -170,6 +170,33 @@ fn a_client_and_a_server_talk_and_close_cleanly() {
     // A client refuses a masked frame: a server never masks.
     let mut other = Connection::client(Limits::new(64), Box::new(|| [0; 4]));
     assert!(other.receive(&client_frame_for_test()).is_err());
+    // A client's encoder takes one mask key per frame written. After the
+    // peer's close, a ping or a pong is refused before the encoder is
+    // called, so no key is consumed for a frame that is not written.
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = {
+        let calls = Arc::clone(&calls);
+        Box::new(move || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            [0x37u8, 0xfa, 0x21, 0x3d]
+        }) as crate::encode::Keys
+    };
+    let mut conn = Connection::client(Limits::new(1 << 20), counter);
+    // A normal ping writes a frame and consumes one key.
+    assert!(conn.ping(b"hello").is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one key for the frame actually written");
+    // The peer's close arrives (a server's frame is not masked).
+    event(&mut conn, &unmasked(CLOSE, b"\x03\xE8"));
+    assert_eq!(conn.state(), State::CloseReceived);
+    // Ping and pong are refused; no key is consumed for them.
+    assert_eq!(conn.ping(b"x"), Err(SendError::PeerClosed));
+    assert_eq!(conn.pong(b"x"), Err(SendError::PeerClosed));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "no key consumed after the peer's close");
+    // Our own close still writes (and consumes one key).
+    assert!(conn.close(CloseCode::NORMAL, "").is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "our close is written with its own key");
 }
 
 fn client_frame_for_test() -> Vec<u8> {

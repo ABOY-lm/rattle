@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "sha256",
+    srcs = ["src/sha256.rt"],
+    root = "src/sha256.rt",
+    deps = ["@rattle//library/std"],
+)
+
+# HMAC-SHA-256, proved over sha256 above. Its crate is in hmac/, since a package's proofs/ belong to one crate.
+alias(
+    name = "hmac",
+    actual = "//hmac",
+)

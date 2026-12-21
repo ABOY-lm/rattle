@@ -6,13 +6,16 @@
 //! that could end the line (CR, LF) is refused when it is added, so no
 //! caller can split one response into two; `Content-Length` is always the
 //! body's real length and is never taken from the caller, and neither is
-//! `Transfer-Encoding`; a `HEAD` answer, 204 and 304 have no body, and 204
-//! and 304 no `Content-Length`; a streamed response (`streaming`) has no
+//! `Transfer-Encoding`; a `HEAD` answer, 1xx, 204, 205 and 304 have no body;
+//! 204 and 304 have no `Content-Length`, and 205 has `Content-Length: 0`;
+//! a streamed response (`streaming`) has no
 //! `Content-Length` but `Transfer-Encoding: chunked`, or nothing after
 //! `until_close`, which the server uses for HTTP/1.0 (RFC 9112 section 6.1,
 //! 7.1); a streamed response of known length (`streaming_sized`) has that
 //! `Content-Length` and no chunks, also for `HEAD` and HTTP/1.0, and is
-//! never chunked or cut by `until_close`; `with_headers` changes the headers
+//! never chunked or cut by `until_close`; a `205` is the exception: its
+//! payload and pieces are not sent, and its head has `Content-Length: 0`;
+//! `with_headers` changes the headers
 //! and nothing else, so the framing a response was built with stays;
 //! `chunk` never writes an empty chunk, which would end the body. A `101`
 //! may carry a `Takeover` (`switching`): what serves the connection after
@@ -105,8 +108,8 @@ impl Response {
 
     /// A response whose body is `pieces`, sent as they come and never held
     /// whole in memory. An `Err` cuts the body: the server sends no end
-    /// to it and closes the connection. It reads no piece for `HEAD`, 204 or
-    /// 304. `body` stays empty, and `to_bytes` is the head only.
+    /// to it and closes the connection. The server reads no piece for `HEAD`,
+    /// 204, 205 or 304. `body` stays empty, and `to_bytes` is the head only.
     pub fn streaming(status: u16, pieces: impl Iterator<Item = io::Result<Vec<u8>>> + Send + 'static) -> Response {
         let mut response = Response::new(status);
         response.pieces = Some(Pieces(Arc::new(Mutex::new(Box::new(pieces)))));
@@ -115,9 +118,10 @@ impl Response {
 
     /// Like `streaming`, for a body whose length is known (a file): the head
     /// has `Content-Length: length` and the pieces are written as they are, no
-    /// chunks. The server sends exactly `length` bytes: a source that ends
-    /// early or runs past it cuts the body and closes the connection, so the
-    /// client sees a short or a refused body, never a wrong one that looks whole.
+    /// chunks. A 205 instead has `Content-Length: 0` and its pieces are not read.
+    /// When a body is sent, the server sends exactly `length` bytes: a source
+    /// that ends early or runs past it cuts the body and closes the connection,
+    /// so the client sees a short or a refused body, never a wrong one that looks whole.
     pub fn streaming_sized(
         status: u16,
         length: u64,
@@ -183,9 +187,9 @@ impl Response {
         self.chunked
     }
 
-    /// Whether this status has a body at all: not 1xx, 204 or 304.
+    /// Whether this status has a body at all: not 1xx, 204, 205 or 304.
     pub fn has_body(&self) -> bool {
-        !matches!(self.status, 100..=199 | 204 | 304)
+        self.status != 205 && !matches!(self.status, 100..=199 | 204 | 304)
     }
 
     /// The next piece of a streamed body: None at its end, and for a
@@ -241,13 +245,17 @@ impl Response {
 
     fn write(&self, head_only: bool) -> Vec<u8> {
         // 1xx, 204 and 304 never have a body, nor a `Content-Length` (RFC 9110
-        // sections 6.4.1, 8.6), so whatever body was set is not sent.
+        // sections 6.4.1, 8.6), so whatever body was set is not sent. A 205
+        // also has no payload, but carries a zero length (RFC 9110 section
+        // 15.3.6).
         let bodyless = !self.has_body();
         let mut out = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status));
         for (name, value) in &self.headers {
             out.push_str(&format!("{name}: {value}\r\n"));
         }
-        if !bodyless && self.pieces.is_some() {
+        if self.status == 205 {
+            out.push_str("Content-Length: 0\r\n");
+        } else if !bodyless && self.pieces.is_some() {
             if let Some(length) = self.length {
                 out.push_str(&format!("Content-Length: {length}\r\n"));
             } else if self.chunked {
@@ -271,6 +279,7 @@ pub fn reason(status: u16) -> &'static str {
         200 => "OK",
         201 => "Created",
         204 => "No Content",
+        205 => "Reset Content",
         206 => "Partial Content",
         301 => "Moved Permanently",
         304 => "Not Modified",
