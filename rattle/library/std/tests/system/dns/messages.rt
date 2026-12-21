@@ -65,5 +65,9 @@ fn main() {
         let reply = replies(&question, false).remove(0);
         assert!(matches!(answer_to(&question, &reply), Some(Answer::Failed)));
     }
+    let question = Name::new(b"both", b"").unwrap().question(7, IPV4);
+    let mut bad_label = replies(&question, false).remove(0);
+    bad_label[question.len()] = 0x80;
+    println!("bad label: {}", describe(answer_to(&question, &bad_label)));
     println!("{}", accepted > 0);
 }
