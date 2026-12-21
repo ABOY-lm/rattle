@@ -10,6 +10,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/props.rs`](src/props.rs) | `Prop` (a plain prop hooks can follow), `Callback` (one identity across renders) and `Pure` (a child that reruns only when its props change) |
 | [`src/mounted.rs`](src/mounted.rs) | `ElementRef` and `Mounted` (read an element's rectangle, scroll it, focus it) and `Bridge` (the renderer answers those requests) |
 | [`src/observe.rs`](src/observe.rs) | `Observers`: resize and visibility events on elements, from the renderer's layout reports, with no polling |
+| [`src/window.rs`](src/window.rs) | `Window`: the window's size and media query signals, from the renderer's reports, with no platform call |
 | [`src/coroutine.rs`](src/coroutine.rs) | `Coroutine` (a task that lives as long as its component), `Handle` (sends it messages) and `Writer` (its signal writes, applied between renders) |
 | [`src/globals.rs`](src/globals.rs) | `Global` signals and memos declared once at module level; `Globals` is each app's own copy |
 | [`src/i18n.rs`](src/i18n.rs) | `Translations`: a message catalog with a locale signal and low-level subscriptions |
@@ -95,6 +96,12 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | Selecting among 10,000 rows reruns the two that change and scans no other key | `selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change`, `selector::a_selection_among_ten_thousand_keys_does_not_scan_them` |
 | A mapped signal borrows its part of the parent's latest value, and a write to the parent wakes its readers once | `mapped::a_mapped_signal_borrows_the_field_from_the_parents_latest_value`, `mapped::a_write_to_the_parent_wakes_each_mapped_reader_once` |
 | Each signal write in a render warns once in debug builds, even when it changes memos | `render_writes::a_set_or_an_update_during_render_warns_and_names_the_component`, `render_writes::a_write_warns_for_the_source_but_not_its_memos` |
+| A query matches when every one of its conditions holds, each threshold included on its own side; an empty query matches whatever the environment | `window::a_query_matches_at_the_boundaries_and_only_when_every_condition_holds` |
+| A resize wakes only the readers of the size signal, each once, in the order they first read it | `window::a_resize_wakes_only_the_readers_of_the_size_signal_in_order` |
+| Reporting the same value again wakes no one | `window::reporting_the_same_values_again_wakes_no_one` |
+| A query's readers are woken only when that query starts or stops matching | `window::a_query_wakes_its_readers_only_when_it_starts_or_stops_matching` |
+| A reader of several signals is woken once, size readers first | `window::a_reader_of_several_signals_is_woken_once_size_readers_first` |
+| Unsubscribe forgets a reader in both the size and the query signals, and a signal of another window reads nothing | `window::unsubscribe_forgets_a_reader_in_both_the_size_and_the_query_signals`, `window::a_query_signal_from_another_window_reads_nothing` |
 
 These are tests today, not proofs, as in `ui`.
 
