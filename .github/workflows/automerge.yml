@@ -31,13 +31,17 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: automerge
-  cancel-in-progress: false
-
 jobs:
   bot:
     name: approve CI, merge, reconcile
+    # Only a gate run that passed can make a PR mergeable; the cancelled and
+    # failed ones (hundreds a day) start nothing. The group sits on the job,
+    # where a skipped job never takes the one waiting place
+    # (MISTAKES: trigger-on-every-completion).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      group: automerge
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

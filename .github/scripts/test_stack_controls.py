@@ -182,6 +182,19 @@ class Parts(unittest.TestCase):
             self.assertGreaterEqual(len(stack_scope.parts(n)), -(-n // CONTROLS_PER_PART), n)
 
 
+class WhatCountsAsCaught(unittest.TestCase):
+    def test_a_test_that_may_win_a_race_is_named_with_a_question_mark(self):
+        """main went red when one of four named tests passed on a busy runner (22 Dec 2026)."""
+        controls = load_controls()
+        control = ("c", "p", "old", "new", ("a", "?b"))
+        self.assertEqual(controls.tests_of(control), ("a", "b"))
+        for failed, caught in ((["a", "b"], True), (["a"], True), (["b"], False), ([], False), (["a", "z"], False)):
+            self.assertEqual(controls.as_named(control, failed), caught, failed)
+        self.assertFalse(controls.as_named(("c", "p", "old", "new", "?a"), ["a"]))
+        for control in controls.CONTROLS:
+            self.assertTrue(controls.must_fail(control), control[4])
+
+
 class RunPassesTheChangedFolder(unittest.TestCase):
     def test_a_control_rebuilds_from_its_changed_folder_and_the_clean_build(self):
         module = load_controls()

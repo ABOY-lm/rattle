@@ -21,12 +21,13 @@ concurrency:
 jobs:
   container:
     name: container (${{ matrix.name }})
+    # A pull request builds on x86-64 only; main and a dispatch add arm64. The
+    # image has the same source on both, and every lane takes a runner that
+    # the required checks wait for.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux x86-64, os: ubuntu-latest }
-          - { name: Linux arm64, os: ubuntu-24.04-arm }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Linux x86-64","os":"ubuntu-latest"}]' || '[{"name":"Linux x86-64","os":"ubuntu-latest"},{"name":"Linux arm64","os":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

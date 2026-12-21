@@ -4822,7 +4822,8 @@ CONTROLS = [
      'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit'),
     ('server', 'server/src/lib.rs',
      '                if let Handle::Task(gate) = &conn.handle {\n                    gate.nudge();\n                }\n', '                let _ = conn;\n',
-     ('asynch::an_idle_kept_connection_is_closed_at_once_not_after_the_timeout', 'asynch::a_stop_ends_every_waiting_connection_whatever_their_number', 'asynch::two_thousand_idle_connections_and_active_requests_are_served_by_a_fixed_number_of_threads', 'asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted')),
+     # With one idle connection the stop can come before its task waits again; it then sees the stop unwoken.
+     ('?asynch::an_idle_kept_connection_is_closed_at_once_not_after_the_timeout', 'asynch::a_stop_ends_every_waiting_connection_whatever_their_number', 'asynch::two_thousand_idle_connections_and_active_requests_are_served_by_a_fixed_number_of_threads', '?asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted')),
     ('server', 'server/src/lib.rs',
      '        for conn in &state.conns {\n            conn.cut();\n        }\n        let report', '        let report',
      ('asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted', 'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit', 'switch::a_stop_cuts_a_switched_connection_at_its_deadline')),
@@ -4830,9 +4831,24 @@ CONTROLS = [
 
 
 def tests_of(control):
-    """The tests that a control must make fail: one name, or a tuple of names where
+    """The tests that a control may make fail: one name, or a tuple of names where
     the tests of two modules watch the same behavior."""
-    return (control[4],) if isinstance(control[4], str) else control[4]
+    names = (control[4],) if isinstance(control[4], str) else control[4]
+    return tuple(name.removeprefix("?") for name in names)
+
+
+def must_fail(control):
+    """The tests of a control that must fail every time. A name written "?name" may
+    pass now and then, where the broken code still wins a race on a busy runner;
+    at least one name of a control has no "?"."""
+    names = (control[4],) if isinstance(control[4], str) else control[4]
+    return [name for name in names if not name.startswith("?")]
+
+
+def as_named(control, failed):
+    """True when every test that must fail did, and none failed that is not named."""
+    must = must_fail(control)
+    return bool(must) and set(must) <= set(failed) <= set(tests_of(control))
 
 
 def run(control, work, clean):
@@ -4865,7 +4881,7 @@ def run(control, work, clean):
     # lives (a change in lib.rs can be caught by a module's tests).
     own = os.path.splitext(os.path.basename(path))[0] + "::"
     failed = [name for module, name in failed if module in ("", own) or name in tests]
-    if sorted(failed) != sorted(tests):
+    if not as_named(control, failed):
         return "errored: wanted only %s to fail, got %s" % (", ".join(tests), failed)
     return None
 
