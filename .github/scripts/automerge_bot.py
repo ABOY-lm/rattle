@@ -14,6 +14,7 @@ to only report), GITHUB_STEP_SUMMARY (optional).
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,18 +38,39 @@ def log(msg):
             fh.write(msg + "\n")
 
 
+SERVER_ERROR = re.compile(r"HTTP 5\d\d")
+WAITS = (2, 10, 30)  # seconds before each new try of a read
+
+
+def read(cmd):
+    """The output of a `gh api` read, tried again when GitHub answers 5xx.
+
+    Only a read: a write whose answer was lost may have happened.
+    """
+    n = 0
+    while True:
+        try:
+            return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+        except subprocess.CalledProcessError as e:
+            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):
+                raise
+        time.sleep(WAITS[n])
+        n += 1
+
+
 def gh(*args, data=None):
     """`gh api` returning parsed JSON (or None for an empty answer)."""
     cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json", *args]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True,
-                         input=json.dumps(data) if data is not None else None).stdout
+    if data is None and "-X" not in args:
+        out = read(cmd)
+    else:
+        out = subprocess.run(cmd, check=True, capture_output=True, text=True,
+                             input=json.dumps(data) if data is not None else None).stdout
     return json.loads(out) if out.strip() else None
 
 
 def gh_pages(path):
-    out = subprocess.run(["gh", "api", "--paginate", "--slurp", path], check=True,
-                         capture_output=True, text=True).stdout
-    pages = json.loads(out)
+    pages = json.loads(read(["gh", "api", "--paginate", "--slurp", path]))
     items = []
     for p in pages:
         items.extend(p if isinstance(p, list) else p.get("workflow_runs", p.get("check_runs", [])))
@@ -113,11 +135,6 @@ def pr_facts(raw):
     """The gate's view of a PR, from the REST objects."""
     number = raw["number"]
     full = gh(f"repos/{REPO}/pulls/{number}")
-    for _ in range(3):  # GitHub computes `mergeable` lazily
-        if full.get("mergeable") is not None:
-            break
-        time.sleep(3)
-        full = gh(f"repos/{REPO}/pulls/{number}")
     reviews = gh_pages(f"repos/{REPO}/pulls/{number}/reviews?per_page=100")
     latest = {}
     for r in reviews:
@@ -168,15 +185,13 @@ def open_threads(number):
 
 
 def head_checks(sha):
-    runs = gh_pages(f"repos/{REPO}/commits/{sha}/check-runs?per_page=100")
-    return [{"name": r["name"], "status": r["status"], "conclusion": r.get("conclusion"),
-             "app": (r.get("app") or {}).get("slug")} for r in runs]
+    return G.newest_checks(gh_pages(f"repos/{REPO}/commits/{sha}/check-runs?per_page=100"))
 
 
 def main_red():
-    """True unless the newest finished push run of antt.yml on main passed ci-ok."""
+    """True unless the newest run of antt.yml on main with a ci-ok verdict passed."""
     runs = G.main_runs(lambda page: (gh(
-        f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main&event=push&status=completed"
+        f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main"
         f"&per_page=100&page={page}") or {}).get("workflow_runs", []), REPO)
     return G.main_red(runs, REPO,
                       lambda run_id: (gh(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100") or {}).get("jobs", []))
@@ -380,6 +395,19 @@ def dispatch_main_gates(paths):
         subprocess.run(["gh", "workflow", "run", wf, "--ref", "main"], check=True)
 
 
+def ensure_main_run():
+    """Start antt.yml on main when red main has no run for its tip, once per tip.
+
+    A tip whose only runs were cancelled gets another; the bot's ten-minute
+    schedule keeps that to one per tick.
+    """
+    tip = gh(f"repos/{REPO}/commits/main")["sha"]
+    runs = (gh(f"repos/{REPO}/actions/workflows/antt.yml/runs?branch=main&head_sha={tip}")
+            or {}).get("workflow_runs", [])
+    if G.needs_main_run(runs):
+        subprocess.run(["gh", "workflow", "run", "antt.yml", "--ref", "main"], check=True)
+
+
 def checklist_stale():
     git("fetch", "--quiet", "origin", "main")
     fresh = regenerate()
@@ -391,6 +419,8 @@ def merge():
     ctx = base_context()
     policy = ctx["policy"]
     ctx["main_red"] = main_red()
+    if ctx["main_red"]:
+        ensure_main_run()
     per_author, total = merges_today()
     stale, fresh = checklist_stale()
     ctx["regenerated"] = fresh

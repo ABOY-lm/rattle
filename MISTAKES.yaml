@@ -17,6 +17,39 @@ enforcement:
   - test:.github/scripts/test_tracked_binaries.py::test_a_staged_build_output_fails_and_is_named
   - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
   - gate:.github/scripts/tracked_binaries.py
+  one-server-error-ends-the-bot:
+  - test:.github/scripts/test_automerge_bot.py::test_a_read_is_tried_again_after_a_server_error
+  - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
+  - gate:.github/scripts/automerge_bot.py
+  - workflow:.github/workflows/automerge.yml
+  verdict-waits-for-whole-run:
+  - test:.github/scripts/test_automerge_gate.py::test_a_running_run_with_ci_ok_done_decides_main
+  - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_main_run_counts
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  red-flag-with-no-way-out:
+  - test:.github/scripts/test_automerge_gate.py::test_red_main_with_no_run_for_tip_dispatches_one
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  stale-duplicate-check-counts:
+  - test:.github/scripts/test_automerge_gate.py::test_an_older_cancelled_run_of_a_check_is_superseded
+  - test:.github/scripts/test_automerge_gate.py::test_a_newer_failed_run_still_holds
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  lazy-api-field-read-as-fact:
+  - test:.github/scripts/test_automerge_gate.py::test_an_unknown_mergeable_flag_is_not_a_hold
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  unknown-identity-passes:
+  - test:.github/scripts/test_automerge_gate.py::test_a_commit_with_no_account_is_held
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
+  soundness-regex-on-all-files:
+  - test:.github/scripts/test_automerge_gate.py::test_sorry_in_a_python_comment_is_not_an_axiom
+  - test:.github/scripts/test_automerge_gate.py::test_an_axiom_in_a_proof_file_is_held
+  - test:.github/scripts/test_automerge_gate.py::test_an_unproved_switch_in_any_script_is_held
+  - gate:.github/scripts/automerge_gate.py
+  - workflow:.github/workflows/automerge.yml
   stack-controls-run-whole-on-every-pr:
   - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
   - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
@@ -98,7 +131,7 @@ enforcement:
   main-red-read-cancelled-runs-as-green:
   - test:.github/scripts/test_automerge_gate.py::test_only_cancelled_or_no_runs_is_red
   - test:.github/scripts/test_automerge_gate.py::test_a_page_of_cancelled_runs_is_read_past
-  - test:.github/scripts/test_automerge_gate.py::test_dispatch_fork_or_other_branch_runs_are_ignored
+  - test:.github/scripts/test_automerge_gate.py::test_fork_or_other_branch_runs_are_ignored
   bot-merged-code-ci-ok-never-tested:
   - test:.github/scripts/test_automerge_gate.py::test_antt_code_waits_for_the_landing_gate
   land-pr-ran-pr-scripts-before-sha-check:
@@ -379,6 +412,34 @@ lessons:
     cause: '#1069 was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging #998)'
     prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook and the repo checks job both run it, and the macOS bootstrap's build/ folder is ignored
     guards: [.github/scripts/tracked_binaries.py in the repo checks job and tools/hooks/pre-commit, .github/scripts/test_tracked_binaries.py]
+  one-server-error-ends-the-bot:
+    cause: GitHub answered one read with 503 and the merge bot's whole run ended there, so no pull request was looked at (run 50904669029, 21 Dec 2026)
+    prevention: A read is tried again three times after a 5xx; a write never is, since it may have happened
+    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_bot.py]
+  verdict-waits-for-whole-run:
+    cause: The merge bot read only completed push runs of main, so a dispatched run the bot itself started never counted and a run still busy with advisory jobs hid a finished ci-ok; it said main-red for 56 PRs after main was clean (Mythos F-04, 21 Dec 2026)
+    prevention: Read main's runs of either event in any state and take the first whose ci-ok job has finished; the run's own state decides only when it has no ci-ok
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  red-flag-with-no-way-out:
+    cause: Red main paused merging, and only a bot merge started a fresh run of main, so a stale red flag could never clear (Mythos F-05)
+    prevention: Every pause names the action that clears it and the bot takes it: on red main with no live run for the tip, the bot dispatches antt.yml on main once per tip
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  stale-duplicate-check-counts:
+    cause: The bot read every check run on a head as current, so a cancelled trusted-base that a re-run had replaced held #877 and others for ever (Mythos F-12)
+    prevention: Keep the newest check run per (app, name), as GitHub's own required-check logic does; a newer failing run still holds
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  lazy-api-field-read-as-fact:
+    cause: GitHub computes mergeable lazily; with main moving every few minutes it stayed null past the bot's 9-second wait and ten PRs were held as state, unreadable (Mythos F-14)
+    prevention: Only mergeable false holds; null says nothing, and the bot's own merge of the head into main decides whether it merges cleanly
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  unknown-identity-passes:
+    cause: The identity check skipped commits whose email maps to no GitHub account, so anyone's commit could ride in a PR under an unlinked email (Mythos F-15)
+    prevention: Allow-lists reject null: a commit with no account behind it holds the PR, and the hold text says to set git config user.email to the GitHub address
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
+  soundness-regex-on-all-files:
+    cause: The axiom pattern ran over every added line of every non-Markdown file, so a Python comment or a YAML lesson saying sorry held the PR (Mythos F-16)
+    prevention: A content rule names the file kinds it means, and only as far as the false hold needs: sorry in Lean only, axiom, axioms and --unproved in every file but Markdown
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
     prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them; a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part
