@@ -57,19 +57,23 @@ The last command checks AnTT's standard library. Its last line should say how ma
 
 ## How Open Rattle compares
 
-Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Drawn by the stats job in [`tools/site-stats`](tools/site-stats), which also keeps the table on the website current.
+Every fork of Rattle is ranked by its own commits, and the ranking is counted again about every six minutes by the stats job in [`tools/site-stats`](tools/site-stats). So this file types no count that could go stale: the numbers are kept, as text, where the job writes them.
 
 <!-- forks:start -->
 
-[![Open Rattle's numbers against upstream Rattle, and every fork of Rattle ranked by its own commits](https://raw.githubusercontent.com/openrattleorg/stats/main/card.svg)](https://openrattle.org/#forks)
+| Where | What it shows |
+|---|---|
+| [The live table](https://github.com/openrattleorg/stats#readme) | Our commits ahead of upstream, contributors, merged pull requests and stars, then every fork in rank order, with the time of the count |
+| [openrattle.org](https://openrattle.org/#forks) | The same table on the website |
+| [`stats.json`](https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json) | The same numbers for a program to read |
 
-<sub>A timed job counts and draws the picture again, and it carries its own date; nothing in it is typed by hand. Commits: the fork's own commits. People: who wrote them, bots left out. The same table, with links, is on [openrattle.org](https://openrattle.org/#forks).</sub>
+<sub>Commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. People: who wrote those commits, bots left out.</sub>
 
 <!-- forks:end -->
 
 ## Platform support
 
-Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/#support) each cell links to its tracking issue; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. Generated from [site/support.json](site/support.json).
+Platforms down, capabilities across. Each cell shows how many of its features work there and links its tracking issue; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. Generated from [site/support.json](site/support.json); the same grid is on [openrattle.org](https://openrattle.org/#support).
 
 <!-- support:start -->
 
@@ -77,15 +81,79 @@ Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/
 
 **Operating systems and processors**
 
-<a href="site/support-platforms.svg"><img src="site/support-platforms.svg" alt="Operating systems and processors" width="100%"></a>
+| | AnTT proof checker runs on it | Rattle compiler runs on it |
+|---|---|---|
+| **Linux x86-64** | 🟢 4&nbsp;of&nbsp;8 <sub>features</sub> | 🟢 18&nbsp;of&nbsp;64 <sub>features</sub> |
+| **Linux ARM64** | 🟢 4&nbsp;of&nbsp;8 <sub>features · [#21]</sub> | 🟡 0&nbsp;of&nbsp;64 <sub>features · [#21]</sub> |
+| **Linux RISC-V** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#14]</sub> | 🟡 0&nbsp;of&nbsp;64 <sub>features · [#14]</sub> |
+| **macOS Apple silicon** | 🟢 4&nbsp;of&nbsp;8 <sub>features · native build · [#15]</sub> | 🟡 0&nbsp;of&nbsp;64 <sub>features · use a Linux VM today · [#15]</sub> |
+| **Windows x86-64** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;64 <sub>features · [#16]</sub> |
+| **Windows ARM64** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;64 <sub>features · [#16]</sub> |
+| **iOS / iPadOS** | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> |
+| **Android** | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> |
+| **Web**<br><sub>(WebAssembly)</sub> | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> |
+
+| | Compiles programs for it | Proofs reach |
+|---|---|---|
+| **Linux x86-64** | 🟢 112&nbsp;of&nbsp;151 <sub>features</sub> | 🟢 4&nbsp;of&nbsp;8 <sub>features · machine code</sub> |
+| **Linux ARM64** | 🟡 0&nbsp;of&nbsp;151 <sub>features · [#1]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code · [#1]</sub> |
+| **Linux RISC-V** | 🟡 0&nbsp;of&nbsp;151 <sub>features · [#14]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code · [#14]</sub> |
+| **macOS Apple silicon** | 🟡 0&nbsp;of&nbsp;151 <sub>features · [#15]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code, OS assumed · [#15]</sub> |
+| **Windows x86-64** | 🟡 0&nbsp;of&nbsp;151 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#16]</sub> |
+| **Windows ARM64** | 🟡 0&nbsp;of&nbsp;151 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#16]</sub> |
+| **iOS / iPadOS** | 🟡 0&nbsp;of&nbsp;151 <sub>features · libraries · [#15]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the program · [#15]</sub> |
+| **Android** | 🟡 0&nbsp;of&nbsp;151 <sub>features · .so with JNI · [#19]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#19]</sub> |
+| **Web**<br><sub>(WebAssembly)</sub> | 🟡 0&nbsp;of&nbsp;151 <sub>features · wasm32 + WASI, 2027 · [#20]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#20]</sub> |
+
+| | CI on every pull request |
+|---|---|
+| **Linux x86-64** | 🟡 5&nbsp;of&nbsp;5 <sub>checks · landing gate · [#1194]</sub> |
+| **Linux ARM64** | 🟢 3&nbsp;of&nbsp;5 <sub>checks · AnTT build · [#21]</sub> |
+| **Linux RISC-V** | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#14]</sub> |
+| **macOS Apple silicon** | 🟢 2&nbsp;of&nbsp;5 <sub>checks · AnTT build · [#15]</sub> |
+| **Windows x86-64** | 🟡 2&nbsp;of&nbsp;5 <sub>checks · [#16]</sub> |
+| **Windows ARM64** | 🟡 2&nbsp;of&nbsp;5 <sub>checks · [#16]</sub> |
+| **iOS / iPadOS** | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#15]</sub> |
+| **Android** | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#19]</sub> |
+| **Web**<br><sub>(WebAssembly)</sub> | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#20]</sub> |
 
 **GPUs, AI accelerators and Python**
 
-<a href="site/support-compute.svg"><img src="site/support-compute.svg" alt="GPUs, AI accelerators and Python" width="100%"></a>
+| | Status | Proofs reach |
+|---|---|---|
+| **NVIDIA**<br><sub>(CUDA-compatible PTX)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the kernel · [#22]</sub> |
+| **AMD**<br><sub>(ROCm / HIP)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Vulkan / OpenCL**<br><sub>(SPIR-V)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Apple Metal** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via a translation layer · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Google TPU** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via StableHLO · [#24]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#24]</sub> |
+| **AWS Trainium / Inferentia** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via StableHLO · [#24]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#24]</sub> |
+| **Python** | 🟡 0&nbsp;of&nbsp;1 <sub>features · wheels · [#26]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the Rattle code · [#26]</sub> |
+| **PyTorch** | 🟡 0&nbsp;of&nbsp;1 <sub>features · torch.library operators · [#26]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the operator · [#26]</sub> |
 
 **Across the stack**
 
-<a href="site/support-stack.svg"><img src="site/support-stack.svg" alt="Across the stack" width="100%"></a>
+| | Status |
+|---|---|
+| **Proof tooling** | 🟡 13&nbsp;of&nbsp;47 <sub>features · [#45]</sub> |
+| **Front end and UI** | 🟡 80&nbsp;of&nbsp;120 <sub>features · [#56]</sub> |
+| **Backend and servers** | 🟡 23&nbsp;of&nbsp;29 <sub>features · [#69]</sub> |
+| **Cloud infrastructure** | 🟡 5&nbsp;of&nbsp;6 <sub>features · [#70]</sub> |
+
+[#1]: https://github.com/openrattleorg/rattle/issues/1
+[#14]: https://github.com/openrattleorg/rattle/issues/14
+[#15]: https://github.com/openrattleorg/rattle/issues/15
+[#16]: https://github.com/openrattleorg/rattle/issues/16
+[#19]: https://github.com/openrattleorg/rattle/issues/19
+[#20]: https://github.com/openrattleorg/rattle/issues/20
+[#21]: https://github.com/openrattleorg/rattle/issues/21
+[#22]: https://github.com/openrattleorg/rattle/issues/22
+[#24]: https://github.com/openrattleorg/rattle/issues/24
+[#26]: https://github.com/openrattleorg/rattle/issues/26
+[#45]: https://github.com/openrattleorg/rattle/issues/45
+[#56]: https://github.com/openrattleorg/rattle/issues/56
+[#69]: https://github.com/openrattleorg/rattle/issues/69
+[#70]: https://github.com/openrattleorg/rattle/issues/70
+[#1194]: https://github.com/openrattleorg/rattle/issues/1194
 
 <!-- support:end -->
 
@@ -96,7 +164,7 @@ Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/
 | Docs | Typos, unclear steps, more examples in the guide | No |
 | AnTT tooling | `antt-lsp`, formatter, error messages | No, AnTT builds with Cargo |
 | Mac | AnTT builds and caches on Apple silicon: [how](antt/docs/building-on-macos.md) | No |
-| Proofs and examples | New verified programs under `rattle/examples` | Yes |
+| Proofs and examples | New verified programs among [the examples](rattle/examples) | Yes |
 | Compiler and library | Diagnostics, library functions with contracts | Yes |
 | Research | The [open questions](#open-questions) below | Open an issue first |
 
