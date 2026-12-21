@@ -163,7 +163,8 @@ CONTROLS = [
      "test_automerge_gate", "test_an_unknown_mergeable_flag_is_not_a_hold"),
     # A commit with no account passes as the author's (Mythos F-15).
     (G, '        if cid not in allowed and not (', '        if cid is not None and cid not in allowed and not (',
-     "test_automerge_gate", "test_a_commit_with_no_account_is_held"),
+     "test_automerge_gate", ("test_a_commit_with_no_account_is_held",
+                             "test_a_core_authors_commit_by_a_stranger_or_nobody_is_held")),
     # The sorry rule runs on every file type (Mythos F-16).
     (G, 'or (path.endswith(".lean") and SORRY.search(line))):\n', 'or SORRY.search(line)):\n',
      "test_automerge_gate", "test_sorry_in_a_python_comment_is_not_an_axiom"),
