@@ -49,5 +49,42 @@ class Calls(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
 
 
+class Boxes(unittest.TestCase):
+    """boxes(): a PR without the tools/check.py line is sent back; one that has it now gets its runs."""
+
+    def go(self, body, step="failure", minutes=5, **run):
+        sha = "0123456789ab" + "c" * 28
+        pr = {"number": 7, "head": {"sha": sha}, "body": body, "created_at": "2026-12-24T00:00:00Z",
+              "user": {"type": "User"}}
+        run = {"id": 1, "name": "antt", "head_sha": sha, "run_attempt": 1, "run_started_at": "2026-12-24T00:00:00Z",
+               "updated_at": f"2026-12-24T{minutes // 60:02}:{minutes % 60:02}:00Z", **run}
+        posts, said = [], []
+
+        def gh(path, *args, data=None):
+            if "-X" in args:
+                return posts.append(path)
+            return {"jobs": [{"steps": [{"name": bot.BOX_STEP, "conclusion": step}]}, {"steps": None}]}
+        with mock.patch.object(bot, "gh", gh), mock.patch.object(bot, "acting", lambda: True), \
+                mock.patch.object(bot, "open_prs", lambda: [pr]), mock.patch.object(bot, "log"), \
+                mock.patch.object(bot, "gh_pages", lambda path: [run] if "/runs?" in path else [{"sha": sha}]), \
+                mock.patch.object(bot, "say", lambda number, text, mark: said.append(text)):
+            bot.boxes()
+        return posts, said
+
+    def test_a_pr_nobody_ran_the_checks_on_is_sent_back_and_starts_nothing(self):
+        posts, said = self.go("no line")
+        self.assertEqual(posts, [])
+        self.assertIn("python3 tools/check.py", said[0])
+
+    def test_the_held_run_starts_once_the_line_is_there(self):
+        posts, said = self.go(bot.pr_box.receipt("0123456789ab"))
+        self.assertEqual([p.rsplit("/", 1)[1] for p in posts], ["rerun-failed-jobs"])
+        self.assertEqual(said, [])
+
+    def test_a_run_that_failed_for_another_reason_is_left_alone(self):
+        for change in ({"step": "success"}, {"minutes": 200}, {"run_attempt": 9}, {"name": "trusted-base"}):
+            self.assertEqual(self.go(bot.pr_box.receipt("0123456789ab"), **change), ([], []), change)
+
+
 if __name__ == "__main__":
     unittest.main()

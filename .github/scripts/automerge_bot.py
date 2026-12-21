@@ -7,7 +7,7 @@ GITHUB_TOKEN in GH_TOKEN. It reads PRs as data (git objects and API JSON) and
 never runs a file from one. The decisions are automerge_gate.py's; this file
 only gathers the inputs and acts on the verdicts.
 
-Usage: automerge_bot.py approve-ci | merge | reconcile
+Usage: automerge_bot.py approve-ci | boxes | merge | reconcile
 Environment: GH_REPO (owner/name), AUTOMERGE (`on` to act), DRY_RUN (`true`
 to only report), GITHUB_STEP_SUMMARY (optional).
 """
@@ -21,11 +21,15 @@ import time
 from pathlib import Path
 
 import automerge_gate as G
+import pr_box
 
 ROOT = G.ROOT
 REPO = os.environ.get("GH_REPO", "")
 MARK = "<!-- automerge -->"
 CI_MARK = "<!-- automerge-ci:"
+BOX_RUN_MINUTES = 60  # a run the box stops ends in minutes, unless its last job waits for a runner
+BOX_MARK = "<!-- automerge-box -->"
+BOX_STEP = "Its author ran tools/check.py (the line in the description)"  # its name in every workflow
 MERGED_MARK = "<!-- automerge-merged -->"
 CLEARED = "Update: the earlier reasons have cleared. Nothing blocks this PR on the bot's side now."
 
@@ -304,6 +308,51 @@ def approve_ci():
     return 0
 
 
+# ---------- boxes ----------
+
+def ran_minutes(run):
+    return (parse_time(run["updated_at"]) - parse_time(run["run_started_at"])).total_seconds() / 60
+
+
+def held_by_the_box(run):
+    """Whether pr_box.py is what failed this run."""
+    if ran_minutes(run) > BOX_RUN_MINUTES:
+        return False  # it got past the first job, so spare the API call
+    jobs = gh(f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+    return any(s["name"] == BOX_STEP and s["conclusion"] == "failure" for j in jobs for s in j.get("steps") or [])
+
+
+def boxes():
+    """Send back each PR whose description lacks the tools/check.py line, and
+    start again the runs that stopped for it once the line is there.
+
+    It only comments and re-runs a run that pr_box.py itself stopped, and that
+    run judges the description again, so nothing starts that the gate refuses.
+    """
+    prs = {p["head"]["sha"]: p for p in open_prs() if pr_box.applies(p)}
+    why = {}
+    for run in gh_pages(f"repos/{REPO}/actions/runs?event=pull_request&status=failure"
+                        f"&created=%3E{since(72)}&per_page=100") if prs else []:
+        raw = prs.get(run["head_sha"])
+        # Editing the description starts trusted-base by itself.
+        if raw is None or run["name"] == "trusted-base" or run.get("run_attempt", 1) > 5 or not held_by_the_box(run):
+            continue
+        number = raw["number"]
+        if number not in why:
+            commits = [c["sha"] for c in gh_pages(f"repos/{REPO}/pulls/{number}/commits?per_page=100")]
+            why[number] = pr_box.problem(raw, commits)
+            if why[number]:
+                log(f"boxes: #{number} sent back")
+                say(number, "Thanks for this PR! CI has not started and the PR can't merge yet.\n\n" + why[number],
+                    mark=BOX_MARK)
+        if why[number] is None:
+            log(f"boxes: #{number} run {run['id']} ({run['name']}) started again")
+            if acting():
+                gh(f"repos/{REPO}/actions/runs/{run['id']}/rerun-failed-jobs", "-X", "POST")
+    log(f"boxes: {len(why)} PR(s) were held for the tools/check.py line")
+    return 0
+
+
 # ---------- reconcile ----------
 
 def regenerate():
@@ -494,7 +543,7 @@ def merge():
 if __name__ == "__main__":
     if not REPO:
         sys.exit("GH_REPO is not set")
-    table = {"approve-ci": approve_ci, "merge": merge, "reconcile": reconcile}
+    table = {"approve-ci": approve_ci, "boxes": boxes, "merge": merge, "reconcile": reconcile}
     if len(sys.argv) != 2 or sys.argv[1] not in table:
         sys.exit(__doc__)
     sys.exit(table[sys.argv[1]]())

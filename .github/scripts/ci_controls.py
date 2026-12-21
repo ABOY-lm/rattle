@@ -130,6 +130,19 @@ CONTROLS = [
     (G, "        if not is_md and (AXIOM.search(line)",
         '        if not path.endswith((".md", ".py", ".ps1")) and (AXIOM.search(line)',
      "test_automerge_gate", "test_an_unproved_switch_in_any_script_is_held"),
+    # Any commit will do, so one line can be copied from pull request to pull request.
+    ("scripts/pr_box.py", "if len(commits) < LISTED and not any(", "if not commits and not any(",
+     "test_pr_box", "test_a_commit_of_another_pull_request_is_sent_back"),
+    # The box alone counts, so a tick with no run behind it starts CI.
+    ("scripts/pr_box.py", 'r"[^\\n]*?\\bpassed at `?([0-9a-f]{12,40})\\b"', 'r"[^\\n]*?(`|$)"',
+     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back",)),
+    # A long job starts though a quick check already failed.
+    (ANTT, "needs.changes.outputs.antt == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success')",
+     "needs.changes.outputs.antt == 'true'",
+     "test_pr_box", "test_the_long_jobs_of_a_pull_request_wait_for_the_quick_checks"),
+    # The bot starts any failed run again, whatever failed in it.
+    (B, 's["name"] == BOX_STEP and s["conclusion"] == "failure"', 's["name"] == BOX_STEP',
+     "test_automerge_bot", "test_a_run_that_failed_for_another_reason_is_left_alone"),
     # One answer of 503 ends the bot's run (run 50904669029).
     (B, '            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):\n',
         '            if True:\n',

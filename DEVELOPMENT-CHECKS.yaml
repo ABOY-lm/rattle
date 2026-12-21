@@ -29,6 +29,7 @@ scripts:
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   no_secrets.py: Refuses a change that adds a key, token or key file.
   platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
+  pr_box.py: Holds a pull request, and every long CI job, until its description has the line tools/check.py prints.
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   site_assets.py: Versions stylesheet and script links by content hash.

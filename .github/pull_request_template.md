@@ -18,6 +18,7 @@
 
 ## Checklist
 
+- [ ] `tools/check.py` passed at `COMMIT` <!-- Required. Run `python3 tools/check.py` on your last commit and replace this line with the one it prints. Until then CI does not start and the PR cannot merge. -->
 - [ ] I can explain every line of this PR.
 - [ ] I may send this under Apache 2.0 (see CONTRIBUTING.yaml, inbound = outbound).
 - [ ] Tests or proofs cover the change.

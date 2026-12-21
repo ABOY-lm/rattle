@@ -8,7 +8,7 @@ The goal is one modular language for front end and back end on every current pla
 
 ## Before you open a PR
 1. Read CONTRIBUTING.yaml. MISTAKES.yaml and TODO.yaml list past mistakes and open work.
-2. Run the tests for what you changed and say in the PR what you did not check. For core paths (.github/CODEOWNERS) this is required.
+2. Required: commit, run `python3 tools/check.py`, fix what it reports, and put the line it prints in the PR description. Without it CI does not start, the PR cannot merge and it is sent back. List what it could not run under "What I could not check".
 3. Say which model helped, in the PR template.
 4. Tick the template's box "I can explain every line of this PR" only if it is true.
 

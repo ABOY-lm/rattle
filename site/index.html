@@ -222,9 +222,10 @@
     <thead><tr><th>What to expect</th><th>Detail</th></tr></thead>
     <tbody>
       <tr><td>Anyone can submit</td><td>First pull request ever, new to Rust, new to proofs, or working with an AI agent: all welcome. Issues too, from a one-line bug report to a design idea.</td></tr>
-      <tr><td>Mistakes are fine</td><td>A failing test, a typo, a missed case: nothing bad happens. CI and reviewers point it out, and we help you fix it. It doesn't have to be perfect first.</td></tr>
+      <tr><td>Run the checks first</td><td>Required. Commit, run <code>python3 tools/check.py</code>, fix what it reports, and put the line it prints in the pull request. Without it CI does not start and the pull request is sent back to you.</td></tr>
+      <tr><td>Honest mistakes are fine</td><td>What gets past the checks, like a missed case or a wrong guess, is normal. Reviewers point it out, and we help you fix it.</td></tr>
       <tr><td>No bans for honest mistakes</td><td>The only thing that leads to a ban is deliberately sneaking in malicious code. Broken, incomplete or naive code is not malicious.</td></tr>
-      <tr><td>Run the tests, say what you did not check</td><td>Run the tests for what you changed and say in the PR what you did not check; for the core that is required. A core maintainer reviews any PR that touches the core.</td></tr>
+      <tr><td>Say what you could not check</td><td>The command lists what your machine could not run; copy that into the pull request. A core maintainer reviews any PR that touches the core.</td></tr>
       <tr><td>Say which model helped</td><td>Name it in the PR template.</td></tr>
     </tbody>
   </table>
