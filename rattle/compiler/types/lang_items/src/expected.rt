@@ -136,6 +136,8 @@ pub fn outline(lang: LangItem) -> &'static str {
         FailedOperator => "fn(u8) -> !",
         RangeInclusiveNew => "fn<T0>(T0, T0) -> range_inclusive<T0>",
         ExternFnNew => "fn<T0>(&'_ _, phantom_data<T0>) -> extern_fn<T0>",
+        UnsafeCellNew => "fn<T0>(T0) -> unsafe_cell<T0>",
+        UnsafeCellRawGet => "fn<T0>(_) -> _",
         DestroyLocals => "unsafe fn() -> ()",
         Report => "fn(self: T0) -> _",
         ExitStatus => "fn(self: _) -> u8",

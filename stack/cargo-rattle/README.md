@@ -14,6 +14,7 @@ $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
 $ cargo rattle vendor [PATH]     # copy every dependency's source into the repo, as cargo vendor does
+$ cargo rattle bench [FILTER]    # time the programs in benches/, as cargo bench and criterion do
 $ cargo rattle publish [FOLDER] # check a package against the index's rules; print its entry
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
@@ -514,6 +515,77 @@ The examples are not run by Bazel, so they do not show in `bazel test //...`.
 The `stack/` crates are not in a Bazel module of their own: `stack/test.sh` (rustc) and
 `stack/rattle.sh` (the Rattle compiler, unproved) run those.
 
+## Benchmarks
+
+```console
+$ cargo rattle bench [FILTER] [--bench NAME] [--no-run] [--sample-size N] [--warm-up-time SECONDS] [--compiler DIR]
+```
+
+As `cargo bench` does, `bench` builds the programs in the `benches/` folder of the package that
+you are in (`benches/NAME.rt`, or `benches/NAME/main.rt`; `.rs` too) and reports how long each
+takes. A benchmark is a whole program with a `fn main`, and it names the package's libraries by
+their crate names (`tiny::add`), as the doc tests do. It is built with the same command as a doc
+test, `rattle build --unproved`, against every library crate of the package; the compiler is a
+folder with `rattle` and `std/`, named by `--compiler` or `$RATTLE_COMPILER`. Benchmarks and no
+compiler is a refusal (exit 1), also with `--no-run`. The compiler has one build mode and no
+optimization switch, so there is no `--release` to choose. Nothing is proved here.
+
+```console
+$ cargo rattle bench
+     Running benches/sum.rt
+Benchmarking sum: Warming up for 1.0000 s
+Benchmarking sum: Collecting 20 samples (one run of the program each)
+sum                     time:   [12.318 ms 12.502 ms 12.711 ms]
+                        change: [-1.2213% +0.4120% +2.1402%] (p = 0.71 > 0.05)
+                        No change in performance detected.
+Found 1 outlier among 20 measurements (5.00%)
+  1 (5.00%) high mild
+```
+
+**What is measured, and what is not.** One *sample* is one run of the whole program, timed with
+`time.perf_counter` of this command from the start of the process to its end. That includes the
+loading of the program and its start-up; the time in `fn main` is not separated out. So `bench` fits programs that run for milliseconds or longer; it cannot tell you the cost of
+one call of a function, as criterion does by repeating a closure, and a benchmark that wants that
+loops inside `main` itself. A clock inside the program is not used: `std::time::Instant` reads
+`clock_gettime`, which the standard library has for Linux only, and a program that timed itself
+would have to be written for it. The program's standard output is dropped; its standard error is
+shown if it fails. It runs with the package folder as its working directory, as Cargo runs a
+bench target, and with no input.
+
+The numbers follow criterion's user guide ("Command-Line Output", "Analysis Process"), with the
+differences named here:
+
+- **Warm-up.** The program is run again and again for `--warm-up-time` seconds (default 1; at
+  least one run), and these runs are not counted. Criterion warms up a loop for 3 seconds.
+- **`time: [low mean high]`.** The mean of `--sample-size` runs (default 20, at least 10, as
+  criterion's rule), with a 95% confidence interval from 2000 bootstrap resamples (criterion
+  takes 100,000, and fits a line through its samples for the middle number). The random draws
+  use a fixed seed, so the same samples print the same numbers.
+- **Outliers.** Tukey's fences, 1.5 and 3 times the interquartile range, counted as `low
+  mild`, `low severe`, `high mild`, `high severe`. They are reported and kept in the data.
+- **Change.** Each run saves its samples in `target/rattle-bench/NAME.json` (a list of nanosecond
+  times, format 1) of the package, and the next run compares with them: the relative change of the
+  mean with its 95% bootstrap interval, and a p-value from a bootstrapped t-test on the two
+  sets. `p < 0.05` and both ends of the interval beyond 2% (criterion's guide) is "Performance
+  has improved." or "has regressed."; `p < 0.05` and less is "Change within noise threshold.";
+  otherwise "No change in performance detected." Samples that are in the file and cannot be read
+  are said so on standard error, and replaced. The saved file is from this machine: compare
+  runs of one machine only. `--save-baseline` and `--baseline` are not there; the last run is
+  the only baseline.
+- **Selecting.** FILTER keeps the benchmarks whose name has that text; `--bench NAME` (repeatable,
+  `*` and `?` match) names targets, and a name that matches none is refused. `--no-run` builds and
+  prints where each program is (`target/rattle-bench/NAME.bin`). The benchmarks run one after the
+  other, because they share the machine. The first one that fails (it did not build, ended with a
+  status other than 0, panicked, or ran for more than 10 minutes) stops the run with exit 101,
+  as `cargo bench` stops at the first executable that fails.
+
+The programs and samples are written into `target/` of the package, and `pack` leaves that
+folder out of an archive, as `cargo package` does.
+
+Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks that need a crate of
+another package (refused, as for the doc tests), `#[bench]` functions inside a library, and
+benchmarks of a package that is not a folder with a `Rattle.json`.
+
 ## Installing a program
 
 ```console
@@ -590,6 +662,10 @@ calls (no test starts Bazel or the compiler).
 `tests/test_doc_tests.py` covers the doc tests: the fences, hidden lines, the wrapper, the names (also in
 nested modules), each attribute and the refusals, against a stand-in compiler (a shell script); with
 `RATTLE_COMPILER` set to a compiler package it also builds and runs real examples.
+
+`tests/test_bench.py` covers `bench`: finding the targets, the statistics (interval, outliers, change,
+the words of the verdict), the saved samples, and the running against a stand-in compiler; with
+`RATTLE_COMPILER` set it also builds and times a real program.
 
 `tests/test_install.py` covers `install`, `install --list` and `uninstall`: the choice of the
 program, the refusals that come before a build, `--force`, the record and its refusals, the

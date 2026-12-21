@@ -5,6 +5,7 @@ mod a11y;
 mod css_module;
 mod format;
 mod html;
+mod i18n;
 mod lint;
 mod markup;
 mod page_assets;
@@ -14,7 +15,7 @@ mod utility;
 
 use crate::diff::{apply, diff, Patch};
 use crate::element::{BuildError, Element, Node};
-use crate::render::render_to_string;
+use crate::render::{render_terminal, render_to_string};
 
 /// A small deterministic generator, so a failure reproduces from its seed.
 struct Rng(u64);
@@ -390,6 +391,87 @@ fn text_cannot_open_a_tag() {
     let p = p.child(Element::text("<script>alert(1)</script>")).unwrap();
     let html = render_to_string(&Element::node(p));
     assert_eq!(html, "<p title=\"&quot;&gt;&lt;script&gt;\">&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+}
+
+#[test]
+fn terminal_rendering_concatenates_text_in_tree_order() {
+    let span = Node::new("span").unwrap().child(Element::text("world")).unwrap();
+    let input = Node::new("input").unwrap().attr("value", "not text").unwrap();
+    let div = Node::new("div")
+        .unwrap()
+        .attr("class", "not text either")
+        .unwrap()
+        .child(Element::text("Hello, "))
+        .unwrap()
+        .child(Element::node(span))
+        .unwrap()
+        .child(Element::node(input))
+        .unwrap()
+        .child(Element::text("!"))
+        .unwrap();
+    assert_eq!(render_terminal(&Element::node(div)), "Hello, world!");
+    assert_eq!(render_terminal(&Element::text("plain")), "plain");
+}
+
+#[test]
+fn terminal_rendering_escapes_text_that_could_drive_a_terminal() {
+    let text = "a\nb\r\u{1b}[2J\u{9b}31m\u{7f}\u{2028}\u{2029}\u{061c}\u{202e}\\u{a}";
+    let p = Node::new("p").unwrap().child(Element::text(text)).unwrap();
+    assert_eq!(
+        render_terminal(&Element::node(p)),
+        concat!(
+            "a\\u{a}b\\u{d}",
+            "\\u{1b}[2J\\u{9b}31m\\u{7f}",
+            "\\u{2028}\\u{2029}\\u{61c}\\u{202e}",
+            "\\\\u{a}"
+        )
+    );
+}
+
+fn assert_terminal_escape(value: u32) {
+    let c = char::from_u32(value).unwrap();
+    let text = c.to_string();
+    assert_eq!(
+        render_terminal(&Element::text(&text)),
+        format!("\\u{{{:x}}}", value),
+        "U+{value:04X}"
+    );
+}
+
+#[test]
+fn terminal_rendering_escapes_every_bidirectional_mark() {
+    let ranges = [
+        0x061c_u32..=0x061c,
+        0x200e..=0x200f,
+        0x202a..=0x202e,
+        0x2066..=0x2069,
+    ];
+    for range in ranges {
+        for value in range {
+            assert_terminal_escape(value);
+        }
+    }
+}
+
+#[test]
+fn terminal_rendering_escapes_line_and_paragraph_separators() {
+    for value in 0x2028_u32..=0x2029 {
+        assert_terminal_escape(value);
+    }
+}
+
+#[test]
+fn terminal_rendering_escapes_c0_del_and_c1_controls() {
+    for value in (0x00_u32..=0x1f).chain(0x7f..=0x9f) {
+        assert_terminal_escape(value);
+    }
+}
+
+#[test]
+fn terminal_rendering_doubles_backslashes() {
+    assert_eq!(render_terminal(&Element::text("a\\b\\\\c")), "a\\\\b\\\\\\\\c");
+    assert_eq!(render_terminal(&Element::text("\\u{a}")), "\\\\u{a}");
+    assert_eq!(render_terminal(&Element::text("\n")), "\\u{a}");
 }
 
 fn page(parts: Vec<Element>) -> Element {

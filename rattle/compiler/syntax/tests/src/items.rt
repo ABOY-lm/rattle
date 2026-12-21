@@ -332,6 +332,10 @@ fn check_in_body(item: &str) {
 #[test]
 fn an_item_in_a_body_ends_where_it_would_in_a_file() {
     check_in_body("use a::{b, c};");
+    check_in_body("ghost x: { ℕ } = { 1 };");
+    check_in_body("ghost x: { ℕ };");
+    check_in_body("ghost x = { 1 };");
+    check_in_body("ghost { from a use b };");
     check_in_body("const A: S = if b { S { c } } else { d };");
     check_in_body("#[derive(Clone)] pub(crate) struct S([u8; 2]);");
     check_in_body("struct spec {}");

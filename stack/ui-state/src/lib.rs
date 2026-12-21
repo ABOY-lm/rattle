@@ -20,14 +20,18 @@ pub mod events;
 pub mod files;
 pub mod forms;
 pub mod globals;
+pub mod i18n;
 pub mod keyed;
 pub mod layouts;
 pub mod lifecycle;
 pub mod links;
+pub mod mapped;
 pub mod mounted;
 pub mod observe;
 pub mod props;
 pub mod reactive;
+#[cfg(debug_assertions)]
+mod render_writes;
 pub mod resource;
 pub mod router;
 pub mod runtime;

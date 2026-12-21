@@ -713,15 +713,14 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_image(&self) -> Result<(), String> {
-        if self.image.is_some()
-            && !matches!(
-                self.step,
-                Step::Link | Step::Verdict | Step::Arm64Link | Step::Build
-            )
-        {
-            return Err(String::from(
-                "error: only `link`, `arm64-link`, `build` and `verdict` take an `--image`",
-            ));
+        // A Windows `build` links in the same process as a `link` does, so it takes the DLL that the program's
+        // foreign calls name (`rattle` itself calls the host's functions); an ARM64 `build` (macOS or Linux)
+        // links in process too and takes the shared library its foreign calls name.
+        let builds_with_image = matches!(self.step, Step::Build)
+            && (self.is_windows || matches!(self.target, Target::Arm64Macos | Target::Arm64Linux));
+        let takes_image = matches!(self.step, Step::Link | Step::Verdict | Step::Arm64Link) || builds_with_image;
+        if self.image.is_some() && !takes_image {
+            return Err(String::from("error: only `link`, `arm64-link` and `verdict` take an `--image`, and `build` for Windows or ARM64"));
         }
         if !self.axioms.is_empty()
             && (self.image.is_none() || !matches!(self.step, Step::Verdict))

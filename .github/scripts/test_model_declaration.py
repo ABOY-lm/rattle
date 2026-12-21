@@ -10,14 +10,14 @@ DAY = "2026-12-23"
 
 class Declarations(unittest.TestCase):
     def test_a_harness_and_a_versioned_model_pass(self):
-        for good in ("Claude Code (claude-opus-5-5)", "Antigravity (gemini-4.0-pro)", "Codex CLI (gpt-5.2-codex)",
+        for good in ("Claude Code (claude-opus-5-5)", "Antigravity (gemini-4-neon)", "Codex CLI (gpt-5.2-codex)",
                      "Cursor (claude-sonnet-5-5)", "GitHub Copilot (gpt-5)"):
             self.assertIsNone(M.declaration_problem(good), good)
 
     def test_a_bare_tool_or_a_bare_model_fails(self):
         for bad in ("Antigravity", "anti gravity", "Claude", "Claude Opus 5.5", "ChatGPT", "an LLM",
                     "Antigravity (gemini)", "Cursor (auto)", "Claude Code (opus)", "Antigravity (4.0)",
-                    "Cursor (latest)", "gemini-4.0-pro (gemini-4.0-pro)"):
+                    "Cursor (latest)", "gemini-4-neon (gemini-4-neon)"):
             self.assertIsNotNone(M.declaration_problem(bad), bad)
 
 
@@ -27,7 +27,7 @@ class Body(unittest.TestCase):
 
     def test_ticked_needs_every_declaration_exact(self):
         self.assertEqual(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5)")), [])
-        self.assertEqual(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5), Antigravity (gemini-4.0-pro)")), [])
+        self.assertEqual(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5), Antigravity (gemini-4-neon)")), [])
         self.assertTrue(M.body_problems(TICKED.format("Antigravity")))
         self.assertTrue(M.body_problems(TICKED.format("Claude Code (claude-opus-5-5) and Antigravity")))
         self.assertTrue(M.body_problems(TICKED.format("<!-- e.g. Claude Opus 5.5 -->")))
@@ -36,7 +36,7 @@ class Body(unittest.TestCase):
 class Commits(unittest.TestCase):
     def test_a_vague_assisted_by_fails(self):
         log = [("a" * 40, DAY, "x: y\n\nAssisted-by: Antigravity\n")]
-        self.assertTrue(M.problems(TICKED.format("Antigravity (gemini-4.0-pro)"), log))
+        self.assertTrue(M.problems(TICKED.format("Antigravity (gemini-4-neon)"), log))
 
     def test_an_ai_co_author_needs_an_assisted_by(self):
         msg = "x: y\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"

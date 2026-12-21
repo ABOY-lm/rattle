@@ -169,13 +169,17 @@ class Parts(unittest.TestCase):
         # 580 controls on one runner ran out of the job's 15 minutes on three PRs
         # (#748). After that PR's rebuild shortcut a part of 300 takes about 3
         # minutes; past it, add a part to the matrix before the job times out.
+        # The matrix comes from stack_scope.py, which makes one part for every
+        # PER_PART controls in scope, so it grows with the list by itself.
         workflow = (STACK.parent / ".github" / "workflows" / "antt.yml").read_text()
         job = re.search(r"^  stack:\n(.*?)^  \w", workflow, re.M | re.S).group(1)
-        parts = len(re.search(r"^        part: \[([^\]]*)\]", job, re.M).group(1).split(","))
+        self.assertIn("part: ${{ fromJSON(needs.changes.outputs.stack_parts) }}", job)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import stack_scope
+        self.assertLessEqual(stack_scope.PER_PART, CONTROLS_PER_PART)
         count = len(load_controls().CONTROLS)
-        need = -(-count // CONTROLS_PER_PART)
-        self.assertGreaterEqual(parts, need, f"{count} controls need {need} parts of at most "
-                                f"{CONTROLS_PER_PART}: add parts to `part:` of the stack job in antt.yml")
+        for n in (1, count, 2 * count + 7):
+            self.assertGreaterEqual(len(stack_scope.parts(n)), -(-n // CONTROLS_PER_PART), n)
 
 
 class RunPassesTheChangedFolder(unittest.TestCase):

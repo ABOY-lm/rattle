@@ -100,6 +100,7 @@ No contract rules out:
 ### IO, files and the process
 
 - `io::read` doesn't see what `stdin` has buffered.
+- `process::Command` can't start a program yet. It builds the command as Rust's does (`arg`, `args`, `env`, `envs`, `env_remove`, `env_clear`, `current_dir`, the three streams, the `get_` readers) and `ExitStatus` reads the word of `wait` as Rust's does, with `os::unix::process::ExitStatusExt`. `spawn`, `output` and `status` give `Err` of kind `Unsupported`, or `InvalidInput` if a name, argument, variable or directory holds a zero byte, since `fork`, `execve` and `wait4` are not among the calls that a program may make (`logic/linux/calls`). No function has a contract. `library/std/tests/system/commands` and `commands_refused` are its tests, and `process/spawn.rt` is the one file that a start will change, and that a Windows twin replaces.
 - `io::Error::other(e).source()` is `None`, so a printed chain of causes stops there.
 - Linux's error numbers show LLVM libc's texts, which may differ from other programs'. So match on `raw_os_error`, and not on those.
 - `stdout` has no contract about IO. A program that claims what it prints calls `io::write` or `io::write_all`, as `library/std/tests/system/whole_writes` does, or uses a `StdoutSession`.

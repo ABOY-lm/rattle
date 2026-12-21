@@ -64,8 +64,41 @@ def problems(name, text):
     return out
 
 
-def check(root):
+def triggers(text):
+    """The event names under the workflow's top-level `on:`."""
+    found, inside = set(), False
+    for line in text.splitlines():
+        top = TOP_KEY.match(line)
+        if top:
+            inside = top.group(1) == "on"
+            continue
+        if inside and (m := re.match(r"  ([A-Za-z_]+):", line)):
+            found.add(m.group(1))
+    return found
+
+
+def codeql_problems(root):
+    """Code scanning lives in the repo, never in GitHub's default setup.
+
+    Default setup scanned every pull request ref in eight languages and
+    queued runs no API could cancel. codeql.yml must exist, run on main
+    and a schedule, and never on a pull request.
+    """
+    path = root / ".github" / "workflows" / "codeql.yml"
+    if not path.exists():
+        return ["codeql.yml: missing; code scanning must be a workflow in the repo"]
+    events = triggers(path.read_text())
     out = []
+    for event in ("pull_request", "pull_request_target"):
+        if event in events:
+            out.append(f"codeql.yml: runs on {event}; scan main and a schedule only")
+    if not {"push", "schedule"} <= events:
+        out.append("codeql.yml: must run on push to main and on a schedule")
+    return out
+
+
+def check(root):
+    out = codeql_problems(root)
     for path in sorted((root / ".github" / "workflows").glob("*.y*ml")):
         out += problems(path.name, path.read_text())
     return out

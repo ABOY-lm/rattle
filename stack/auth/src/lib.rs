@@ -1,14 +1,16 @@
-//! `auth`: password hashes and bearer tokens for the Rattle back end. See
-//! issue #278.
+//! `auth`: password hashes, bearer tokens and one-time codes for the Rattle
+//! back end. See issue #278.
 //!
 //! Owns: storing and checking a password, reading the `Authorization:
 //! Bearer` field, the `401` answer with its `WWW-Authenticate` challenge,
-//! and signed tokens (JSON Web Tokens, HS256 only).
-//! Never absorbs: the clock, the random source, the storage of keys and
-//! hashes, and who a user is. The time (`now`, in seconds since 1970), the
-//! salt and the keys come in as arguments, so everything here is pure and
-//! can be proved. Salts and keys must come from a random source (the OS);
-//! this stack has none yet.
+//! signed tokens (JSON Web Tokens, HS256 only), and the one-time codes of a
+//! second factor (HOTP and TOTP).
+//! Never absorbs: the clock, the storage of keys, hashes and secrets, and who
+//! a user is. The time (`now`, in seconds since 1970), the salt and the keys
+//! come in as arguments, so everything here is pure and can be proved. Salts
+//! and keys must come from a random source (`crypto::random`, the OS). The one
+//! exception is `otp::generate_secret`, which reads it itself and is the only
+//! function here that does I/O.
 //!
 //! The properties it keeps, tested in `tests.rs`:
 //!
@@ -40,8 +42,22 @@
 //!   `exp` and `nbf` against `now` with the policy's leeway and `aud` when
 //!   the caller names one. `Expired` is told only for a token whose
 //!   signature is good; anything else wrong is `Invalid`.
+//! - `otp`: HOTP (RFC 4226) with 6 to 8 digits and TOTP (RFC 6238) with SHA-1,
+//!   SHA-256 or SHA-512 and a step of 30 seconds unless told otherwise. `verify`
+//!   takes the code of the current step and of up to a given number of steps
+//!   either side, compares each with `crypto::ct::eq` (all of them, whether or
+//!   not one matched), tells the step that matched, and refuses any step at or
+//!   before the `last_step` the caller stored, so a used code is not used
+//!   again. A secret is at least 16 bytes. A wrong code, of any length or
+//!   characters, is `None`, never a panic. `uri` writes the `otpauth://totp/`
+//!   link of a QR code, with the issuer and the account percent-encoded.
+//! - `base32`: RFC 4648 section 6 without padding, for the secret as an app
+//!   shows it. `decode` reads capitals and small letters and refuses everything
+//!   `encode` could not write (padding, white space, bits left over).
 
+pub mod base32;
 pub mod bearer;
+pub mod otp;
 pub mod password;
 pub mod token;
 

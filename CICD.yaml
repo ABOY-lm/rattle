@@ -9,6 +9,10 @@ enforcement:
   every-workflow-has-a-concurrency-group:
   - test:.github/scripts/test_workflow_limits.py::test_a_workflow_without_concurrency_is_refused
   - workflow:.github/workflows/antt.yml
+  code-scanning-is-a-repo-workflow:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  - workflow:.github/workflows/codeql.yml
   closed-prs-stop-their-runs:
   - gate:.github/scripts/ci_queue.py
   - test:.github/scripts/test_ci_queue.py::test_a_closed_pull_requests_runs_are_cancelled
@@ -21,6 +25,7 @@ enforcement:
 body:
   every-job-has-a-time-limit: Every job sets timeout-minutes, so a hung run never holds a free runner for six hours.
   every-workflow-has-a-concurrency-group: Every workflow has a concurrency group, so a new push replaces the run it makes stale.
+  code-scanning-is-a-repo-workflow: Code scanning is codeql.yml in the repo, on main and weekly, never GitHub's default setup and never on a pull request.
   closed-prs-stop-their-runs: Runs for a closed pull request are cancelled; the head of an open one never is.
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
   merge-only-the-reviewed-head: A maintainer lands a pull request at the commit they reviewed, after the full check list passes.

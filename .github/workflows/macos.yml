@@ -5,11 +5,13 @@ name: macOS port
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths: &paths
       - "rattle/**"
       - "antt/**"
       - "x86-model/**"
       - ".github/workflows/macos.yml"
+      - ".github/scripts/platform_lanes.py"
       - "!**.md"
       - "!antt/mathlib/**"
   push:
@@ -20,13 +22,39 @@ on:
 permissions:
   contents: read
 
+# Adding any other label must not cancel a run, so that event gets a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'platforms' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Up to two hours of a macOS runner: main always builds, a pull request only
+  # when platform_lanes.py finds a platform change or it has the label platforms.
+  gate:
+    name: does this need the macOS port
+    if: github.event.action != 'labeled' || github.event.label.name == 'platforms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        # LABELS is split into words on purpose: one argument a label.
+        run: python3 -B .github/scripts/platform_lanes.py "$EVENT" "$BASE" "$HEAD" $LABELS | tee -a "$GITHUB_OUTPUT"
+
   macos:
     name: Build and test on macOS
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     runs-on: macos-15
     timeout-minutes: 120
     steps:

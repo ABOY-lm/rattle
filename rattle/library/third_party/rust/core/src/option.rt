@@ -1,6 +1,7 @@
 // Modified by Anthropic, 2026-12-14
 
 mod combine;
+mod defaulting;
 mod deref;
 mod edit;
 mod expect;

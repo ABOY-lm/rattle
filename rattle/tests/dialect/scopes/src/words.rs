@@ -28,7 +28,26 @@ mod ghost {
     }
 }
 
+macro_rules! same {
+    ($($token:tt)*) => { $($token)* };
+}
+
+fn total_if(panics_only_if: u8) -> bool {
+    panics_only_if > 1
+}
+
+/// They are names in a macro's arguments too.
+fn check_arguments() {
+    let panics_only_if = 2;
+    assert!(same!(total_if(panics_only_if)));
+    assert_eq!(same!(if total_if(1) { 1 } else { panics_only_if }), 2);
+    assert_eq!(format!("{} {}", cfg!(total_if), stringify!(total_if)), "false total_if");
+    assert_eq!(stringify!(panics_only_if), "panics_only_if");
+    assert_eq!(stringify!(prove!()), "prove!()");
+}
+
 pub fn check() {
+    check_arguments();
     let (requires, ghost) = (2, true);
     let nested = (Package { requires, ghost },);
     assert_eq!(nested.0.requires, 2);
