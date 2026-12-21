@@ -12,6 +12,11 @@ enforcement:
   - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
   - test:.github/scripts/test_model_declaration.py::test_an_ai_co_author_needs_an_assisted_by
   - workflow:.github/workflows/trusted-base.yml
+  codeql-in-the-repo:
+  - lint:.github/scripts/workflow_limits.py
+  - test:.github/scripts/test_workflow_limits.py::test_a_missing_codeql_workflow_is_refused
+  - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
+  - workflow:.github/workflows/codeql.yml
   job-without-time-limit:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
@@ -318,3 +323,7 @@ lessons:
     cause: job-without-time-limit's gate accepted any number, so jobs set 240 to 350 minutes passed it and each could hold a runner for hours unseen (Mythos F-20)
     prevention: A limit over 60 minutes needs a LONG_JOBS row in workflow_limits.py with its ceiling and reason, and the job may not exceed that ceiling
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, test_workflow_limits.py Bounds tests]
+  codeql-in-the-repo:
+    cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
+    prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
+    guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]

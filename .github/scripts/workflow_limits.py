@@ -42,6 +42,8 @@ LONG_JOBS = {
     ("windows-tests.yml", "test"): (240, True,
         "the whole Windows suite, slowest green 3 h; a PR runs it only when it edits this file"),
     ("macos.yml", "macos"): (120, False, "Stage 0 build on Apple Silicon, slowest green 70 min"),
+    ("codeql.yml", "analyze"): (120, False,
+        "code scanning on main and weekly, never on a PR; one scan at a time"),
 }
 
 
@@ -165,8 +167,28 @@ def problems(name, text):
     return out + limit_problems(name, text)
 
 
-def check(root):
+def codeql_problems(root):
+    """Code scanning lives in the repo, never in GitHub's default setup.
+
+    Default setup scanned every pull request ref in eight languages and
+    queued runs no API could cancel. codeql.yml must exist, run on main
+    and a schedule, and never on a pull request.
+    """
+    path = root / ".github" / "workflows" / "codeql.yml"
+    if not path.exists():
+        return ["codeql.yml: missing; code scanning must be a workflow in the repo"]
+    events = triggers(path.read_text())
     out = []
+    for event in ("pull_request", "pull_request_target"):
+        if event in events:
+            out.append(f"codeql.yml: runs on {event}; scan main and a schedule only")
+    if not {"push", "schedule"} <= events:
+        out.append("codeql.yml: must run on push to main and on a schedule")
+    return out
+
+
+def check(root):
+    out = codeql_problems(root)
     for path in sorted((root / ".github" / "workflows").glob("*.y*ml")):
         out += problems(path.name, path.read_text())
     return out

@@ -36,4 +36,4 @@ scripts:
   support_matrix.py: Renders the support grid into the site and the README.
   trusted_base.py: Fails a trusted-base change with no soundness section.
   windows_paths.py: Refuses paths Git for Windows cannot check out.
-  workflow_limits.py: Fails a job with no time limit, a gating job over an hour or off Linux, and a long lane on every PR.
+  workflow_limits.py: Fails a job with no time limit, a gating job over an hour or off Linux, a long lane on every PR, a workflow with no concurrency group, and a codeql.yml that is missing or runs on pull requests.
