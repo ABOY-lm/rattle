@@ -7,8 +7,11 @@
 #
 # The script and CODEOWNERS come from the base branch, not the PR, so a PR
 # cannot loosen the check that judges it. The PR's commits are fetched only
-# as data for `git diff`. (A PR can still edit this workflow file itself;
-# CODEOWNERS review of .github/ is what covers that.)
+# as data for `git diff`. A PR can still edit this workflow file itself and
+# so report its own trusted-base check: pull_request_target would close that,
+# but every run of it here ends in startup_failure (19 Dec 2026). So ci-sweep
+# audits each merge of an owner-only path for its owner as merger
+# (merge_audit.py; MISTAKES.yaml gate-run-from-the-pr).
 #
 # A PR that a workflow opens with GITHUB_TOKEN (upstream-sync) starts no
 # workflows, so that workflow dispatches this one on the PR's branch with

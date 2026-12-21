@@ -2,6 +2,12 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  gate-run-from-the-pr:
+  - test:.github/scripts/test_trusted_base.py::test_the_gate_runs_the_bases_script_on_the_prs_data
+  - gate:.github/scripts/ci_controls.py
+  - workflow:.github/workflows/trusted-base.yml
+  - test:.github/scripts/test_merge_audit.py::test_a_core_maintainer_merging_an_owner_path_is_reported
+  - workflow:.github/workflows/ci-sweep.yml
   owner-paths-judged-by-author:
   - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
@@ -261,3 +267,7 @@ lessons:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
     prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
+  gate-run-from-the-pr:
+    cause: trusted-base.yml runs on pull_request, which runs the PR's own copy of the workflow, and a required check is matched by name, so a PR could edit that file (or add a job named trusted-base) and report a passing check; a core maintainer, who may merge past code-owner review, could then land the owner's paths (Mythos CI audit F-17, 21 Dec 2026)
+    prevention: The gate checks out the base with persist-credentials false and reads the PR only as git data; pull_request_target and org-required workflows are not available here (startup_failure, free plan), so ci-sweep audits every merge of an owner-only path for one of its CODEOWNERS owners as merger and opens an issue otherwise
+    guards: [.github/scripts/test_trusted_base.py test_the_gate_runs_the_bases_script_on_the_prs_data and test_merge_audit.py in the repo checks job, ci_controls.py controls on both, merge_audit.py in ci-sweep]

@@ -1,6 +1,8 @@
 """Tests for trusted_base.py: which paths are trusted, and what counts as a reason."""
 import os
+import re
 import unittest
+from pathlib import Path
 
 import trusted_base as T
 from test_automerge_gate import Repo, criss_cross, git
@@ -120,4 +122,19 @@ class CoreSelfMerge(unittest.TestCase):
     def test_the_core_list_is_read_from_maintainers(self):
         self.assertEqual(T.core_maintainers("x\nCore maintainers: @AlxcBTW @Bo\ny\n"), {"alxcbtw", "bo"})
         self.assertEqual(T.core_maintainers("nothing\n"), set())
+        if not (T.ROOT / "MAINTAINERS").exists():
+            self.skipTest("a copy of .github alone (ci_controls); the checkout's CI runs this")
         self.assertIn("alxcbtw", T.core_maintainers())
+
+
+class RunsFromTheBase(unittest.TestCase):
+    """The workflow that runs this gate runs the base's script on the PR's data, never the PR's code."""
+    WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "trusted-base.yml"
+
+    def test_the_gate_runs_the_bases_script_on_the_prs_data(self):
+        text = self.WORKFLOW.read_text()
+        checkouts = re.findall(r"uses: actions/checkout@.*\n        with:\n((?:          .*\n)*)", text)
+        self.assertEqual(len(checkouts), 1)
+        self.assertIn("ref: ${{ steps.pr.outputs.base }}", checkouts[0])
+        self.assertIn("persist-credentials: false", checkouts[0])
+        self.assertNotRegex(text, r"github\.event\.pull_request\.head|git (checkout|switch)[^\n]*refs/pr")

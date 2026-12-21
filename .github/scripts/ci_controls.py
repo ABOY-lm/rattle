@@ -101,6 +101,13 @@ CONTROLS = [
     (CLOSED, "  group: antt-pr-${{ github.event.pull_request.number }}\n",
         "  group: antt-${{ github.ref }}\n",
      "test_pr_closed", "test_each_group_is_stopped"),
+    # The gate checks out the PR's head, so the PR's own trusted_base.py judges it.
+    ("workflows/trusted-base.yml", "          ref: ${{ steps.pr.outputs.base }}\n",
+     "          ref: ${{ github.event.pull_request.head.sha || steps.pr.outputs.base }}\n",
+     "test_trusted_base", "test_the_gate_runs_the_bases_script_on_the_prs_data"),
+    # The audit lets anyone with merge rights land the owner's paths.
+    ("scripts/merge_audit.py", "        if merger not in (allowed or set()):\n", "        if not merger:\n",
+     "test_merge_audit", "test_a_core_maintainer_merging_an_owner_path_is_reported"),
     # ci-ok stops reporting on a cancelled or failed run.
     (ANTT, "    name: ci-ok\n    if: always()\n", "    name: ci-ok\n",
      "test_ci_queue", "test_the_required_checks_always_report"),

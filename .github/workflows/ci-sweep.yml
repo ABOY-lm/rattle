@@ -53,3 +53,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: python3 -B .github/scripts/ci_queue.py sweep
+
+  audit:
+    # A required check is matched by name, so a same-named job elsewhere could
+    # stand in for trusted-base: read what merged and who merged it
+    # (merge_audit.py; MISTAKES.yaml gate-run-from-the-pr).
+    name: audit merges of owner-only paths
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Audit the last hour's merges
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B .github/scripts/merge_audit.py 60
