@@ -1,9 +1,10 @@
-//! Server-side rendering: an element tree to an HTML string.
+//! Server-side rendering: an element tree to an HTML string, and a minimal
+//! terminal rendering of its text.
 //!
-//! Owns: escaping and `render_to_string`. Text inside `<style>` with no
-//! `<` is written raw, since CSS needs `>`; it still cannot open a tag.
-//! Never absorbs: tree building, diffing or any platform call.
-//! The property it keeps, tested in `tests.rs` and to become a contract:
+//! Owns: escaping and `render_to_string`, plus `render_terminal`. Text inside
+//! `<style>` with no `<` is written raw, since CSS needs `>`; it still cannot
+//! open a tag. Never absorbs: tree building, diffing or any platform call.
+//! The HTML property it keeps, tested in `tests.rs` and to become a contract:
 //! parsing the output gives back the same tree, so no text can open a tag
 //! (and a line break that starts a `pre`, `textarea` or `listing`, which a
 //! parser drops, is written twice). A CR is written as `&#13;`, since a
@@ -12,8 +13,14 @@
 //! in an attribute, so it is written as U+FFFD; an app that must show text
 //! exactly refuses it first (see `notes`). Raw `<style>` text keeps a CR
 //! as a line break, which CSS reads the same.
+//!
+//! `render_terminal` is a separate, smaller slice: it concatenates text
+//! nodes in tree order and ignores tags and attributes. It does not lay out
+//! nodes or draw interactive controls. Characters that could change a
+//! terminal line or drive a control sequence are escaped as `\u{..}`.
 
 use crate::element::{Element, Node};
+use std::fmt::Write as _;
 
 /// Escapes text between tags.
 pub fn escape_text(text: &str, out: &mut String) {
@@ -90,4 +97,43 @@ fn render_node(node: &Node, out: &mut String) {
     out.push_str("</");
     out.push_str(node.tag());
     out.push('>');
+}
+
+/// Renders the text content of `element` for a terminal.
+///
+/// This minimal renderer concatenates text nodes in tree order and ignores
+/// tags and attributes. It does not perform layout or draw interactive
+/// controls. Control characters, line and paragraph separators, and
+/// bidirectional marks are written as `\u{..}`; backslashes are doubled so
+/// text cannot forge an escape or another line.
+pub fn render_terminal(element: &Element) -> String {
+    let mut out = String::new();
+    render_terminal_into(element, &mut out);
+    out
+}
+
+fn render_terminal_into(element: &Element, out: &mut String) {
+    match element {
+        Element::Text(text) => escape_terminal(text, out),
+        Element::Node(node) => {
+            for child in node.children() {
+                render_terminal_into(child, out);
+            }
+        }
+    }
+}
+
+fn escape_terminal(text: &str, out: &mut String) {
+    for c in text.chars() {
+        let unsafe_char = c.is_control()
+            || matches!(c as u32, 0x061c | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
+            || matches!(c, '\u{2028}' | '\u{2029}');
+        if unsafe_char {
+            let _ = write!(out, "\\u{{{:x}}}", c as u32);
+        } else if c == '\\' {
+            out.push_str("\\\\");
+        } else {
+            out.push(c);
+        }
+    }
 }

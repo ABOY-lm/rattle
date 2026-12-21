@@ -1,6 +1,6 @@
-//! The client side of one TLS 1.3 connection (RFC 9846) with `TLS_CHACHA20_POLY1305_SHA256` and X25519, as a
-//! state machine: bytes in, bytes out, application data both ways. No socket, no clock, no randomness of its
-//! own: the caller gives bytes and a [`Random`], and the certificate is judged by a [`CertVerifier`] that the
+//! The client side of one TLS 1.3 connection (RFC 9846) with `TLS_CHACHA20_POLY1305_SHA256`, X25519 and P-256 key
+//! exchange, as a state machine: bytes in, bytes out, application data both ways. No socket, no clock, no randomness of
+//! its own: the caller gives bytes and a [`Random`], and the certificate is judged by a [`CertVerifier`] that the
 //! caller must pass in.
 //!
 //! **This client does not check certificate chains.** It reads the chain and the `CertificateVerify` and hands
@@ -16,13 +16,24 @@
 //!
 //! # What is offered, and what is missing
 //!
-//! One suite, `TLS_CHACHA20_POLY1305_SHA256`, and one group, X25519. AES-128-GCM and P-256 key exchange are not
-//! used here yet, so those two are not offered (RFC 9846 section 9.1 asks for both of a general client; this one
-//! is not that yet). The ClientHello has `server_name` (not for an IP address, RFC 6066 section 3),
-//! `supported_versions` (1.3 only), `supported_groups`, `key_share`, `signature_algorithms` (what the verifier
-//! says it can check) and `ALPN` if names were given; no PSK, no 0-RTT, no client certificate, no compression.
+//! One suite, `TLS_CHACHA20_POLY1305_SHA256`, and two groups: X25519 and secp256r1 (P-256), in that order of
+//! preference. AES-128-GCM is not used here yet, so it is not offered (RFC 9846 section 9.1 asks for it in a
+//! general client; this one is not that yet). The ClientHello has `server_name` (not for an IP address, RFC 6066
+//! section 3), `supported_versions` (1.3 only), `supported_groups`, `key_share`, `signature_algorithms` (what the
+//! verifier says it can check) and `ALPN` if names were given; no PSK, no 0-RTT, no client certificate, no
+//! compression.
+//!
+//! **Both groups get a key share in the first hello** (section 4.3.8, 4.2.8 of RFC 8446, allows as many shares as
+//! supported groups, in the order of `supported_groups`): X25519 with 32 bytes and secp256r1 with 65. A server that
+//! does only one of them, such as PostgreSQL before 18, which has one group and by default `prime256v1`, answers the
+//! first hello and no round trip is lost; a HelloRetryRequest costs one, and the cost here is 69 bytes more and one
+//! more key made. The P-256 key is made from the same [`Random`] as the rest (a candidate that is 0 or at least the
+//! group order is replaced by the next 32 bytes, FIPS 186-5 appendix A.2.2). A server's share for secp256r1 is checked
+//! by `crypto::ecdh_p256` (65 bytes, uncompressed, on the curve: `illegal_parameter` otherwise) and the secret is the x
+//! coordinate (section 7.4.2).
 //! `ClientConfig::ask_for_retry` sends no key share at all, so that the server answers with a HelloRetryRequest
-//! (section 4.2.8: allowed): the way to run that path against a server that would take the first share.
+//! (section 4.2.8: allowed), for either group: the way to run that path against a server that would take the
+//! first share.
 //!
 //! # States
 //!
@@ -34,7 +45,7 @@
 //! | State | Message | Result |
 //! |---|---|---|
 //! | `WaitServerHello` | `ServerHello` | suite, version, session id echo, group and key share checked; keys derived |
-//! | `WaitServerHello` | `HelloRetryRequest`, the first | a second hello with the group asked for and the cookie |
+//! | `WaitServerHello` | `HelloRetryRequest`, the first | a second hello with a share for that group and the cookie |
 //! | `WaitServerHello` | a second `HelloRetryRequest` | `unexpected_message` (section 4.1.4) |
 //! | `WaitServerHello` | a request that asks for nothing, or for a group not offered or sent | `illegal_parameter` |
 //! | `WaitEncryptedExtensions` | `EncryptedExtensions` | ALPN kept; another extension: `unsupported_extension` |
@@ -62,7 +73,8 @@
 //! message long. Every sum is of constants below 2^20 and of lengths of buffers that exist, in `usize`.
 //!
 //! Nothing here branches on a secret value. The `Finished` check is `FinishedKey::verify`, constant time; the
-//! all-zero X25519 result is refused by `crypto::x25519::shared_secret` (section 7.4.2).
+//! all-zero X25519 result is refused by `crypto::x25519::shared_secret` and the P-256 result by
+//! `crypto::ecdh_p256::SecretKey::shared_secret` (section 7.4.2).
 //!
 //! Status: plain Rust, tested against a server written for the tests, `ServerConnection`, the traces of RFC 8448
 //! and `openssl s_server`. Not proved, no outside review.
@@ -83,8 +95,14 @@ use crate::server::{self, ServerHello, ServerKeyShare};
 
 /// The suite that is offered.
 pub const CIPHER_SUITE: u16 = 0x1303;
-/// The group that is offered.
+/// X25519, the group of preference.
 pub const GROUP: u16 = 0x001d;
+/// secp256r1 (P-256): the group that RFC 9846 section 9.1 makes a MUST, and the one of PostgreSQL before 18.
+pub const SECP256R1: u16 = 0x0017;
+/// The groups that are offered in `supported_groups`, in the order of preference, and the order of the shares.
+const GROUPS: [u16; 2] = [GROUP, SECP256R1];
+/// How many candidates for a P-256 secret to take before the random source counts as broken.
+const P256_CANDIDATES: usize = 64;
 const TLS_1_2: u16 = 0x0303;
 const TLS_1_3: u16 = 0x0304;
 /// `ecdsa_secp256r1_sha256`, the one signature scheme that `crypto` can verify so far.
@@ -256,8 +274,8 @@ pub struct ClientConnection {
     session_id: Vec<u8>,
     /// The suites that were offered.
     suites: Vec<u16>,
-    /// The private key of the share that was sent, and its group.
-    share: Option<([u8; 32], u16)>,
+    /// The private key of each share that was sent, and its group.
+    shares: Vec<([u8; 32], u16)>,
     retried: bool,
     /// Extension types that `EncryptedExtensions` may also carry (for the traces: none in real use).
     also_allowed: Vec<u16>,
@@ -285,13 +303,36 @@ fn unexpected(reason: &'static str) -> Error {
     Error::new(AlertDescription::UnexpectedMessage, reason)
 }
 
-/// The ClientHello message (section 4.2.2). `share` is the public value to send, `cookie` what a
-/// HelloRetryRequest gave.
+/// A private key for `group` from the random source: 32 bytes, and for P-256 a number in `1..n`.
+fn new_secret(random: &mut dyn Random, group: u16) -> Option<[u8; 32]> {
+    for _ in 0..P256_CANDIDATES {
+        let mut secret = [0u8; 32];
+        random.fill(&mut secret).ok()?;
+        if group != SECP256R1 || crypto::ecdh_p256::SecretKey::from_bytes(&secret).is_ok() {
+            return Some(secret);
+        }
+    }
+    None
+}
+
+/// The public value of the share for `group`, in the order of the shares.
+fn public_value(secret: &[u8; 32], group: u16) -> Result<Vec<u8>> {
+    match group {
+        GROUP => Ok(crypto::x25519::public_key(secret).to_vec()),
+        SECP256R1 => crypto::ecdh_p256::SecretKey::from_bytes(secret)
+            .map(|key| key.public_key().to_vec())
+            .map_err(|_| internal("a P-256 key out of range")),
+        _ => Err(internal("a share for a group that is not offered")),
+    }
+}
+
+/// The ClientHello message (section 4.2.2). `shares` are the public values to send, each with its group,
+/// `cookie` what a HelloRetryRequest gave.
 fn write_hello(
     config: &ClientConfig,
     random: &[u8; 32],
     session_id: &[u8],
-    share: Option<&[u8; 32]>,
+    shares: &[(u16, Vec<u8>)],
     cookie: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
     let mut data: Vec<(u16, Vec<u8>)> = Vec::new();
@@ -299,9 +340,9 @@ fn write_hello(
         data.push((types::SERVER_NAME, extension::write_server_name(host)?));
     }
     data.push((types::SUPPORTED_VERSIONS, extension::write_supported_versions(&[TLS_1_3])?));
-    data.push((types::SUPPORTED_GROUPS, extension::write_u16_list(&[GROUP])?));
+    data.push((types::SUPPORTED_GROUPS, extension::write_u16_list(&GROUPS)?));
     let entries: Vec<KeyShareEntry<'_>> =
-        share.iter().map(|key| KeyShareEntry { group: GROUP, key_exchange: &key[..] }).collect();
+        shares.iter().map(|(group, key)| KeyShareEntry { group: *group, key_exchange: &key[..] }).collect();
     data.push((types::KEY_SHARE, extension::write_key_share_client(&entries)?));
     data.push((types::SIGNATURE_ALGORITHMS, extension::write_u16_list(config.verifier.schemes())?));
     if !config.alpn.is_empty() {
@@ -344,11 +385,26 @@ impl ClientConnection {
         for buf in [&mut hello_random, &mut session_id, &mut secret] {
             random.fill(buf).map_err(|_| StartError::NoRandom)?;
         }
-        let share = if config.ask_for_retry { None } else { Some((secret, GROUP)) };
-        let public = share.map(|(secret, _)| crypto::x25519::public_key(&secret));
-        let hello = write_hello(&config, &hello_random, &session_id, public.as_ref(), None)
+        let mut shares = Vec::new();
+        if !config.ask_for_retry {
+            shares.push((secret, GROUP));
+            shares.push((new_secret(&mut *random, SECP256R1).ok_or(StartError::NoRandom)?, SECP256R1));
+        }
+        let mut public = Vec::new();
+        for (secret, group) in &shares {
+            public.push((*group, public_value(secret, *group).map_err(|e| StartError::BadConfig(e.reason()))?));
+        }
+        let hello = write_hello(&config, &hello_random, &session_id, &public, None)
             .map_err(|e| StartError::BadConfig(e.reason()))?;
-        Ok(ClientConnection::start(config, random, hello, hello_random, session_id.to_vec(), share, vec![CIPHER_SUITE]))
+        Ok(ClientConnection::start(
+            config,
+            random,
+            hello,
+            hello_random,
+            session_id.to_vec(),
+            shares,
+            vec![CIPHER_SUITE],
+        ))
     }
 
     fn start(
@@ -357,7 +413,7 @@ impl ClientConnection {
         hello: Vec<u8>,
         hello_random: [u8; 32],
         session_id: Vec<u8>,
-        share: Option<([u8; 32], u16)>,
+        shares: Vec<([u8; 32], u16)>,
         suites: Vec<u16>,
     ) -> ClientConnection {
         let mut layer = RecordLayer::new(config.limits.max_message);
@@ -379,7 +435,7 @@ impl ClientConnection {
             hello_random,
             session_id,
             suites,
-            share,
+            shares,
             retried: false,
             also_allowed: Vec::new(),
             flight: None,
@@ -605,17 +661,25 @@ impl ClientConnection {
         let Some(ServerKeyShare::Entry(entry)) = hello.key_share else {
             return Err(Error::new(AlertDescription::MissingExtension, "no key_share in the ServerHello"));
         };
-        let Some((secret, group)) = self.share else {
+        if self.shares.is_empty() {
             return Err(Error::illegal("a key share for a group that was not sent"));
-        };
-        if entry.group != group {
-            return Err(Error::illegal("the key share is for a group that was not sent"));
         }
-        let peer: [u8; 32] =
-            entry.key_exchange.try_into().map_err(|_| Error::illegal("an X25519 share that is not 32 bytes"))?;
-        let shared = crypto::x25519::shared_secret(&secret, &peer)
-            .map_err(|_| Error::illegal("the X25519 result is all zeros"))?;
-        self.share = None;
+        let Some(&(secret, group)) = self.shares.iter().find(|(_, group)| *group == entry.group) else {
+            return Err(Error::illegal("the key share is for a group that was not sent"));
+        };
+        let shared = if group == SECP256R1 {
+            // Section 4.3.8.2: 65 bytes of an uncompressed point; `ecdh_p256` refuses what is not on the curve.
+            let key =
+                crypto::ecdh_p256::SecretKey::from_bytes(&secret).map_err(|_| internal("a P-256 key out of range"))?;
+            key.shared_secret(entry.key_exchange)
+                .map_err(|_| Error::illegal("the P-256 share is not a point of the curve"))?
+        } else {
+            let peer: [u8; 32] =
+                entry.key_exchange.try_into().map_err(|_| Error::illegal("an X25519 share that is not 32 bytes"))?;
+            crypto::x25519::shared_secret(&secret, &peer)
+                .map_err(|_| Error::illegal("the X25519 result is all zeros"))?
+        };
+        self.shares.clear();
         self.add(message)?;
         let handshake = EarlySecret::without_psk().into_handshake(&shared);
         let hash = self.transcript.hash();
@@ -637,7 +701,7 @@ impl ClientConnection {
         };
         // Section 4.1.4: it must change something, and the group must be one that we listed and did not send.
         if let Some(group) = group {
-            if group != GROUP || self.share.is_some() {
+            if !GROUPS.contains(&group) || self.shares.iter().any(|(_, sent)| *sent == group) {
                 return Err(Error::illegal("a HelloRetryRequest for a group that is not new and offered"));
             }
         } else if request.cookie.is_none() {
@@ -646,18 +710,17 @@ impl ClientConnection {
         let mut transcript =
             Transcript::after_retry_of(&self.hello).map_err(|_| internal("the transcript refused a ClientHello"))?;
         transcript.add(message.as_bytes()).map_err(|_| internal("the transcript refused a HelloRetryRequest"))?;
-        // The share of the second hello. (A request with only a cookie and a share already sent keeps it.)
-        let mut secret = [0u8; 32];
-        let share = match (group, self.share) {
-            (Some(_), _) => {
-                self.random.fill(&mut secret).map_err(|_| internal("no random bytes"))?;
-                self.share = Some((secret, GROUP));
-                Some(crypto::x25519::public_key(&secret))
-            }
-            (None, Some((kept, _))) => Some(crypto::x25519::public_key(&kept)),
-            (None, None) => None,
-        };
-        let second = write_hello(&self.config, &self.hello_random, &self.session_id, share.as_ref(), request.cookie)?;
+        // The share of the second hello: one, for the group asked for (section 4.3.8). A request with only a
+        // cookie keeps the shares that were sent.
+        if let Some(group) = group {
+            let secret = new_secret(&mut *self.random, group).ok_or_else(|| internal("no random bytes"))?;
+            self.shares = vec![(secret, group)];
+        }
+        let mut shares = Vec::new();
+        for (secret, group) in &self.shares {
+            shares.push((*group, public_value(secret, *group)?));
+        }
+        let second = write_hello(&self.config, &self.hello_random, &self.session_id, &shares, request.cookie)?;
         transcript.add(&second).map_err(|_| internal("the transcript refused a ClientHello"))?;
         self.layer.write_handshake(&second)?;
         self.transcript = transcript;
@@ -862,7 +925,7 @@ pub(crate) mod harness {
         secret: [u8; 32],
         suites: Vec<u16>,
     ) -> ClientConnection {
-        ClientConnection::start(Arc::new(config), random, hello, [0; 32], session_id, Some((secret, GROUP)), suites)
+        ClientConnection::start(Arc::new(config), random, hello, [0; 32], session_id, vec![(secret, GROUP)], suites)
     }
 
     pub(crate) fn also_allow(conn: &mut ClientConnection, kind: u16) {

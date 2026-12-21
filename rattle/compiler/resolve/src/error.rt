@@ -580,7 +580,7 @@ impl Feature {
                 "a required method that is `async` or returns `impl Trait`, with a const parameter or a bound that mentions its trait's parameters",
             Feature::FunctionAbi => "an `extern fn` whose ABI isn't \"C\" or \"win64\"",
             Feature::ForeignStatic => "statics in `extern` blocks",
-            Feature::MutableStatic => "`static mut`",
+            Feature::MutableStatic => "a `#[thread_local]` `static mut`",
             Feature::ItemInConstant => "an item in a constant expression",
             Feature::AssociatedBound => "a bound on an associated type here",
             Feature::DefaultOfLaterBound =>

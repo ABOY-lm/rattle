@@ -10,6 +10,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | `src/svg.rs` | SVG: namespaces, SVG's camelCase names, `xlink:href` and the other prefixed names |
 | `src/markup.rs` | `markup!`: write a tree like HTML, with names checked by the compiler |
 | `src/html.rs` | HTML to `markup!` source, flagging what the markup cannot carry |
+| `src/i18n.rs` | Pure translation catalogs: locale selection, fallback and message-key fallback |
 | `src/format.rs` | Formatter: lays out every `markup!` in a Rust file, leaving what it cannot read as written |
 | `src/lint.rs` | Hook rules: reports `use_*` calls inside conditions, loops and closures, or after an early return |
 | `src/main.rs` | The `ui` command: HTML to `markup!` (default), `ui fmt` (format a Rust file) and `ui lint FILE...` (hook rules) |
@@ -35,6 +36,8 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | A misspelled tag or attribute, or a value of the wrong type, is a compile error at the markup | `markup::a_misspelled_name_is_a_compile_error_at_the_markup` |
 | Errors inside nested markup come back like those of a tree built by hand | `markup::errors_in_the_markup_come_back_like_hand_built_ones` |
 | Translated HTML compiles and renders back to the same page | `html::translated_html_compiles_and_renders_back_to_the_same_page` |
+| A catalog selects exact, language and fallback-locale messages | `i18n::catalog_selects_exact_language_and_fallback_locales` |
+| Locale names normalize and a missing message can fall back to its key | `i18n::catalog_normalizes_locale_names_and_replaces_messages` |
 | Unknown tags, bad or repeated attributes, unknown entities, stray and unclosed tags are flagged; the rest is kept | `html::unsupported_parts_are_flagged_and_the_rest_is_kept` |
 | A messy file formats to the frozen expected layout | `format::golden_files_format_to_their_expected_layout` |
 | Formatting every example twice changes nothing more and keeps every token | `format::formatting_every_example_twice_changes_nothing_and_keeps_its_tokens` |
@@ -283,6 +286,35 @@ the same command works as an editor's or CI's problem matcher. Without files
 it reads standard input. A hook is known by its name, so run it on UI code:
 elsewhere `use_` may mean something else. A nested `fn` starts over, so a
 component defined inside a loop is checked on its own.
+
+## Translations
+
+`i18n::Catalog` stores messages by locale and key. Lookup tries the requested
+locale, its language, the catalog's fallback locale, then that locale's
+language. Locale names are ASCII case-insensitive and `-` and `_` are
+equivalent; message keys are case-sensitive. `normalize_locale` exposes the
+same normalization for state helpers.
+
+```rust
+use ui::i18n::Catalog;
+
+let messages = Catalog::new("en")
+    .with("en", "title", "Welcome")
+    .with("en", "save", "Save")
+    .with("fr", "title", "Bienvenue");
+
+assert_eq!(messages.translate("fr-CA", "title"), Some("Bienvenue"));
+assert_eq!(messages.translate("fr", "save"), Some("Save"));
+assert_eq!(messages.text("de", "missing"), "missing");
+```
+
+`translate` returns `None` when no locale in the chain has the key, while
+`text` returns the key itself as a last resort. An empty translated message is
+kept, not treated as missing. This slice does not negotiate browser locales,
+choose plural forms or interpolate values. `Catalog` is pure: it does not
+subscribe to signals or rerender components. The low-level `Translations`
+signal API and the untested `Scope::reader` → `take_woken` → `Tree::wake`
+integration are described in [ui-state's Translations section](../ui-state/README.md#translations).
 
 ## Props
 

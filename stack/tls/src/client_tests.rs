@@ -262,13 +262,25 @@ mod tests {
             }
             self.transcript.add(hello_bytes).unwrap();
             let secret = [0x42u8; 32];
-            let public = crypto::x25519::public_key(&secret);
+            let shares = hello.key_shares.unwrap();
             // (a client that sent no share is answered with a share anyway: the test is about its refusal)
-            let shared = match hello.key_shares.unwrap().find(GROUP) {
-                Some(entry) => crypto::x25519::shared_secret(&secret, entry.key_exchange.try_into().unwrap()).unwrap(),
-                None => [1; 32],
+            let (public, shared) = if self.o.group == SECP256R1 {
+                let key = crypto::ecdh_p256::SecretKey::from_bytes(&secret).unwrap();
+                let shared = match shares.find(SECP256R1) {
+                    Some(entry) => key.shared_secret(entry.key_exchange).unwrap(),
+                    None => [1; 32],
+                };
+                (key.public_key().to_vec(), shared)
+            } else {
+                let shared = match shares.find(GROUP) {
+                    Some(entry) => {
+                        crypto::x25519::shared_secret(&secret, entry.key_exchange.try_into().unwrap()).unwrap()
+                    }
+                    None => [1; 32],
+                };
+                (crypto::x25519::public_key(&secret).to_vec(), shared)
             };
-            let share = self.o.share.clone().unwrap_or_else(|| public.to_vec());
+            let share = self.o.share.clone().unwrap_or(public);
             let key_share =
                 extension::write_key_share_server(&KeyShareEntry { group: self.o.group, key_exchange: &share })
                     .unwrap();
@@ -454,14 +466,14 @@ mod tests {
         assert_eq!((out[0], out[1..3].to_vec()), (22, vec![3, 3]));
         assert_eq!(hello.cipher_suites.iter().collect::<Vec<_>>(), [CIPHER_SUITE]);
         assert_eq!(hello.supported_versions.unwrap().iter().collect::<Vec<_>>(), [0x0304]);
-        assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP]);
+        assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
         assert_eq!(hello.signature_algorithms.unwrap().iter().collect::<Vec<_>>(), [ECDSA_SECP256R1_SHA256]);
         assert_eq!(hello.server_name, Some("example.test"));
         let alpn = hello.alpn.unwrap();
         assert_eq!(alpn.iter().collect::<Vec<_>>(), [&b"h2"[..], &b"http/1.1"[..]]);
         let shares: Vec<(u16, usize)> =
             hello.key_shares.unwrap().iter().map(|e| (e.group, e.key_exchange.len())).collect();
-        assert_eq!(shares, [(GROUP, 32)]);
+        assert_eq!(shares, [(GROUP, 32), (SECP256R1, 65)]);
         assert_eq!(hello.legacy_session_id.len(), 32);
         assert_eq!(hello.cookie, None);
         assert!(!hello.pre_shared_key);
@@ -485,7 +497,7 @@ mod tests {
 
     #[test]
     fn a_failing_random_source_or_a_bad_protocol_name_starts_no_connection() {
-        for fail_on in 1..=3 {
+        for fail_on in 1..=4 {
             let mut random = Scripted::new(1);
             random.fail_on = Some(fail_on);
             let config = Arc::new(harness::config(pinned()));
@@ -504,7 +516,7 @@ mod tests {
         let out = client_with(config).output();
         let hello = ClientHello::parse_message(&out[5..]).unwrap();
         assert!(hello.key_shares.unwrap().is_empty());
-        assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP]);
+        assert_eq!(hello.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
     }
 
     // ---------------------------------------------------------------------------
@@ -762,7 +774,7 @@ mod tests {
     fn a_server_hello_with_a_bad_field_is_refused_with_the_alert_of_that_field() {
         let cases: [(&str, Box<dyn Fn(&mut Opts)>, A); 9] = [
             ("a suite that was not offered", Box::new(|o| o.suite = 0x1301), A::IllegalParameter),
-            ("a group that was not sent", Box::new(|o| o.group = 0x0017), A::IllegalParameter),
+            ("a group that was not sent", Box::new(|o| o.group = 0x0018), A::IllegalParameter),
             ("a short share", Box::new(|o| o.share = Some(vec![5; 31])), A::IllegalParameter),
             ("an all-zero share", Box::new(|o| o.share = Some(vec![0; 32])), A::IllegalParameter),
             ("another session id", Box::new(|o| o.echo = Some(vec![1; 32])), A::IllegalParameter),
@@ -859,6 +871,7 @@ mod tests {
         assert!(one.key_shares.unwrap().is_empty());
         let shares = two.key_shares.unwrap();
         assert_eq!(shares.iter().map(|e| (e.group, e.key_exchange.len())).collect::<Vec<_>>(), [(GROUP, 32)]);
+        assert_eq!(two.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
         assert_eq!(two.cookie, Some(&[0xc0, 0x0c, 0x1e][..]));
         assert_eq!(one.server_name, two.server_name);
         // And the handshake goes on to the end, with the transcript of section 4.4.1.
@@ -884,9 +897,12 @@ mod tests {
     fn a_retry_request_that_changes_nothing_or_asks_for_a_group_we_cannot_use_is_illegal_parameter() {
         for (group, cookie, asked_for_retry, reason) in [
             (None, None, true, "asks for nothing"),
-            (Some(0x0017), None, true, "not new and offered"),
+            (Some(0x0018), None, true, "not new and offered"),
             (Some(GROUP), None, false, "not new and offered"),
             (Some(GROUP), Some(vec![1]), false, "not new and offered"),
+            (Some(SECP256R1), None, false, "not new and offered"),
+            (Some(SECP256R1), Some(vec![1]), false, "not new and offered"),
+            (Some(0x0018), None, false, "not new and offered"),
         ] {
             let mut config = harness::config(pinned());
             config.ask_for_retry = asked_for_retry;
@@ -915,13 +931,249 @@ mod tests {
         let answer = f.on_bytes(&first);
         feed(&mut c, &answer, 1 << 20).unwrap();
         let second = c.output();
-        let (one, two) =
+        let (hello_one, hello_two) =
             (ClientHello::parse_message(&first[5..]).unwrap(), ClientHello::parse_message(&second[5..]).unwrap());
-        assert_eq!(
-            one.key_shares.unwrap().find(GROUP).unwrap().key_exchange,
-            two.key_shares.unwrap().find(GROUP).unwrap().key_exchange
-        );
-        assert_eq!(two.cookie, Some(&[7, 7][..]));
+        let (one, two) = (hello_one.key_shares.unwrap(), hello_two.key_shares.unwrap());
+        for group in [GROUP, SECP256R1] {
+            assert_eq!(one.find(group).unwrap().key_exchange, two.find(group).unwrap().key_exchange, "{group:#06x}");
+        }
+        assert_eq!(two.iter().count(), 2);
+        assert_eq!(hello_two.cookie, Some(&[7, 7][..]));
+    }
+
+    // ---------------------------------------------------------------------------
+    // P-256 key exchange
+
+    /// The honest share of the fake server for secp256r1.
+    fn server_p256_share() -> Vec<u8> {
+        crypto::ecdh_p256::SecretKey::from_bytes(&[0x42; 32]).unwrap().public_key().to_vec()
+    }
+
+    fn picks_p256() -> Opts {
+        let mut o = Opts::honest();
+        o.group = SECP256R1;
+        o
+    }
+
+    #[test]
+    fn a_server_that_picks_secp256r1_from_the_first_hello_finishes_the_handshake_with_no_retry() {
+        for chunk in CHUNKS {
+            let mut c = client();
+            let mut f = Fake::new(picks_p256());
+            handshake_with(&mut c, &mut f, chunk).unwrap();
+            assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) }, "chunk {chunk}");
+            // The Finished of the client is computed from the x coordinate that the fake derived on its side.
+            assert_eq!(f.client_finished, Some(true), "chunk {chunk}");
+            assert!(!harness::retried(&c));
+            assert!(f.first_hello.is_empty());
+            c.write(b"over P-256").unwrap();
+            f.on_bytes(&c.output());
+            assert_eq!(f.data, b"over P-256");
+        }
+    }
+
+    #[test]
+    fn the_p256_share_of_the_hello_is_a_point_on_the_curve_and_its_key_is_the_one_the_secret_uses() {
+        let mut c = client();
+        let out = c.output();
+        let hello = ClientHello::parse_message(&out[5..]).unwrap();
+        let share = hello.key_shares.unwrap().find(SECP256R1).unwrap().key_exchange;
+        // The fake server's key takes it (65 bytes, uncompressed, on the curve) and the two sides agree.
+        let theirs = crypto::ecdh_p256::SecretKey::from_bytes(&[0x42; 32]).unwrap();
+        assert_eq!(share.len(), 65);
+        assert_eq!(share[0], 4);
+        let shared = theirs.shared_secret(share).unwrap();
+        // (the fourth draw of `Scripted::new(90)`: the byte i is 90 + 4 + i)
+        let secret: [u8; 32] = std::array::from_fn(|i| 94u8.wrapping_add(i as u8));
+        let mine = crypto::ecdh_p256::SecretKey::from_bytes(&secret).unwrap();
+        assert_eq!(mine.public_key()[..], *share);
+        assert_eq!(mine.shared_secret(&server_p256_share()).unwrap(), shared);
+    }
+
+    #[test]
+    fn a_retry_request_for_secp256r1_gets_a_second_hello_with_one_p256_share_and_finishes() {
+        let mut c = asking();
+        let first = c.output();
+        let mut o = picks_p256();
+        o.retries = 1;
+        o.retry_group = Some(SECP256R1);
+        o.retry_cookie = Some(vec![9, 8, 7]);
+        let mut f = Fake::new(o);
+        let answer = f.on_bytes(&first);
+        feed(&mut c, &answer, 1 << 20).unwrap();
+        let second = c.output();
+        let two = ClientHello::parse_message(&second[5..]).unwrap();
+        let shares = two.key_shares.unwrap();
+        assert_eq!(shares.iter().map(|e| (e.group, e.key_exchange.len())).collect::<Vec<_>>(), [(SECP256R1, 65)]);
+        assert_eq!(two.supported_groups.unwrap().iter().collect::<Vec<_>>(), [GROUP, SECP256R1]);
+        assert_eq!(two.cookie, Some(&[9, 8, 7][..]));
+        let answer = f.on_bytes(&second);
+        feed(&mut c, &answer, 1 << 20).unwrap();
+        f.on_bytes(&c.output());
+        assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+        assert_eq!(f.client_finished, Some(true));
+        assert!(harness::retried(&c));
+    }
+
+    #[test]
+    fn a_retry_request_for_x25519_after_a_hello_with_no_share_still_gets_one_x25519_share() {
+        let mut c = asking();
+        let first = c.output();
+        let mut o = Opts::honest();
+        o.retries = 1;
+        let mut f = Fake::new(o);
+        let answer = f.on_bytes(&first);
+        feed(&mut c, &answer, 1 << 20).unwrap();
+        let second = c.output();
+        let shares = ClientHello::parse_message(&second[5..]).unwrap().key_shares.unwrap();
+        assert_eq!(shares.iter().map(|e| (e.group, e.key_exchange.len())).collect::<Vec<_>>(), [(GROUP, 32)]);
+    }
+
+    #[test]
+    fn a_server_share_for_secp256r1_that_is_not_a_point_of_the_curve_is_illegal_parameter() {
+        let good = server_p256_share();
+        let mut off_curve = good.clone();
+        off_curve[64] ^= 1;
+        let mut x_too_big = good.clone();
+        x_too_big[1..33].copy_from_slice(&[0xff; 32]);
+        let mut compressed = vec![2u8];
+        compressed.extend_from_slice(&good[1..33]);
+        let mut hybrid = good.clone();
+        hybrid[0] = 6;
+        let mut infinity = vec![4u8];
+        infinity.extend_from_slice(&[0; 64]);
+        for (what, share) in [
+            ("a point off the curve", off_curve),
+            ("a coordinate that is at least p", x_too_big),
+            ("a compressed point", compressed),
+            ("a hybrid prefix", hybrid),
+            ("all zeros", infinity),
+        ] {
+            let mut o = picks_p256();
+            o.share = Some(share);
+            let failed = refusal(o);
+            assert_eq!(failed.alert.description, A::IllegalParameter, "{what}");
+            assert!(failed.reason.contains("not a point of the curve"), "{what}: {failed:?}");
+        }
+    }
+
+    #[test]
+    fn a_server_share_for_secp256r1_of_the_wrong_length_is_illegal_parameter() {
+        let good = server_p256_share();
+        for n in [1, 32, 33, 64, 66, 97] {
+            let mut share = good.clone();
+            share.resize(n, 0x04);
+            let mut o = picks_p256();
+            o.share = Some(share);
+            let failed = refusal(o);
+            assert_eq!(failed.alert.description, A::IllegalParameter, "{n} bytes");
+        }
+        // An X25519 share for the group secp256r1 is one of them: 32 bytes.
+        let mut o = picks_p256();
+        o.share = Some(crypto::x25519::public_key(&[0x42; 32]).to_vec());
+        assert_eq!(alert_of(o), A::IllegalParameter);
+        // And a P-256 point for X25519 is 65 bytes where 32 are due.
+        let mut o = Opts::honest();
+        o.share = Some(good);
+        assert_eq!(alert_of(o), A::IllegalParameter);
+    }
+
+    #[test]
+    fn a_server_that_picks_a_group_that_was_not_offered_is_illegal_parameter_in_hello_and_retry() {
+        // secp384r1 is in neither list.
+        let mut o = Opts::honest();
+        o.group = 0x0018;
+        o.share = Some(vec![4; 97]);
+        assert_eq!(alert_of(o), A::IllegalParameter);
+        // After a retry that asked for secp256r1, a ServerHello with X25519 is for a group that was not sent.
+        let mut c = asking();
+        let mut o = Opts::honest();
+        o.retries = 1;
+        o.retry_group = Some(SECP256R1);
+        let mut f = Fake::new(o);
+        let failed = handshake_with(&mut c, &mut f, 1 << 20).unwrap_err();
+        assert_eq!(failed.alert.description, A::IllegalParameter);
+        assert!(failed.reason.contains("group that was not sent"), "{failed:?}");
+        // And the other way round.
+        let mut c = asking();
+        let mut o = picks_p256();
+        o.retries = 1;
+        o.retry_group = Some(GROUP);
+        let mut f = Fake::new(o);
+        let failed = handshake_with(&mut c, &mut f, 1 << 20).unwrap_err();
+        assert_eq!(failed.alert.description, A::IllegalParameter);
+        assert!(failed.reason.contains("group that was not sent"), "{failed:?}");
+    }
+
+    /// Gives the bytes that it was told to, in order, and then fails.
+    struct Fixed(std::collections::VecDeque<[u8; 32]>);
+
+    impl crate::connection::Random for Fixed {
+        fn fill(&mut self, buf: &mut [u8]) -> Result<(), crate::connection::RandomError> {
+            buf.copy_from_slice(&self.0.pop_front().ok_or(crate::connection::RandomError)?);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_p256_secret_of_zero_or_n_or_more_is_replaced_by_the_next_32_bytes() {
+        let n = unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
+        let n: [u8; 32] = n.try_into().unwrap();
+        let mut above = n;
+        above[31] = 0x52;
+        let good = [0x11u8; 32];
+        let random = Fixed([[1; 32], [2; 32], [3; 32], [0; 32], n, above, [0xff; 32], good].into());
+        let config = Arc::new(harness::config(pinned()));
+        let mut c = ClientConnection::new(config, Box::new(random)).unwrap();
+        let out = c.output();
+        let hello = ClientHello::parse_message(&out[5..]).unwrap();
+        let share = hello.key_shares.unwrap().find(SECP256R1).unwrap().key_exchange;
+        assert_eq!(share, crypto::ecdh_p256::SecretKey::from_bytes(&good).unwrap().public_key());
+        // n - 1 is the largest that is taken.
+        let mut below = n;
+        below[31] = 0x50;
+        let random = Fixed([[1; 32], [2; 32], [3; 32], below].into());
+        let mut c = ClientConnection::new(Arc::new(harness::config(pinned())), Box::new(random)).unwrap();
+        let out = c.output();
+        let hello = ClientHello::parse_message(&out[5..]).unwrap();
+        let share = hello.key_shares.unwrap().find(SECP256R1).unwrap().key_exchange;
+        assert_eq!(share, crypto::ecdh_p256::SecretKey::from_bytes(&below).unwrap().public_key());
+    }
+
+    #[test]
+    fn a_random_source_that_never_gives_a_p256_key_starts_no_connection() {
+        // 64 candidates in a row that are not keys, and then a good one: the source counts as broken.
+        let mut bytes = vec![[1; 32], [2; 32], [3; 32]];
+        bytes.extend(std::iter::repeat([0u8; 32]).take(64));
+        bytes.push([0x11; 32]);
+        let config = Arc::new(harness::config(pinned()));
+        assert_eq!(ClientConnection::new(config, Box::new(Fixed(bytes.into()))).unwrap_err(), StartError::NoRandom);
+        // 63 of them and a good one is still a key.
+        let mut bytes = vec![[1; 32], [2; 32], [3; 32]];
+        bytes.extend(std::iter::repeat([0u8; 32]).take(63));
+        bytes.push([0x11; 32]);
+        let config = Arc::new(harness::config(pinned()));
+        assert!(ClientConnection::new(config, Box::new(Fixed(bytes.into()))).is_ok());
+    }
+
+    #[test]
+    fn a_failing_random_source_at_the_retry_ends_the_connection_with_internal_error() {
+        // hello random, session id and the X25519 secret; the P-256 secret is not drawn when no share is sent,
+        // and the retry needs one.
+        for group in [GROUP, SECP256R1] {
+            let mut config = harness::config(pinned());
+            config.ask_for_retry = true;
+            let random = Fixed([[1; 32], [2; 32], [3; 32]].into());
+            let mut c = ClientConnection::new(Arc::new(config), Box::new(random)).unwrap();
+            let first = c.output();
+            let mut o = Opts::honest();
+            o.retries = 1;
+            o.retry_group = Some(group);
+            let mut f = Fake::new(o);
+            let answer = f.on_bytes(&first);
+            let failed = feed(&mut c, &answer, 1 << 20).unwrap_err();
+            assert_eq!(failed.alert.description, A::InternalError, "{group:#06x}");
+        }
     }
 
     // ---------------------------------------------------------------------------

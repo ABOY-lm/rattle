@@ -2,6 +2,8 @@
 
 Open Rattle's own libraries for building whole apps in Rattle: the front end, the back end and the cloud side. Each one is its own crate in its own folder, so a change to one never touches another, and the repository root stays tidy.
 
+**Nothing in `stack/` is proved yet.** Each crate is plain Rust held to its tests, with no theorem behind it. `crypto` is also checked against RFC test vectors and part of Wycheproof, and `tls` against RFC 8448 and recorded OpenSSL sessions, but no outside reviewer has looked at either, and no machine checks that their running time is independent of secrets. Don't rely on them to protect real data. The request parser of `http` is compared with the proved grammar of [`rattle/examples/http`](../rattle/examples/http/README.md) case by case, which is a test, not a proof. What Open Rattle proves is under `rattle/`: the compiler, the standard library and its example programs, whose documents say where the proofs stop, as on the Windows target. Proving the crates here, one at a time, is tracked in [#1037](https://github.com/openrattleorg/rattle/issues/1037).
+
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|
 | [`ui`](ui/README.md) | Element tree, HTML rendering, diff and patch, SVG, the document head set from components, class lists, inline styles and scoped style sheets ([#254](https://github.com/openrattleorg/rattle/issues/254)), CSS modules with per-module class names ([#324](https://github.com/openrattleorg/rattle/issues/324)), fonts and favicon in the head ([#325](https://github.com/openrattleorg/rattle/issues/325)), utility classes with no Node ([#326](https://github.com/openrattleorg/rattle/issues/326)) (the core of a UI library) | | [#56](https://github.com/openrattleorg/rattle/issues/56) |

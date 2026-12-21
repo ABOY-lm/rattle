@@ -8,7 +8,7 @@
 
 ## What I could not check
 
-<!-- Anything not built, tested or reproduced, and why. "Nothing" is a fine answer. -->
+<!-- Write what you did not build, test or reproduce, and why. If you checked everything, write that. -->
 
 ## Soundness
 

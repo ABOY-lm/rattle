@@ -16,7 +16,11 @@ still waits to start.
                   of the same workflow waits (a started run is never touched:
                   the merge bot needs finished runs of main);
                3. runs on a branch of this repository with no open pull
-                  request.
+                  request;
+               4. runs of code scanning's default setup, which is off
+                  (force-cancelled at once);
+               and deletes the Actions caches of pull requests that are no
+               longer open. GC.yaml lists these rules and sets the limits.
   passed-base WORKFLOW
                print the commit of the newest finished run of WORKFLOW
                on main if its ci-ok passed, or exit 1. A push to main is
@@ -39,24 +43,33 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 # A run is "active" in any of these states. `queued` does not mean "not
 # started": a run goes back to queued each time its next job waits for a
 # runner, so only its jobs tell (see started()).
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
 PULL_REF = re.compile(r"^refs/pull/\d+/(head|merge)$")
-# How old a run must be before the absence of an open pull request counts
-# against it: a pull request opened or pushed a moment ago may not be in the
-# list yet. A pull request that the list shows closed needs no wait.
-PULL_GRACE = dt.timedelta(minutes=10)
-# upstream-sync starts the gate on its branch just before it opens the PR.
-BRANCH_GRACE = dt.timedelta(minutes=30)
-# GITHUB_TOKEN has 1000 API calls an hour for the whole repository, and the
-# merge bot spends from the same budget.
-MAX_CANCELS = 100
-MAX_JOB_READS = 30
-SETTLE_SECONDS = 20
+GC_YAML = Path(__file__).resolve().parents[2] / "GC.yaml"
 
+
+def gc_limits(text: str) -> dict[str, int]:
+    """The integers under `limits:` in GC.yaml."""
+    block = re.search(r"^limits:\n((?:(?:  .*)?\n)+)", text, re.M)
+    return {m[1]: int(m[2]) for m in re.finditer(r"^  ([a-z_]+): (\d+)\s*$", block[1] if block else "", re.M)}
+
+
+LIMITS = gc_limits(GC_YAML.read_text(encoding="utf-8"))
+# How old a run must be before the absence of an open pull request counts
+# against it, and the share of the API budget one sweep may spend: GC.yaml.
+PULL_GRACE = dt.timedelta(minutes=LIMITS["pull_grace_minutes"])
+BRANCH_GRACE = dt.timedelta(minutes=LIMITS["branch_grace_minutes"])
+GHOST_AFTER = dt.timedelta(hours=LIMITS["ghost_after_hours"])
+MAX_CANCELS = LIMITS["max_cancels"]
+MAX_JOB_READS = LIMITS["max_job_reads"]
+MAX_CACHE_DELETES = LIMITS["max_cache_deletes"]
+SETTLE_SECONDS = LIMITS["settle_seconds"]
+DEFAULT_SCAN = "dynamic/github-code-scanning/"
 
 def when(stamp: str) -> dt.datetime:
     return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
@@ -70,6 +83,8 @@ def kind(run: dict, repo: str) -> str | None:
     """
     event = run.get("event")
     branch = run.get("head_branch") or ""
+    if event == "dynamic" and (run.get("path") or "").startswith(DEFAULT_SCAN):
+        return "scan"
     if event in ("pull_request", "pull_request_target"):
         return "pull"
     # A workflow from outside the repository's files (code scanning) runs for
@@ -103,7 +118,8 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
     closed_prs: the pull requests closed most recently; has_started(run) says
     whether any job of a run has started; own: the id of the run doing the
     sweep. `force` marks a run that may be force-cancelled if it still waits
-    after a plain cancel (only runs no open pull request needs).
+    after a plain cancel (only runs no open pull request needs); `now`
+    marks one a plain cancel does nothing to.
     """
     heads = {p["head"]["sha"] for p in open_prs}
     branches = {p["head"]["ref"] for p in open_prs
@@ -123,7 +139,12 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
     for run in live:
         what = kind(run, repo)
         made = when(run["created_at"])
-        if what == "pull":
+        if what == "scan":
+            # Default setup is off; code scanning is codeql.yml. An old one
+            # is a run GitHub never queued and will not cancel.
+            if now - made <= GHOST_AFTER:
+                out.append((run["id"], "code scanning's default setup is off", "now"))
+        elif what == "pull":
             sha = run.get("head_sha")
             if sha in heads:
                 continue
@@ -182,7 +203,8 @@ def gh_pages(path):
                          capture_output=True, text=True).stdout
     items = []
     for page in json.loads(out):
-        items.extend(page if isinstance(page, list) else page.get("workflow_runs", []))
+        items.extend(page if isinstance(page, list)
+                     else page.get("workflow_runs", page.get("actions_caches", [])))
     return items
 
 
@@ -200,6 +222,14 @@ def active_runs(repo, pages=gh_pages):
         for run in pages(f"repos/{repo}/actions/runs?status={status}&per_page=100"):
             runs[run["id"]] = run
     return list(runs.values())
+
+
+def stale_caches(caches, open_prs):
+    """The caches of pull requests that are no longer open, oldest first."""
+    live = {f"refs/pull/{p['number']}/merge" for p in open_prs} | {f"refs/pull/{p['number']}/head" for p in open_prs}
+    old = [c for c in caches if re.match(r"^refs/pull/\d+/(merge|head)$", c.get("ref") or "")
+           and c["ref"] not in live]
+    return sorted(old, key=lambda c: (c.get("last_accessed_at") or "", c["id"]))
 
 
 def sweep(repo, dry_run, own=None, now=None, api=gh, pages=gh_pages, sleep=time.sleep):
@@ -227,12 +257,19 @@ def sweep(repo, dry_run, own=None, now=None, api=gh, pages=gh_pages, sleep=time.
     todo = todo[:MAX_CANCELS]
     if todo:
         log("| run | workflow | branch | why |\n|---|---|---|---|")
-    for run_id, why, _ in todo:
+    for run_id, why, force in todo:
         run = by_id[run_id]
         log(f"| {run_id} | {run.get('name')} | {run.get('head_branch')} | {why} |")
         if not dry_run:
-            api(f"repos/{repo}/actions/runs/{run_id}/cancel", "-X", "POST", check=False)
-    forced = {run_id for run_id, _, force in todo if force}
+            how = "force-cancel" if force == "now" else "cancel"
+            api(f"repos/{repo}/actions/runs/{run_id}/{how}", "-X", "POST", check=False)
+    caches = stale_caches(pages(f"repos/{repo}/actions/caches?per_page=100"), open_prs)[:MAX_CACHE_DELETES]
+    if caches:
+        log(f"sweep: deleting {len(caches)} cache(s) of pull requests no longer open")
+    for cache in caches:
+        if not dry_run:
+            api(f"repos/{repo}/actions/caches/{cache['id']}", "-X", "DELETE", check=False)
+    forced = {run_id for run_id, _, force in todo if force is True}
     if dry_run or not forced:
         return 0
     # A cancelled run still waits for a runner when a job of it says
