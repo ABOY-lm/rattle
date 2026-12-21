@@ -61,12 +61,17 @@ REASONS = {
     "moved": "the PR's head moved while the bot was reading it",
     "stale-base": "merged into today's main it breaks a repo check (a link, a path or a name that main has "
                   "changed since): merge main into the branch and look at what the check says",
+    "queue": "the merge queue tested it merged with main twice and it failed both times, "
+             "so it does not work together with main as it is now",
 }
 
 # Reasons that clear up on their own: the bot does not comment about them.
 # (`core-owned` gets its own comment, once nothing else is left: READY in the bot.)
 TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved", "core-owned"}
 
+# How often the bot adds one head of a PR to the merge queue. A second try
+# forgives one flaky run; more would spend a full CI run every ten minutes.
+QUEUE_TRIES = 2
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
 PASSING = {"success", "skipped", "neutral"}
 # Checks that report but do not gate, exactly as ci-ok treats them: the
@@ -97,11 +102,10 @@ GENERATED = {RECONCILE_FILE}
 LINK = re.compile(r"https?://([A-Za-z0-9.-]+)")
 OPAQUE = re.compile(r"[A-Za-z0-9+/=_-]{120,}")
 AXIOM = re.compile(r"^\s*(pub\s+)?axiom\b|\"axioms\"|--unproved")
+# Only Lean reads sorry as a hole in a proof. A comment elsewhere that says it
+# proves nothing, but an axiom or --unproved counts in every file: any script
+# can start an unproved build (Mythos F-16).
 SORRY = re.compile(r"\bsorry\b")
-# The files an axiom or an unproved switch can hide in: proof sources, their
-# build manifests and the JSON manifests that list axioms. A script, a YAML
-# lesson or a comment elsewhere that says "sorry" proves nothing (Mythos F-16).
-PROOF_FILE = re.compile(r"\.(lean|agda|antt|rt|rs|json|bazel|sh)$|(^|/)(lakefile\.[a-z]+|Cargo\.toml|BUILD)$")
 MAX_LINE = 500
 
 # Where a mistake proves something false or breaks a cipher while every check
@@ -475,8 +479,7 @@ def file_reasons(f, ctx):
         for m in LINK.finditer(line):
             if m.group(1).lower().rstrip(".") not in ctx["known_hosts"]:
                 out.add("link")
-        if PROOF_FILE.search(path) and (AXIOM.search(line)
-                                        or (path.endswith(".lean") and SORRY.search(line))):
+        if not is_md and (AXIOM.search(line) or (path.endswith(".lean") and SORRY.search(line))):
             out.add("axiom")
     return out
 
@@ -486,7 +489,9 @@ def newest_checks(runs):
 
     A commit keeps every check run it ever had, so a cancelled run that a
     re-run replaced would hold the PR for ever (Mythos F-12). Ids rise with
-    time; a newer failing run still holds.
+    time; a newer failing run still holds. A green run may replace a red one
+    only because nothing but a change under .github/ can add a job of the same
+    name, and such a change is held as `owned`.
     """
     newest = {}
     for r in sorted(runs, key=lambda r: r["id"]):

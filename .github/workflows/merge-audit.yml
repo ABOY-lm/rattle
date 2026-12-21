@@ -1,0 +1,45 @@
+# Every hour: did every commit on main come through the merge queue with a
+# passed ci-ok on that exact commit, and do main's rules still require it?
+# .github/scripts/merge_audit.py fails and keeps one open issue when not.
+# It is what makes a merge past the queue visible, whoever made it, the
+# owner's account included (MISTAKES: admin-merge-skips-every-check).
+name: merge-audit
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would happen
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: merge-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: every commit on main passed the merge queue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - name: Audit main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python3 -B .github/scripts/merge_audit.py

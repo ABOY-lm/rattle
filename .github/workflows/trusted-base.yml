@@ -10,6 +10,15 @@
 # as data for `git diff`. (A PR can still edit this workflow file itself;
 # CODEOWNERS review of .github/ is what covers that.)
 #
+# A path that is the owner's alone passes only on a commit the owner approved
+# with an `owner-approved` commit status (trusted_base.py); the job reads the
+# statuses and can write none.
+#
+# In the merge queue the check passes without judging again: it judges the
+# pull request's description, authorship and commits, which the queue does not
+# change, and a pull request enters the queue only after it passed here. The
+# queue is there for ci-ok, which tests the change together with main.
+#
 # A PR that a workflow opens with GITHUB_TOKEN (upstream-sync) starts no
 # workflows, so that workflow dispatches this one on the PR's branch with
 # the PR's number.
@@ -23,13 +32,17 @@ on:
       pr:
         description: Number of the pull request to judge; dispatch on its head branch
         required: true
+  merge_group:
 
 permissions:
   contents: read
   pull-requests: read
+  statuses: read
 
+# The merge queue's runs have no number: each has a branch of its own, and
+# one shared group would let every queued pull request cancel the one before.
 concurrency:
-  group: trusted-base-${{ github.event.pull_request.number || inputs.pr }}
+  group: trusted-base-${{ github.event.pull_request.number || github.event_name == 'merge_group' && github.ref || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -37,8 +50,15 @@ jobs:
     name: trusted-base
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # A run for the merge queue: its own event, or the bot's dispatch on the queue's branch.
+      QUEUED: ${{ github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/') }}
     steps:
+      - name: In the merge queue the pull request was already judged
+        if: env.QUEUED == 'true'
+        run: echo "trusted-base passed on the pull request before it entered the queue"
       - name: Read the PR
+        if: env.QUEUED != 'true'
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,25 +78,40 @@ jobs:
           fi
           echo "base=$(jq -r .base.sha "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.QUEUED != 'true'
         with:
           ref: ${{ steps.pr.outputs.base }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: Fetch the PR's commits as data
+        if: env.QUEUED != 'true'
         env:
           PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: git fetch --quiet --filter=blob:none origin "+refs/pull/$PR/head:refs/pr/head"
       - name: A change to the trusted base says why it is sound
+        if: env.QUEUED != 'true'
         env:
           BASE: ${{ steps.pr.outputs.base }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           PR_BODY=$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")
           PR_AUTHOR=$(jq -r '.user.login // ""' "$RUNNER_TEMP/pr.json")
           export PR_BODY PR_AUTHOR
           python3 .github/scripts/trusted_base.py "$BASE" refs/pr/head
+      - name: Its author ran tools/check.py (the line in the description)
+        if: ${{ !cancelled() && env.QUEUED != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          # The base's copy judges the PR; before the gate itself has landed there is none.
+          [ -f .github/scripts/pr_box.py ] || { echo "::notice::pr_box.py is not on the base yet"; exit 0; }
+          python3 -B .github/scripts/pr_box.py --line "$PR"
       - name: An AI disclosure names the harness and the exact model
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.QUEUED != 'true' }}
         env:
           BASE: ${{ steps.pr.outputs.base }}
         run: |
@@ -86,6 +121,7 @@ jobs:
           export PR_BODY
           python3 -B .github/scripts/model_declaration.py "$BASE" refs/pr/head
       - name: No key, token or key file in any commit of the PR
+        if: env.QUEUED != 'true'
         env:
           BASE: ${{ steps.pr.outputs.base }}
         run: |

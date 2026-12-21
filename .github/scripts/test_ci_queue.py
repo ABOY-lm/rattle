@@ -231,6 +231,22 @@ class Sweep(unittest.TestCase):
         # branch and the contributor's branch can share one).
         self.assertEqual(planned(runs, open_prs=[a_pr(7)], closed_prs=[a_pr(8, closed=1)]), {})
 
+    def test_a_failed_pull_requests_other_runs_are_cancelled(self):
+        # Landing takes hours; once ci-ok is red the commit cannot merge, so nobody waits for it.
+        def swept(jobs, *gate, sha="s1"):
+            runs = [a_run(1, status="in_progress", workflow=2)]
+            calls, fake = self.fake(runs, open_prs=[a_pr(7)], jobs=jobs, gate=[
+                {"head_sha": sha, "status": s, "conclusion": c} for s, c in gate])
+            Q.sweep(REPO, False, **fake)
+            return calls
+        passed, red = [{"status": "completed", "conclusion": "success"}], ("completed", "failure")
+        self.assertEqual(swept(passed, red), [["1", "cancel"]])
+        # Green, still running, run again since, another commit: they stay.
+        self.assertEqual([swept(passed, ("completed", "success")), swept(passed, ("in_progress", None)),
+                          swept(passed, ("queued", None), red), swept(passed, red, sha="s2")], [[]] * 4)
+        # No job has passed: pr_box.py stops it, and the bot looks for a failed run to start again.
+        self.assertEqual(swept([{"status": "in_progress", "conclusion": None}], red), [])
+
     def test_a_commit_no_pull_request_has_waits_out_the_grace_period(self):
         # Superseded, or closed too long ago to be in the list: only age
         # tells, and a pull request opened a moment ago may not be listed yet.
@@ -285,11 +301,19 @@ class Sweep(unittest.TestCase):
         got = planned(runs, open_prs=[a_pr(3, ref="upstream-sync"), a_pr(4, ref="land-7", repo="fork/r")])
         self.assertEqual(sorted(got), [1, 2])
 
+    def test_the_merge_queues_runs_are_never_swept(self):
+        # The queue's branch has no open pull request of its own, and its run is
+        # what lets the queued pull request merge.
+        branch = "gh-readonly-queue/main/pr-7-" + "a" * 40
+        runs = [a_run(1, "merge_group", branch, minutes=90), a_run(2, "workflow_dispatch", branch, minutes=90),
+                a_run(3, "push", branch, minutes=90)]
+        self.assertEqual(planned(runs), {})
+
     def test_the_sweep_never_cancels_itself_or_a_finished_run(self):
         runs = [a_run(1, sha="gone"), a_run(2, sha="gone", status="completed")]
         self.assertEqual(planned(runs, own=1), {})
 
-    def fake(self, runs, still=(), open_prs=(), closed_prs=(), caches=()):
+    def fake(self, runs, still=(), open_prs=(), closed_prs=(), caches=(), gate=(), jobs=()):
         """An API with `runs` active; after the cancels only `still` are."""
         calls, state = [], {"runs": runs}
         quiet = mock.patch.object(Q, "log", lambda msg: None)   # not into the job's summary
@@ -311,7 +335,9 @@ class Sweep(unittest.TestCase):
                              else [verb[1], "delete"] if "DELETE" in args else verb)
                 return {}
             if path.endswith("/jobs?per_page=100"):
-                return {"jobs": []}
+                return {"jobs": list(jobs)}
+            if "/workflows/antt.yml/runs?" in path:
+                return {"workflow_runs": list(gate)}
             return list(closed_prs)
 
         def sleep(seconds):
@@ -691,10 +717,28 @@ class Workflows(unittest.TestCase):
         needs = re.search(r"^    needs: \[(.+)\]$", ci_ok, re.M)[1].split(", ")
         self.assertLessEqual({"changes", "build", "stack", "repo"}, set(needs))
 
+    def test_the_required_checks_report_in_the_merge_queue(self):
+        # Without the trigger a required check never reports on the queue's
+        # commit, and nothing can merge. Each queued pull request has a group
+        # of its own: a shared one would cancel the run of the one ahead.
+        def queued(number):
+            return event("merge_group", ref=f"refs/heads/gh-readonly-queue/main/pr-{number}-" + "a" * 40)
+        for name in ("antt.yml", "trusted-base.yml"):
+            self.assertEqual(self.on[name].get("merge_group"), "", name)
+            self.assertNotEqual(group_of(self.texts[name], queued(7))[0], group_of(self.texts[name], queued(8))[0], name)
+            self.assertNotEqual(group_of(self.texts[name], queued(7))[0], group_of(self.texts[name], pull(7))[0], name)
+        self.assertFalse(group_of(self.texts["antt.yml"], queued(7))[1])
+        changes = jobs(self.texts["antt.yml"])["changes"]
+        self.assertIn("github.event.merge_group.base_sha", changes)
+        self.assertIn("github.event.merge_group.head_sha", changes)
+        self.assertIn('[ "$EVENT" != merge_group ]', changes)
+
     def test_the_repo_checks_job_runs_these_tests(self):
         repo = jobs(self.texts["antt.yml"])["repo"]
         self.assertIn("python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'", repo)
-        self.assertNotIn("\n    if:", repo)
+        # It runs on everything but a pull request that `changes` sent back, where ci-ok is red already.
+        self.assertEqual(re.findall(r"(?m)^    if: (.+)$", repo), [
+            "${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}"])
 
     def test_a_run_on_main_asks_which_commit_passed(self):
         changes = jobs(self.texts["antt.yml"])["changes"]

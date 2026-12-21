@@ -11,9 +11,6 @@ enforcement:
   - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_github_dir_is_owned
   setting-assumed-not-checked:
   - test:.github/scripts/test_automerge_merge.py::test_a_refused_reconcile_fails_the_run_after_merging
-  green-alone-red-together:
-  - test:.github/scripts/test_automerge_merge.py::test_a_merge_result_with_a_broken_link_is_held
-  - test:.github/scripts/test_automerge_merge.py::test_a_pr_that_breaks_main_once_merged_is_not_merged
   waiting-state-left-out:
   - test:.github/scripts/test_ci_queue.py::test_an_approval_wait_for_a_stale_head_is_swept
   fixed-budget-oldest-first:
@@ -21,21 +18,62 @@ enforcement:
   same-question-two-answers:
   - test:.github/scripts/test_ci_queue.py::test_passed_base_and_main_red_agree
   - test:.github/scripts/test_ci_queue.py::test_the_sweep_needs_no_other_script
+  pull-request-nobody-ran-the-checks-on:
+  - test:.github/scripts/test_pr_box.py::test_no_line_is_sent_back_with_the_command
+  - test:.github/scripts/test_pr_box.py::test_every_long_workflow_starts_with_the_box
+  - test:.github/scripts/test_pr_box.py::test_the_long_jobs_of_a_pull_request_wait_for_the_quick_checks
+  - test:.github/scripts/test_check.py::test_every_repo_check_of_ci_runs_here
+  - gate:.github/scripts/pr_box.py
+  - gate:tools/check.py
   landed-before-ci-finished:
   - test:.github/scripts/test_land_pr.py::test_a_red_commit_is_never_merged
   - test:.github/scripts/test_land_pr.py::test_a_green_commit_is_merged_at_that_commit
   - test:.github/scripts/test_land_pr.py::test_a_new_merge_with_main_waits_for_its_own_verdict
   - test:.github/scripts/test_land_pr.py::test_no_verdict_is_never_a_pass
+  admin-merge-skips-every-check:
+  - test:.github/scripts/test_land_pr.py::test_no_landing_merges_with_administrator_rights
+  - test:.github/scripts/test_land_pr.py::test_the_owners_approval_is_recorded_on_the_exact_commit_before_the_merge
+  - test:.github/scripts/test_land_pr.py::test_a_red_trusted_base_is_started_once_more_and_never_merged
+  - test:.github/scripts/test_trusted_base.py::test_an_approval_by_anyone_but_the_owner_counts_for_nothing
+  - test:.github/scripts/test_trusted_base.py::test_the_owner_takes_an_approval_back_with_a_newer_status
+  - test:.github/scripts/test_merge_audit.py::test_a_commit_merged_past_the_queue_is_found
+  - test:.github/scripts/test_merge_audit.py::test_a_check_no_longer_required_or_a_bypass_is_found
+  - workflow:.github/workflows/merge-audit.yml::Audit main
+  green-alone-red-together:
+  - test:.github/scripts/test_automerge_merge.py::test_a_merge_result_with_a_broken_link_is_held
+  - test:.github/scripts/test_automerge_merge.py::test_a_pr_that_breaks_main_once_merged_is_not_merged
+  - test:.github/scripts/test_ci_queue.py::test_the_required_checks_report_in_the_merge_queue
+  - test:.github/scripts/test_ci_queue.py::test_the_merge_queues_runs_are_never_swept
+  - test:.github/scripts/test_land_pr.py::test_with_a_merge_queue_on_main_the_pull_request_joins_it
+  - test:.github/scripts/test_merge_audit.py::test_the_queue_switched_off_is_found_with_what_landed_meanwhile
+  - test:.github/scripts/test_merge_audit.py::test_only_a_passed_run_on_the_queues_own_branch_counts
+  - workflow:.github/workflows/merge-audit.yml::Audit main
+  red-main-nobody-told:
+  - test:.github/scripts/test_main_watch.py::test_a_red_main_opens_one_issue_and_starts_the_failed_jobs_once
+  - test:.github/scripts/test_main_watch.py::test_a_second_failure_is_a_real_one_and_is_not_started_again
+  - test:.github/scripts/test_main_watch.py::test_a_flaky_failure_closes_the_alarm_and_stays_on_record
+  - test:.github/scripts/test_main_watch.py::test_cancelled_and_waiting_runs_say_nothing
+  - test:.github/scripts/test_main_watch.py::test_only_an_old_entry_with_no_run_at_all_is_started
+  - workflow:.github/workflows/automerge.yml::Watch main and the merge queue
+  bot-dies-on-one-5xx:
+  - test:.github/scripts/test_automerge_bot.py::test_a_503_on_a_read_is_asked_again
+  - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
+  - test:.github/scripts/test_automerge_bot.py::test_a_comment_github_does_not_take_never_ends_the_run
   stored-totals-break-on-merge:
   - test:.github/scripts/test_functionality_checklist.py::test_wrong_totals
   - test:.github/scripts/test_functionality_checklist.py::test_fix_recounts
   workflow-lint-only-in-ci:
-  - workflow:.github/workflows/antt.yml::actionlint
   - gate:tools/hooks/pre-commit
+  - workflow:.github/workflows/antt.yml::actionlint
   build-output-committed:
   - test:.github/scripts/test_tracked_binaries.py::test_a_staged_build_output_fails_and_is_named
   - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
   - gate:.github/scripts/tracked_binaries.py
+  one-server-error-ends-the-bot:
+  - test:.github/scripts/test_automerge_bot.py::test_a_503_on_a_read_is_asked_again
+  - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
+  - gate:.github/scripts/automerge_bot.py
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   verdict-waits-for-whole-run:
   - test:.github/scripts/test_automerge_gate.py::test_a_running_run_with_ci_ok_done_decides_main
   - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_main_run_counts
@@ -62,6 +100,7 @@ enforcement:
   - test:.github/scripts/test_automerge_gate.py::test_sorry_in_a_python_comment_is_not_an_axiom
   - test:.github/scripts/test_automerge_gate.py::test_an_axiom_in_a_proof_file_is_held
   - gate:.github/scripts/automerge_gate.py
+  - test:.github/scripts/test_automerge_gate.py::test_an_unproved_switch_in_any_script_is_held
   - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   stack-controls-run-whole-on-every-pr:
   - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
@@ -112,17 +151,17 @@ enforcement:
   python-cache-committed:
   - gate:tools/hooks/pre-commit
   windows-reserved-path:
-  - workflow:.github/workflows/antt.yml::Every tracked path can be checked out on Windows
   - gate:tools/hooks/pre-commit
+  - workflow:.github/workflows/antt.yml::Every tracked path can be checked out on Windows
   fork-changes-row-missing:
-  - workflow:.github/workflows/antt.yml::FORK-CHANGES.yaml lists every upstream file we change
   - gate:tools/hooks/pre-push
+  - workflow:.github/workflows/antt.yml::FORK-CHANGES.yaml lists every upstream file we change
   edits-split-into-wrong-pr:
   - workflow:.github/workflows/antt.yml::Build
   stale-tree-commit-drops-files:
-  - workflow:.github/workflows/antt.yml::The support grid in README and on the page matches site/support.json
   - gate:.github/scripts/md_links.py
   - gate:.github/scripts/support_matrix.py
+  - workflow:.github/workflows/antt.yml::The support grid in README and on the page matches site/support.json
   lesson-without-guard:
   - gate:.github/scripts/mistakes.py
   - test:.github/scripts/test_mistakes.py::test_a_guard_that_does_not_exist_fails
@@ -173,17 +212,23 @@ enforcement:
   branch-switched-under-a-running-land:
   - gate:tools/maintainer/land-pr.sh
   key-in-repo:
-  - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   - gate:tools/hooks/pre-commit
   - test:.github/scripts/test_no_secrets.py::test_a_key_added_then_deleted_is_still_refused
+  - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   site-grid-turned-into-cards:
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
   site-grid-cells-without-progress:
   - test:.github/scripts/test_support_matrix.py::test_every_cell_shows_n_of_m_and_m_grows_with_the_checklist
   - test:.github/scripts/test_support_matrix.py::test_the_published_grid_has_a_count_in_every_cell_and_no_proof_level_codes
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
+  table-drawn-as-picture:
+  - test:.github/scripts/test_support_matrix.py::test_no_table_is_a_picture
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_table_fits_a_phone
+  - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
+  - test:.github/scripts/test_fork_table.py::test_the_list_of_numbers_is_whole_and_the_readme_types_no_count
+  - test:.github/scripts/test_site_stats.py::test_the_readme_is_text_with_the_files_numbers_its_date_and_the_whole_table
+  - gate:.github/scripts/support_matrix.py
   ci-queue-grew-unbounded:
-  - workflow:.github/workflows/ci-sweep.yml::Sweep
   - gate:.github/scripts/ci_queue.py
   - gate:tools/hooks/pre-push
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
@@ -196,6 +241,7 @@ enforcement:
   - test:.github/scripts/test_ci_queue.py::test_a_branch_without_an_open_pull_request_runs_nothing
   - test:.github/scripts/test_ci_queue.py::test_a_push_of_only_pages_and_docs_starts_no_heavy_job
   - test:.github/scripts/test_ci_queue.py::test_the_required_checks_always_report
+  - workflow:.github/workflows/ci-sweep.yml::Sweep
   page-numbers-trusted-one-timer:
   - test:.github/scripts/test_live_stats.py::test_when_the_file_is_old_github_itself_gives_the_numbers
   - test:.github/scripts/test_site_stats.py::test_a_refused_push_is_harmless_only_when_another_writer_pushed
@@ -248,10 +294,6 @@ lessons:
   setting-assumed-not-checked:
     cause: 'The merge bot opens its checklist PR only if a repository setting lets Actions open pull requests. The setting was off, the refusal was logged as a plain line and the run ended green, so nobody saw it (Mythos F-23, 21 Dec 2026)'
     prevention: 'A refused step finishes the other work first, then ends the run red with the setting named in the error'
-    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_merge.py]
-  green-alone-red-together:
-    cause: 'The merge bot trusted the checks on a PR''s head. They ran against main as it was then: a PR that links to a file, and another that removes it, each pass alone and turn main red together (Mythos F-06, 21 Dec 2026)'
-    prevention: 'Before a merge, run main''s quick whole-tree checks on the tree the merge would make, not on the branch'
     guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_merge.py]
   waiting-state-left-out:
     cause: 'The sweep listed five waiting states and missed the sixth: 31 runs waited for an approval (action_required, which GitHub lists as completed) on commits no open pull request had any more, and the merge bot read them all every ten minutes (Mythos F-21, 21 Dec 2026)'
@@ -375,19 +417,23 @@ lessons:
     guards: [.github/scripts/no_secrets.py in trusted-base.yml (a required check), tools/hooks/pre-commit]
   site-grid-turned-into-cards:
     cause: To keep words whole on phones, the support tables on openrattle.org were turned into stacked cards below 900px (4f1e8b281); the owner wants the row-and-column grid, like a spreadsheet, at every width, with small text on phones being fine
-    prevention: Keep table.support a grid at every width; on narrow screens shrink the text and padding, never change the table's display or hide its header
+    prevention: Keep table.support a grid at every width, never cards and never a changed display; a phone gets the same cells as narrow tables (platforms down, two capabilities across) at a size that reads, see table-drawn-as-picture
     guards: [.github/scripts/test_support_matrix.py test_the_site_table_stays_a_grid_on_a_phone]
   site-grid-cells-without-progress:
     cause: After #806 the phone grid still split headers letter by letter (the generic 14px uppercase th rule overrode the small table font), and cells showed bare words and proof-level codes such as A2 instead of how far each one is
-    prevention: Every cell is generated with an "N of M features" or "N of M checks" count from FUNCTIONALITY-CHECKLIST.yaml, so M grows as rows are added; proof-level codes stay in the roadmap; on a phone the whole table, headers included, scales with the screen width like a zoomed-out desktop grid
+    prevention: Every cell is generated with an "N of M features" or "N of M checks" count from FUNCTIONALITY-CHECKLIST.yaml, so M grows as rows are added; proof-level codes stay in the roadmap; on a phone the header cells follow the table's own font size
     guards: [.github/scripts/test_support_matrix.py count, code and phone tests in the repo checks job, support_matrix.py --check]
+  table-drawn-as-picture:
+    cause: To stop a nine-column table scrolling sideways on GitHub's phone page, the README's support grids were drawn as SVG pictures (which GitHub shrank to a quarter size, about 3px text), and the web page's phone grid was the desktop grid at 1.5vw, under 6px; neither could be read, and the pictures could not be selected, searched or read aloud. The owner asked why the tables were screenshots (22 Dec 2026)
+    prevention: A table is always text. When it is too wide for a phone, change its shape, never its medium or its size: put the long axis down the page and split it into tables of at most two data columns (support_matrix.py ACROSS), keep a count on one line and put the unit and note after it in sub, and on the web page give the phone copy a fixed font size of 13px or more. Numbers that change by the minute are a text table where the job that counts them writes it (README.md of openrattleorg/stats), linked from our README, never a drawn card. Check a new table in a phone render of the place it will show
+    guards: [.github/scripts/test_support_matrix.py test_no_table_is_a_picture, test_a_readme_table_fits_a_phone and test_the_site_table_stays_a_grid_on_a_phone in the repo checks job, support_matrix.py --check]
   ci-queue-grew-unbounded:
     cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished (#793)
     prevention: Stop a closed pull request's runs with no runner (pr-closed.yml only joins the gate's group, ci-sweep.yml cancels the rest through the API and force-cancels a run that still waits), let pushes to main share one group that never cancels a started run, judge a run of main by what main changed since the commit whose ci-ok last passed, and start nothing on a push to any other branch
     guards: [.github/scripts/test_ci_queue.py and test_pr_closed.py in the repo checks job, .github/workflows/ci-sweep.yml every ten minutes and at each close, tools/hooks/pre-push]
   page-numbers-trusted-one-timer:
     cause: The README's counts were typed into the file and stayed at 40 stars while GitHub had 64, and the page's only source of newer numbers was a five-minute Actions timer that GitHub really started every three to nine hours (22 Dec 2026)
-    prevention: No count is typed by hand; tools/site-stats/numbers.json defines each number once, the README shows a picture the stats job draws, each run of the stats job starts the next one, the page asks GitHub itself when stats.json is over 15 minutes old, and the welcome workflow opens an issue when the file is 12 hours old. Never count on an Actions schedule being on time
+    prevention: No count is typed by hand; tools/site-stats/numbers.json defines each number once, the README types no count and links to the text table the stats job writes (README.md of openrattleorg/stats), each run of the stats job starts the next one, the page asks GitHub itself when stats.json is over 15 minutes old, and the welcome workflow opens an issue when the file is 12 hours old. Never count on an Actions schedule being on time
     guards: [.github/scripts/test_live_stats.py, .github/scripts/test_site_stats.py and .github/scripts/test_fork_table.py in the repo checks job, welcome workflow]
   run-status-queued-read-as-not-started:
     cause: A workflow run reads queued again each time its next job waits for a runner, so a rule that cancels queued runs of main would have cancelled runs that were half done, and the merge bot needs finished runs of main
@@ -453,6 +499,10 @@ lessons:
     cause: '#1069 was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging #998)'
     prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook and the repo checks job both run it, and the macOS bootstrap's build/ folder is ignored
     guards: [.github/scripts/tracked_binaries.py in the repo checks job and tools/hooks/pre-commit, .github/scripts/test_tracked_binaries.py]
+  one-server-error-ends-the-bot:
+    cause: GitHub answered one read with 503 and the merge bot's whole run ended there, so no pull request was looked at (run 50904669029, 21 Dec 2026)
+    prevention: A read is tried again three times after a 5xx; a write never is, since it may have happened
+    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_bot.py]
   verdict-waits-for-whole-run:
     cause: The merge bot read only completed push runs of main, so a dispatched run the bot itself started never counted and a run still busy with advisory jobs hid a finished ci-ok; it said main-red for 56 PRs after main was clean (Mythos F-04, 21 Dec 2026)
     prevention: Read main's runs of either event in any state and take the first whose ci-ok job has finished; the run's own state decides only when it has no ci-ok
@@ -475,7 +525,7 @@ lessons:
     guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
   soundness-regex-on-all-files:
     cause: The axiom pattern ran over every added line of every non-Markdown file, so a Python comment or a YAML lesson saying sorry held the PR (Mythos F-16)
-    prevention: A content rule names the file kinds it means: axiom, axioms and --unproved in proof sources and manifests, sorry in Lean only
+    prevention: A content rule names the file kinds it means, and only as far as the false hold needs: sorry in Lean only, axiom, axioms and --unproved in every file but Markdown
     guards: [.github/scripts/automerge_gate.py, .github/scripts/test_automerge_gate.py]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
@@ -491,7 +541,23 @@ lessons:
     guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]
   landed-before-ci-finished:
     cause: land-pr.sh pushed the merge with main, slept 5 seconds and merged with --admin, which passes a red or missing ci-ok; two pull requests with an unquoted shell variable in a workflow (#1127, #1129) landed that way, their runs were cancelled before they finished, and repo checks then failed on every open pull request (22 Dec 2026)
-    prevention: land-pr.sh merges only after ci_ok.py sees ci-ok pass on the exact commit, and passes that commit to --match-head-commit; no agent merges with a bare gh pr merge --admin
+    prevention: land-pr.sh merges only after ci_ok.py sees ci-ok pass on the exact commit, and names that commit in the merge request; no agent merges with administrator rights at all (see admin-merge-skips-every-check)
+  admin-merge-skips-every-check:
+    cause: trusted-base failed by design on every pull request that touched an owner-only path, so the owner's landings needed gh pr merge --admin, and administrator rights pass over every required check, ci-ok included; 22 of the last 60 merges reached main that way without a green ci-ok, each from the owner account, and main was red again and again (22 Dec 2026)
+    prevention: A required check never fails by design for the one who must land the change. The owner approves the exact commit with a commit status (owner-approved, counted only from the owner's account), trusted-base passes on it, and land-pr.sh merges with no administrator rights, so GitHub holds the owner to ci-ok and trusted-base as it holds everyone; the rule that requires them has no bypass, and merge_audit.py reports every hour any commit that reached main another way, a required check dropped from the rule, or a bypass added to it
+    guards: [.github/scripts/test_land_pr.py Landing tests, .github/scripts/test_trusted_base.py approval tests, .github/scripts/merge_audit.py in merge-audit.yml every hour, .github/scripts/ci_controls.py]
+  green-alone-red-together:
+    cause: Main did not ask a pull request to be tested with what landed before it (strict was off, and strict on would restart every open pull request at each merge), so two pull requests that were each green broke main together, #1050 with the checklist totals and #1116 with #1166 (22 Dec 2026)
+    prevention: Main takes merges only from GitHub's merge queue, which runs ci-ok on the exact merge that will land, in order, and puts a pull request out when it fails; antt.yml and trusted-base.yml run on merge_group, the sweep leaves the queue's runs alone, land-pr.sh and the merge bot hand a pull request to the queue and never merge it themselves, and merge_audit.py reports a commit on main the queue did not test. Until that queue is switched on, the merge bot runs main's quick whole-tree checks on the tree a merge would make, not on the branch (Mythos F-06)
+    guards: [.github/scripts/test_ci_queue.py test_the_required_checks_report_in_the_merge_queue, .github/scripts/test_merge_audit.py, .github/scripts/merge_audit.py in merge-audit.yml every hour, .github/scripts/automerge_bot.py merge_breaks, .github/scripts/test_automerge_merge.py]
+  red-main-nobody-told:
+    cause: A racy negative control failed once on a busy runner and main turned red; nobody was told, the merge bot read that one old result for hours because the newer runs of main were cancelled or waiting, and it held every pull request without a visible reason (22 Dec 2026)
+    prevention: main_watch.py runs with the merge bot every ten minutes; a failed gate run of main opens one issue that names the last green and first red commit and the failed jobs, starts the failed jobs once more, closes the issue and records the flaky jobs in their own issue when they pass, and calls the failure real when they fail again; it starts the gate when main's newest commit has no run. A rerun never hides a failure, since the second failure stays red and the first stays on record. With the merge queue on, the bot no longer holds pull requests for main's colour, because the queue tests each one on top of main
+    guards: [.github/scripts/test_main_watch.py in the repo checks job, .github/scripts/ci_controls.py, Watch main step in automerge.yml]
+  bot-dies-on-one-5xx:
+    cause: automerge_bot.py ran every gh call once with check=True, so one HTTP 503 from GitHub while reading a pull request's comments ended the whole run (run 50904669029) and no pull request after it was looked at (22 Dec 2026)
+    prevention: A read is asked again three times (after 5, 20 and 60 seconds) on a 5xx, a 429 or a network error, and on nothing else; a write is never sent twice, since GitHub may have done it; a comment GitHub does not take is logged and the run goes on to the next pull request
+    guards: [.github/scripts/test_automerge_bot.py Retry and Comments tests in the repo checks job, .github/scripts/ci_controls.py]
     guards: [.github/scripts/test_land_pr.py runs land-pr.sh against a small repository in the repo checks job, tools/maintainer/ci_ok.py]
   stored-totals-break-on-merge:
     cause: FUNCTIONALITY-CHECKLIST.yaml stores how many rows it has per state, and the gate failed on a wrong total; two pull requests that each finish a row write the same new total, git merges them without a conflict, and main and every pull request after it fail though no row is wrong (22 Dec 2026)
@@ -501,3 +567,7 @@ lessons:
     cause: Twelve checklist rows said Yes and named a test that no CI job ran; one of them, the browser test of streamed pages, no longer built after the server gained two dependencies, and nobody saw it (22 Dec 2026)
     prevention: A Yes row must name a test that a workflow runs; functionality_checklist.py maps each test file to its workflow step (RUNNERS) and refuses a row with none, and the stack tools job runs the package manager's tests and the browser tests
     guards: [.github/scripts/functionality_checklist.py --check in the repo checks job, .github/scripts/test_functionality_checklist.py, stack tools job in antt.yml]
+  pull-request-nobody-ran-the-checks-on:
+    cause: The guides said a pull request needs no checks first, and every push started all CI jobs at once, so changes that a local run would have refused took hours of the shared runners and about 70 runs waited (22 Dec 2026)
+    prevention: tools/check.py runs what the required jobs run and prints a line naming the commit; until a pull request's description has it no long job starts and trusted-base fails, and the long jobs also wait for the quick checks. A new required CI step joins tools/check.py in the same change
+    guards: [.github/scripts/pr_box.py in trusted-base and before each long job, .github/scripts/test_pr_box.py, .github/scripts/test_check.py keeps check.py and antt.yml in step]
