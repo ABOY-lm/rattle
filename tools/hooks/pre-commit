@@ -10,6 +10,10 @@ staged=$(git diff --cached --name-only --diff-filter=AM)
 if grep -E '(^|/)__pycache__/|\.pyc$' <<<"$staged"; then echo "pre-commit: Python cache files are staged" >&2; fail=1; fi
 # windows-reserved-path
 if [ -f "$top/.github/scripts/windows_paths.py" ]; then python3 -B "$top/.github/scripts/windows_paths.py" >/dev/null || { echo "pre-commit: a path cannot be checked out on Windows" >&2; fail=1; }; fi
+# build-output-committed: no executable build output or huge file in what is staged
+if [ -f "$top/.github/scripts/tracked_binaries.py" ]; then python3 -B "$top/.github/scripts/tracked_binaries.py" >/dev/null || fail=1; fi
+# workflow-lint-only-in-ci: a staged workflow passes actionlint (and its shellcheck) before it is pushed
+if git diff --cached --name-only | grep -q '^\.github/workflows/' && command -v actionlint >/dev/null; then (cd "$top" && actionlint) || fail=1; fi
 # key-in-repo: no key, token or key file in what is staged
 if [ -f "$top/.github/scripts/no_secrets.py" ]; then python3 -B "$top/.github/scripts/no_secrets.py" --staged || fail=1; fi
 exit $fail

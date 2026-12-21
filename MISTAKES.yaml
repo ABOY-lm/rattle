@@ -2,6 +2,13 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  workflow-lint-only-in-ci:
+  - workflow:.github/workflows/antt.yml
+  - gate:tools/hooks/pre-commit
+  build-output-committed:
+  - test:.github/scripts/test_tracked_binaries.py::test_a_staged_build_output_fails_and_is_named
+  - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
+  - gate:.github/scripts/tracked_binaries.py
   stack-controls-run-whole-on-every-pr:
   - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
   - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
@@ -292,6 +299,14 @@ lessons:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  workflow-lint-only-in-ci:
+    cause: '#1129 and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the repo checks job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
+    prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on any staged workflow when actionlint is installed
+    guards: [actionlint step of the repo checks job, tools/hooks/pre-commit]
+  build-output-committed:
+    cause: '#1069 was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging #998)'
+    prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook and the repo checks job both run it, and the macOS bootstrap's build/ folder is ignored
+    guards: [.github/scripts/tracked_binaries.py in the repo checks job and tools/hooks/pre-commit, .github/scripts/test_tracked_binaries.py]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
     prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them; a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part

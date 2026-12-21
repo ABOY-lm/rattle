@@ -7,8 +7,11 @@
 //!     ui lint [FILE...]            hook calls that break the hook order, one
 //!                                  `path:line:column:` line each (standard
 //!                                  input without files); exit 1 if any
+//!     ui component-registry list REGISTRY
+//!     ui component-registry add REGISTRY NAME PROJECT
 
 use std::io::Read;
+use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -29,12 +32,16 @@ fn main() {
         }
         std::process::exit(i32::from(found));
     }
+    if args.first().map(String::as_str) == Some("component-registry") {
+        component_registry(&args[1..]);
+        return;
+    }
     let mut input = String::new();
     if let Err(error) = std::io::stdin().read_to_string(&mut input) {
         eprintln!("ui: cannot read standard input: {error}");
         std::process::exit(1);
     }
-    match std::env::args().nth(1).as_deref() {
+    match args.first().map(String::as_str) {
         None | Some("html") => {
             let translation = ui::html::to_markup(&input);
             print!("{}", translation.code);
@@ -55,8 +62,37 @@ fn main() {
             std::process::exit(i32::from(!report.is_empty()));
         }
         Some(other) => {
-            eprintln!("ui: unknown command {other:?}; use `html` (the default), `fmt` or `lint`");
+            eprintln!("ui: unknown command {other:?}; use `html` (the default), `fmt`, `lint` or `component-registry`");
             std::process::exit(2);
         }
     }
+}
+
+fn component_registry(args: &[String]) {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["list", registry] => match ui::registry::list(Path::new(registry)) {
+            Ok(names) => {
+                for name in names {
+                    println!("{name}");
+                }
+            }
+            Err(error) => registry_error(error),
+        },
+        ["add", registry, name, project] => {
+            match ui::registry::install(Path::new(registry), name, Path::new(project)) {
+                Ok(path) => println!("{}", path.display()),
+                Err(error) => registry_error(error),
+            }
+        }
+        _ => {
+            eprintln!("usage: ui component-registry list REGISTRY\n       ui component-registry add REGISTRY NAME PROJECT");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn registry_error(error: std::io::Error) -> ! {
+    eprintln!("ui: {error}");
+    std::process::exit(1);
 }
