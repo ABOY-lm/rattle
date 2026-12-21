@@ -107,7 +107,8 @@ CONTROLS = [
      "test_trusted_base", "test_the_gate_runs_the_bases_script_on_the_prs_data"),
     # The audit lets anyone with merge rights land the owner's paths.
     ("scripts/merge_audit.py", "        if merger not in (allowed or set()):\n", "        if not merger:\n",
-     "test_merge_audit", "test_a_core_maintainer_merging_an_owner_path_is_reported"),
+     "test_merge_audit", ("test_a_core_maintainer_merging_an_owner_path_is_reported",
+                          "test_the_merger_is_read_from_the_pr_when_the_list_leaves_it_out")),
     # ci-ok stops reporting on a cancelled or failed run.
     (ANTT, "    name: ci-ok\n    if: always()\n", "    name: ci-ok\n",
      "test_ci_queue", "test_the_required_checks_always_report"),
