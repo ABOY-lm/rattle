@@ -13,12 +13,20 @@ the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
 does not name @openrattleorg/core-maintainers: .github/ (bar the templates),
 tools/ and MAINTAINERS. Judging the author would leave a hole: a core maintainer could merge
-a second account's PR, or push to the owner's PR and merge it. Only the owner
-lands these, with an admin merge (tools/maintainer/land-pr.sh).
+a second account's PR, or push to the owner's PR and merge it.
+
+It passes on those paths only when the owner has approved the PR's exact head
+commit: a commit status `owner-approved` that the owner's own account made on
+it (tools/maintainer/land-pr.sh posts it). GitHub records who made a status
+and never lets it be edited, a workflow's token makes one as github-actions,
+and a new push has a new commit with none. So the check is green for the
+owner's landing as for any other, and no merge needs to pass over a required
+check (MISTAKES: admin-merge-skips-every-check).
 
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
 """
+import json
 import os
 import re
 import subprocess
@@ -121,6 +129,34 @@ def owner_only(files, text=None):
     return [f for f in files if (o := owners(f, text)) and CORE_TEAM not in o]
 
 
+OWNER_ID = 261244723  # @noler-projects; the account id, which a renamed login cannot take
+APPROVAL = "owner-approved"
+
+
+def approved(statuses, owner=OWNER_ID):
+    """True when the owner's newest `owner-approved` status on the commit says success.
+
+    statuses: the commit's statuses as GitHub lists them, newest first. One
+    from any other account, or from a workflow's token, counts for nothing;
+    the owner takes an approval back with a newer status that is not success.
+    """
+    for s in statuses or []:
+        if s.get("context") == APPROVAL and (s.get("creator") or {}).get("id") == owner:
+            return s.get("state") == "success"
+    return False
+
+
+def statuses_of(sha):
+    """The statuses of a commit, or [] when GitHub cannot be asked: no approval is known."""
+    repo = os.environ.get("GH_REPO", "")
+    out = subprocess.run(["gh", "api", f"repos/{repo}/commits/{sha}/statuses?per_page=100"],
+                         capture_output=True, text=True)
+    if out.returncode:
+        print(f"trusted-base: could not read the statuses of {sha[:9]}: {out.stderr.strip()[:200]}")
+        return []
+    return json.loads(out.stdout)
+
+
 def soundness_text(body):
     body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
     m = re.search(r"^##\s+Soundness\s*$(.*?)(?=^##\s|\Z)", body, flags=re.M | re.S | re.I)
@@ -142,7 +178,7 @@ def changed_files(base, head, cwd=ROOT):
     return [f for f in diff.split("\0") if f]
 
 
-def main(argv):
+def main(argv, statuses=statuses_of):
     try:
         pats = patterns()
     except BadPattern as e:
@@ -164,10 +200,17 @@ def main(argv):
     if alone:
         for f in alone[:50]:
             print(f"  {f}")
-        print("::error::These paths are the owner's alone, whoever wrote the PR: the owner lands it "
-              "with an admin merge (MAINTAINERS, core maintainers; tools/maintainer/land-pr.sh).")
-        return 1
-    hit = [f for f in files if trusted(f, pats)]
+        head = subprocess.run(["git", "rev-parse", f"{argv[1]}^{{commit}}"], cwd=ROOT, check=True,
+                              capture_output=True, text=True).stdout.strip()
+        if not approved(statuses(head)):
+            print("::error::These paths are the owner's alone, whoever wrote the PR, and the owner has "
+                  f"not approved commit {head[:9]}: the owner lands it with tools/maintainer/land-pr.sh, "
+                  "which records the approval on the exact commit (MAINTAINERS, core maintainers).")
+            return 1
+        print(f"trusted-base: the owner approved {head[:9]}, which changes the owner's paths")
+    # The owner's approval is the reason for the owner's own paths; the rest of
+    # the trusted base still needs its own.
+    hit = [f for f in files if trusted(f, pats) and f not in alone]
     print(f"trusted-base: {len(files)} files changed, {len(hit)} in the trusted base")
     if not hit:
         return 0

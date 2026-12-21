@@ -8,6 +8,11 @@ on:
   # Every pull request runs this workflow, so the required checks always
   # report; the jobs below skip themselves when antt/ is untouched.
   pull_request:
+  # The merge queue tests each pull request once more, merged with main and
+  # with the pull requests ahead of it, and only that tested commit becomes
+  # main. Without this trigger ci-ok would never report there and nothing
+  # could merge.
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -48,8 +53,8 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
@@ -76,7 +81,7 @@ jobs:
             # checklist PR, upstream-sync) is judged by what it changes from main.
             if [ "$EVENT" = workflow_dispatch ]; then
               BASE=origin/main; HEAD=HEAD
-            elif [ "$EVENT" != pull_request ]; then
+            elif [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
               everything
             fi
             # Judge what the merge itself changes: a three-dot diff reads from one
@@ -237,7 +242,7 @@ jobs:
         run: python3 .github/scripts/skill_models.py
       - name: FUNCTIONALITY-CHECKLIST.yaml rows are honest and append-only
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             python3 -B .github/scripts/functionality_checklist.py --check --base "$BASE"
@@ -258,7 +263,7 @@ jobs:
         run: python3 -B .github/scripts/floor_docs.py
       - name: Every MISTAKES.yaml lesson has a guard that exists
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             python3 -B .github/scripts/mistakes.py --commits "$BASE..HEAD"

@@ -8,8 +8,11 @@
 #   3. regenerate REDTEST-CHECKLIST.yaml so main never holds a stale one;
 #   4. run the offline repo checks;
 #   5. push to the PR branch (the author's fork when maintainers may edit it),
-#      wait until ci-ok passes on that exact commit, and merge it with a merge
-#      commit. A red or missing ci-ok never merges, whoever runs this;
+#      record the owner's approval on that exact commit (the `owner-approved`
+#      commit status, which lets trusted-base pass on the owner's paths), wait
+#      until ci-ok and trusted-base pass on it, and hand it to the merge queue,
+#      which tests it merged with main and merges it. It never merges over a
+#      required check: GitHub refuses that for the owner as for everyone;
 #   6. publish the web page to Cloudflare Pages when the PR changed it.
 # Any other conflict stops the script for a person to resolve.
 #
@@ -121,12 +124,42 @@ if [ "$head" != "$before" ]; then
 fi
 git switch -q main
 [ -n "$nomerge" ] && { echo "land-pr: #$pr is ready"; exit 0; }
-# --admin passes every required check, so this wait is what keeps a red commit off main.
-if ! python3 -B "$ci_ok" "$head" --wait; then
+# The owner lands this exact commit, and says so on it. trusted-base passes on
+# the owner's paths only with this status from the owner's account, and
+# merge_audit.py asks for it on every landing that changed them.
+gh api -X POST "repos/$repo/statuses/$head" -f state=success -f context=owner-approved \
+  -f "description=The owner lands this commit with land-pr.sh (#$pr)" >/dev/null
+# GitHub refuses a merge without ci-ok and trusted-base, for the owner too.
+# Asking first makes a landing wait for them instead of being refused.
+# trusted-base may have run before the approval was there: start it once more.
+if ! python3 -B "$ci_ok" "$head" --wait || ! python3 -B "$ci_ok" "$head" --check trusted-base --rerun --wait; then
   git branch -D "land-$pr" >/dev/null
-  echo "land-pr: #$pr is not merged: ci-ok has not passed on $head" >&2; exit 1
+  echo "land-pr: #$pr is not merged: ci-ok and trusted-base have not both passed on $head" >&2; exit 1
 fi
-gh pr merge "$pr" -R "$repo" --merge --admin --delete-branch --match-head-commit "$head"
+# Never a merge with administrator rights: those pass over the required checks
+# (MISTAKES: admin-merge-skips-every-check). With a merge queue on main the
+# pull request joins it, and only the commit the queue tested becomes main.
+if [ "$(gh api "repos/$repo/rules/branches/main" --jq 'any(.[]; .type == "merge_queue")')" = true ]; then
+  node=$(gh pr view "$pr" -R "$repo" --json id --jq .id)
+  # shellcheck disable=SC2016  # GraphQL variables, not the shell's
+  enqueue='mutation($pr: ID!, $head: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $head}) { mergeQueueEntry { position } } }'
+  # shellcheck disable=SC2016
+  queued='query($pr: ID!) { node(id: $pr) { ... on PullRequest { state isInMergeQueue } } }'
+  gh api graphql -f query="$enqueue" -f pr="$node" -f head="$head" >/dev/null
+  echo "land-pr: #$pr is in the merge queue, which tests it merged with main"
+  now=''
+  for _ in $(seq 720); do
+    now=$(gh api graphql -f query="$queued" -f pr="$node" --jq '.data.node | "\(.state) \(.isInMergeQueue)"') || now=''
+    case "$now" in "OPEN true"|'') sleep "${LAND_PR_POLL:-30}" ;; *) break ;; esac
+  done
+  case "$now" in
+    MERGED*) ;;
+    *) git branch -D "land-$pr" >/dev/null
+       echo "land-pr: #$pr is not merged ($now): the merge queue put it out, so it fails together with main; read its checks" >&2; exit 1 ;;
+  esac
+else
+  gh api -X PUT "repos/$repo/pulls/$pr/merge" -f sha="$head" -f merge_method=merge >/dev/null
+fi
 # GitHub can take a moment to show the merge; wait for it before reading main.
 merged=$(gh pr view "$pr" -R "$repo" --json mergeCommit --jq .mergeCommit.oid)
 for _ in $(seq 20); do
