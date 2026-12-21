@@ -1471,7 +1471,7 @@ rows:
     rust: "h2"
     openrattle: "No"
     issue: 272
-    reason: "stack/http2 encodes and decodes HPACK header blocks (RFC 7541, checked against Appendix C.3 to C.5) and reads and writes all ten frame types (RFC 9113, section 6 rules checked) and keeps the server's stream states and flow-control windows (sections 5.1 and 6.9), and runs one server connection from bytes to request events and back. Still missing: hooking it to the server's sockets and TLS (ALPN h2)."
+    reason: "stack/http2 encodes and decodes HPACK header blocks (RFC 7541, checked against Appendix C.3 to C.5) and reads and writes all ten frame types (RFC 9113, section 6 rules checked) and keeps the server's stream states and flow-control windows (sections 5.1 and 6.9), and runs one server connection from bytes to request events and back. The server accepts cleartext HTTP/2 with prior knowledge on the same socket as HTTP/1.1. Still missing: TLS (ALPN h2)."
   - id: server-http3
     area: backend
     feature: "HTTP/3 over QUIC"
@@ -1873,6 +1873,7 @@ rows:
     rust: "tch-rs"
     openrattle: "No"
     issue: 303
+    reason: "CPU example in rattle/examples/pytorch needs test_ops.py run against the joined Rattle library on x86-64 Linux."
   - id: lang-modules-visibility
     area: language
     feature: "Modules, use paths, glob imports and pub(crate) visibility"

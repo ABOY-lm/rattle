@@ -664,7 +664,11 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_image(&self) -> Result<(), String> {
-        if self.image.is_some() && !matches!(self.step, Step::Link | Step::Verdict) {
+        // A Windows `build` links in the same process as a `link` does, so it takes the DLL that the program's
+        // foreign calls name (`rattle` itself calls the host's functions).
+        let takes_image = matches!(self.step, Step::Link | Step::Verdict)
+            || self.is_windows && matches!(self.step, Step::Build);
+        if self.image.is_some() && !takes_image {
             return Err(String::from("error: only `link` and `verdict` take an `--image`"));
         }
         if !self.axioms.is_empty()

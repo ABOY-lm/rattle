@@ -188,4 +188,17 @@ Step 6 'a build with no --baseline, with -O3 or with --incremental is refused' {
     if ($LASTEXITCODE -eq 0) { return 'accepted with no --unproved' }
     ''
 }
+# 7: `build` takes the host DLL as `--image` for Windows, as `link` does: a program that calls no function of it still builds and runs.
+Step 7 'a build with --image FILE.dll builds a program that runs' {
+    $dll = Join-Path (Split-Path $rattle) 'rattle_host.dll'
+    if (-not (Test-Path $dll)) { return "no rattle_host.dll beside rattle.exe" }
+    $p = $all[0]
+    $r = Build 'app' "$($p.FullName)\main.rt" "$out\image.exe" @('--image', $dll)
+    if ($r.Code -ne 0) { return "build exit $($r.Code): $($r.Text.Trim())" }
+    $got = & "$out\image.exe" 2>&1 | Out-String
+    $want = [IO.File]::ReadAllText("$($p.FullName)\expected.txt")
+    if ($got.Replace("`r`n", "`n") -ne $want.Replace("`r`n", "`n")) { return 'the program printed other text' }
+    ''
+}
+
 exit $first

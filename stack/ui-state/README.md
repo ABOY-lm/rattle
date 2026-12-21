@@ -31,6 +31,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | `src/runtime.rs` | `App` and `Runtime`: messages in, patches out, in the Elm style the RFC prefers for proofs |
 | [`src/sorted.rs`](src/sorted.rs) | `read_sorted_by_key` and `peek_sorted_by_key` sort references to list items |
 | [`src/selector.rs`](src/selector.rs) | `Selector<K>` wakes readers of the previous and newly selected keys |
+| [`src/mapped.rs`](src/mapped.rs) | `Mapped<T, U>` borrows a field or another part of a signal for read-only access |
+| `src/render_writes.rs` | The debug-build warning for a signal written while a component renders |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | The properties below |
 
 ## What it keeps
@@ -85,6 +87,8 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | A hook waits for every pending boundary above it, and for no other | `after_suspense::a_hook_waits_for_every_pending_boundary_above_it`, `after_suspense::a_pending_boundary_holds_back_only_its_own_subtree` |
 | A value a nested component provides at the root reaches the root, siblings and components already live | `root_context::a_nested_component_provides_for_the_root_its_siblings_and_live_components` |
 | Selecting among 10,000 rows reruns the two that change and scans no other key | `selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change`, `selector::a_selection_among_ten_thousand_keys_does_not_scan_them` |
+| A mapped signal borrows its part of the parent's latest value, and a write to the parent wakes its readers once | `mapped::a_mapped_signal_borrows_the_field_from_the_parents_latest_value`, `mapped::a_write_to_the_parent_wakes_each_mapped_reader_once` |
+| Each signal write in a render warns once in debug builds, even when it changes memos | `render_writes::a_set_or_an_update_during_render_warns_and_names_the_component`, `render_writes::a_write_warns_for_the_source_but_not_its_memos` |
 
 These are tests today, not proofs, as in `ui`.
 
@@ -927,6 +931,70 @@ for every reader in `Rendered::dropped`. A row that stays but gets another
 key calls `unsubscribe(cx.reader())` before it reads, or it is still woken
 for the old key too. Where nothing may be selected, use an `Option` key such as
 `Selector::new(None::<u32>)`.
+
+## Mapped signals
+
+Give a component one field of a signal, without the rest and without the
+means to write it.
+
+```rust
+use ui_state::mapped::Mapped;
+use ui_state::signals::Signals;
+
+struct User { name: String, visits: u32 }
+
+let mut signals = Signals::new();
+let user = signals.create(User { name: "Ada".into(), visits: 1 });
+let name = Mapped::new(user, |user: &User| user.name.as_str());
+
+assert_eq!(name.read(&mut signals, 7), Some("Ada")); // borrowed, not cloned
+signals.update(user, |old| User { name: "Grace".into(), visits: old.visits }).unwrap();
+assert_eq!(signals.take_woken(), [7]);
+assert_eq!(name.peek(&signals), Some("Grace"));
+```
+
+A `Mapped<User, str>` is `Copy` and compares equal to its copies, so it
+works as a prop. The function that picks the part captures nothing. A view
+tracks the whole parent. A write that leaves the field equal still wakes its
+readers. To be woken by one field alone, use a memo or a `Store`. Once the
+parent is dropped, or in another `Signals`, a view reads `None`.
+
+## Writes during a render
+
+A component that writes a signal while it renders can wake itself, or leave
+a component that already rendered with an old value. In a debug build each
+such write logs a warning to the attached `devtools` sinks. The write still
+happens.
+
+```rust
+use std::cell::RefCell;
+use ui::element::Element;
+use ui_state::components::{Scope, Tree};
+use ui_state::devtools::{self, Memory};
+use ui_state::signals::{Signal, Signals};
+
+thread_local! {
+    static STORE: RefCell<Signals<u32>> = RefCell::new(Signals::new());
+}
+
+fn counter(count: &Signal, _: &mut Scope) -> Element {
+    STORE.with_borrow_mut(|store| store.set(*count, 1)).unwrap(); // the mistake
+    Element::text("counter")
+}
+
+let warnings = Memory::new(); // or Terminal(std::io::stderr())
+devtools::attach(warnings.clone());
+let count = STORE.with_borrow_mut(|store| store.create(0));
+Tree::new().render(counter, count);
+if cfg!(debug_assertions) {
+    assert_eq!(warnings.records()[0].source, "/counter");
+}
+```
+
+Write the signal in an event handler or an effect instead. `Prop::receive`
+belongs in a render and does not warn. A write through `Reactive` warns once
+for the source, even if several memos update. Builds without
+`debug_assertions` omit the warning.
 
 ## Headless tests
 

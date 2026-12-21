@@ -306,7 +306,11 @@ impl Tree {
             old: std::mem::take(&mut instance.children),
             children: Vec::new(),
         };
+        #[cfg(debug_assertions)]
+        let rendering = crate::render_writes::enter(&instance.path);
         let output = run(instance.props.as_ref(), &mut scope);
+        #[cfg(debug_assertions)]
+        drop(rendering);
         let Scope { hooks, old, children, .. } = scope;
         for gone in old {
             self.drop_instance(gone);

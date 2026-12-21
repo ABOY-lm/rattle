@@ -42,19 +42,19 @@
 /antt/crates/antt-native/      @noler-projects @openrattleorg/core-maintainers
 /antt/lib/                     @noler-projects @openrattleorg/core-maintainers
 /antt/tools/                   @noler-projects @openrattleorg/core-maintainers
-/antt/devloop.sh               @noler-projects
-/antt/Cargo.lock               @noler-projects
-/antt/rust-toolchain.toml      @noler-projects
+/antt/devloop.sh               @noler-projects @openrattleorg/core-maintainers
+/antt/Cargo.lock               @noler-projects @openrattleorg/core-maintainers
+/antt/rust-toolchain.toml      @noler-projects @openrattleorg/core-maintainers
 /rattle/logic/                 @noler-projects @openrattleorg/core-maintainers
 /rattle/library/               @noler-projects @openrattleorg/core-maintainers
 /rattle/compiler/              @noler-projects @openrattleorg/core-maintainers
 /rattle/bootstrap/             @noler-projects @openrattleorg/core-maintainers
-/rattle/bazel/                 @noler-projects
+/rattle/bazel/                 @noler-projects @openrattleorg/core-maintainers
 /rattle/reference/             @noler-projects @openrattleorg/core-maintainers
 /x86-model/x86/                @noler-projects @openrattleorg/core-maintainers
 /x86-model/x86-user/           @noler-projects @openrattleorg/core-maintainers
-/x86-model/lakefile.lean       @noler-projects
-**/lean-toolchain              @noler-projects
+/x86-model/lakefile.lean       @noler-projects @openrattleorg/core-maintainers
+**/lean-toolchain              @noler-projects @openrattleorg/core-maintainers
 **/third_party/                @noler-projects @openrattleorg/core-maintainers
 # Cryptography: a wrong cipher can pass its tests (rfcs/0000-https.md, step 0).
 /stack/crypto/                 @noler-projects @openrattleorg/core-maintainers
@@ -62,14 +62,14 @@
 /stack/controls.py             @noler-projects @openrattleorg/core-maintainers
 /.github/                      @noler-projects
 /tools/                        @noler-projects
-/skills/                       @noler-projects
-/site/                         @noler-projects
+/skills/                       @noler-projects @openrattleorg/core-maintainers
+/site/                         @noler-projects @openrattleorg/core-maintainers
 /MAINTAINERS                   @noler-projects
-/AGENTS.md                     @noler-projects
-/CLAUDE.md                     @noler-projects
-/SECURITY.yaml                 @noler-projects
-/LICENSE                       @noler-projects
-/NOTICE                        @noler-projects
+/AGENTS.md                     @noler-projects @openrattleorg/core-maintainers
+/CLAUDE.md                     @noler-projects @openrattleorg/core-maintainers
+/SECURITY.yaml                 @noler-projects @openrattleorg/core-maintainers
+/LICENSE                       @noler-projects @openrattleorg/core-maintainers
+/NOTICE                        @noler-projects @openrattleorg/core-maintainers
 
 # Prose the core team may merge: plain-wording docs, issue and PR templates
 # and the site's text. Being owned, these come last so they override `*` and

@@ -1,4 +1,4 @@
-//! SHA-2 (256, 384, 512), HMAC with the three, RSA and P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-GCM, X25519, ECDSA P-256,
+//! SHA-2 (256, 384, 512), HMAC with the three, SHA-1 and HMAC-SHA-1 (for one-time codes only), RSA and P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-GCM, X25519, ECDSA P-256,
 //! random bytes of the operating system and constant-time compare.
 //!
 //! Plain Rust, tested and not proved: each module is checked against the
@@ -9,6 +9,7 @@
 //! tests are in a `mod tests` at the bottom of each source file.
 
 pub mod sha2;
+pub mod sha1;
 pub mod hmac;
 pub mod hkdf;
 pub mod pbkdf2;
@@ -34,6 +35,6 @@ mod rfc8439_vectors;
 mod ecdh_p256_vectors;
 
 pub use sha2::{sha256, sha384, sha512};
-pub use hmac::{hmac_sha256, hmac_sha384, hmac_sha512, HmacSha256, HmacSha384, HmacSha512};
+pub use hmac::{hmac_sha1, HmacSha1, hmac_sha256, hmac_sha384, hmac_sha512, HmacSha256, HmacSha384, HmacSha512};
 pub use ct::eq;
 pub use pbkdf2::pbkdf2_sha256;

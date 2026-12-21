@@ -136,6 +136,8 @@ impl<T> Signals<T> {
 
     /// Replaces the value and wakes its readers. A woken reader reads again
     /// to stay subscribed, so what it depends on can change from run to run.
+    /// In a debug build, a write while a component renders also logs a
+    /// warning to the `devtools` sinks, naming the component.
     pub fn set(&mut self, signal: Signal, value: T) -> Result<(), Dropped> {
         let it = self.live_mut(signal)?;
         it.value = Some(value);
@@ -145,6 +147,8 @@ impl<T> Signals<T> {
                 self.woken.push(reader);
             }
         }
+        #[cfg(debug_assertions)]
+        crate::render_writes::warn(signal);
         Ok(())
     }
 

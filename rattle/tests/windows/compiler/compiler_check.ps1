@@ -71,7 +71,8 @@ Step 2 'library files equal to the Linux compiler''s (21)' {
         $parts = $line -split '\s+', 2
         $want[$parts[1].Trim('*')] = $parts[0].ToLower()
     }
-    if ($Plant -eq 'byte') { $k = @($want.Keys)[0]; $h = $want[$k]; $want[$k] = ($h.Substring(0, 8) + 'f' + $h.Substring(9)) }
+    # The planted digit always differs from the real one: an f becomes 0.
+    if ($Plant -eq 'byte') { $k = @($want.Keys)[0]; $h = $want[$k]; $d = if ($h[8] -eq 'f') { '0' } else { 'f' }; $want[$k] = ($h.Substring(0, 8) + $d + $h.Substring(9)) }
     $bad = @()
     foreach ($name in $want.Keys) {
         $file = Join-Path $out $name

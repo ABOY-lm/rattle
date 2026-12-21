@@ -82,10 +82,10 @@ class CoreSelfMerge(unittest.TestCase):
         self.assertFalse(T.trusted("README.md", pats))
         self.assertIn("/antt/kernels/", pats)
 
-    def test_the_real_prose_lines_leave_agents_and_workflows_the_owners(self):
+    def test_the_real_prose_lines_leave_workflows_the_owners(self):
         self.assertEqual(T.owner_only(["README.md", "site/index.html", "AGENTS.md", ".github/workflows/a.yml",
                                        ".github/CODEOWNERS", "site/_headers"]),
-                         ["AGENTS.md", ".github/workflows/a.yml", ".github/CODEOWNERS", "site/_headers"])
+                         [".github/workflows/a.yml", ".github/CODEOWNERS"])
 
     def test_core_maintainers_may_merge_everything_that_cannot_take_the_repo_over(self):
         self.assertEqual(T.owner_only(["antt/third_party/x.rs", "rattle/library/third_party/std/a.rt",
@@ -93,11 +93,17 @@ class CoreSelfMerge(unittest.TestCase):
                                        "MISTAKES.yaml", "arm64-model/a.lean", "rattle/compiler/x.rt"]), [])
 
     def test_what_could_take_the_repo_over_stays_the_owners(self):
-        files = ["MAINTAINERS", "AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md",
-                 "site/app.js", "tools/maintainer/land-pr.sh", ".github/CODEOWNERS", ".github/workflows/ci.yml",
-                 ".github/scripts/trusted_base.py", "antt/Cargo.lock", "antt/rust-toolchain.toml",
-                 "rattle/bazel/a.bzl", "antt/lean-toolchain"]
+        # The org can be taken only through the workflows' secrets and rules, code run with the owner's
+        # login, or the list of who is core; everything else is the core team's (owner, 21 Dec 2026).
+        files = ["MAINTAINERS", "tools/maintainer/land-pr.sh", "tools/hooks/pre-commit", ".github/CODEOWNERS",
+                 ".github/workflows/ci.yml", ".github/scripts/trusted_base.py"]
         self.assertEqual(T.owner_only(files), files)
+
+    def test_what_cannot_take_the_org_over_is_the_core_teams(self):
+        files = ["AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md", "site/app.js",
+                 "antt/Cargo.lock", "antt/rust-toolchain.toml", "antt/devloop.sh", "rattle/bazel/a.bzl",
+                 "x86-model/lakefile.lean", "win-model/win-user/lean/lean-toolchain", "win-model/new.antt"]
+        self.assertEqual(T.owner_only(files), [])
 
     def test_the_owners_paths_fail_whoever_wrote_the_pr(self):
         # A core maintainer may merge any PR, so a second account's PR (or a push to the owner's own PR)

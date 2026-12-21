@@ -10,13 +10,13 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60432
+  tracked_files: 60467
   classes:
-    production: 26742
-    test: 19349
-    vendored: 12984
-    tooling: 1188
-    docs: 169
+    production: 26763
+    test: 19362
+    vendored: 12982
+    tooling: 1190
+    docs: 170
   exclusions:
     vendored:
       reason: third_party/ trees are upstream copies; each records its producer in its own README or NOTICE
@@ -25,18 +25,18 @@ test_inventory:
   note: Counts are files per harness, discovered from paths; test identities are listed by each runner, not here.
   harnesses:
     - harness: "antt fixtures (.antt)"
-      files: 9499
+      files: 9503
     - harness: "data and expected outputs"
-      files: 5433
+      files: 5436
     - harness: "javascript (bun test)"
       files: 3
     - harness: "python (unittest and self-tests)"
-      files: 65
+      files: 66
     - harness: "rattle system tests (.rt with expected .txt)"
-      files: 3283
+      files: 3286
     - harness: "rust (cargo test / rustc --test)"
-      files: 1066
-  rust_test_functions_in_production_files: 879
+      files: 1068
+  rust_test_functions_in_production_files: 885
   gaps:
     - Test identities are not enumerated per runner yet (cargo test -- --list, bun test, rattle system tests).
 modules:
@@ -117,10 +117,10 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
-    production_files: 7
+    production_files: 9
     check_ids: [ci-queue]
   - id: patched-vendored
-    production_files: 13
+    production_files: 15
     check_ids: [antt-landing-gate]
   - id: rattle-antt
     production_files: 3
@@ -135,11 +135,11 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-examples
-    production_files: 805
+    production_files: 809
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-library
-    production_files: 2750
+    production_files: 2758
     check_ids: [antt-release-linux, antt-release-macos]
   - id: rattle-logic
     production_files: 1392
@@ -150,7 +150,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: stack
-    production_files: 331
+    production_files: 336
     check_ids: [stack-cloud, ui-library]
   - id: x86-model
     production_files: 1247

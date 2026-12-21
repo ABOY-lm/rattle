@@ -37,13 +37,14 @@ Core maintainers are the GitHub team @openrattleorg/core-maintainers, which
 only the owner changes. A core maintainer may merge any PR once CI is green,
 their own or another person's, with no second review: everything outside the
 owner's paths, vendored code and new top-level folders included. The owner's
-paths are what could take the repo over: .github/ (bar the templates),
-tools/, skills/, the site, MAINTAINERS, AGENTS.md, CLAUDE.md, SECURITY.yaml,
-LICENSE, NOTICE, build files and toolchain pins. The trusted-base check fails
-every PR that touches them, whoever wrote it, and the owner lands it. The
-prose lines at the end of CODEOWNERS (READMEs, CONTRIBUTING, ROADMAP,
-templates, the site's text) are the core team's too, and need no Soundness
-section.
+paths are only what could take the repo or the org over: .github/ (bar the
+templates), where workflows hold the secrets and CODEOWNERS sets these
+rules; tools/, which runs on the owner's machine with the owner's login; and
+MAINTAINERS. The trusted-base check fails every PR that touches them,
+whoever wrote it, and the owner lands it. Everything else, AGENTS.md,
+CLAUDE.md, skills, the site, SECURITY.yaml, LICENSE, NOTICE, build files and
+toolchain pins included, is the core team's; outside the prose lines at the
+end of CODEOWNERS a change there still needs a Soundness section.
 Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion @liamlharris @KunjMaheshwari
 
 THE WHOLE TREE (fallback)
@@ -58,11 +59,17 @@ S:	Maintained
 L:	A-docs
 F:	rfcs/
 
-GOVERNANCE, AGENT RULES, SITE AND LICENSE (owner only)
+GOVERNANCE (owner only)
 M:	@noler-projects
 S:	Maintained
 L:	A-docs
 F:	/MAINTAINERS
+
+AGENT RULES, SITE AND LICENSE
+M:	@noler-projects
+M:	@openrattleorg/core-maintainers
+S:	Maintained
+L:	A-docs
 F:	/AGENTS.md
 F:	/CLAUDE.md
 F:	/SECURITY.yaml
@@ -159,8 +166,9 @@ S:	Odd fixes
 L:	O-arm64
 F:	arm64-model/
 
-CORE BUILD FILES AND PINS (owner only)
+CORE BUILD FILES AND PINS
 M:	@noler-projects
+M:	@openrattleorg/core-maintainers
 S:	Maintained
 F:	/antt/devloop.sh
 F:	/antt/Cargo.lock
@@ -168,15 +176,22 @@ F:	/antt/rust-toolchain.toml
 F:	/rattle/bazel/
 F:	/x86-model/lakefile.lean
 
-REPOSITORY TOOLS AND SKILLS
+REPOSITORY TOOLS (owner only)
 M:	@noler-projects
 S:	Maintained
 L:	A-ci
 F:	/tools/
+
+SKILLS
+M:	@noler-projects
+M:	@openrattleorg/core-maintainers
+S:	Maintained
+L:	A-docs
 F:	/skills/
 
 CROSS-TREE TOOLCHAINS
 M:	@noler-projects
+M:	@openrattleorg/core-maintainers
 S:	Maintained
 L:	A-ci
 F:	**/lean-toolchain
