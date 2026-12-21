@@ -1,0 +1,333 @@
+//! `proxy`: the address parsing, the absolute-form request, `Proxy-Authorization`,
+//! `from_env` (its pure core is `from_vars`), and `send_via` and `open_via`
+//! against an in-process fake proxy.
+
+use crate::proxy::{from_vars, Proxy};
+use crate::request::Request;
+use crate::url::Url;
+use crate::{open_via, send, send_via, Error, Options};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::time::Duration;
+
+fn options() -> Options {
+    Options { timeout: Duration::from_secs(30), ..Options::default() }
+}
+
+fn get(text: &str) -> Request {
+    Request::new("GET", text).unwrap()
+}
+
+#[test]
+fn a_proxy_address_is_a_host_and_a_port() {
+    let p = Proxy::new("proxy.example.com:8080").unwrap();
+    assert_eq!((p.host(), p.port(), p.authorization()), ("proxy.example.com", 8080, None));
+    let p = Proxy::new("127.0.0.1:3128").unwrap();
+    assert_eq!((p.host(), p.port()), ("127.0.0.1", 3128));
+    let p = Proxy::new("[::1]:8080").unwrap();
+    assert_eq!((p.host(), p.port()), ("::1", 8080));
+    let p = Proxy::with_authorization("proxy:8080", Some("Basic dXNlcjpwYXNz")).unwrap();
+    assert_eq!(p.authorization(), Some("Basic dXNlcjpwYXNz"));
+    // `http_proxy` commonly holds the address with an `http://` prefix.
+    let p = Proxy::new("http://proxy.example.com:8080").unwrap();
+    assert_eq!((p.host(), p.port()), ("proxy.example.com", 8080));
+    let p = Proxy::new("HTTP://[::1]:8080").unwrap();
+    assert_eq!((p.host(), p.port()), ("::1", 8080));
+    for bad in [
+        "", "proxy", "proxy:", ":8080", "proxy:0", "proxy:65536", "proxy:-1", "proxy:+80",
+        "proxy:8a", "proxy:80:80", "ho st:8080", "proxy.example.com", "https://proxy:8080",
+        "http://proxy", "http://", "[::1]", "[::1]x:8080", "[::g]:8080", "[]:8080", "user@proxy:8080",
+    ] {
+        assert!(matches!(Proxy::new(bad), Err(Error::BadUrl(_))), "{bad:?}");
+    }
+    // A Proxy-Authorization value with a control byte is refused.
+    assert!(matches!(
+        Proxy::with_authorization("proxy:8080", Some("Basic a\r\nb")),
+        Err(Error::BadRequest(_))
+    ));
+    // TAB is allowed inside a field value (RFC 9110), so it is not refused.
+    assert!(Proxy::with_authorization("proxy:8080", Some("Basic a\tb")).is_ok());
+}
+
+#[test]
+fn through_a_proxy_the_target_is_absolute_form_and_host_stays_the_targets() {
+    let proxy = Proxy::new("proxy.example.com:8080").unwrap();
+    let request = get("http://example.com:8080/a/b?x=1");
+    let bytes = request.write_to(Some(&proxy));
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "GET http://example.com:8080/a/b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nConnection: close\r\n\r\n"
+    );
+    // An IPv6 target and the default port 80.
+    let request = get("http://[::1]/p");
+    let bytes = request.write_to(Some(&proxy));
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "GET http://[::1]/p HTTP/1.1\r\nHost: [::1]\r\nConnection: close\r\n\r\n"
+    );
+    let request = get("http://example.com/");
+    let bytes = request.write_to(Some(&proxy));
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"
+    );
+}
+
+#[test]
+fn proxy_authorization_is_sent_to_the_proxy_only_when_the_proxy_has_one() {
+    let proxy = Proxy::with_authorization("proxy:8080", Some("Basic dXNlcjpwYXNz")).unwrap();
+    let request = get("http://example.com/");
+    let bytes = request.write_to(Some(&proxy));
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic dXNlcjpwYXNz\r\nConnection: close\r\n\r\n"
+    );
+    // A proxy without authorization writes no Proxy-Authorization.
+    let proxy = Proxy::new("proxy:8080").unwrap();
+    let bytes = request.write_to(Some(&proxy));
+    assert!(!String::from_utf8(bytes).unwrap().contains("Proxy-Authorization"));
+    // Without a proxy, no Proxy-Authorization is ever written, whatever the
+    // request's own fields say (the caller cannot set the field directly).
+    let bytes = request.write_to(None);
+    assert!(!String::from_utf8(bytes).unwrap().contains("Proxy-Authorization"));
+    // The field is refused as a direct header: it belongs to the proxy.
+    assert!(matches!(
+        get("http://h/").header("Proxy-Authorization", "Basic x"),
+        Err(Error::BadRequest(_))
+    ));
+    assert!(matches!(
+        get("http://h/").header("proxy-authorization", "Basic x"),
+        Err(Error::BadRequest(_))
+    ));
+}
+
+#[test]
+fn a_proxy_authorization_value_cannot_split_the_request() {
+    // The fields of `Proxy` are private, so the only way to give a
+    // `Proxy-Authorization` value is `with_authorization`, which refuses a
+    // control byte. A value written raw would add a line to the request, so
+    // each value the constructor accepts is checked line by line.
+    for value in [
+        "Basic dXNlcjpwYXNz",
+        "Basic a\tb",
+        "Basic a\r\nX-Injected: 1",
+        "Basic a\nb",
+        "Basic a\rb",
+        "Basic a\x00b",
+        "Basic a\x7fb",
+    ] {
+        match Proxy::with_authorization("proxy:8080", Some(value)) {
+            Ok(proxy) => {
+                let head = String::from_utf8(get("http://example.com/").write_to(Some(&proxy))).unwrap();
+                let lines: Vec<String> = head.split("\r\n").map(|line| line.to_string()).collect();
+                let expected = vec![
+                    "GET http://example.com/ HTTP/1.1".to_string(),
+                    "Host: example.com".to_string(),
+                    format!("Proxy-Authorization: {value}"),
+                    "Connection: close".to_string(),
+                    String::new(),
+                    String::new(),
+                ];
+                assert_eq!(lines, expected, "{value:?}");
+            }
+            Err(e) => {
+                assert!(matches!(e, Error::BadRequest(_)), "{value:?}");
+                assert!(value.bytes().any(|b| (b < b' ' && b != b'\t') || b == 0x7f), "{value:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn without_a_proxy_the_request_is_unchanged() {
+    let request = get("http://example.com:8080/a/b?x=1");
+    assert_eq!(
+        String::from_utf8(request.write_to(None)).unwrap(),
+        "GET /a/b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nConnection: close\r\n\r\n"
+    );
+    assert_eq!(request.to_bytes(), request.write_to(None));
+}
+
+/// A fake environment holding `vars`, and no other variable.
+fn env(vars: &[(&str, &str)]) -> Vec<(String, String)> {
+    vars.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
+}
+
+#[test]
+fn http_proxy_and_no_proxy_choose_the_proxy() {
+    // `from_env` reads the environment through `from_vars`; the test gives
+    // `from_vars` a fake environment, so no variable is ever set (setting one
+    // is `unsafe` in edition 2024, and this crate uses no unsafe).
+    let url = Url::parse("http://example.com/").unwrap();
+    // Nothing set: no proxy.
+    assert_eq!(from_vars(&url, &env(&[])), None);
+
+    // Only HTTP_PROXY (uppercase) set: still no proxy. A CGI script could
+    // set it from the `Proxy:` header of a request, so it is never read.
+    assert_eq!(from_vars(&url, &env(&[("HTTP_PROXY", "http://upper:8080")])), None);
+
+    // http_proxy set: the proxy applies.
+    let proxy = from_vars(&url, &env(&[("http_proxy", "proxy.example.com:8080")])).unwrap();
+    assert_eq!((proxy.host(), proxy.port()), ("proxy.example.com", 8080));
+
+    // An empty http_proxy is no proxy.
+    assert_eq!(from_vars(&url, &env(&[("http_proxy", "")])), None);
+
+    // no_proxy with an exact match: no proxy.
+    let exact = &[("http_proxy", "proxy.example.com:8080"), ("no_proxy", "example.com")];
+    assert_eq!(from_vars(&url, &env(exact)), None);
+    // A plain entry names the host exactly: a subdomain of it still goes
+    // through the proxy. Only a leading dot names a domain and its
+    // subdomains, so an entry never bypasses the proxy for a subdomain the
+    // caller did not name.
+    let subdomain = Url::parse("http://www.example.com/").unwrap();
+    assert!(from_vars(&subdomain, &env(exact)).is_some());
+    // no_proxy with a domain suffix: no proxy for a subdomain, proxy for others.
+    let suffix = &[("http_proxy", "proxy.example.com:8080"), ("no_proxy", ".example.com")];
+    assert_eq!(from_vars(&url, &env(suffix)), None);
+    let sub = Url::parse("http://www.example.com/").unwrap();
+    assert_eq!(from_vars(&sub, &env(suffix)), None);
+    let other = Url::parse("http://other.org/").unwrap();
+    assert!(from_vars(&other, &env(suffix)).is_some());
+    // no_proxy with *: no proxy for anything.
+    let star = &[("http_proxy", "proxy.example.com:8080"), ("no_proxy", "*")];
+    assert_eq!(from_vars(&other, &env(star)), None);
+    // no_proxy is a list: any match bypasses the proxy.
+    let list = &[("http_proxy", "proxy.example.com:8080"), ("no_proxy", "foo, .example.com , bar")];
+    assert_eq!(from_vars(&url, &env(list)), None);
+    assert_eq!(from_vars(&other, &env(list)), Some(Proxy::new("proxy.example.com:8080").unwrap()));
+
+    // `http_proxy` commonly holds the address with an `http://` prefix; it
+    // applies like the bare form.
+    let scheme_proxy = from_vars(&url, &env(&[("http_proxy", "http://proxy.corp:3128")])).unwrap();
+    assert_eq!((scheme_proxy.host(), scheme_proxy.port()), ("proxy.corp", 3128));
+    // An address that does not parse gives no proxy.
+    assert_eq!(from_vars(&url, &env(&[("http_proxy", "not an address")])), None);
+    assert_eq!(from_vars(&url, &env(&[("http_proxy", "https://proxy:8080")])), None);
+}
+
+#[test]
+fn only_the_exact_lowercase_names_are_read() {
+    // On Windows the system lookup of a name ignores case, so `from_env`
+    // matches the entries it lists by exact name instead of looking one up.
+    // A CGI script can set `HTTP_PROXY` from the `Proxy:` header of a
+    // request, and no other case of the name may open a proxy either.
+    let url = Url::parse("http://example.com/").unwrap();
+    for name in ["HTTP_PROXY", "Http_Proxy", "hTTP_proxY"] {
+        assert_eq!(from_vars(&url, &env(&[(name, "attacker:8080")])), None, "{name}");
+    }
+    // The exact lowercase name is read.
+    let proxy = from_vars(&url, &env(&[("http_proxy", "proxy.example.com:8080")])).unwrap();
+    assert_eq!((proxy.host(), proxy.port()), ("proxy.example.com", 8080));
+    // `no_proxy` is matched exactly too: an uppercase one is not read.
+    let upper = env(&[("http_proxy", "proxy.example.com:8080"), ("NO_PROXY", "example.com")]);
+    assert!(from_vars(&url, &upper).is_some());
+    let lower = env(&[("http_proxy", "proxy.example.com:8080"), ("no_proxy", "example.com")]);
+    assert_eq!(from_vars(&url, &lower), None);
+}
+
+/// A fake proxy: accepts one connection, reads the request (head and its
+/// body), records it, and sends `script` back. Gives the address and a
+/// handle that yields the request that arrived.
+fn fake_proxy(script: Vec<u8>) -> (SocketAddr, std::thread::JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_nodelay(true).unwrap();
+        let mut request = Vec::new();
+        let mut byte = [0u8; 1];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        let text = String::from_utf8_lossy(&request).to_lowercase();
+        let length = text
+            .split("content-length: ")
+            .nth(1)
+            .map_or(0, |t| t.split("\r\n").next().unwrap().parse().unwrap());
+        let mut body = vec![0u8; length];
+        stream.read_exact(&mut body).unwrap();
+        request.extend_from_slice(&body);
+        stream.write_all(&script).unwrap();
+        request
+    });
+    (address, thread)
+}
+
+#[test]
+fn send_via_goes_to_the_proxy_in_absolute_form() {
+    let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec());
+    let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
+    // The target is example.com, which is never contacted: the proxy gets
+    // the absolute-form request and answers.
+    let request = Request::new("GET", "http://example.com:8080/a/b?x=1").unwrap();
+    let response = send_via(&request, Some(&proxy), &options()).unwrap();
+    assert_eq!((response.status, response.body.as_slice()), (200, &b"hello"[..]));
+    let received = String::from_utf8(thread.join().unwrap()).unwrap();
+    assert_eq!(
+        received,
+        "GET http://example.com:8080/a/b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nConnection: close\r\n\r\n"
+    );
+}
+
+#[test]
+fn send_via_sends_proxy_authorization_to_the_proxy() {
+    let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec());
+    let proxy = Proxy::with_authorization(
+        &format!("127.0.0.1:{}", address.port()),
+        Some("Basic dXNlcjpwYXNz"),
+    )
+    .unwrap();
+    let request = Request::new("POST", "http://example.com/echo").unwrap().body(b"data");
+    let response = send_via(&request, Some(&proxy), &options()).unwrap();
+    assert_eq!(response.status, 200);
+    let received = String::from_utf8(thread.join().unwrap()).unwrap();
+    assert_eq!(
+        received,
+        "POST http://example.com/echo HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic dXNlcjpwYXNz\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata"
+    );
+}
+
+#[test]
+fn open_via_goes_to_the_proxy_in_absolute_form() {
+    let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec());
+    let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
+    let request = get("http://example.com/a/b");
+    let mut opened = open_via(&request, Some(&proxy), &options()).unwrap();
+    assert_eq!(opened.head.status, 200);
+    let mut body = String::new();
+    opened.body.read_to_string(&mut body).unwrap();
+    assert_eq!(body, "hello");
+    let received = String::from_utf8(thread.join().unwrap()).unwrap();
+    assert_eq!(
+        received,
+        "GET http://example.com/a/b HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"
+    );
+}
+
+#[test]
+fn send_without_a_proxy_never_sends_proxy_authorization() {
+    // A plain peer (not a proxy) that records the request.
+    let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec());
+    let request = get(&format!("http://{address}/x"));
+    let response = send(&request, &options()).unwrap();
+    assert_eq!(response.status, 200);
+    let received = String::from_utf8(thread.join().unwrap()).unwrap();
+    assert!(!received.contains("Proxy-Authorization"));
+    assert_eq!(
+        received,
+        format!("GET /x HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n")
+    );
+}
+
+#[test]
+fn send_via_with_a_proxy_that_is_not_there_is_a_connect_error() {
+    // Bind, note the port, close: nothing listens there.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
+    let request = get("http://example.com/");
+    assert!(matches!(send_via(&request, Some(&proxy), &options()), Err(Error::Connect(_))));
+}

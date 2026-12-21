@@ -370,7 +370,7 @@ fn exchange(request: &Request, options: &Options, conn: Conn, deadline: Instant)
     // before it has read the whole body. The write fails then, but the
     // answer is there to read, so we read it either way. A request that
     // opted into `Expect: 100-continue` waits for it as `send` does.
-    let (written, answer, withheld) = converse(&mut counting, request, options, deadline, true);
+    let (written, answer, withheld) = converse(&mut counting, request, None, options, deadline, true);
     match answer {
         Ok(Answered { response, framing, version, surplus }) => {
             let conn = counting.inner;

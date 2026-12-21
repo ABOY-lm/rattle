@@ -975,4 +975,5 @@ mod cookie;
 mod public_suffix;
 mod websocket;
 mod pool;
+mod proxy;
 mod pooled_tls;
