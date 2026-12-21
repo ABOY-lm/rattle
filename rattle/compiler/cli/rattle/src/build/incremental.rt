@@ -187,7 +187,7 @@ impl Build {
         } else {
             outcome?;
         }
-        super::note_unproved()
+        super::note_unproved(arguments)
     }
 
     /// Copies that nothing wants any more may be to blame for a failed link.

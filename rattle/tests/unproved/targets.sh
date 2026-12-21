@@ -50,7 +50,8 @@ cmp plain.linux plain.windows
 # With one, it reads the twin.
 if cmp -s twin.linux twin.windows; then echo "the Windows target read the same files as Linux"; exit 1; fi
 
-# `build` writes only ELF files, so it refuses the Windows target and leaves no file.
+# Only a `rattle` that runs on Windows builds for Windows (tests/windows/build), so this one refuses the target, names
+# the program that links for Windows, and leaves no file.
 step build app --unproved "core=$core" app=twin/app.rt,core
 chmod +x app.build
 status=0
@@ -58,7 +59,7 @@ status=0
 [[ $status == 1 ]]
 rm app.build
 for level in "" --baseline -O3 "--incremental"; do
-    refuses 'writes only ELF files' build --unproved --target x86_64-windows $level "core=$core" app=twin/app.rt,core
+    refuses 'link_windows' build --unproved --target x86_64-windows $level "core=$core" app=twin/app.rt,core
     [[ ! -e app.build ]]
 done
 
