@@ -254,7 +254,7 @@ jobs:
   # Never require the jobs one by one again: a required job that skips itself
   # reads as passed, and one that is renamed stops being required.
   # The landing gate joins `needs` once it has passed three times in a row
-  # (#5); until then it runs and reports but cannot block a merge.
+  # (#1194); until then it runs and reports but cannot block a merge.
   ci-ok:
     name: ci-ok
     if: always()

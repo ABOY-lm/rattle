@@ -178,7 +178,7 @@ def passed_base(runs, repo, jobs_of):
     A cancelled run tested nothing and is passed over. The newest run that
     says anything decides, as it does for the merge bot: after a red run the
     next push runs every job again. ci-ok decides, not the run's own result,
-    because the landing gate is not yet part of ci-ok (#5).
+    because the landing gate is not yet part of ci-ok (#1194).
     """
     for run in runs:
         if not on_main(run, repo) or run.get("conclusion") in ("cancelled", "skipped"):

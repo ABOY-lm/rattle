@@ -231,11 +231,11 @@ L:	O-macos, #15
 
 WINDOWS (X86-64 AND ARM64)
 S:	Planned
-L:	O-windows, #16, #17
+L:	O-windows, #16
 
 IOS AND IPADOS
 S:	Planned
-L:	O-ios, #18
+L:	O-ios, #15
 
 ANDROID
 S:	Planned

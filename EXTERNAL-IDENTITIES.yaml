@@ -5,7 +5,7 @@ identity:
   name: Open Rattle
   github_organization: openrattleorg
   repository: openrattleorg/rattle
-  stats_repository: openrattleorg/stats (writes stats.json every five minutes)
+  stats_repository: openrattleorg/stats (writes stats.json and card.svg on a timer)
   site: https://openrattle.org/ (Cloudflare Pages project "openrattle")
   package_site: https://crates.openrattle.org/
   chat: https://discord.gg/gbQxNXMdR2

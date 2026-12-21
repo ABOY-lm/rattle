@@ -1,5 +1,5 @@
 # AnTT's full landing gate (devloop --landing): up to six hours on a free
-# runner, and advisory (#5), so it has its own workflow. Inside antt.yml it
+# runner, and advisory (#1194), so it has its own workflow. Inside antt.yml it
 # kept main's one push run, and with it the bot's verdict, open for hours
 # after ci-ok had answered (MISTAKES: long-job-holds-gating-run). The check
 # keeps its name: automerge_gate.py LANDING merges antt code only after it.

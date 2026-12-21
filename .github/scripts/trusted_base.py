@@ -11,9 +11,8 @@ script and the CODEOWNERS list it would change, never by its own copies.
 A core maintainer may merge any PR with no second review (the ruleset lets
 the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
-does not name @openrattleorg/core-maintainers: .github/, tools/, MAINTAINERS,
-AGENTS.md, the site, the license, toolchain pins and the rest of the owner's
-paths. Judging the author would leave a hole: a core maintainer could merge
+does not name @openrattleorg/core-maintainers: .github/ (bar the templates),
+tools/ and MAINTAINERS. Judging the author would leave a hole: a core maintainer could merge
 a second account's PR, or push to the owner's PR and merge it. Only the owner
 lands these, with an admin merge (tools/maintainer/land-pr.sh).
 

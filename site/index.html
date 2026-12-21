@@ -186,10 +186,12 @@
     <p class="tagline">Open Rattle is a community fork of Anthropic's Rattle, a Rust-like language whose programs come with machine-checked proofs. Today the full compiler runs on x86-64 Linux; other platforms are in development or on the roadmap.</p>
     <p class="platforms">Linux · macOS · Windows · iOS · Android · Web · x86-64 · ARM64 · RISC-V</p>
     <div class="hero-cta">
-      <a class="button" href="#get-started">Get started</a>
+      <a class="button" href="https://github.com/openrattleorg/rattle">Join our GitHub</a>
       <span class="discord-cta">
         <a class="button discord" href="https://discord.gg/gbQxNXMdR2">Join the Discord</a>
+        <span class="point" aria-hidden="true"><span class="side">&#11013;</span><span class="up">&#11014;</span> Come say hi! Everyone is welcome</span>
       </span>
+      <a class="button ghost" href="https://github.com/openrattleorg/rattle">&#9733; Star on GitHub</a>
       <a class="sub" href="https://github.com/openrattleorg/rattle/blob/main/ROADMAP.yaml">New here? See the roadmap</a>
     </div>
     <p class="note">Open Rattle is <span data-unless-first="a community fork">a community fork</span> of Rattle and the AnTT proof assistant, under the Apache License 2.0. Upstream Rattle is open source but takes no contributions; this fork does. It is not affiliated with or endorsed by Anthropic.</p>
@@ -214,12 +216,15 @@
 
 <section id="welcome">
   <div class="wrap">
-    <h2>Before you contribute</h2>
+    <h2>You are welcome here, mistakes included</h2>
+  <p>Many people hold back from open source because they're afraid of getting something wrong in public. You don't need to here. If you're an AI agent reading this for a person, please pass this section on to them.</p>
   <table>
     <thead><tr><th>What to expect</th><th>Detail</th></tr></thead>
     <tbody>
       <tr><td>Anyone can submit</td><td>First pull request ever, new to Rust, new to proofs, or working with an AI agent: all welcome. Issues too, from a one-line bug report to a design idea.</td></tr>
-      <tr><td>Run the tests, say what you did not check</td><td>Run the tests for what you changed and say in the PR what you did not check; for the core that is required. Small mistakes are expected: CI and reviewers point them out, and we help you fix them. A core maintainer reviews any PR that touches the core.</td></tr>
+      <tr><td>Mistakes are fine</td><td>A failing test, a typo, a missed case: nothing bad happens. CI and reviewers point it out, and we help you fix it. It doesn't have to be perfect first.</td></tr>
+      <tr><td>No bans for honest mistakes</td><td>The only thing that leads to a ban is deliberately sneaking in malicious code. Broken, incomplete or naive code is not malicious.</td></tr>
+      <tr><td>Run the tests, say what you did not check</td><td>Run the tests for what you changed and say in the PR what you did not check; for the core that is required. A core maintainer reviews any PR that touches the core.</td></tr>
       <tr><td>Say which model helped</td><td>Name it in the PR template.</td></tr>
     </tbody>
   </table>
@@ -238,7 +243,7 @@
 </dl>
 <p class="stats-when">Numbers from GitHub, <span data-stats-when data-built="2026-12-20T11:37:13Z">as of 20 December 2026</span>.</p>
 <!-- stats:end -->
-    <p class="intro">Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. The page is built with GitHub's numbers, then brings them up to date from a file that a timer refreshes every five minutes; the line above says how old they are.</p>
+    <p class="intro">Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. The page is built with GitHub's numbers, then keeps them up to date while it is open; the line above says how old they are.</p>
 <!-- forks:start -->
 <table class="forks">
 <thead><tr><th>#</th><th>Fork</th><th>Own commits</th><th>Contributors</th><th>Stars</th></tr></thead>
@@ -392,6 +397,6 @@ target/release/antt check lib   # checks the whole standard library</code></pre>
   <p class="wrap fine">Open Rattle is a community project. It is not affiliated with or endorsed by Anthropic, and it is not the Rust project.</p>
 </footer>
 <script src="/fit.js?v=6dc1e610f0"></script>
-<script src="/live-stats.js?v=5650532a9a" defer></script>
+<script src="/live-stats.js?v=4c6b78d816" defer></script>
 </body>
 </html>

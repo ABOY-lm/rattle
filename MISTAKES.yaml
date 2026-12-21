@@ -147,6 +147,9 @@ enforcement:
   - test:.github/scripts/test_ci_queue.py::test_a_branch_without_an_open_pull_request_runs_nothing
   - test:.github/scripts/test_ci_queue.py::test_a_push_of_only_pages_and_docs_starts_no_heavy_job
   - test:.github/scripts/test_ci_queue.py::test_the_required_checks_always_report
+  page-numbers-trusted-one-timer:
+  - test:.github/scripts/test_live_stats.py::test_when_the_file_is_old_github_itself_gives_the_numbers
+  - test:.github/scripts/test_site_stats.py::test_a_refused_push_is_harmless_only_when_another_writer_pushed
   run-status-queued-read-as-not-started:
   - test:.github/scripts/test_ci_queue.py::test_queued_does_not_mean_not_started
   - test:.github/scripts/test_ci_queue.py::test_past_the_job_read_limit_a_run_counts_as_started
@@ -305,6 +308,10 @@ lessons:
     cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished (#793)
     prevention: Stop a closed pull request's runs with no runner (pr-closed.yml only joins the gate's group, ci-sweep.yml cancels the rest through the API and force-cancels a run that still waits), let pushes to main share one group that never cancels a started run, judge a run of main by what main changed since the commit whose ci-ok last passed, and start nothing on a push to any other branch
     guards: [.github/scripts/test_ci_queue.py and test_pr_closed.py in the repo checks job, .github/workflows/ci-sweep.yml every ten minutes and at each close, tools/hooks/pre-push]
+  page-numbers-trusted-one-timer:
+    cause: The README's counts were typed into the file and stayed at 40 stars while GitHub had 64, and the page's only source of newer numbers was a five-minute Actions timer that GitHub really started every three to nine hours (22 Dec 2026)
+    prevention: No count is typed by hand; tools/site-stats/numbers.json defines each number once, the README shows a picture the stats job draws, each run of the stats job starts the next one, the page asks GitHub itself when stats.json is over 15 minutes old, and the welcome workflow opens an issue when the file is 12 hours old. Never count on an Actions schedule being on time
+    guards: [.github/scripts/test_live_stats.py, .github/scripts/test_site_stats.py and .github/scripts/test_fork_table.py in the repo checks job, welcome workflow]
   run-status-queued-read-as-not-started:
     cause: A workflow run reads queued again each time its next job waits for a runner, so a rule that cancels queued runs of main would have cancelled runs that were half done, and the merge bot needs finished runs of main
     prevention: Decide whether a run started from its jobs, never from the run's status, and when the jobs cannot be read count the run as started
@@ -379,7 +386,7 @@ lessons:
     guards: [.github/scripts/test_platform_lanes.py in the repo checks job, ci_controls.py control on platform_lanes.py]
   sweep-waits-in-the-queue-it-sweeps:
     cause: The only sweep ran as an Actions job, so when 110 runs piled up it waited in the same queue it was meant to clear, and core maintainers could not merge for hours while the owner cleared runs by hand (21 Dec 2026); code scanning's default-setup runs needed a force-cancel the sweep never gave them
-    prevention: GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer's desktop runs the same collector every five minutes (tools/gc/gc.py install: launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository's Actions, so the sweep never needs a free runner and never rests on one machine
+    prevention: GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer's desktop runs the same collector every five minutes (tools/gc/gc.py install, by launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository's Actions, so the sweep never needs a free runner and never rests on one machine
     guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]
   landed-before-ci-finished:
     cause: land-pr.sh pushed the merge with main, slept 5 seconds and merged with --admin, which passes a red or missing ci-ok; two pull requests with an unquoted shell variable in a workflow (#1127, #1129) landed that way, their runs were cancelled before they finished, and repo checks then failed on every open pull request (22 Dec 2026)

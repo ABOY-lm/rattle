@@ -7,7 +7,7 @@
 # A pull request runs the lanes only when platform_lanes.py says it can break
 # a platform, or with the `platforms` label: hours of advisory lanes on every
 # push starved the required checks (MISTAKES: advisory-lane-on-every-push).
-#   Linux ARM64: #21   Windows x86-64: #16   Windows ARM64: #17
+#   Linux ARM64: #21   Windows x86-64 and ARM64: #16
 name: platforms
 
 on:
@@ -60,7 +60,7 @@ jobs:
         include:
           - { name: macOS arm64, os: macos-latest, exe: "", experimental: false }
           - { name: Linux arm64, os: ubuntu-24.04-arm, exe: "", experimental: false }
-          # Windows checks the tree out since #33; until a build passes there (#16, #17) a red lane is known, not a broken main.
+          # Windows checks the tree out since #33; until a build passes there (#16) a red lane is known, not a broken main.
           - { name: Windows x86-64, os: windows-latest, exe: ".exe", experimental: true }
           - { name: Windows arm64, os: windows-11-arm, exe: ".exe", experimental: true }
     runs-on: ${{ matrix.os }}

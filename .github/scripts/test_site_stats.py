@@ -1,5 +1,8 @@
 """tools/site-stats builds stats.json from GitHub and never writes a bad one.
 
+It also draws card.svg, the README's picture of the same numbers, and the
+workflow of openrattleorg/stats runs it through one script, publish.sh.
+
 The job's logic (src/stats.js) is run in node against a made-up GitHub:
 a small world of forks the test describes, with failures switched on where
 a test wants them. A run that meets any GitHub failure writes nothing, so
@@ -11,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -316,10 +320,12 @@ class Collect(unittest.TestCase):
 class Files(unittest.TestCase):
     def test_the_job_writes_only_after_a_good_run_and_never_prints_the_token(self):
         text = (JOB / "src/main.mjs").read_text(encoding="utf-8")
-        self.assertEqual(text.count("writeFile("), 1)  # one write, after the check
-        self.assertLess(text.index("if (!got.ok)"), text.rindex("writeFile("))
+        self.assertEqual(text.count("writeFile("), 2)  # the file, then its picture: both after the check
+        self.assertLess(text.index("if (!got.ok)"), text.index("writeFile("))
+        self.assertLess(text.index("writeFile(file,"), text.index('"card.svg"'))
         self.assertIn("process.env.GITHUB_TOKEN", text)
-        for name in ("src/main.mjs", "src/stats.js"):
+        self.assertEqual(re.findall(r"https?://[^\s\"'`]+", (JOB / "src/card.js").read_text(encoding="utf-8")), ["http://www.w3.org/2000/svg"])
+        for name in ("src/main.mjs", "src/stats.js", "src/card.js", "publish.sh"):
             code = (JOB / name).read_text(encoding="utf-8")
             self.assertNotRegex(code, r"console\.(log|error)\([^)]*token", name)
             self.assertNotRegex(code, r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_", name)
@@ -327,18 +333,173 @@ class Files(unittest.TestCase):
         self.assertEqual(urls, {"https://api.github.com"})
         self.assertEqual(json.loads((JOB / "package.json").read_text(encoding="utf-8"))["type"], "module")
 
-    def test_the_workflow_runs_on_the_timer_with_no_secret(self):
+    def test_the_workflow_starts_its_own_next_run_with_no_secret(self):
         text = (JOB / "stats.yml").read_text(encoding="utf-8")
         body = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-        self.assertIn('cron: "*/5 * * * *"', body)
+        # the timer only starts a broken chain again: each run waits five minutes, then starts the next, worked or not
+        self.assertIn('cron: "7,22,37,52 * * * *"', body)
         self.assertIn("contents: write", body)
+        self.assertIn("actions: write", body)
+        self.assertIn("environment: every-five-minutes", body)
+        self.assertIn("concurrency:\n  group: stats\n", body)  # never two chains
+        self.assertNotIn("cancel-in-progress", body)
+        self.assertTrue(body.rstrip().endswith("run: gh workflow run stats.yml -R openrattleorg/stats"), body[-200:])
+        self.assertIn("if: ${{ !cancelled() }}", body[body.index("- name: Start the next run"):])
         self.assertNotIn("secrets.", body)
         self.assertNotRegex(body, r"pull_request|issue_comment|push:")  # nobody else's code or text reaches it
         self.assertIn("github.repository == 'openrattleorg/stats'", body)
         self.assertIn("persist-credentials: false", body)  # the rattle checkout gets no token
-        self.assertIn("node code/tools/site-stats/src/main.mjs data/stats.json", body)
+        self.assertIn("run: code/tools/site-stats/publish.sh data", body)
+        self.assertIn("sparse-checkout: tools/site-stats", body)
         for pin in re.findall(r"uses: (\S+)", body):
             self.assertRegex(pin, r"@[0-9a-f]{40}$")
+
+    def test_publish_commits_the_two_files_and_never_forces(self):
+        text = (JOB / "publish.sh").read_text(encoding="utf-8")
+        self.assertTrue(os.access(JOB / "publish.sh", os.X_OK))
+        self.assertIn("set -euo pipefail", text)
+        self.assertIn('node "$here/src/main.mjs" "$data/stats.json"', text)
+        self.assertIn("for file in stats.json card.svg; do", text)  # the two files and nothing else
+        self.assertNotRegex(text, r"git add (-A|\.|--all)|--force|push -f|set -x")
+        self.assertIn("if git push -q; then exit 0; fi", text)
+
+    def publish(self, tmp, during):
+        """publish.sh against a local bare repo and a stand-in job; `during` runs just before the push."""
+        tmp = Path(tmp)
+        job, bare, data = tmp / "job", tmp / "bare.git", tmp / "data"
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp), "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(*args, cwd=tmp):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, env=env, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q", "--bare", "-b", "main", str(bare))
+        git("clone", "-q", str(bare), str(data))
+        git("checkout", "-q", "-B", "main", cwd=data)
+        (data / "stats.json").write_text("old\n", encoding="utf-8")
+        git("add", "stats.json", cwd=data)
+        git("commit", "-q", "-m", "first", cwd=data)
+        git("push", "-q", "-u", "origin", "main", cwd=data)
+        (job / "src").mkdir(parents=True)
+        shutil.copy(JOB / "publish.sh", job / "publish.sh")
+        (job / "src/main.mjs").write_text(
+            'import { appendFileSync, writeFileSync } from "node:fs";\n'
+            'appendFileSync(new URL("rounds", import.meta.url), "x");\n'
+            'writeFileSync(process.argv[2], JSON.stringify({ forks: { complete: !!process.env.WHOLE } }, null, 1) + "\\n");\n',
+            encoding="utf-8")
+        during(git, bare, tmp)
+        done = subprocess.run(["bash", str(job / "publish.sh"), str(data)], env={**env, **self.extra},
+                              capture_output=True, text=True)
+        rounds = len((job / "src/rounds").read_text(encoding="utf-8"))
+        return done, rounds, git("log", "-1", "--format=%an", "main", cwd=bare)
+
+    extra = {}
+
+    @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "node is not installed")
+    def test_a_refused_push_is_harmless_only_when_another_writer_pushed(self):
+        def nothing(git, bare, tmp):
+            pass
+
+        def other_writer(git, bare, tmp):
+            git("clone", "-q", str(bare), str(tmp / "other"))
+            git("commit", "-q", "--allow-empty", "-m", "other", cwd=tmp / "other")
+            git("push", "-q", cwd=tmp / "other")
+
+        def refuse(git, bare, tmp):
+            hook = bare / "hooks/pre-receive"
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            hook.chmod(0o755)
+
+        for during, code, says in ((nothing, 0, ""), (other_writer, 0, "its file stands"), (refuse, 1, "nobody else pushed")):
+            with self.subTest(during.__name__), tempfile.TemporaryDirectory() as tmp:
+                done, rounds, author = self.publish(tmp, during)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertIn(says, done.stdout + done.stderr)
+                self.assertEqual(rounds, 4)  # the table is not whole: the run does all its rounds
+                if during is nothing:
+                    self.assertEqual(author, "github-actions[bot]")
+        self.extra = {"WHOLE": "1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            done, rounds, author = self.publish(tmp, nothing)
+            self.assertEqual((done.returncode, rounds, author), (0, 1, "github-actions[bot]"))
+
+    def test_nobodys_computer_writes_the_numbers(self):
+        self.assertFalse((JOB / "desktop.py").exists())
+        for rel in ("AGENTS.md", ".github/workflows/welcome.yml", "PROVIDER-SETUP.yaml", "tools/site-stats/README.md",
+                    "tools/site-stats/publish.sh", "tools/site-stats/stats.yml"):
+            self.assertNotRegex((ROOT / rel).read_text(encoding="utf-8"), r"site-stats/desktop|desktop\.py|launchd", rel)
+
+    def test_the_alarm_opens_one_issue_when_the_file_stops_and_closes_it_after(self):
+        text = (ROOT / ".github/workflows/welcome.yml").read_text(encoding="utf-8")
+        step = text[text.index("- name: Say so when the page's live numbers have stopped updating"):]
+        self.assertIn('STALE_HOURS: "12"', step)
+        self.assertIn("url=https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json", step)
+        self.assertIn("|| exit 0", step)         # the file cannot be fetched right now: that proves nothing
+        self.assertIn("*) exit 0 ;;", step)
+        self.assertIn('if [ -z "$open" ]; then', step)  # never a second issue
+        self.assertIn('gh issue close "$open"', step)
+        self.assertNotIn("secrets.", step)
+        self.assertNotIn("actions/checkout", text)  # the workflow still runs nobody's code
+
+
+# Skipped only on a machine without node; CI has it and must run these.
+@unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "node is not installed")
+class Card(unittest.TestCase):
+    NUMBERS = json.loads((JOB / "numbers.json").read_text(encoding="utf-8"))["numbers"]
+
+    def draw(self, doc, numbers=None):
+        code = ("import(process.argv.at(-1)).then((m) => { const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+                " console.log(JSON.stringify({ svg: m.card(j.doc, j.numbers) })); })")
+        out = subprocess.run(["node", "-e", code, str(JOB / "src/card.js")], capture_output=True, text=True, timeout=60,
+                             input=json.dumps({"doc": doc, "numbers": numbers or self.NUMBERS}))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)["svg"]
+
+    def texts(self, svg):
+        return [t for t in re.findall(r"<text[^>]*>([^<]*)</text>", svg)]
+
+    def test_the_file_holds_every_number_in_the_list_and_no_other(self):
+        doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        self.assertEqual(set(doc["repo"]) - {"name"}, {n["key"] for n in self.NUMBERS})
+
+    def test_the_card_shows_the_files_numbers_its_date_and_the_whole_table(self):
+        doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        self.assertTrue(doc["forks"]["complete"])
+        svg = self.draw(doc)
+        got = self.texts(svg)
+        shown = [n for n in self.NUMBERS if "card" in n["shown"]]
+        self.assertEqual(got[:2 * len(shown)], [t for n in shown for t in (str(doc["repo"][n["key"]]), n["short"])])
+        self.assertEqual(got[-1], "Counted 20 December 2026, " + doc["as_of"][11:16] + " UTC")
+        for i, r in enumerate(doc["forks"]["rows"], 1):
+            at = got.index(f"{i}. {r['name']}")
+            self.assertEqual(got[at + 1:at + 4], [str(r["ahead"]), str(r["contributors"]), str(r["stars"])])
+        import xml.dom.minidom
+        xml.dom.minidom.parseString(svg)  # well-formed
+        self.assertNotRegex(svg, r"<script|<a |href|<image|<foreignObject|url\(|@import")  # a picture, nothing that loads or runs
+
+    def test_the_card_has_no_table_until_every_fork_was_looked_at(self):
+        doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        doc["forks"]["complete"] = False  # as the file is while the job is still going through the forks
+        got = self.texts(self.draw(doc))
+        self.assertEqual(len(got), 2 * 4 + 1)
+        self.assertIsNone(self.draw({**doc, "repo": None}))
+        self.assertIsNone(self.draw(None))
+
+    def test_a_new_number_is_one_line_in_the_list(self):
+        doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        numbers = [{**n, "shown": ["card"], "format": "grouped", "short": "Forks & more"} if n["key"] == "forks" else n for n in self.NUMBERS]
+        doc["repo"]["forks"] = 12345
+        svg = self.draw(doc, numbers)
+        self.assertIn(">12,345</text>", svg)
+        self.assertIn(">Forks &#38; more</text>", svg)
+
+    def test_a_forks_name_is_written_as_text_whatever_it_holds(self):
+        doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        doc["forks"]["rows"][1]["name"] = "<script>alert(1)</script>/" + "x" * 60
+        svg = self.draw(doc)
+        self.assertNotIn("<script", svg)
+        self.assertIn(">2. &#60;script&#62;alert(1)&#60;/script&#62;/" + "x" * 7 + "…</text>", svg)
 
 
 if __name__ == "__main__":
