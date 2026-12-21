@@ -185,3 +185,9 @@ macro_rules! option_env {
 macro_rules! include_str {
     ($path:literal $(,)?) => { builtin # include_str };
 }
+
+/// A file's bytes, as a `&'static [u8; N]`. The path is found the same way as for `include_str!`.
+#[macro_export]
+macro_rules! include_bytes {
+    ($path:literal $(,)?) => { builtin # include_bytes };
+}

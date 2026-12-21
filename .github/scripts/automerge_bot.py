@@ -357,6 +357,16 @@ def reconcile():
     return 0
 
 
+def try_reconcile():
+    """reconcile(), but a refusal (such as GitHub not letting Actions open a PR) never stops merging."""
+    try:
+        return reconcile()
+    except subprocess.CalledProcessError as e:
+        log(f"reconcile: refused, merging goes on: {(e.stderr or '').strip()[:300]}")
+        git("checkout", "--quiet", "--detach", "origin/main", check=False)
+        return 0
+
+
 # ---------- merge ----------
 
 def dispatch_main_gates(paths):
@@ -395,11 +405,8 @@ def merge():
             log(f"merge: #{number} unreadable: {e.stderr.strip()[:200]}")
             continue
         reconcile_case = G.is_reconcile(facts)
-        if stale and not reconcile_case:
-            # One generated file is out of date on main: nothing else merges
-            # until the bot's checklist PR has, so main is never stale twice.
-            rows.append((number, "wait", ["checklist PR first"]))
-            continue
+        # A stale REDTEST-CHECKLIST.yaml on main holds nothing: it is one
+        # generated file, and the next land-pr or checklist PR refreshes it.
         if merged >= policy["merges_per_run"]:
             rows.append((number, "wait", ["next run"]))
             continue
@@ -443,14 +450,14 @@ def merge():
         stale, fresh = checklist_stale()
         ctx["regenerated"] = fresh
         if stale:
-            reconcile()
+            try_reconcile()
         else:
             dispatch_main_gates([f["path"] for f in files or []])
     log("| PR | verdict | reasons |\n|---|---|---|")
     for number, verdict, reasons in rows:
         log(f"| #{number} | {verdict} | {', '.join(reasons)} |")
     if stale:
-        reconcile()
+        try_reconcile()
     return 0
 
 

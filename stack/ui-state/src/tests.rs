@@ -30,6 +30,7 @@ mod resource;
 mod root_context;
 mod router;
 mod sorted;
+mod selector;
 mod stores;
 mod styling;
 mod suspense;

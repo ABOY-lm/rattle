@@ -329,7 +329,7 @@ class Page(unittest.TestCase):
     def test_the_mac_refresh_job_is_gone_and_nothing_points_at_it(self):
         self.assertFalse((ROOT / "tools/maintainer/refresh-site-daily.sh").exists())
         self.assertFalse((ROOT / "tools/maintainer/org.openrattle.refresh-site.plist").exists())
-        for rel in ("CLAUDE.md", ".github/workflows/pages.yml", "tools/maintainer/deploy-site.sh", "tools/maintainer/land-pr.sh",
+        for rel in ("AGENTS.md", ".github/workflows/pages.yml", "tools/maintainer/deploy-site.sh", "tools/maintainer/land-pr.sh",
                     "site/_headers", "tools/site-stats/README.md"):
             self.assertNotIn("refresh-site", (ROOT / rel).read_text(encoding="utf-8"), rel)
 

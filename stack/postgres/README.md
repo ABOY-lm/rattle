@@ -1,6 +1,6 @@
 # postgres
 
-A blocking PostgreSQL client for the Rattle back end, on `std::net`. It connects, signs in with SCRAM-SHA-256, runs statements through the extended query protocol and ends the session in order. Every decision lives in pure modules with no I/O (`message`, `frontend`, `scram`, `login`, `exchange`, `row`, `param`), so they can be proved; what remains in `lib.rs` is a small amount of trusted I/O (the socket, the deadlines, the system's random bytes on Unix). Tracking: [#282](https://github.com/openrattleorg/rattle/issues/282).
+A blocking PostgreSQL client for the Rattle back end, on `std::net`. It connects, signs in with SCRAM-SHA-256, runs statements through the extended query protocol and ends the session in order. Every decision lives in pure modules with no I/O (`message`, `frontend`, `scram`, `login`, `exchange`, `row`, `param`, `reuse`), so they can be proved; what remains in `lib.rs` is a small amount of trusted I/O (the socket, the deadlines, the system's random bytes on Unix). Tracking: [#282](https://github.com/openrattleorg/rattle/issues/282).
 
 **There is no TLS yet ([#271](https://github.com/openrattleorg/rattle/issues/271)).** Everything, the password proof included, crosses the network readable, so use it on a private network, never across the internet. Because of that, a server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent.
 
@@ -31,7 +31,43 @@ db.close()?;
 | `Rows`, `Row` | Columns (name and type OID), rows, the command tag. `Row::get` gives `Option<&[u8]>` (`None` is NULL), `get_text`, `get_i32`, `get_i64` and `get_bool` read it and say `BadValue` when it does not fit |
 | `transaction` | `BEGIN`, and a guard that `ROLLBACK`s when dropped. `commit` says `RolledBack` when the transaction had failed and the server rolled it back instead. One inside another is refused |
 | `close` | `Terminate`; a dropped connection sends it too |
+| `Pool` | Connections kept for reuse, with a size limit and a wait limit (see below) |
 | `Error` | `Connect`, `Timeout`, `Io`, `Protocol`, `TooLarge`, `Unsupported`, `Auth`, `Server` (with the SQLSTATE, message, detail, hint and position), `BadRequest`, `NoColumn`, `BadValue`, `RolledBack`, `Unusable` |
+
+## A pool of connections
+
+Each `Connection::connect` is a TCP connect and a SCRAM sign-in (PBKDF2, 4,096 rounds by default), so a server that opens one per request wastes most of its time there. `Pool` keeps connections and lends them out.
+
+```rust
+use postgres::{Pool, PoolOptions};
+
+let pool = Pool::new(&config, &Options::default(), &PoolOptions { max_size: 8, ..PoolOptions::default() })?;
+let handler_pool = pool.clone();            // cheap: clones share one pool
+
+let mut db = handler_pool.get()?;           // waits at most checkout_timeout, then PoolError::Timeout
+let rows = db.query("SELECT 1", &[])?;      // a PooledConnection is a Connection
+drop(db);                                   // back to the pool
+pool.close();
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `max_size` | 10 | Most connections open at once, in use and idle together. At least 1 |
+| `checkout_timeout` | 30 s | How long `get` waits, a new sign-in included. Then `PoolError::Timeout { waited, max_size }` |
+| `max_lifetime` | 30 min | A connection this old is closed when it is returned, or before it is handed out again. `None`: no limit |
+| `max_idle_age` | 10 min | An idle connection this old is closed, not reused. `None`: no limit |
+
+What it promises:
+
+- A connection that saw an I/O error, a timeout, a protocol error or a fatal server error is closed when it is returned, never handed out again.
+- A connection returned inside a transaction, open or failed, is closed too. It is not repaired: ending the session makes the server roll the transaction back, and nothing is sent on a connection in an unknown state. Commit or roll back before you drop the guard.
+- Old and long-idle connections are closed lazily, at the next `get` and at a return: there is no thread of its own, as in Go's `database/sql`. A quiet pool keeps its idle connections until the next `get` or `close`. A server that restarts leaves dead idle connections; the first statement on one fails with an error, the guard is dropped, and the next `get` opens a fresh one.
+- `close` ends the idle sessions, wakes every waiting `get` with `PoolError::Closed`, and closes the connections in use as they are returned.
+- Nothing is opened until the first `get`. A failed sign-in gives its place back.
+- Waiting threads are not served in order of arrival. The count is per process: `max_size` times the number of processes must stay below PostgreSQL's `max_connections`.
+- Bad settings (a size of 0, a time of zero) are an error from `Pool::new`, not a panic.
+
+The module doc of `pool` cites the rules of r2d2, Go's `database/sql` and deadpool that these follow, and lists each property with its test. The decisions (what to do next, keep or close, too old or not) are in `reuse`, with no I/O and a clock that is a parameter.
 
 ## Signing in
 
@@ -57,10 +93,10 @@ Looking up a host name has no deadline (`std` cannot bound it); an address needs
 
 ## Not here yet
 
-TLS, a pool of connections, COPY (refused, and the connection becomes unusable), notifications (`LISTEN`/`NOTIFY` messages are ignored safely, never delivered), binary formats, cancelling a statement, prepared statements that live beyond one call, `Parse` with parameter types, sending several statements in one call, float, bytea, date and array conversions, the other authentication methods (Kerberos, GSS, SSPI, clear-text, MD5).
+TLS, COPY (refused, and the connection becomes unusable), notifications (`LISTEN`/`NOTIFY` messages are ignored safely, never delivered), binary formats, cancelling a statement, prepared statements that live beyond one call, `Parse` with parameter types, sending several statements in one call, float, bytea, date and array conversions, the other authentication methods (Kerberos, GSS, SSPI, clear-text, MD5).
 
 ```sh
 stack/test.sh postgres
 ```
 
-The tests run a scripted fake server over loopback for the order of messages and for servers that misbehave. They also use the example of RFC 7677. Real runs against an official `postgres` image are done by hand for now (see the PR).
+The tests run a scripted fake server over loopback for the order of messages and for servers that misbehave. They also use the example of RFC 7677. The pool's tests use a fake server that takes many connections. Real runs against an official `postgres` image are done by hand for now (see the PR): `a_pool_against_a_real_server_shares_few_sessions_and_drops_bad_ones` is `#[ignore]`d and runs with `PGHOST` (and `PGPORT`) set, a role `alice` with the password `pencil` and a database `shop`, as `postgres-tests --ignored`.

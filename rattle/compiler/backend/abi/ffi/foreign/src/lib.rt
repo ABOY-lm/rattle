@@ -6,7 +6,7 @@
 //! A function of an `extern "Rust"` block is reached through a shim, which is compiled and checked
 //! against the real crate.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

@@ -3,7 +3,7 @@
 
 //! The recipes from which the runtime builds tables. `../README.md` has the design.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total]
 
 mod allocate;

@@ -22,6 +22,9 @@
 //! transaction guard that is dropped rolls back; the connect deadline also
 //! covers looking up the host.
 //!
+//! `Pool` (module `pool`, decisions in `reuse`) keeps connections to use again;
+//! its doc lists what it keeps and the test of each.
+//!
 //! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
 //! them today; contracts come when a file is renamed to `.rt`.
 
@@ -32,12 +35,16 @@ pub mod frontend;
 pub mod login;
 pub mod message;
 pub mod param;
+pub mod pool;
+pub mod reuse;
 pub mod row;
 pub mod scram;
 
 pub use error::{Error, ServerError};
 pub use message::{Column, TxStatus};
 pub use param::ToParam;
+pub use pool::{Pool, PoolError, PooledConnection, Stats};
+pub use reuse::PoolOptions;
 pub use row::{Row, Rows};
 
 use exchange::{Exchange, Limits, Outcome};

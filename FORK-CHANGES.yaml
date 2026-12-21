@@ -16,8 +16,8 @@ files:
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
   - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links; Note that Rattle builds itself natively on Apple Silicon (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/REPO.bazel", "change": "edited", "why": "`tests/packages` is a module of its own (#69)"}
-  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`"}
-  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say what `as` does in `rattle build --unproved`"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); clarify that `cargo rattle` packs crates but has no full package manager index or dependency resolution; `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`; a Windows program may give Windows an `extern \"win64\"` function to call, through `_enter`, and a pointer to an `extern \"C\"` function for Windows is still refused (#294)"}
+  - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say what `as` does in `rattle build --unproved`; clarify that `cargo rattle` packs crates but is not a full package manager with an index and dependency resolution"}
   - {"path": "rattle/examples/zlib/benchmark/README.md", "change": "edited", "why": "Document the warm-up for large files (#90)"}
   - {"path": "rattle/examples/zlib/benchmark/time-batch.js", "change": "edited", "why": "Warm up even when every partner file is at least 12 MiB (#90)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "Say the resolver keeps a nameserver whose IPv6 address has a zone (#148, #105); a refused `spawn` ends silently, so use a `Builder`"}
@@ -86,7 +86,7 @@ files:
   - {"path": "antt/third_party/cubical/src/Cubical/Hits/Pushout/Properties.antt", "change": "edited", "why": "The comment naming the override file gives its new name (#33)"}
   - {"path": "antt/crates/antt-refiner/src/con.rs", "change": "renamed to `constructors.rs`", "why": "`CON` is a reserved name on Windows, so the file could not be checked out there (#33)"}
   - {"path": "antt/crates/antt-refiner/src/lib.rs", "change": "edited", "why": "Follows the rename of `con.rs` (#33)"}
-  - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "macOS process limits, resident size and physical memory; Windows: `pid_alive` by `OpenProcess`, the unix-only calls gated; the running program's image on Windows; what a process and the machine hold of memory there; who an open file or folder is (`file_id`); how many names a file has (`link_count`), so that `antt fmt` keeps hard links on Windows; `committed_bytes`, the private commit of the running process on Windows (#16)"}
+  - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "macOS process limits, resident size and physical memory; Windows: `pid_alive` by `OpenProcess`, the unix-only calls gated; the running program's image on Windows; what a process and the machine hold of memory there; who an open file or folder is (`file_id`); how many names a file has (`link_count`), so that `antt fmt` keeps hard links on Windows; `committed_bytes`, the private commit of the running process on Windows (#16); add Unix `pid_alive` tests"}
   - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "Read with `seek_read` on Windows. Watch process memory and set a default limit on Windows and macOS; clarify `/proc` KiB versus byte units and test `Max address space` in bytes"}
   - {"path": "antt/crates/antt-meter/Cargo.toml", "change": "edited", "why": "Use `antt-process-sys` for memory readings on macOS and Windows"}
   - {"path": "antt/crates/antt-appendvec/miri-checked", "change": "edited", "why": "New Miri record for the Windows `reserve.rs` (Miri run by @AlxcBTW, #83); new Miri record for the commit by use (#289)"}
@@ -244,10 +244,10 @@ files:
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/proofs/Invariants/Code.antt", "change": "edited", "why": "Invariants of `assemble` (the one label that can be open is the continuation) and of the two loops of `shim` (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/specs/Allows.antt", "change": "edited", "why": "Allow the derived `Clone` of the new `plan::Spill` (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/code.rt", "change": "edited", "why": "Adapter code for the Microsoft x64 convention, the shim that keeps `rdi`, `rsi` and `xmm6` to `xmm15` whole for a win64 export, and nothing written below `rsp` or skipping a page; `vector_move`, `LOAD_VECTOR` and `STORE_VECTOR` are public; `read_part` takes its start as a `u16` and `assemble` refuses a continuation without its pair, so that the crate's proofs hold (#294)"}
-  - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/lib.rt", "change": "edited", "why": "A win64 export is a shim plus the ordinary adapter as its body (#294); `add_windows` makes the imports of foreign code (the shims of `extern \"Rust\"`, and `extern \"C\"`) follow Microsoft's convention; `vector_move` and the two opcodes `LOAD_VECTOR` and `STORE_VECTOR` are public, for the thread start of a Windows program"}
+  - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/lib.rt", "change": "edited", "why": "A win64 export is a shim plus the ordinary adapter as its body (#294); `add_windows` makes the imports of foreign code (the shims of `extern \"Rust\"`, and `extern \"C\"`) follow Microsoft's convention; `vector_move` and the two opcodes `LOAD_VECTOR` and `STORE_VECTOR` are public, for the thread start of a Windows program; it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/abi/ffi/adapters/src/plan.rt", "change": "edited", "why": "Slot assignment for the Microsoft x64 convention (by position, shadow space, copies, in-memory results) (#294)"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/crossing.rt", "change": "edited", "why": "A crossing carries its ABI (`Abi::C` or `Abi::Win64`); the C encoding is unchanged byte for byte (#294); `in_platform_convention` turns the ABI of an import to `Abi::Win64`"}
-  - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Export `Abi` (#294)"}
+  - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/lib.rt", "change": "edited", "why": "Export `Abi` (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/abi/ffi/foreign/src/c.rt", "change": "edited", "why": "A `Win64Fn` is a pointer that is never null, like `ExternFn` (#294)"}
   - {"path": "rattle/compiler/elaborate/src/closures/pointed.rt", "change": "edited", "why": "A call through a `Win64Fn` makes a pointed item that is marked win64 (#294)"}
   - {"path": "rattle/compiler/elaborate/src/emit/values.rt", "change": "edited", "why": "A call through a `Win64Fn` is a pointed call, like one through an `ExternFn` (#294)"}
@@ -335,10 +335,11 @@ files:
   - {"path": "rattle/NOTICE", "change": "edited", "why": "Name what is ported from or follows Rust's standard library for Windows: the four twins of `std::path`, the command-line parser, and the splitting and joining of path lists in `std::env` (#294)"}
   - {"path": "rattle/library/std/generate-linux.sh", "change": "edited", "why": "After it writes `src/os/linux.rt`, run the seam generator, so that the Windows twins `os/linux.windows.rt` and `intrinsics.windows.rt` are written in the same step (#294)"}
   - {"path": "rattle/compiler/backend/codegen/src/lib.rt", "change": "edited", "why": "Modules `fills`, `program` and `system_calls` are public, for `compiler/backend/windows` (#294)"}
+  - {"path": "rattle/third_party/rust/compiler/cli/sparse/src/lib.rt", "change": "edited", "why": "It lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/codegen/src/program.rt", "change": "edited", "why": "`declare_main` and `byte_routines` are public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/codegen/src/fills.rt", "change": "edited", "why": "`unproved`, `check_short` and `holders` are public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/codegen/src/system_calls.rt", "change": "edited", "why": "`in_objects` is public, for `compiler/backend/windows` (#294)"}
-  - {"path": "rattle/compiler/backend/link/src/lib.rt", "change": "edited", "why": "Modules `contents`, `elf`, `layout`, `parts`, `reach`, `section` and `stubs` are public, for `compiler/backend/windows` (#294)"}
+  - {"path": "rattle/compiler/backend/link/src/lib.rt", "change": "edited", "why": "Modules `contents`, `elf`, `layout`, `parts`, `reach`, `section` and `stubs` are public, for `compiler/backend/windows` (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/link/src/parts.rt", "change": "edited", "why": "The fields of `Parts` are public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "Module `inputs`, and `at`, `routine`, `settings`, `table_bytes`, `breakpoint`, `ud2` and the thread helpers `fill_in_pointers`, `load_locals_size` and `record_settings` are public, for `compiler/backend/windows` (#294); `with_start_unproved` for `--unproved` builds (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/backend/runtime/src/fills.rt", "change": "edited", "why": "`make_tables` is public, for `compiler/backend/windows` (#294)"}
@@ -372,7 +373,7 @@ files:
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/specs/Shifted.antt", "change": "edited", "why": "The red zone is a parameter of the theory instead of the constant 128 (#294)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/specs/TheConstants.antt", "change": "edited", "why": "The red zone is a parameter of the theory instead of the constant 128 (#294)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/delay.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
-  - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/lib.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/lib.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/pieces.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/plan.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/emit/src/shift.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
@@ -384,12 +385,114 @@ files:
   - {"path": "rattle/compiler/backend/codegen/quick/tests/settled/src/main.rt", "change": "edited", "why": "Take the low 64 bits of a negative number with a mask, so that the `as` after it always fits"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/tests/order/src/main.rt", "change": "edited", "why": "Test sets the new `Options` field (#294)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/pipeline/proofs/Answers/Root.antt", "change": "edited", "why": "The red zone is a parameter of the theory instead of the constant 128 (#294)"}
-  - {"path": "rattle/compiler/backend/codegen/optimizing/pipeline/src/lib.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294)"}
-  - {"path": "rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt", "change": "edited", "why": "A worker can be made for Windows, where its code uses no red zone (#294)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/pipeline/src/lib.rt", "change": "edited", "why": "The pass takes the red zone as an argument instead of a constant (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/worker/src/lib.rt", "change": "edited", "why": "A worker can be made for Windows, where its code uses no red zone (#294); it lists `x86_64-windows` beside `x86_64-linux` (#291)"}
   - {"path": "rattle/compiler/backend/tests/pause/src/tests.rt", "change": "edited", "why": "Test sets the new `Options` field (#294)"}
   - {"path": "rattle/compiler/resolve/src/collect/options.rt", "change": "edited", "why": "`BuildTarget::X64Windows`: `#![targets(\"x86_64-windows\")]` is accepted, and the interface file keeps it; a crate with no `#![targets]` line supports what all its dependencies do (#291); a crate's `.rt` files get `lossy_casts` when its configuration asks for them"}
   - {"path": "rattle/compiler/resolve/specs/Formats/CollectOptionsBuildTarget.antt", "change": "edited", "why": "The format of a target has its second value (#291)"}
   - {"path": "rattle/compiler/resolve/tests/src/fixture.rt", "change": "edited", "why": "`core_listing` and `listing`, small crates with a `#![targets(..)]` line (#291)"}
+  - {"path": "rattle/compiler/backend/x86/machine/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/ids/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/refusal/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/hooks/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/passes/common/evidence/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/x86/inst/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/base/memo/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/cli/header/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/limits/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/limits/optimizing/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/ids_func/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/image/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/low/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/mid/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/support/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/asm/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/convention/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/halves/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/x86/support/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/base/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/base/stack/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/pool/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/equation/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/low_func/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/low/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/fallback/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/profile/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/x86/encode/parts/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/base/shallow/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/base/walk/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/driver/files/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/encoding/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/engine/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/pool/parallel/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/syntax/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/antt/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/equation_func/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/mid_func/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/alloc/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/order/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/object/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/x86/encode/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/mir/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/syntax/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/types/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/abi/layout/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/low_pairs/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/mid_flow/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/ir/mid_pairs/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/assemble/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/link/prune/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/passes/common/resume/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/x86/assembler/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/body/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/drafts/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/known-logic/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/quote/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/traits/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/types/lang_items/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/homes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/check_alloc/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/check_rename/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/check_reshape/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/loops/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/target/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/passes/recursion/pass/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/interpreter/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/known/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/lower/order/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/traits/held/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/abi/tables/recipes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/expand/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/select_base/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/tails/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/double/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/layout/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/borrowck/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/lower/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/goals/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/levels/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/validation/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/resolve/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/abi/tables/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/baseline/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/share/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/vector/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/x86/select/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/derivation/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/typeck/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/simplify/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/elaborate/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/common/graph/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/columns/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/ir/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/passes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/common/words/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/lowering/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/abi/tables/listings/line.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "antt/kernels/judge/src/machine.rs", "change": "edited", "why": "Windows: the heap, stack, code and row tables are committed as the machine reaches them; what Unix runs is unchanged (#16)"}
   - {"path": "antt/kernels/judge/src/raw/tests.rs", "change": "edited", "why": "A Windows test that counts the committed pages; two tests ask for their memory before they write it (#16)"}
   - {"path": "antt/crates/antt-ide/src/lib.rs", "change": "edited", "why": "Normalize `Span::visible` starts to UTF-8 character boundaries and test the behavior"}
@@ -434,3 +537,14 @@ files:
   - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "Build the `os-linux-unproved` module (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/library/std/src/os/linux.rt", "change": "edited", "why": "Re-export the unproved Linux calls (`fork`, `execve`, io_uring, raw maps) (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/examples/chunks/README.md", "change": "edited", "why": "Document the chunk specs, proofs, test limits and unproved termination of `between`"}
+  - {"path": "rattle/compiler/resolve/src/headers/type_definition/repr.rt", "change": "edited", "why": "`repr(C)` on an enum whose variants have no fields: an `i32` tag (#229)"}
+  - {"path": "rattle/tests/language/tags/src/main.rt", "change": "edited", "why": "Test `repr(C)` and `repr(C, u8)` enums without fields (#229)"}
+  - {"path": "rattle/compiler/resolve/src/macros/whereabouts.rt", "change": "edited", "why": "Carry each `include_bytes!` file's bytes to expansion and write them as a `b\"...\"` literal (#231)"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice.rt", "change": "edited", "why": "The `Bytes` question that `include_bytes!` asks (#231)"}
+  - {"path": "rattle/compiler/syntax/expand/src/splice/eager.rt", "change": "edited", "why": "Expand `include_bytes!` eagerly into a `b\"...\"` literal with `\\xNN` escapes (#231)"}
+  - {"path": "rattle/compiler/syntax/expand/src/writers.rt", "change": "edited", "why": "Name `include_bytes` as a built-in macro (#231)"}
+  - {"path": "rattle/library/core/src/prelude.rt", "change": "edited", "why": "Export `include_bytes!` from the prelude (#231)"}
+  - {"path": "rattle/library/std/src/lib.rt", "change": "edited", "why": "Re-export `include_bytes!` (#231)"}
+  - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "Declare the built-in `include_bytes!` (#231)"}
+  - {"path": "rattle/tests/dialect/scopes/src/literals.rs", "change": "edited", "why": "Test `include_bytes!` on bytes that are not text (#231)"}
+  - {"path": "rattle/tests/unproved/sessions.sh", "change": "edited", "why": "Test an incremental rebuild after an included byte file changes (#231)"}

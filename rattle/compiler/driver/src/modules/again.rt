@@ -29,7 +29,7 @@ impl Module {
             Some(original) => original.as_str(),
             None => self.source().as_str(),
         };
-        source.contains("include_str")
+        source.contains("include_str") || source.contains("include_bytes")
     }
 }
 

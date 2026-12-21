@@ -26,6 +26,7 @@
 //! | `schedule` | the key schedule, traffic keys, `finished_key`, key update and the transcript hash |
 //! | `record` | `Sealer` and `Opener`: protecting and opening records |
 //! | `connection` | `ServerConnection`: the server side of a handshake and of the data after it, as bytes in and bytes out |
+//! | `client` | `ClientConnection`: the client side of a handshake and of the data after it, with a `CertVerifier` that the caller must pass in; no certificate checking of its own |
 //! | `negotiate` | what a server answers to a `ClientHello`: the choice, a retry or a refusal with its alert |
 //! | `pem` | certificates and a P-256 private key from PEM text, and the public key that a certificate holds |
 //! | `recordlayer` | the record layer of one connection: sorting records by type before opening, joining messages, cutting output into records |
@@ -35,6 +36,7 @@
 //! mutation tests that go through every module). `openssl_sessions.rs` opens recorded sessions of
 //! OpenSSL with `record` and checks their Finished messages with `schedule`.
 
+pub mod client;
 pub mod client_hello;
 pub mod connection;
 pub mod error;
@@ -57,6 +59,11 @@ mod builder;
 // panic and Rattle's aborts, so `panic = "unwind"` keeps this module in the first only.
 #[cfg(all(test, panic = "unwind"))]
 mod connection_openssl;
+// (as `connection_openssl`: it starts `openssl`, which Rattle's std cannot)
+#[cfg(all(test, panic = "unwind"))]
+mod client_openssl;
+#[cfg(test)]
+mod client_tests;
 #[cfg(test)]
 mod connection_tests;
 #[cfg(test)]

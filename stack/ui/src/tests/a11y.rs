@@ -203,3 +203,23 @@ fn tabindex_does_not_make_hidden_inputs_tab_stops() {
     assert_eq!(next_focus(&order, None, false), Some(vec![1]));
     assert_eq!(next_focus(&order, Some(&vec![1]), false), Some(vec![3]));
 }
+
+#[test]
+fn an_unparseable_tabindex_keeps_default_focusability() {
+    let root = el(
+        "div",
+        &[],
+        vec![
+            el("button", &[("tabindex", "")], vec![]),
+            el("a", &[("href", "/help"), ("tabindex", "auto")], vec![]),
+            el("div", &[("tabindex", "")], vec![]),
+            el("button", &[("tabindex", "-1")], vec![]),
+            el("button", &[("tabindex", "2")], vec![]),
+            el("button", &[("tabindex", ""), ("disabled", "")], vec![]),
+            el("input", &[], vec![]),
+        ],
+    );
+    let order = focus_order(&root);
+    assert_eq!(order, [vec![4], vec![0], vec![1], vec![6]]);
+    assert_eq!(next_focus(&order, Some(&vec![4]), false), Some(vec![0]));
+}

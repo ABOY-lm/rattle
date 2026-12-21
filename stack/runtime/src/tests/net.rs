@@ -69,7 +69,11 @@ fn a_dropped_read_leaves_nothing_waiting() {
 
 #[test]
 fn connecting_to_a_closed_port_fails() {
-    let address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    // Port 0 is never listened on, so the connect fails whatever else runs.
+    // (A port that a listener just gave up can be handed to another test's
+    // listener, or a socket's own source port, before this connect: the connect
+    // then succeeds and takes a connection that test is waiting for.)
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
     let result = block_on(connect(address));
     assert!(result.is_err());
 }

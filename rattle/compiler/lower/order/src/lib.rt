@@ -11,7 +11,7 @@
 //! Any other struct with no parameters moves its simple fields to the end, if that looks smaller. A
 //! generic type, or one with a `repr`, keeps its order.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

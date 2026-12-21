@@ -241,7 +241,7 @@ done
 # notes: start it and ask for /health
 if [ "$(cat "$out/log/notes.main" 2>/dev/null)" = ok ]; then
   port=$((20000 + RANDOM % 20000))
-  "$out/programs/notes_main" "127.0.0.1:$port" > "$out/log/notes.run" 2>&1 &
+  NOTES_DB="$out/run/notes.db" "$out/programs/notes_main" "127.0.0.1:$port" > "$out/log/notes.run" 2>&1 &
   server=$!
   answer=
   for _ in $(seq 1 50); do

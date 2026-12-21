@@ -7,7 +7,7 @@
 //! crate is proved to give them.
 //! It takes only what `known` has admitted.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

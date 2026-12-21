@@ -15,7 +15,7 @@
 //! These can decide which rule matches: a fragment ends where the parser's grammar ends it, a derive
 //! sees no `#[derive]` or ghost field, and a variable named by a keyword has no mark.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 
@@ -114,9 +114,9 @@ impl Error {
             Error::LocalAndWaiting =>
                 "not supported yet: a body's own macro, in an item that also calls a macro that a macro defines",
             Error::NeedsSource =>
-                "not supported yet: `line!`, `column!`, `file!` or `include_str!` in a body, from a macro that is renamed or that a macro names",
+                "not supported yet: `line!`, `column!`, `file!`, `include_str!` or `include_bytes!` in a body, from a macro that is renamed or that a macro names",
             Error::NotIncluded =>
-                "`include_str!` needs a UTF-8 file inside the folder of the crate's root, and can't get its path from a macro",
+                "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
             Error::NoVariable => "the build gives no variable of this name, as with `--env`",
             Error::Requested => "this expands to a `compile_error!`",
             Error::CannotConcatenate =>

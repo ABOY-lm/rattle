@@ -62,6 +62,8 @@ pub enum Question {
     Module,
     /// The text of a file, by its path from the call's folder.
     Text(String),
+    /// The bytes of a file, the same way.
+    Bytes(String),
 }
 
 /// A path as [`Scope::find`] takes it.

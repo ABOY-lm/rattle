@@ -11,7 +11,7 @@ body:
     SECURITY.yaml: How to report a soundness or security bug privately.
     MAINTAINERS: Who looks after each area and how well, in the Linux kernel's format.
     AGENTS.md: Upstream's guide for AI agents working in the repo.
-    CLAUDE.md: Points Claude at AGENTS.md.
+    CLAUDE.md: Two lines pointing Claude at AGENTS.md; nothing else is written there.
     LICENSE: Apache 2.0, from upstream.
     NOTICE: Upstream notices plus the fork notice.
     MISTAKES.yaml: Lessons, each bound to its check.

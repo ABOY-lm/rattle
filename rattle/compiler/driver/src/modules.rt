@@ -84,15 +84,19 @@ impl Module {
         self.place.path.as_str()
     }
 
-    /// Of the files that it names in an `include_str!`.
-    pub fn included_paths(&self) -> &[String] {
-        self.surroundings.included_paths.as_slice()
-    }
-
-    /// The texts of those, as they were read.
-    pub fn included_texts(&self) -> Vec<&str> {
-        let included = self.surroundings.included.iter();
-        included.map(|it| it.1.as_str()).collect()
+    /// Of the files that it names in an `include_str!` or an `include_bytes!`, each with its
+    /// contents as they were read.
+    pub fn included_files(&self) -> Vec<(&str, &[u8])> {
+        let surroundings = &self.surroundings;
+        let mut files = Vec::new();
+        for (path, it) in surroundings.included_paths.iter().zip(surroundings.included.iter()) {
+            files.push((path.as_str(), it.1.as_bytes()));
+        }
+        let bytes = surroundings.included_bytes.iter();
+        for (path, it) in surroundings.included_bytes_paths.iter().zip(bytes) {
+            files.push((path.as_str(), it.1.as_slice()));
+        }
+        files
     }
 
     pub fn text_as_read(&self) -> &str {

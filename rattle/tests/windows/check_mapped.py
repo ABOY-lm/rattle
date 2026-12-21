@@ -153,10 +153,16 @@ for m in re.finditer(pattern, code_bytes, re.S):
     sites['call' if m.group(4) else 'jmp'].append(offset // 8)
 need(sites['call'] or sites['jmp'], 'no call goes through the import table')
 # The runtime calls its 13 by number, and the link adds one routine for each other function, which jumps through its
-# slot.
+# slot. A program that gives Windows a function of its own to call (`_enter`) has the runtime call three more by number, the
+# slots of a thread (`TlsAlloc`, `TlsGetValue` and `TlsSetValue`): all three, or none.
+THREAD_SLOTS = ['kernel32.dll!' + n for n in ('TlsAlloc', 'TlsGetValue', 'TlsSetValue')]
+needs_enter = [n for n in THREAD_SLOTS if n in slots]
+need(not needs_enter or len(needs_enter) == 3, f'only some of the thread slot functions are imported: {needs_enter}')
 own = [i for i, n in enumerate(slots) if n in RUNTIME]
-need(set(sites['call']) <= set(own), f"the runtime's calls use the slots {sorted(set(sites['call']))}, which are not all its 13, {own}")
-others = [i for i, n in enumerate(slots) if n is not None and n not in RUNTIME]
+thread_slots = [i for i, n in enumerate(slots) if n in needs_enter]
+need(set(sites['call']) <= set(own + thread_slots), f"the runtime's calls use the slots {sorted(set(sites['call']))}, which are not all its 13, {own}, and the thread slots {thread_slots}")
+need(set(thread_slots) <= set(sites['call']), f'the thread slot functions at {thread_slots} are imported, and the runtime calls none of them')
+others = [i for i, n in enumerate(slots) if n is not None and n not in RUNTIME and n not in needs_enter]
 jumps = sorted(sites['jmp'])
 need(len(set(jumps)) == len(jumps), f'two routines jump through one slot: {jumps}')
 need(set(others) <= set(jumps) and set(jumps) - set(others) <= set(own),

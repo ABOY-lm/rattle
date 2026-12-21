@@ -293,7 +293,7 @@ impl Cors {
 /// standard's serialization of an origin): `http` or `https`, a lowercase
 /// host or an IPv6 address in brackets, a port that is not the scheme's own,
 /// no path, query, user or trailing slash.
-fn valid_origin(origin: &str) -> bool {
+pub(crate) fn valid_origin(origin: &str) -> bool {
     if origin == "null" {
         return true;
     }

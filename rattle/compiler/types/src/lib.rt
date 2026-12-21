@@ -6,7 +6,7 @@
 //! A [`Ty`] is an index into a [`Table`]. Each item and each body has its own table, so there is no
 //! global interner.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

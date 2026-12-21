@@ -6,7 +6,7 @@
 # manager in the result: one static binary, run as an unprivileged user.
 #
 #   docker build -f stack/cloud/Containerfile -t notes .
-#   docker run --rm --read-only -p 8080:8080 notes
+#   docker run --rm --read-only -v notes-data:/data -p 8080:8080 notes
 #
 # The build image is pinned by digest (a multi-arch index, so x86-64 and
 # arm64 hosts both build natively). Bump it with stack/cloud/README.md.
@@ -22,10 +22,15 @@ RUN STACK_OUT=/out STACK_RUSTFLAGS="-C opt-level=3 -C strip=symbols -C codegen-u
     stack/test.sh notes \
  && test "$(ldd /out/notes 2>&1 | grep -c '=>')" = 0
 
+# The folder of the database, made here because the last image has no shell.
+RUN mkdir /data && chown 65534:65534 /data
+
 FROM scratch
 COPY --from=build /out/notes /notes
-# nobody:nogroup; the app writes nothing to disk, so --read-only works.
+COPY --from=build /data /data
+# nobody:nogroup. The only place the app writes is /data (its database), so
+# --read-only works with a volume there: docker run --read-only -v notes:/data.
 USER 65534:65534
-ENV PORT=8080
+ENV PORT=8080 NOTES_DB=/data/notes.db
 EXPOSE 8080
 ENTRYPOINT ["/notes"]

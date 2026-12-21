@@ -19,9 +19,9 @@
           ["yes", "native build", 15, {"areas": ["proofs"]}],
           ["dev", "", 16, {"areas": ["proofs"]}],
           ["dev", "", 33, {"areas": ["proofs"]}],
-          ["dev", "", 175, {"areas": ["proofs"]}],
-          ["dev", "", 176, {"areas": ["proofs"]}],
-          ["dev", "", 174, {"areas": ["proofs"]}]]},
+          ["no", "check on a computer", 0],
+          ["no", "check on a computer", 0],
+          ["no", "check on a computer", 0]]},
         {"capability": "Rattle compiler runs on it", "cells": [
           ["yes", "", 0, {"areas": ["compiler", "tooling"]}],
           ["dev", "", 21, {"areas": ["compiler", "tooling"]}],

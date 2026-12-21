@@ -1,0 +1,887 @@
+//! The client side of one TLS 1.3 connection (RFC 9846) with `TLS_CHACHA20_POLY1305_SHA256` and X25519, as a
+//! state machine: bytes in, bytes out, application data both ways. No socket, no clock, no randomness of its
+//! own: the caller gives bytes and a [`Random`], and the certificate is judged by a [`CertVerifier`] that the
+//! caller must pass in.
+//!
+//! **This client does not check certificate chains.** It reads the chain and the `CertificateVerify` and hands
+//! them, with the name that the caller asked for, to the [`CertVerifier`]; it connects only if that says yes.
+//! Nothing in this crate says yes (a verifier that pins one key is in the tests only), and there is no default:
+//! until a verifier that builds a path to a trusted root exists, this client is not usable against real servers.
+//!
+//! ```text
+//!   new() -> output()      the ClientHello
+//!   receive(bytes) -> RecordLayer -> events -> this machine -> RecordLayer -> output()
+//!   read(max)      <- decrypted application data            write(data) -> records
+//! ```
+//!
+//! # What is offered, and what is missing
+//!
+//! One suite, `TLS_CHACHA20_POLY1305_SHA256`, and one group, X25519. AES-128-GCM and P-256 key exchange are not
+//! used here yet, so those two are not offered (RFC 9846 section 9.1 asks for both of a general client; this one
+//! is not that yet). The ClientHello has `server_name` (not for an IP address, RFC 6066 section 3),
+//! `supported_versions` (1.3 only), `supported_groups`, `key_share`, `signature_algorithms` (what the verifier
+//! says it can check) and `ALPN` if names were given; no PSK, no 0-RTT, no client certificate, no compression.
+//! `ClientConfig::ask_for_retry` sends no key share at all, so that the server answers with a HelloRetryRequest
+//! (section 4.2.8: allowed): the way to run that path against a server that would take the first share.
+//!
+//! # States
+//!
+//! `WaitServerHello` -> (`HelloRetryRequest`: a second `ClientHello`, once) -> `WaitEncryptedExtensions` ->
+//! `WaitCertificate` -> `WaitCertificateVerify` -> `WaitFinished` -> `Connected`; `Failed` from anywhere
+//! (Appendix A.1). The client's `Finished` is written when the server's has been checked, before any
+//! application data; the dummy `change_cipher_spec` of Appendix E.4 goes before it (the hello has a session id).
+//!
+//! | State | Message | Result |
+//! |---|---|---|
+//! | `WaitServerHello` | `ServerHello` | suite, version, session id echo, group and key share checked; keys derived |
+//! | `WaitServerHello` | `HelloRetryRequest`, the first | a second hello with the group asked for and the cookie |
+//! | `WaitServerHello` | a second `HelloRetryRequest` | `unexpected_message` (section 4.1.4) |
+//! | `WaitServerHello` | a request that asks for nothing, or for a group not offered or sent | `illegal_parameter` |
+//! | `WaitEncryptedExtensions` | `EncryptedExtensions` | ALPN kept; another extension: `unsupported_extension` |
+//! | `WaitCertificate` | `Certificate` | a context: `illegal_parameter`; entry extensions: `unsupported_extension` |
+//! | `WaitCertificate` | `Certificate` with no certificate | `decode_error` |
+//! | `WaitCertificateVerify` | `CertificateVerify` | scheme not offered: `illegal_parameter`; the verifier's alert |
+//! | `WaitFinished` | `Finished`, right `verify_data` | `Connected`; our `Finished` is written |
+//! | `WaitFinished` | `Finished` with a wrong value | `decrypt_error` |
+//! | any other state | any other handshake message | `unexpected_message` |
+//! | `Connected` | `KeyUpdate`, 0 or 1 | new read keys; an answer (once) if 1 |
+//! | `Connected` | `NewSessionTicket` | dropped (no resumption here) |
+//! | `Connected` | any other handshake message | `unexpected_message` |
+//! | any | a protected `close_notify` | the peer's end |
+//! | any | any other alert, protected or not | `Failed` with that alert; none is sent back |
+//!
+//! The verifier's refusals become alerts as `CertError::alert` says (sections 6.2 and 4.4.2.4). A server that
+//! chooses a suite, a group or a signature scheme that was not offered is `illegal_parameter` (sections 4.1.3,
+//! 4.2.8 and 4.4.3).
+//!
+//! # Bounds
+//!
+//! The same as `connection`: one record and one handshake message (`limits.max_message`) in the record layer;
+//! `read` and `write` queues; at most `max_ignored` records that carry nothing in a row; at most
+//! `max_key_updates` `KeyUpdate` messages in a row with no data. The chain is kept as it came, at most one
+//! message long. Every sum is of constants below 2^20 and of lengths of buffers that exist, in `usize`.
+//!
+//! Nothing here branches on a secret value. The `Finished` check is `FinishedKey::verify`, constant time; the
+//! all-zero X25519 result is refused by `crypto::x25519::shared_secret` (section 7.4.2).
+//!
+//! Status: plain Rust, tested against a server written for the tests, `ServerConnection`, the traces of RFC 8448
+//! and `openssl s_server`. Not proved, no outside review.
+
+use std::collections::VecDeque;
+use std::net::IpAddr;
+use std::sync::Arc;
+
+pub use crate::connection::Failed;
+use crate::connection::{Limits, Random, Truncated};
+use crate::error::{Alert, AlertDescription, Error, Result};
+use crate::extension::{self, Extension, KeyShareEntry, types};
+use crate::handshake::{self, Message, types as handshake_types};
+use crate::reader::Writer;
+use crate::recordlayer::{Event, RecordLayer};
+use crate::schedule::{EarlySecret, HandshakeSecret, TrafficSecret, Transcript};
+use crate::server::{self, ServerHello, ServerKeyShare};
+
+/// The suite that is offered.
+pub const CIPHER_SUITE: u16 = 0x1303;
+/// The group that is offered.
+pub const GROUP: u16 = 0x001d;
+const TLS_1_2: u16 = 0x0303;
+const TLS_1_3: u16 = 0x0304;
+/// `ecdsa_secp256r1_sha256`, the one signature scheme that `crypto` can verify so far.
+pub const ECDSA_SECP256R1_SHA256: u16 = 0x0403;
+
+/// The most application bytes in a record (section 5.1).
+const MAX_RECORD: usize = 1 << 14;
+/// Section 4.7.3: the epoch of a write key "MUST NOT" pass 2^48 - 1.
+const MAX_EPOCH: u64 = (1 << 48) - 1;
+
+/// The name that the caller wants to reach, and that the certificate has to be for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerName {
+    /// A host name: ASCII letters, digits, `-` and `_` in labels; sent in `server_name`.
+    Dns(String),
+    /// An address: not sent (RFC 6066 section 3: literal addresses are not allowed), but checked.
+    Ip(IpAddr),
+}
+
+/// A connection could not be started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartError {
+    NoRandom,
+    /// The configuration cannot be written as a ClientHello; the text says why.
+    BadConfig(&'static str),
+}
+
+/// The text is neither an address nor a host name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NameError;
+
+impl ServerName {
+    /// An address if the text is one, else a host name (checked as `server_name` is).
+    pub fn parse(text: &str) -> std::result::Result<ServerName, NameError> {
+        if let Ok(ip) = text.parse::<IpAddr>() {
+            return Ok(ServerName::Ip(ip));
+        }
+        if extension::write_server_name(text).is_err() {
+            return Err(NameError);
+        }
+        Ok(ServerName::Dns(text.to_string()))
+    }
+}
+
+/// Why a certificate was refused. Each has the alert that goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertError {
+    /// Malformed, or not for this name.
+    Bad,
+    /// A kind of certificate or key that the verifier does not take.
+    Unsupported,
+    Expired,
+    /// No path to a trusted root.
+    UnknownIssuer,
+    /// The `CertificateVerify` signature is wrong.
+    BadSignature,
+    /// Anything else.
+    Unknown,
+}
+
+impl CertError {
+    /// The alert for the refusal (sections 4.4.2.4 and 6.2).
+    pub fn alert(self) -> AlertDescription {
+        match self {
+            CertError::Bad => AlertDescription::BadCertificate,
+            CertError::Unsupported => AlertDescription::UnsupportedCertificate,
+            CertError::Expired => AlertDescription::CertificateExpired,
+            CertError::UnknownIssuer => AlertDescription::UnknownCa,
+            CertError::BadSignature => AlertDescription::DecryptError,
+            CertError::Unknown => AlertDescription::CertificateUnknown,
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            CertError::Bad => "the verifier refused the certificate",
+            CertError::Unsupported => "the verifier does not take this certificate",
+            CertError::Expired => "the certificate is not valid now",
+            CertError::UnknownIssuer => "the certificate has no path to a trusted root",
+            CertError::BadSignature => "the CertificateVerify signature is wrong",
+            CertError::Unknown => "the verifier refused the certificate for another reason",
+        }
+    }
+}
+
+/// What the server presented, for the verifier to judge.
+#[derive(Clone, Copy, Debug)]
+pub struct Presented<'a> {
+    /// The `Certificate` message's list, DER, the server's own first.
+    pub chain: &'a [&'a [u8]],
+    /// What the caller asked for.
+    pub name: &'a ServerName,
+    /// The `SignatureScheme` of `CertificateVerify`; it is one of `CertVerifier::schemes`.
+    pub scheme: u16,
+    pub signature: &'a [u8],
+    /// The bytes that the signature is over (section 4.4.3): 64 spaces, the context string, a zero byte and the
+    /// transcript hash up to the `Certificate`. The key of the first certificate must have signed them.
+    pub signed: &'a [u8],
+}
+
+/// Judges a certificate chain and the signature that proves the server holds its key. The handshake goes on
+/// only if `verify` says `Ok`; there is no verifier that this crate supplies.
+pub trait CertVerifier: Send + Sync {
+    /// The signature schemes that `verify` can check, in the order of preference: they go into
+    /// `signature_algorithms`, and a `CertificateVerify` with another scheme is refused before `verify` runs.
+    fn schemes(&self) -> &[u16];
+    /// Both the chain (to a root, for the name) and the signature over `presented.signed`: neither is done
+    /// anywhere else.
+    fn verify(&self, presented: &Presented<'_>) -> std::result::Result<(), CertError>;
+}
+
+/// What every connection of a client shares. There is no `Default`: a verifier has to be named.
+pub struct ClientConfig {
+    pub server_name: ServerName,
+    /// The protocol names to offer, preferred first. Empty: no ALPN extension.
+    pub alpn: Vec<Vec<u8>>,
+    pub verifier: Box<dyn CertVerifier>,
+    pub limits: Limits,
+    /// Send no key share, so that the server must send a HelloRetryRequest.
+    pub ask_for_retry: bool,
+}
+
+impl ClientConfig {
+    pub fn new(server_name: ServerName, verifier: Box<dyn CertVerifier>) -> ClientConfig {
+        ClientConfig { server_name, alpn: Vec::new(), verifier, limits: Limits::default(), ask_for_retry: false }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    Handshaking,
+    Connected {
+        alpn: Option<Vec<u8>>,
+    },
+    /// A `close_notify` has been received or sent.
+    Closing,
+    Failed(Failed),
+}
+
+/// The secrets of the handshake phase.
+struct Flight {
+    handshake: HandshakeSecret,
+    client: TrafficSecret,
+    server: TrafficSecret,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    WaitServerHello,
+    WaitEncryptedExtensions,
+    WaitCertificate,
+    WaitCertificateVerify,
+    WaitFinished,
+    Connected,
+}
+
+/// One connection (see the module doc).
+pub struct ClientConnection {
+    config: Arc<ClientConfig>,
+    random: Box<dyn Random>,
+    layer: RecordLayer,
+    state: State,
+    transcript: Transcript,
+    queue: VecDeque<u8>,
+    ignored: usize,
+    // What the first hello said.
+    hello: Vec<u8>,
+    hello_random: [u8; 32],
+    session_id: Vec<u8>,
+    /// The suites that were offered.
+    suites: Vec<u16>,
+    /// The private key of the share that was sent, and its group.
+    share: Option<([u8; 32], u16)>,
+    retried: bool,
+    /// Extension types that `EncryptedExtensions` may also carry (for the traces: none in real use).
+    also_allowed: Vec<u16>,
+    flight: Option<Flight>,
+    alpn: Option<Vec<u8>>,
+    chain: Vec<Vec<u8>>,
+    read_secret: Option<TrafficSecret>,
+    write_secret: Option<TrafficSecret>,
+    updates_in_row: usize,
+    owe_update: bool,
+    write_epoch: u64,
+    sent_records: u64,
+    deaf: bool,
+    peer_closed: bool,
+    we_closed: bool,
+    failed: Option<Failed>,
+    from_peer: Option<Alert>,
+}
+
+fn internal(reason: &'static str) -> Error {
+    Error::internal(reason)
+}
+
+fn unexpected(reason: &'static str) -> Error {
+    Error::new(AlertDescription::UnexpectedMessage, reason)
+}
+
+/// The ClientHello message (section 4.2.2). `share` is the public value to send, `cookie` what a
+/// HelloRetryRequest gave.
+fn write_hello(
+    config: &ClientConfig,
+    random: &[u8; 32],
+    session_id: &[u8],
+    share: Option<&[u8; 32]>,
+    cookie: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let mut data: Vec<(u16, Vec<u8>)> = Vec::new();
+    if let ServerName::Dns(host) = &config.server_name {
+        data.push((types::SERVER_NAME, extension::write_server_name(host)?));
+    }
+    data.push((types::SUPPORTED_VERSIONS, extension::write_supported_versions(&[TLS_1_3])?));
+    data.push((types::SUPPORTED_GROUPS, extension::write_u16_list(&[GROUP])?));
+    let entries: Vec<KeyShareEntry<'_>> =
+        share.iter().map(|key| KeyShareEntry { group: GROUP, key_exchange: &key[..] }).collect();
+    data.push((types::KEY_SHARE, extension::write_key_share_client(&entries)?));
+    data.push((types::SIGNATURE_ALGORITHMS, extension::write_u16_list(config.verifier.schemes())?));
+    if !config.alpn.is_empty() {
+        let names: Vec<&[u8]> = config.alpn.iter().map(|n| &n[..]).collect();
+        data.push((types::ALPN, extension::write_alpn(&names)?));
+    }
+    if let Some(cookie) = cookie {
+        data.push((types::COOKIE, extension::write_cookie(cookie)?));
+    }
+    let list: Vec<Extension<'_>> = data.iter().map(|(kind, d)| Extension { kind: *kind, data: d }).collect();
+    let mut w = Writer::new();
+    w.u16(TLS_1_2);
+    w.bytes(random);
+    w.vec(1, 0, |w| {
+        w.bytes(session_id);
+        Ok(())
+    })?;
+    w.vec(2, 2, |w| {
+        w.u16(CIPHER_SUITE);
+        Ok(())
+    })?;
+    w.vec(1, 1, |w| {
+        w.u8(0);
+        Ok(())
+    })?;
+    extension::write_extensions(&mut w, &list)?;
+    handshake::write_message(handshake_types::CLIENT_HELLO, &w.finish())
+}
+
+impl ClientConnection {
+    /// A connection whose first hello is in `output`. Fails if the random source does, or if the configuration
+    /// cannot be written as a hello (an empty or too long protocol name): then nothing is written.
+    pub fn new(
+        config: Arc<ClientConfig>,
+        mut random: Box<dyn Random>,
+    ) -> std::result::Result<ClientConnection, StartError> {
+        let mut hello_random = [0u8; 32];
+        let mut session_id = [0u8; 32];
+        let mut secret = [0u8; 32];
+        for buf in [&mut hello_random, &mut session_id, &mut secret] {
+            random.fill(buf).map_err(|_| StartError::NoRandom)?;
+        }
+        let share = if config.ask_for_retry { None } else { Some((secret, GROUP)) };
+        let public = share.map(|(secret, _)| crypto::x25519::public_key(&secret));
+        let hello = write_hello(&config, &hello_random, &session_id, public.as_ref(), None)
+            .map_err(|e| StartError::BadConfig(e.reason()))?;
+        Ok(ClientConnection::start(config, random, hello, hello_random, session_id.to_vec(), share, vec![CIPHER_SUITE]))
+    }
+
+    fn start(
+        config: Arc<ClientConfig>,
+        random: Box<dyn Random>,
+        hello: Vec<u8>,
+        hello_random: [u8; 32],
+        session_id: Vec<u8>,
+        share: Option<([u8; 32], u16)>,
+        suites: Vec<u16>,
+    ) -> ClientConnection {
+        let mut layer = RecordLayer::new(config.limits.max_message);
+        // The server may answer with the dummy change_cipher_spec of Appendix E.4 at any point of the handshake.
+        layer.set_ccs_window(true);
+        let mut transcript = Transcript::new();
+        // (a hello that this function made, or the test's: both are whole messages)
+        let _ = transcript.add(&hello);
+        let _ = layer.write_handshake(&hello);
+        ClientConnection {
+            config,
+            random,
+            layer,
+            state: State::WaitServerHello,
+            transcript,
+            queue: VecDeque::new(),
+            ignored: 0,
+            hello,
+            hello_random,
+            session_id,
+            suites,
+            share,
+            retried: false,
+            also_allowed: Vec::new(),
+            flight: None,
+            alpn: None,
+            chain: Vec::new(),
+            read_secret: None,
+            write_secret: None,
+            updates_in_row: 0,
+            owe_update: false,
+            write_epoch: 0,
+            sent_records: 0,
+            deaf: false,
+            peer_closed: false,
+            we_closed: false,
+            failed: None,
+            from_peer: None,
+        }
+    }
+
+    /// Bytes from the network, as `ServerConnection::receive`.
+    pub fn receive(&mut self, bytes: &[u8]) -> std::result::Result<usize, Failed> {
+        let taken = self.receive_bytes(bytes)?;
+        // A `KeyUpdate` that asked for an answer is answered once, whatever number of them came, and before any
+        // application data of ours (section 4.7.3).
+        if self.owe_update {
+            if let Err(error) = self.send_update() {
+                return Err(self.fail(error));
+            }
+        }
+        Ok(taken)
+    }
+
+    fn receive_bytes(&mut self, bytes: &[u8]) -> std::result::Result<usize, Failed> {
+        if let Some(failed) = self.failed {
+            return Err(failed);
+        }
+        if self.peer_closed || self.deaf {
+            return Ok(bytes.len());
+        }
+        let limits = self.config.limits;
+        let mut at = 0;
+        while at < bytes.len() {
+            if self.queue.len() >= limits.read_queue || self.layer.output_len() > limits.write_queue {
+                break;
+            }
+            let taken = self.layer.push(&bytes[at..]);
+            at += taken;
+            loop {
+                match self.layer.next() {
+                    Ok(None) => break,
+                    Ok(Some(event)) => {
+                        if let Err(error) = self.on_event(event) {
+                            return Err(self.fail(error));
+                        }
+                        if self.peer_closed {
+                            return Ok(bytes.len());
+                        }
+                    }
+                    Err(error) => return Err(self.fail(error)),
+                }
+            }
+            if taken == 0 {
+                return Err(self.fail(internal("the record layer took nothing")));
+            }
+        }
+        Ok(at)
+    }
+
+    /// The bytes to send to the server: the hello first.
+    pub fn output(&mut self) -> Vec<u8> {
+        self.layer.take_output()
+    }
+
+    /// Up to `max` bytes of application data that have come.
+    pub fn read(&mut self, max: usize) -> Vec<u8> {
+        let n = max.min(self.queue.len());
+        self.queue.drain(..n).collect()
+    }
+
+    /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`.
+    pub fn write(&mut self, data: &[u8]) -> std::result::Result<usize, Failed> {
+        if let Some(failed) = self.failed {
+            return Err(failed);
+        }
+        if self.state != State::Connected || self.we_closed {
+            return Ok(0);
+        }
+        let room = self.config.limits.write_queue.saturating_sub(self.layer.output_len());
+        let n = data.len().min(room);
+        if n > 0 {
+            if self.sent_records >= self.config.limits.rekey_after {
+                if let Err(error) = self.send_update() {
+                    return Err(self.fail(error));
+                }
+            }
+            if let Err(error) = self.layer.write_data(&data[..n]) {
+                return Err(self.fail(error));
+            }
+            self.sent_records += n.div_ceil(MAX_RECORD) as u64;
+        }
+        Ok(n)
+    }
+
+    /// Ends our side with a `close_notify`. Before the handshake is done it ends the connection: nothing more is
+    /// read.
+    pub fn close(&mut self) {
+        if self.failed.is_some() || self.we_closed {
+            return;
+        }
+        self.we_closed = true;
+        if self.state != State::Connected {
+            self.deaf = true;
+        }
+        // (a write can fail only for a used up sequence number: the connection is over anyway)
+        let _ = self.layer.write_alert(Alert::close_notify());
+    }
+
+    /// `Ok` only after the peer's `close_notify`: an end of the transport before it is a truncation.
+    pub fn end_of_input(&mut self) -> std::result::Result<(), Truncated> {
+        if self.peer_closed { Ok(()) } else { Err(Truncated) }
+    }
+
+    pub fn status(&self) -> Status {
+        match (&self.failed, self.state) {
+            (Some(failed), _) => Status::Failed(*failed),
+            _ if self.peer_closed || self.we_closed => Status::Closing,
+            (None, State::Connected) => Status::Connected { alpn: self.alpn.clone() },
+            _ => Status::Handshaking,
+        }
+    }
+
+    fn fail(&mut self, error: Error) -> Failed {
+        let from_peer = self.from_peer.is_some();
+        let alert = self.from_peer.unwrap_or_else(|| Alert::from_error(&error));
+        let failed = Failed { alert, reason: error.reason(), from_peer };
+        if !from_peer {
+            // (a refusal that the record layer made leaves it usable for writing: see its doc)
+            let _ = self.layer.write_alert(alert);
+        }
+        self.failed = Some(failed);
+        failed
+    }
+
+    fn on_event(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Ignored => self.ignore(),
+            Event::Data(_) if self.state != State::Connected => {
+                Err(unexpected("application data before the handshake is done"))
+            }
+            Event::Data(data) if data.is_empty() => self.ignore(),
+            Event::Data(data) => {
+                self.ignored = 0;
+                self.updates_in_row = 0;
+                self.queue.extend(data);
+                Ok(())
+            }
+            Event::UnprotectedAlert(alert) => {
+                self.from_peer = Some(alert);
+                Err(Error::new(alert.description, "an unprotected alert from the peer"))
+            }
+            Event::Alert(alert) if alert.description == AlertDescription::CloseNotify => {
+                self.peer_closed = true;
+                Ok(())
+            }
+            // Section 6.1: `user_canceled` is followed by a `close_notify`; until it comes, it carries nothing.
+            Event::Alert(alert) if alert.description == AlertDescription::UserCanceled => self.ignore(),
+            Event::Alert(alert) => {
+                self.from_peer = Some(alert);
+                Err(Error::new(alert.description, "an alert from the peer"))
+            }
+            Event::Message(message) => {
+                self.ignored = 0;
+                self.on_message(message)
+            }
+        }
+    }
+
+    fn ignore(&mut self) -> Result<()> {
+        self.ignored += 1;
+        if self.ignored > self.config.limits.max_ignored {
+            return Err(unexpected("too many records that carry nothing"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn on_message(&mut self, message: Message) -> Result<()> {
+        let kind = message.msg_type();
+        match (self.state, kind) {
+            (State::WaitServerHello, handshake_types::SERVER_HELLO) => self.on_server_hello(&message),
+            (State::WaitEncryptedExtensions, handshake_types::ENCRYPTED_EXTENSIONS) => self.on_extensions(&message),
+            (State::WaitCertificate, handshake_types::CERTIFICATE) => self.on_certificate(&message),
+            (State::WaitCertificateVerify, handshake_types::CERTIFICATE_VERIFY) => self.on_certificate_verify(&message),
+            (State::WaitFinished, handshake_types::FINISHED) => self.on_finished(&message),
+            (State::Connected, handshake_types::KEY_UPDATE) => self.on_key_update(&message),
+            // A server may send tickets after its Finished; none was asked for and none is kept.
+            (State::Connected, handshake_types::NEW_SESSION_TICKET) => Ok(()),
+            _ => Err(unexpected("a handshake message that this state does not take")),
+        }
+    }
+
+    fn add(&mut self, message: &Message) -> Result<()> {
+        self.transcript.add(message.as_bytes()).map_err(|_| internal("the transcript refused a message"))
+    }
+
+    fn on_server_hello(&mut self, message: &Message) -> Result<()> {
+        let hello = ServerHello::parse_message(message.as_bytes())?;
+        // Section 4.2.1: a server that does not select 1.3 is not talked to; this client has nothing else.
+        if hello.selected_version != TLS_1_3 {
+            return Err(Error::new(AlertDescription::ProtocolVersion, "the server did not select TLS 1.3"));
+        }
+        if hello.legacy_session_id_echo != self.session_id {
+            return Err(Error::illegal("the session id is not echoed"));
+        }
+        if !self.suites.contains(&hello.cipher_suite) {
+            return Err(Error::illegal("the server chose a cipher suite that was not offered"));
+        }
+        if hello.is_hello_retry_request() {
+            return self.on_retry(message, &hello);
+        }
+        if hello.pre_shared_key.is_some() {
+            return Err(Error::new(AlertDescription::UnsupportedExtension, "a pre_shared_key that was not offered"));
+        }
+        let Some(ServerKeyShare::Entry(entry)) = hello.key_share else {
+            return Err(Error::new(AlertDescription::MissingExtension, "no key_share in the ServerHello"));
+        };
+        let Some((secret, group)) = self.share else {
+            return Err(Error::illegal("a key share for a group that was not sent"));
+        };
+        if entry.group != group {
+            return Err(Error::illegal("the key share is for a group that was not sent"));
+        }
+        let peer: [u8; 32] =
+            entry.key_exchange.try_into().map_err(|_| Error::illegal("an X25519 share that is not 32 bytes"))?;
+        let shared = crypto::x25519::shared_secret(&secret, &peer)
+            .map_err(|_| Error::illegal("the X25519 result is all zeros"))?;
+        self.share = None;
+        self.add(message)?;
+        let handshake = EarlySecret::without_psk().into_handshake(&shared);
+        let hash = self.transcript.hash();
+        let (client, server) = (handshake.client_traffic(&hash), handshake.server_traffic(&hash));
+        self.layer.set_read_keys(&server)?;
+        self.flight = Some(Flight { handshake, client, server });
+        self.state = State::WaitEncryptedExtensions;
+        Ok(())
+    }
+
+    fn on_retry(&mut self, message: &Message, request: &ServerHello<'_>) -> Result<()> {
+        if self.retried {
+            return Err(unexpected("a second HelloRetryRequest"));
+        }
+        let group = match request.key_share {
+            Some(ServerKeyShare::Group(group)) => Some(group),
+            Some(ServerKeyShare::Entry(_)) => return Err(internal("a retry request with a share entry")),
+            None => None,
+        };
+        // Section 4.1.4: it must change something, and the group must be one that we listed and did not send.
+        if let Some(group) = group {
+            if group != GROUP || self.share.is_some() {
+                return Err(Error::illegal("a HelloRetryRequest for a group that is not new and offered"));
+            }
+        } else if request.cookie.is_none() {
+            return Err(Error::illegal("a HelloRetryRequest that asks for nothing"));
+        }
+        let mut transcript =
+            Transcript::after_retry_of(&self.hello).map_err(|_| internal("the transcript refused a ClientHello"))?;
+        transcript.add(message.as_bytes()).map_err(|_| internal("the transcript refused a HelloRetryRequest"))?;
+        // The share of the second hello. (A request with only a cookie and a share already sent keeps it.)
+        let mut secret = [0u8; 32];
+        let share = match (group, self.share) {
+            (Some(_), _) => {
+                self.random.fill(&mut secret).map_err(|_| internal("no random bytes"))?;
+                self.share = Some((secret, GROUP));
+                Some(crypto::x25519::public_key(&secret))
+            }
+            (None, Some((kept, _))) => Some(crypto::x25519::public_key(&kept)),
+            (None, None) => None,
+        };
+        let second = write_hello(&self.config, &self.hello_random, &self.session_id, share.as_ref(), request.cookie)?;
+        transcript.add(&second).map_err(|_| internal("the transcript refused a ClientHello"))?;
+        self.layer.write_handshake(&second)?;
+        self.transcript = transcript;
+        self.retried = true;
+        Ok(())
+    }
+
+    fn on_extensions(&mut self, message: &Message) -> Result<()> {
+        let list = server::parse_encrypted_extensions(message.body())?;
+        for e in list.iter() {
+            match e.kind {
+                types::ALPN => {
+                    let name = extension::parse_alpn_selected(e.data)?;
+                    if !self.config.alpn.iter().any(|offered| offered == name) {
+                        return Err(Error::illegal("a protocol that was not offered"));
+                    }
+                    self.alpn = Some(name.to_vec());
+                }
+                types::SERVER_NAME => {
+                    if !e.data.is_empty() || !matches!(self.config.server_name, ServerName::Dns(_)) {
+                        return Err(Error::new(
+                            AlertDescription::UnsupportedExtension,
+                            "a server_name answer not asked for",
+                        ));
+                    }
+                }
+                // Section 4.2.7: a server may tell its own groups.
+                types::SUPPORTED_GROUPS => {}
+                kind if self.also_allowed.contains(&kind) => {}
+                _ => {
+                    return Err(Error::new(
+                        AlertDescription::UnsupportedExtension,
+                        "an extension that was not asked for",
+                    ));
+                }
+            }
+        }
+        self.add(message)?;
+        self.state = State::WaitCertificate;
+        Ok(())
+    }
+
+    fn on_certificate(&mut self, message: &Message) -> Result<()> {
+        let certificate = server::Certificate::parse(message.body())?;
+        if !certificate.request_context.is_empty() {
+            return Err(Error::illegal("a request context in the server's Certificate"));
+        }
+        if certificate.is_empty() {
+            return Err(Error::decode("a Certificate with no certificates"));
+        }
+        let mut chain = Vec::new();
+        for entry in certificate.entries() {
+            // Status and timestamps were not asked for (sections 4.4.2 and 4.2).
+            if !entry.extensions.is_empty() {
+                return Err(Error::new(
+                    AlertDescription::UnsupportedExtension,
+                    "a certificate extension not asked for",
+                ));
+            }
+            chain.push(entry.cert_data.to_vec());
+        }
+        self.chain = chain;
+        self.add(message)?;
+        self.state = State::WaitCertificateVerify;
+        Ok(())
+    }
+
+    fn on_certificate_verify(&mut self, message: &Message) -> Result<()> {
+        let (scheme, signature) = server::parse_certificate_verify(message.body())?;
+        let config = Arc::clone(&self.config);
+        if !config.verifier.schemes().contains(&scheme) {
+            return Err(Error::illegal("a signature scheme that was not offered"));
+        }
+        let signed = server::certificate_verify_input(true, &self.transcript.hash());
+        let chain: Vec<&[u8]> = self.chain.iter().map(|c| &c[..]).collect();
+        let presented = Presented { chain: &chain, name: &config.server_name, scheme, signature, signed: &signed };
+        config.verifier.verify(&presented).map_err(|refused| Error::new(refused.alert(), refused.reason()))?;
+        self.add(message)?;
+        self.state = State::WaitFinished;
+        Ok(())
+    }
+
+    fn on_finished(&mut self, message: &Message) -> Result<()> {
+        let Some(flight) = self.flight.take() else { return Err(internal("no handshake secrets")) };
+        let given = server::parse_finished(message.body(), crate::schedule::HASH_LEN)?;
+        if !flight.server.finished_key().verify(&self.transcript.hash(), given) {
+            return Err(Error::new(AlertDescription::DecryptError, "the server's Finished does not check out"));
+        }
+        self.add(message)?;
+        let hash = self.transcript.hash();
+        let main = flight.handshake.into_main();
+        let (application_client, application_server) = (main.client_traffic(&hash), main.server_traffic(&hash));
+        let finished = server::write_finished(&flight.client.finished_key().verify_data(&hash))?;
+        if !self.session_id.is_empty() {
+            self.layer.write_compatibility_ccs()?;
+        }
+        self.layer.set_write_keys(&flight.client);
+        self.layer.write_handshake(&finished)?;
+        self.layer.set_write_keys(&application_client);
+        self.write_secret = Some(application_client);
+        self.layer.set_read_keys(&application_server)?;
+        self.read_secret = Some(application_server);
+        self.layer.set_ccs_window(false);
+        self.state = State::Connected;
+        Ok(())
+    }
+
+    fn on_key_update(&mut self, message: &Message) -> Result<()> {
+        let [request] = *message.body() else {
+            return Err(Error::decode("a KeyUpdate that is not one byte"));
+        };
+        if request > 1 {
+            return Err(Error::illegal("a KeyUpdate with a request_update that is not 0 or 1"));
+        }
+        self.updates_in_row += 1;
+        if self.updates_in_row > self.config.limits.max_key_updates {
+            return Err(unexpected("too many KeyUpdate messages without data"));
+        }
+        let next = match &self.read_secret {
+            Some(secret) => secret.next(),
+            None => return Err(internal("no read secret when connected")),
+        };
+        self.layer.set_read_keys(&next)?;
+        self.read_secret = Some(next);
+        if request == 1 {
+            self.owe_update = true;
+        }
+        Ok(())
+    }
+
+    fn send_update(&mut self) -> Result<()> {
+        self.owe_update = false;
+        if self.we_closed || self.write_epoch >= MAX_EPOCH {
+            return Ok(());
+        }
+        let message = handshake::write_message(handshake_types::KEY_UPDATE, &[0])?;
+        self.layer.write_handshake(&message)?;
+        let next = match &self.write_secret {
+            Some(secret) => secret.next(),
+            None => return Err(internal("no write secret when connected")),
+        };
+        self.layer.set_write_keys(&next);
+        self.write_secret = Some(next);
+        self.write_epoch += 1;
+        self.sent_records = 0;
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for ClientConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ClientConnection {{ {:?}, .. }}", self.status())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod harness {
+    use super::*;
+
+    /// Judges nothing but the key: the chain's first certificate must be exactly the pinned bytes, and the
+    /// signature must verify under the pinned P-256 key. For the tests only.
+    pub(crate) struct Pinned {
+        pub leaf: Vec<u8>,
+        pub key: crypto::p256::VerifyingKey,
+    }
+
+    impl CertVerifier for Pinned {
+        fn schemes(&self) -> &[u16] {
+            &[ECDSA_SECP256R1_SHA256]
+        }
+
+        fn verify(&self, p: &Presented<'_>) -> std::result::Result<(), CertError> {
+            if p.chain.first() != Some(&&self.leaf[..]) {
+                return Err(CertError::UnknownIssuer);
+            }
+            if p.scheme != ECDSA_SECP256R1_SHA256 {
+                return Err(CertError::Unsupported);
+            }
+            let signature = crypto::p256::Signature::from_der(p.signature).map_err(|_| CertError::BadSignature)?;
+            self.key.verify(p.signed, &signature).map_err(|_| CertError::BadSignature)
+        }
+    }
+
+    pub(crate) fn config(verifier: Box<dyn CertVerifier>) -> ClientConfig {
+        let mut config = ClientConfig::new(ServerName::parse("example.test").unwrap(), verifier);
+        config.alpn = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        config
+    }
+
+    pub(crate) fn config_for(name: &str, verifier: Box<dyn CertVerifier>) -> ClientConfig {
+        let mut config = config(verifier);
+        config.server_name = ServerName::parse(name).unwrap();
+        config
+    }
+
+    /// A connection that starts from the bytes of a hello that the test chose (RFC 8448), offering `suites`.
+    pub(crate) fn from_hello(
+        config: ClientConfig,
+        random: Box<dyn Random>,
+        hello: Vec<u8>,
+        session_id: Vec<u8>,
+        secret: [u8; 32],
+        suites: Vec<u16>,
+    ) -> ClientConnection {
+        ClientConnection::start(Arc::new(config), random, hello, [0; 32], session_id, Some((secret, GROUP)), suites)
+    }
+
+    pub(crate) fn also_allow(conn: &mut ClientConnection, kind: u16) {
+        conn.also_allowed.push(kind);
+    }
+
+    pub(crate) fn retried(conn: &ClientConnection) -> bool {
+        conn.retried
+    }
+
+    pub(crate) fn first_hello(conn: &ClientConnection) -> Vec<u8> {
+        conn.hello.clone()
+    }
+
+    pub(crate) fn set_write_epoch(conn: &mut ClientConnection, epoch: u64) {
+        conn.write_epoch = epoch;
+    }
+
+    pub(crate) fn secrets(conn: &ClientConnection) -> Option<([u8; 32], [u8; 32])> {
+        Some((conn.write_secret.as_ref()?.bytes(), conn.read_secret.as_ref()?.bytes()))
+    }
+}

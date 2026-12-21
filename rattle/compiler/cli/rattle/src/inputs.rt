@@ -94,8 +94,8 @@ impl Inputs {
         // A file's own condition may have left it out, so each one counts.
         for module in session.modules() {
             self.add_file(module.path(), checksum(module.text_as_read().as_bytes()))?;
-            for (path, text) in module.included_paths().iter().zip(module.included_texts()) {
-                self.add_file(path, checksum(text.as_bytes()))?;
+            for (path, contents) in module.included_files() {
+                self.add_file(path, checksum(contents))?;
             }
         }
         for it in interfaces {

@@ -11,6 +11,20 @@ import unittest
 
 
 class Compare(unittest.TestCase):
+    def test_duplicate_result(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest, results = root / "manifest.json", root / "results.txt"
+            manifest.write_text(json.dumps([dict(key="calls", status=42, output=None)]), encoding="ascii")
+            for first, last in [(43, 42), (42, 43), (42, 42)]:
+                with self.subTest(first=first, last=last):
+                    results.write_text(f"RESULT calls {first} 1  \nRESULT calls {last} 2  \n", encoding="ascii")
+                    run = subprocess.run(
+                        [sys.executable, Path(__file__).with_name("compare.py"), manifest, results, root],
+                        capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 1, run.stderr)
+                    self.assertIn("duplicate result for calls", run.stderr)
+
     def test_redirected_results(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

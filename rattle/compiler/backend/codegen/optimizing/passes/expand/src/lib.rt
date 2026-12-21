@@ -8,7 +8,7 @@
 //! a register is spelled in pieces. The modules `ends`, `known`, `parted` and `small` are steps of
 //! `simplify`, and `composed` comes before it.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total]
 
 pub mod bulk;

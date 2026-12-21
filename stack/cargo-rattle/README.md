@@ -16,6 +16,8 @@ $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that 
 $ cargo rattle vendor [PATH]     # copy every dependency's source into the repo, as cargo vendor does
 $ cargo rattle publish [FOLDER] # check a package against the index's rules; print its entry
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
+$ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
+$ cargo rattle uninstall NAME      # remove a program that install put there
 ```
 
 ## Install
@@ -460,8 +462,116 @@ Checked once for real, on 2026-12-21: with Bazel 9.3.1 and a compiler built from
 441618f2, `cargo rattle test stack_test` in `rattle/` ran `//tests/runner/stack:stack_test` and
 `//compiler/base/stack/tests:stack_tests_run`, and printed `test result: ok. 6 passed`.
 
+### Doc tests
+
+```console
+$ cargo rattle test --doc [FILTER] [--compiler DIR] [-j N]
+$ cargo rattle test --no-doc
+```
+
+As `cargo test` does with rustdoc, `test` also runs the code examples in the doc comments
+(`///` and `//!`) of the libraries of the package that you are in, after the test targets
+pass (`--no-run` and `--target` skip them). The package is the nearest folder at or above you with a
+`Rattle.json`; its libraries are the `crates` that have a `src/lib.rt` (or `lib.rs`).
+`--doc` runs only the examples and needs no Bazel.
+
+Each example is built as a program of its own that depends on the library (and on the
+library's other crates of the package), with `rattle build --unproved`, and run. The compiler
+is a folder with `rattle` and `std/`, as `stack/rattle.sh` takes it, named by `--compiler` or
+`$RATTLE_COMPILER`. Examples and no compiler is a refusal (exit 1), not a pass. **Nothing is
+proved here**: an example checks what the library does, and the proofs stay with `rattle_test`
+and Bazel.
+
+Rustdoc's rules, as far as Rattle has them:
+
+- **Which fences.** A fence of three or more backticks or tildes, bare or with `rust` or
+  `rattle` and the words below. Any other word (`text`, `console`, `antt`) makes it not an
+  example. Indented code blocks are not examples.
+- **`ignore`** (and `ignore-WORD`) is listed as ignored and never built. **`no_run`** builds the
+  example and does not run it. **`compile_fail`** passes if the build fails. **`should_panic`**
+  passes if the program panics (it is aborted by an illegal instruction: status 132, or the
+  signal 4). `test_harness` is listed as ignored. The `editionYYYY` words are accepted and mean
+  nothing.
+- **Hidden lines.** A line that starts with `# ` (or is only `#`) is compiled and, in a
+  rendering, hidden; `##` is a visible `#`. `#[attr]` and `#![attr]` lines are not hidden.
+- **`fn main`.** An example with no `fn main` is put into one, with its `#![...]` and
+  `extern crate` lines above it. The example names the library by its crate name
+  (`use tiny::add;`), and its dependencies in the manifest are in reach as well.
+- **Names.** `test src/lib.rt - inner::twice (line 14) ... ok`: the file from the package,
+  the item's path (empty for the docs of the crate root), and the line of the opening fence.
+  FILTER keeps the tests whose name has that text. The summary is
+  `test result: ok. N passed; M failed; K ignored; F filtered out`, and a failure prints the
+  compiler's or the program's output; the exit status is 101 if one failed.
+- **Which files.** The root and the files that it reaches through `mod name;`
+  (`name.rt`, `name/mod.rt`, `.rs` too), not a module with a `#[path]`.
+
+Not supported: `/** */` doc comments, a `?` at the end of an example (the wrapper's `main`
+returns nothing), doc comments from macros, and an example that needs a crate from another
+package (it is refused, as Rattle has none yet). The scan reads lines, not Rattle: a `///` line
+inside a raw string, or braces in a raw string, can confuse the name of a test, never what runs.
+The examples are not run by Bazel, so they do not show in `bazel test //...`.
+
 The `stack/` crates are not in a Bazel module of their own: `stack/test.sh` (rustc) and
 `stack/rattle.sh` (the Rattle compiler, unproved) run those.
+
+## Installing a program
+
+```console
+$ cargo rattle install --path DIR [--bin NAME] [--root DIR] [--force] [-- BAZEL-ARGS]
+$ cargo rattle install --list [--root DIR]
+$ cargo rattle uninstall NAME... [--root DIR]
+```
+
+A Rattle program is a `rattle_binary` target (`rattle/bazel/rules.bzl`) of a Bazel module.
+`install --path DIR` lists the module's programs with `bazel query`, runs `bazel build` on
+one, and copies the executable that Bazel made into `ROOT/bin/NAME`. It builds nothing else
+and adds no way to skip a proof: a proved program is proved by that build. Install Bazelisk
+as `bazel`, or name the program in `$BAZEL`.
+
+- **Which program.** Without `--bin`, a module with exactly one program installs it; with
+  several, the command stops and lists them. `--bin NAME` picks one by target name, and
+  `--bin //package:name` names a label that is taken as it is (also a target tagged
+  `manual`). The harnesses that `rattle_test` makes (`NAME_harness`, `NAME_io_harness`) are
+  not programs. The file is named after the target.
+- **Where.** `ROOT` is `--root`, else `$CARGO_INSTALL_ROOT`, else `$CARGO_HOME`, else
+  `~/.cargo`; the program goes into `ROOT/bin`, which is made if it is missing. A warning
+  says so when that folder is not on `PATH`.
+- **What is written.** The file is copied to a name of its own in `bin/` and moved into
+  place, so a failed copy leaves the old program. `ROOT/.rattle-install.json` records, for
+  each program, its package and version (from the module's `Rattle.json`, if it has one),
+  the folder and the label. A record that is not in this format is refused and never
+  overwritten.
+- **`--force` (`-f`).** Without it, `install` refuses (before it builds) a program that the
+  record has, and a file in `bin/` that it did not write. With it the file and its record
+  are replaced; a folder in the way is never replaced.
+- **`--list`** prints `NAME vVERSION (FOLDER)` for each recorded program and builds nothing.
+- **`uninstall NAME...`** removes those files and records. It removes only what the record
+  names, so `uninstall ../x` or a file that Cargo put there is refused, and a refusal
+  removes nothing.
+- **After `--`** the arguments go to `bazel build`, and to `bazel info bazel-bin`, which says
+  where the output is: `cargo rattle install --path . -- -c opt`.
+
+**What is not here.** `cargo rattle install NAME[@VERSION]` is
+accepted and refused: a package archive holds crates and no build file, and no RFC says
+which program a package builds or where its build file comes from, so there is nothing to
+build from an archive. The RFC has to answer that first (the manifest would need a field for
+the program, and `crates.bzl` and the index validator would learn it). `--git`,
+`--registry` and installing without `--path` are not there either.
+
+Differences from `cargo install`, each deliberate:
+
+| `cargo install` | `cargo rattle install` |
+|---|---|
+| `NAME` is a crate on crates.io | `NAME` is refused for now; only `--path DIR` works |
+| `--path` is a package folder | `--path` is a Bazel module folder (it has `MODULE.bazel`) |
+| builds with `cargo build --release` | builds with `bazel build`; flags go after `--` |
+| records in `.crates.toml` and `.crates2.json` | records in `.rattle-install.json`; Cargo's two files are never touched, so the two tools do not read each other's installs |
+| `--version`, `--bin`, `--bins`, `--example`, `--features`, `--locked`, `--target`, `--debug`, `--no-track`, `-j`, `--git`, `--index`, `--registry` | only `--bin`, `--root`, `--force` and `--list`; `--version` is accepted for a name and refused |
+| `--root` also reads `install.root` of Cargo's config | `--root`, `$CARGO_INSTALL_ROOT`, `$CARGO_HOME`, `~/.cargo` |
+| `cargo uninstall NAME` takes a package, with `--bin` | `uninstall` takes the names of programs |
+| `cargo install --list` shows packages and their programs | `--list` shows programs |
+| reinstalling the same version is ignored | it is refused unless `--force`, whatever the version |
+| a program is `NAME.exe` on Windows | Rattle programs are Linux executables; the file is named after the target |
 
 ## Tests
 
@@ -477,6 +587,14 @@ $ python3 -m unittest discover -s tests -v
 `tests/test_test_command.py` covers `test`: the targets it picks, the filter, `--no-run`,
 the summary line and the exit statuses, against a fake `run_bazel` that records its
 calls (no test starts Bazel or the compiler).
+`tests/test_doc_tests.py` covers the doc tests: the fences, hidden lines, the wrapper, the names (also in
+nested modules), each attribute and the refusals, against a stand-in compiler (a shell script); with
+`RATTLE_COMPILER` set to a compiler package it also builds and runs real examples.
+
+`tests/test_install.py` covers `install`, `install --list` and `uninstall`: the choice of the
+program, the refusals that come before a build, `--force`, the record and its refusals, the
+root, and that a failed build or a missing output changes nothing. A fake `run_bazel` answers
+and blocks nothing else; the network is blocked.
 
 `tests/test_update.py` covers `update`: the bounds, yanked versions, what a version
 requires, `--precise`, `--recursive` and `--dry-run`, and that a refusal writes nothing. The index

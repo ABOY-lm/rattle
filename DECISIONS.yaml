@@ -2,6 +2,8 @@ schema: decisions
 document: DECISIONS
 # Settled project decisions. Reverse one only by a pull request that names the new evidence.
 decisions:
+  - decision: The tools (the Rattle compiler and the AnTT checker) run on desktop computers only (Linux, macOS, Windows). Programs they build may target iOS, Android and the web, but no tool runs there.
+    where: FUNCTIONALITY-CHECKLIST.yaml platform-tools-* rows, site/support.json
   - decision: Names follow Rust, or a plain English word; no invented names.
     where: NAMING.yaml, naming.py
   - decision: Old names and addresses are removed, not kept beside the new ones.

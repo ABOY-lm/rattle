@@ -17,6 +17,8 @@ fn whereabouts() {
     assert!(file!().ends_with("src/literals.rs") && module_path!().ends_with("::literals"));
     assert!(include_str!("greeting.txt") == "say \"hello\"\n");
     assert!(include_str![r"greeting.txt"] == include_str!("greeting\x2etxt"));
+    let bytes: &'static [u8; 12] = include_bytes!("greeting.txt");
+    assert!(bytes[4] == b'"' && bytes[11] == b'\n' && bytes == b"say \"hello\"\n");
 }
 
 pub fn check() {

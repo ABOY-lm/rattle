@@ -3,7 +3,7 @@
 
 //! Runs the optimizer's passes on one lowered function, from Mid to Low with its registers allocated.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

@@ -52,7 +52,7 @@ pub use ::alloc::global_allocator;
 pub use core::{cfg, hint, if_debug_assertions};
 pub use thread::thread_local;
 pub use core::{
-    column, compile_error, concat, env, file, include_str, line, module_path, option_env, stringify,
+    column, compile_error, concat, env, file, include_bytes, include_str, line, module_path, option_env, stringify,
 };
 pub use core::{
     array, ascii, cell, char, clone, cmp, convert, default, f32, f64, future, iter, marker,

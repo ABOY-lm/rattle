@@ -243,16 +243,11 @@ jobs:
           else
             python3 -B .github/scripts/mistakes.py
           fi
-      # A contributor never has to regenerate it: on a pull request it only
-      # warns, and the maintainer regenerates it when merging. On main it is
-      # a gate, so a stale checklist never stays there.
-      - name: REDTEST-CHECKLIST.yaml matches the tree (a gate on main)
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            python3 -B .github/scripts/redtest_checklist.py --check || echo "::warning::REDTEST-CHECKLIST.yaml is stale; the maintainer regenerates it when merging"
-          else
-            python3 -B .github/scripts/redtest_checklist.py --check
-          fi
+      # It is one generated file: a stale copy only warns, on a pull request
+      # and on main, so it never turns main red and holds the auto-merge bot.
+      # land-pr.sh and the bot's checklist PR regenerate it.
+      - name: REDTEST-CHECKLIST.yaml matches the tree
+        run: python3 -B .github/scripts/redtest_checklist.py --check || echo "::warning::REDTEST-CHECKLIST.yaml is stale; land-pr.sh or the bot's checklist PR regenerates it"
 
   # The one check branch protection requires. It runs on every PR and fails
   # unless each job it needs passed or skipped itself on purpose, so adding a

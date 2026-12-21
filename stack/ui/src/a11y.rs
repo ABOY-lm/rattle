@@ -463,8 +463,10 @@ fn tab_stop(node: &Node) -> Option<i32> {
     if node.tag() == "input" && input_type(node) == "hidden" {
         return None;
     }
-    if let Some(value) = attr(node, "tabindex") {
-        return value.trim().parse().ok().filter(|index: &i32| *index >= 0);
+    // If tabindex does not parse, use the element's default focusability.
+    let index = attr(node, "tabindex").and_then(|value| value.trim().parse().ok());
+    if index.is_some() {
+        return index.filter(|index: &i32| *index >= 0);
     }
     let native = match node.tag() {
         "a" => flag(node, "href"),

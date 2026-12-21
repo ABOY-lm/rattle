@@ -104,6 +104,9 @@ impl Expander {
         let (answer, mut out) = (scope.answer(&question)?, TokenBuf::new());
         if matches!(&question, Question::Line(_) | Question::Column(_)) {
             push_one(&format!("{answer}u32"), Origin::Source, &mut out)?;
+        } else if matches!(&question, Question::Bytes(_)) {
+            // It is already written as a byte string.
+            push_one(&answer, Origin::Source, &mut out)?;
         } else {
             push_string(&answer, &mut out)?;
         }
@@ -212,7 +215,7 @@ impl Joining {
 fn is_question(built_in: &str) -> bool {
     matches!(
         built_in,
-        "column" | "file" | "include_str" | "line" | "module_path"
+        "column" | "file" | "include_bytes" | "include_str" | "line" | "module_path"
     )
 }
 
@@ -230,6 +233,10 @@ fn question_of(built_in: &str, arguments: Input<'_>, cause: Span) -> Result<Ques
             Error::NotIncluded,
         )?),
         ("include_str", _) => return Err(Error::NotIncluded),
+        ("include_bytes", 1) => Question::Bytes(text_of(tokens.spelling(0), false).ok_or(
+            Error::NotIncluded,
+        )?),
+        ("include_bytes", _) => return Err(Error::NotIncluded),
         _ => return Err(Error::NoRuleMatches),
     })
 }

@@ -24,11 +24,19 @@ PAIRS = {
     "strings": ("env/strings.rt", "env/strings.windows.rt"),
     "lookup": ("net/lookup.rt", "net/lookup.windows.rt"),
     "settings": ("net/dns/settings.rt", "net/dns/settings.windows.rt"),
+    "signal": ("signal.rt", "signal.windows.rt"),
 }
 
 # What the interfaces of a pair may differ in: (pair, a line of the original, its line in the twin, the reason).
 # An empty twin line means the line is gone. Lines that are only comments are not part of an interface.
 INTERFACE_DIFFERENCES = {
+    "signal": [
+        ('use core::marker::Model;\nuse core::mem::ManuallyDrop;\nuse crate::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};\nuse crate::os::linux;\nuse crate::thread;\nconst SIG_BLOCK: u32 = 0;\nconst NEW_DESCRIPTOR: u32 = 0xffff_ffff;\nconst SFD_CLOEXEC: u32 = 0x8_0000;', '', 'the signalfd, the signal mask and the check for a started thread are gone'),
+        ('', 'use core::sync::atomic::{AtomicU32, Ordering};\nuse crate::os::windows::error::errno_of;\nuse crate::os::windows::kernel32::{GetLastError, SetConsoleCtrlHandler};\nuse crate::sync::futex;\nconst CTRL_C_EVENT: u32 = 0;\nconst CTRL_BREAK_EVENT: u32 = 1;\nconst CTRL_CLOSE_EVENT: u32 = 2;\nstatic WANTED: AtomicU32 = AtomicU32::new(0);\nstatic PENDING: AtomicU32 = AtomicU32::new(0);\nstatic ARRIVALS: AtomicU32 = AtomicU32::new(0);\nstatic NEVER: AtomicU32 = AtomicU32::new(0);\nconst NOT_YET: u32 = 0;\nconst ADDING: u32 = 1;\nconst ADDED: u32 = 2;\nstatic HANDLER: AtomicU32 = AtomicU32::new(NOT_YET);\nfn event_of(signal: Signal) -> Option<u32>\nfn signal_of(event: u32) -> Option<Signal>\nextern "win64" fn on_event(event: u32) -> i32\n#[unconfined]\nfn install() -> io::Result<()>', 'the console handler, its state and the helpers that read it are new'),
+        ("pub struct Signals(OwnedFd);\nimpl Model for Signals {\n    ghost Value = { ℕ };\n    ghost Signals = { λ file. file.descriptor };\nimpl Drop for Signals {\n    #[partial]\n    #[never_panics]\n    #[unconfined]\n    fn drop(&mut self);\n}\nimpl AsFd for Signals {\n    fn as_fd(&self) -> BorrowedFd<'_>\n}\nimpl AsRawFd for Signals {\n    fn as_raw_fd(&self) -> RawFd\n}", '#[derive(Drop)]\npub struct Signals {\n    events: u32,', 'a subscription is a set of events, not a descriptor, so there is no `Model`, `Drop` body, `AsFd` or `AsRawFd`'),
+        ('        always io { specs.io.Own (specs.signals.IsSubscribing signals.now io.old) io.log }\n        ensures io { specs.signals.Subscribes signals.now io.old io.new result }\n    {\n        always io { specs.io.Own (specs.signals.IsWaiting self.now io.old) io.log }\n        ensures io { (it : specs.signals.IsWaiting self.now io.old io.new) × specs.signals.Gives it.last.call result }\n    {\n        always io { specs.io.Own (specs.linux.Appends (specs.signals.closing self) io.old) io.log }\n        ensures io { specs.signals.Answers (specs.signals.closing self) io.old io.new result }\n    {', '', 'the clauses about the log of Linux system calls do not hold for Windows'),
+        ('#[never_panics]\nfn set_of(signals: &[Signal]) -> [u8; 8]\n    ensures value { result ≡ specs.signals.as_bytes (specs.signals.bits signals.now) }\n    ensures allowed { specs.linux.may_start "rt_sigprocmask_block" [ result ] ≡ true }\n{', '', '`set_of` makes the signal mask of Linux and is gone'),
+    ],
     "env": [
         ("    pub const FAMILY: &str = \"unix\";", "    pub const FAMILY: &str = \"windows\";", "the constants of the target"),
         ("    pub const OS: &str = \"linux\";", "    pub const OS: &str = \"windows\";", "the constants of the target"),
@@ -70,7 +78,7 @@ INTERFACE_DIFFERENCES = {
          "    ghost SplitPaths = { λ rest owes. specs.env.bytes_of (Some rest) };", "the model of the private fields"),
     ],
 }
-KEYWORD = re.compile(r"^\s*(pub\s+)?(const\s+)?(unsafe\s+)?fn\b")
+KEYWORD = re.compile(r"^\s*(pub\s+)?(const\s+)?(unsafe\s+)?(extern\s+\"[^\"]*\"\s+)?fn\b")
 
 
 def read(path):
@@ -90,6 +98,9 @@ def interface(text):
             while True:
                 out.append(lines[i])
                 if lines[i].count("{") > lines[i].count("}"):
+                    break
+                if lines[i].rstrip().endswith(";"):
+                    # A function without a body (`fn drop(&mut self);`): its header ends here.
                     break
                 i += 1
             if lines[i].strip() != "{":

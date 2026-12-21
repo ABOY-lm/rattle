@@ -30,6 +30,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/testing.rs`](src/testing.rs) | `Screen`: run an app headless, find elements by role and name, text or attribute, click, type and submit, and read the screen back |
 | `src/runtime.rs` | `App` and `Runtime`: messages in, patches out, in the Elm style the RFC prefers for proofs |
 | [`src/sorted.rs`](src/sorted.rs) | `read_sorted_by_key` and `peek_sorted_by_key` sort references to list items |
+| [`src/selector.rs`](src/selector.rs) | `Selector<K>` wakes readers of the previous and newly selected keys |
 | `src/tests.rs` and [`src/tests/`](src/tests/) | The properties below |
 
 ## What it keeps
@@ -83,6 +84,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | A sorted view keeps the list's order for equal keys and changes neither the list nor its items | `sorted::a_sorted_view_is_stable_and_leaves_the_list_in_its_own_order` |
 | A hook waits for every pending boundary above it, and for no other | `after_suspense::a_hook_waits_for_every_pending_boundary_above_it`, `after_suspense::a_pending_boundary_holds_back_only_its_own_subtree` |
 | A value a nested component provides at the root reaches the root, siblings and components already live | `root_context::a_nested_component_provides_for_the_root_its_siblings_and_live_components` |
+| Selecting among 10,000 rows reruns the two that change and scans no other key | `selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change`, `selector::a_selection_among_ten_thousand_keys_does_not_scan_them` |
 
 These are tests today, not proofs, as in `ui`.
 
@@ -901,6 +903,30 @@ assert!(Tree::new().context().find::<Notice>().is_err()); // another app
   its next run. For a value that changes, provide a signal.
 - A root value that holds a `Context` of its own app keeps the app's values
   alive until it is replaced.
+
+## Selectors
+
+If every row of a list reads a "selected id" signal, each new selection
+reruns every row. With a `Selector`, a row asks only about its own key.
+
+```rust
+use ui_state::selector::Selector;
+
+let mut selected = Selector::new(1);
+for id in 0..10_000 {
+    selected.read(&id, id); // in a row: selected.read(&props.id, cx.reader())
+}
+selected.set(9_000);
+assert_eq!(selected.take_woken(), [1, 9_000]);
+assert!(selected.read(&9_000, 9_000)); // read again to stay subscribed
+```
+
+Between renders, pass the woken readers on with
+`tree.wake(selected.take_woken())`. After each render, call `unsubscribe`
+for every reader in `Rendered::dropped`. A row that stays but gets another
+key calls `unsubscribe(cx.reader())` before it reads, or it is still woken
+for the old key too. Where nothing may be selected, use an `Option` key such as
+`Selector::new(None::<u32>)`.
 
 ## Headless tests
 

@@ -1,0 +1,209 @@
+//! A live OpenSSL server against `ClientConnection`: `openssl s_server` listens on the loopback address, the
+//! client connects, the whole handshake runs, lines go both ways, the server's `KeyUpdate` (`K`: it asks for an
+//! answer) and our own come in between, and our `close_notify` ends it. The key that signs `CertificateVerify`
+//! is pinned: the test verifier takes the certificate that `openssl` made for the run and no other.
+//!
+//! The key and the certificate are made by `openssl` for each run and are thrown away with it. Where `openssl`
+//! is not installed the test prints why and passes: a skip, not a check. RSA certificates are not tried: `crypto`
+//! has no RSA yet, so the verifier here is for P-256 only.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::client::harness::{self, Pinned};
+use crate::client::{ClientConnection, Status};
+use crate::connection::harness::Scripted;
+
+const LIMIT: Duration = Duration::from_secs(30);
+
+fn openssl(args: &[&str]) -> Option<Vec<u8>> {
+    let out = Command::new("openssl").args(args).output().ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Server {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Moves bytes between the client and the socket until `done` says so.
+fn pump(stream: &mut TcpStream, conn: &mut ClientConnection, mut done: impl FnMut(&mut ClientConnection) -> bool) {
+    let started = Instant::now();
+    let mut buf = [0u8; 4096];
+    while started.elapsed() < LIMIT {
+        let out = conn.output();
+        if !out.is_empty() {
+            stream.write_all(&out).expect("the server takes our bytes");
+        }
+        if done(conn) {
+            return;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => {
+                assert!(done(conn), "the server closed the connection; the client is {:?}", conn.status());
+                return;
+            }
+            Ok(n) => {
+                let mut at = 0;
+                while at < n {
+                    at += conn.receive(&buf[at..n]).unwrap_or_else(|f| panic!("the client failed: {f:?}"));
+                }
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("no result in time; the client is {:?}", conn.status());
+}
+
+fn line(server: &Server, wanted: &str) {
+    let started = Instant::now();
+    while started.elapsed() < LIMIT {
+        match server.lines.recv_timeout(Duration::from_millis(200)) {
+            Ok(heard) if heard.trim_end() == wanted => return,
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    panic!("the server did not print {wanted:?}");
+}
+
+#[test]
+fn the_client_finishes_with_openssl_s_server_and_sends_lines_across_key_updates() {
+    live(false);
+}
+
+/// The hello has no share: `s_server` has to send a HelloRetryRequest (section 4.2.8), and the client answers it.
+#[test]
+fn the_client_that_sends_no_share_answers_the_hello_retry_request_of_openssl() {
+    live(true);
+}
+
+fn live(ask_for_retry: bool) {
+    let found = openssl(&["version"]).map(|v| String::from_utf8_lossy(&v).trim().to_string());
+    match found.as_deref() {
+        None => {
+            println!("skipped: no `openssl` program on the path, so no live server to test against");
+            return;
+        }
+        Some(version) if !version.starts_with("OpenSSL 3") => {
+            println!("skipped: `openssl version` says {version:?}, the options here are those of OpenSSL 3");
+            return;
+        }
+        Some(_) => {}
+    }
+    let name = format!("rattle-tls-client-{}-{}", std::process::id(), ask_for_retry);
+    let folder = Folder(std::env::temp_dir().join(name));
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let (key_path, cert_path) = (folder.0.join("key.der"), folder.0.join("cert.der"));
+    let (key_arg, cert_arg) = (key_path.to_str().unwrap(), cert_path.to_str().unwrap());
+    let Some(key) = openssl(&["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-outform", "DER"]) else {
+        println!("skipped: this `openssl` cannot make a P-256 key");
+        return;
+    };
+    std::fs::write(&key_path, &key).unwrap();
+    let made = openssl(&[
+        "req", "-new", "-x509", "-key", key_arg, "-keyform", "DER", "-subj", "/CN=localhost", "-days", "1",
+        "-outform", "DER", "-out", cert_arg,
+    ]);
+    assert!(made.is_some(), "openssl made no certificate");
+    let spki = openssl(&["pkey", "-in", key_arg, "-inform", "DER", "-pubout", "-outform", "DER"]);
+    let spki = spki.expect("a public key");
+    // SubjectPublicKeyInfo of a P-256 key: 26 bytes of header, then the 65 bytes of the point.
+    assert_eq!(spki.len(), 91);
+    let public = crypto::p256::VerifyingKey::from_bytes(&spki[26..]).expect("a P-256 point");
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut child = Command::new("openssl")
+        .args(["s_server", "-accept", &format!("127.0.0.1:{port}"), "-tls1_3", "-quiet"])
+        .args(["-ciphersuites", "TLS_CHACHA20_POLY1305_SHA256", "-alpn", "h2,http/1.1"])
+        .args(["-cert", cert_arg, "-certform", "DER", "-key", key_arg, "-keyform", "DER"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("openssl starts");
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for heard in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if sender.send(heard).is_err() {
+                break;
+            }
+        }
+    });
+    let server = Server { child, lines };
+
+    let started = Instant::now();
+    let mut stream = loop {
+        match TcpStream::connect(("127.0.0.1", port)) {
+            Ok(stream) => break stream,
+            Err(_) if started.elapsed() < Duration::from_secs(10) => thread::sleep(Duration::from_millis(50)),
+            Err(e) => panic!("no connection to s_server: {e}"),
+        }
+    };
+    stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let mut config = harness::config(Box::new(Pinned { leaf: std::fs::read(&cert_path).unwrap(), key: public }));
+    config.server_name = crate::client::ServerName::parse("localhost").unwrap();
+    config.ask_for_retry = ask_for_retry;
+    // Our own update comes after two records under one key.
+    config.limits.rekey_after = 2;
+    let mut conn = ClientConnection::new(Arc::new(config), Box::new(Scripted::new(77))).unwrap();
+    pump(&mut stream, &mut conn, |c| matches!(c.status(), Status::Connected { .. }));
+    assert_eq!(conn.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+    let expected = if ask_for_retry { "" } else { "not " };
+    assert_eq!(harness::retried(&conn), ask_for_retry, "a HelloRetryRequest was {expected}expected");
+
+    // Lines from the client, across our own updates (every second record).
+    for text in ["hello server", "second line", "third line", "fourth line"] {
+        conn.write(format!("{text}\n").as_bytes()).unwrap();
+        pump(&mut stream, &mut conn, |_| true);
+        line(&server, text);
+    }
+    // A line from the server, then one under the keys that its KeyUpdate (`K` asks for an answer) made.
+    for (command, text) in [(None, "hello client"), (Some("K"), "after the update")] {
+        if let Some(command) = command {
+            stdin.write_all(format!("{command}\n").as_bytes()).unwrap();
+            stdin.flush().unwrap();
+            thread::sleep(Duration::from_millis(300));
+        }
+        stdin.write_all(format!("{text}\n").as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        let mut got = Vec::new();
+        pump(&mut stream, &mut conn, |c| {
+            got.extend(c.read(1 << 16));
+            got.ends_with(format!("{text}\n").as_bytes())
+        });
+    }
+    // Our answer to that update worked: the server reads a line under the keys that came after it.
+    conn.write(b"last line\n").unwrap();
+    pump(&mut stream, &mut conn, |_| true);
+    line(&server, "last line");
+    conn.close();
+    pump(&mut stream, &mut conn, |_| true);
+    assert_eq!(conn.status(), Status::Closing);
+    drop(stdin);
+    drop(server);
+}

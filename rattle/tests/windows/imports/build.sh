@@ -65,4 +65,3 @@ refused() {
 refused "imports \`NotInTheList\` from Windows, which is not in the list" unknown_import
 refused "imports \`WaitOnAddress\` from Windows, which is not in the list" synch_import
 refused "calls C code through \`ExitProcess\`" c_import
-refused "pointer to \`app::callback\` for Windows to call" callback

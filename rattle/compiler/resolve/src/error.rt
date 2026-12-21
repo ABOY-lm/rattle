@@ -559,7 +559,7 @@ impl Feature {
             Feature::ConstParameterType =>
                 "const parameters other than `bool`, `char` and integers of up to 64 bits",
             Feature::Repr =>
-                "a `repr` other than a struct's `C`, `transparent` or `align`, or an enum's integer type of up to 64 bits",
+                "a `repr` other than a struct's `C`, `transparent` or `align`, `C` on an enum whose variants have no fields, or an enum's integer type of up to 64 bits",
             Feature::BindingWithTypes => "`Trait<Of<u8> = ..>`, except in a `dyn`",
             Feature::BindingWithWitnesses =>
                 "`Of<T> = ..`, if `Of` bounds its `T` by a trait that has associated types",
