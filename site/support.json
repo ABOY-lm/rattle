@@ -53,7 +53,7 @@
           ["dev", "up to the OS", 19, {"areas": ["proofs"]}],
           ["dev", "up to the OS", 20, {"areas": ["proofs"]}]]},
         {"capability": "CI on every pull request", "checks": ["AnTT build", "standard library check", "AnTT tests", "stack tests", "notes container"], "cells": [
-          ["dev", "landing gate", 5, {"checks": ["AnTT build", "standard library check", "AnTT tests", "stack tests", "notes container"]}],
+          ["dev", "landing gate", 1194, {"checks": ["AnTT build", "standard library check", "AnTT tests", "stack tests", "notes container"]}],
           ["yes", "AnTT build", 21, {"checks": ["AnTT build", "standard library check", "notes container"]}],
           ["dev", "", 14, {"checks": []}],
           ["yes", "AnTT build", 15, {"checks": ["AnTT build", "standard library check"]}],
