@@ -10,10 +10,10 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60607
+  tracked_files: 60613
   classes:
-    production: 26857
-    test: 19387
+    production: 26860
+    test: 19390
     vendored: 12981
     tooling: 1208
     docs: 174
@@ -31,7 +31,7 @@ test_inventory:
     - harness: "javascript (bun test)"
       files: 5
     - harness: "python (unittest and self-tests)"
-      files: 71
+      files: 74
     - harness: "rattle system tests (.rt with expected .txt)"
       files: 3289
     - harness: "rust (cargo test / rustc --test)"
@@ -117,7 +117,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
-    production_files: 7
+    production_files: 10
     check_ids: [ci-queue]
   - id: patched-vendored
     production_files: 16
