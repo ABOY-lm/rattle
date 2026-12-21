@@ -57,31 +57,13 @@ The last command checks AnTT's standard library. Its last line should say how ma
 
 ## How Open Rattle compares
 
-Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Built by `.github/scripts/fork_table.py`, the same script that writes the table on the website.
+Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Drawn by the stats job in [`tools/site-stats`](tools/site-stats), which also keeps the table on the website current.
 
 <!-- forks:start -->
 
-| Open Rattle against upstream Rattle | Count |
-|---|---|
-| Commits upstream doesn't have | 1436 |
-| Contributors to those commits | 27 |
-| Pull requests merged | 609 |
-| Stars | 40 |
+[![Open Rattle's numbers against upstream Rattle, and every fork of Rattle ranked by its own commits](https://raw.githubusercontent.com/openrattleorg/stats/main/card.svg)](https://openrattle.org/#forks)
 
-| <sub>Fork</sub> | <sub>Commits</sub> | <sub>People</sub> | <sub>Stars</sub> |
-|---|--:|--:|--:|
-| <sub>1. **[openrattleorg](https://github.com/openrattleorg/rattle)**</sub> | <sub>1436</sub> | <sub>27</sub> | <sub>40</sub> |
-| <sub>2. [cykaan/rattle-tr](https://github.com/cykaan/rattle-tr)</sub> | <sub>131</sub> | <sub>1</sub> | <sub>1</sub> |
-| <sub>3. [BppAur/rattle-macosx](https://github.com/BppAur/rattle-macosx)</sub> | <sub>82</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>4. [xymoxy](https://github.com/xymoxy/rattle)</sub> | <sub>59</sub> | <sub>3</sub> | <sub>6</sub> |
-| <sub>5. [0xSufi](https://github.com/0xSufi/rattle)</sub> | <sub>48</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>6. [wcygan](https://github.com/wcygan/rattle)</sub> | <sub>46</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>7. [and3rn3t](https://github.com/and3rn3t/rattle)</sub> | <sub>41</sub> | <sub>2</sub> | <sub>0</sub> |
-| <sub>8. [irvinebroque](https://github.com/irvinebroque/rattle)</sub> | <sub>33</sub> | <sub>2</sub> | <sub>0</sub> |
-| <sub>9. [orbitalronin94](https://github.com/orbitalronin94/rattle)</sub> | <sub>24</sub> | <sub>1</sub> | <sub>1</sub> |
-| <sub>10. [rattlelang](https://github.com/rattlelang/rattle)</sub> | <sub>22</sub> | <sub>2</sub> | <sub>5</sub> |
-
-<sub>A fork still named rattle is shown by its owner. Commits: the fork's own commits. People: who wrote them, bots left out. Numbers from GitHub as of 20 December 2026; [openrattle.org](https://openrattle.org/#forks) refreshes them every five minutes.</sub>
+<sub>A timed job counts and draws the picture again, and it carries its own date; nothing in it is typed by hand. Commits: the fork's own commits. People: who wrote them, bots left out. The same table, with links, is on [openrattle.org](https://openrattle.org/#forks).</sub>
 
 <!-- forks:end -->
 

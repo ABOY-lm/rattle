@@ -120,6 +120,6 @@ git branch -D "land-$pr" >/dev/null
 echo "land-pr: #$pr merged"
 
 # The web page is served from Cloudflare Pages; publish it when the PR changed it.
-if git diff --name-only "$main_before" HEAD | grep -qE '^(site/|\.github/scripts/(build_site\.sh|fork_table\.py))'; then
+if git diff --name-only "$main_before" HEAD | grep -qE '^(site/|\.github/scripts/(build_site\.sh|fork_table\.py)|tools/site-stats/numbers\.json)'; then
   tools/maintainer/deploy-site.sh || echo "land-pr: #$pr landed but the site did not publish; run tools/maintainer/deploy-site.sh" >&2
 fi
