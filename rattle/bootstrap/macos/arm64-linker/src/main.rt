@@ -1,0 +1,86 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Fast standalone Stage 1b ARM64 Mach-O linker driver (used to bootstrap Stage 2 `rattle`).
+//! Usage: arm64-linker <crate-name> <output> <dylib-or-none> <file.mir>...
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+#![never_panics]
+
+use codegen::Unit;
+use file_header::Header;
+use limits::CompilationConfig;
+use mir_library::Foreign;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+#[unconfined]
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            let _ = std::io::stderr().write_all(format!("{msg}\n").as_bytes());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn run() -> Result<(), String> {
+    let Ok(words) = std::env::try_args() else {
+        return Err(String::from("error: non-UTF-8 args"));
+    };
+    let args: Vec<String> = words.skip(1).collect();
+    if args.len() < 4 {
+        return Err(String::from(
+            "usage: arm64-linker <crate-name> <output> <dylib-or-none> <file.mir>...",
+        ));
+    }
+    let crate_name = args.get(0).map(|s| s.as_str()).unwrap_or("");
+    let output = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    let dylib_arg = args.get(2).map(|s| s.as_str()).unwrap_or("none");
+    let foreign_dylib = if dylib_arg == "none" || dylib_arg == "-" {
+        None
+    } else {
+        Some(dylib_arg)
+    };
+    let limits = CompilationConfig::default();
+
+    let mut units: Vec<Unit> = Vec::new();
+    let mut i: usize = 3;
+    while i < args.len() {
+        if let Some(path) = args.get(i) {
+            let file = fs::read(path.as_str())
+                .map_err(|e| format!("error: cannot read {}: {e}", path.as_str()))?;
+            let (_, after_hdr) = Header::split(&file)
+                .ok_or_else(|| format!("error: bad header in {}", path.as_str()))?;
+            let (_, after_ver) = file_header::split_versions(after_hdr)
+                .ok_or_else(|| format!("error: bad versions in {}", path.as_str()))?;
+            let (_, rest) = codegen::split_limits(after_ver)
+                .ok_or_else(|| format!("error: bad limits in {}", path.as_str()))?;
+            let start = file.len().saturating_sub(rest.len());
+            let (unit, _): (Unit, Foreign) =
+                encoding::from_shared_bytes(&Arc::new(file), start)
+                    .map_err(|_| format!("error: decode failed for {}", path.as_str()))?;
+            units.push(unit);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let image = arm64_macos::compile_program(&units, crate_name, foreign_dylib, limits)?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o755)
+        .open(output)
+        .map_err(|e| format!("error: cannot create {output}: {e}"))?;
+    f.write_all(&image)
+        .map_err(|e| format!("error: cannot write {output}: {e}"))?;
+    std::mem::forget((units, image));
+    Ok(())
+}

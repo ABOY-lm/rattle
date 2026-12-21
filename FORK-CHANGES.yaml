@@ -14,7 +14,7 @@ files:
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
   - {"path": "NOTICE", "change": "edited", "why": "Upstream's notice kept; a paragraph saying this is a community fork added"}
-  - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links"}
+  - {"path": "README.md", "change": "edited", "why": "Fork name, how to contribute, roadmap and governance links; Note that Rattle builds itself natively on Apple Silicon (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/REPO.bazel", "change": "edited", "why": "`tests/packages` is a module of its own (#69)"}
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "How to use a package through cargo rattle (#69); `--target x86_64-windows`, which `build` refuses, the files `NAME.windows.rt` and `link` through the program `link_windows`, with the Windows functions that it imports (#294); a Windows `rattle` reads a root given with `\\`, and `#![targets]` may list `x86_64-windows`, and what a crate with no such line supports, and what `std` supports on Windows (#291); a step that lays out a crate checks its `#![targets]` against `--target` (#294); a table of how a process ends (a panic prints a message, running out of room and a refused `spawn` print nothing), and to use `Builder::spawn` to stay alive; what `as` does in `rattle build --unproved` and with `--lossy-casts`"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "Say what `as` does in `rattle build --unproved`"}
@@ -71,7 +71,7 @@ files:
   - {"path": "antt/kernels/judge/src/conv.rs", "change": "edited", "why": "Windows: a test of a heap larger than the kernel ever takes there is ignored (#16)"}
   - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "Windows: the five memory calls over `VirtualAlloc`, behind the code that Unix runs; there the machine's memory is reserved whole and committed as the machine comes to it (#16)"}
   - {"path": "antt/kernels/proved/miri-checked", "change": "edited", "why": "The record of the newest run"}
-  - {"path": "antt/kernels/proved/store/src/raw.rs", "change": "edited", "why": "Windows: `mmap`, `munmap` and `madvise` over `VirtualAlloc` and `VirtualFree`, behind the calls that Unix makes, so `antt-core` links there, and the bytes that may still be committed, so a heap grows as it is used (#16)"}
+  - {"path": "antt/kernels/proved/store/src/raw.rs", "change": "edited", "why": "Windows: `mmap`, `munmap` and `madvise` over `VirtualAlloc` and `VirtualFree`, behind the calls that Unix makes, so `antt-core` links there, and the bytes that may still be committed, so a heap grows as it is used (#16); macOS: map with MAP_PRIVATE | MAP_ANON, as it has no MAP_NORESERVE (macOS port, from xymoxy/rattle)"}
   - {"path": "antt/kernels/proved/store/src/hint.rs", "change": "edited", "why": "Windows: what may still be committed limits a heap (#16)"}
   - {"path": "antt/kernels/proved/store/src/life/tests.rs", "change": "edited", "why": "The test under `ulimit` is for Unix"}
   - {"path": "antt/kernels/proved/tests/ulimit.rs", "change": "edited", "why": "These tests are for Unix"}
@@ -264,8 +264,8 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/build/crates.rt", "change": "edited", "why": "A crate says whether it is built for Windows (#294)"}
   - {"path": "rattle/compiler/cli/rattle/src/build/jobs.rt", "change": "edited", "why": "A build's session is told the target (#294); `as` keeps the low bits of a number that doesn't fit, as in Rust, since a build proves nothing"}
   - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "`object -O3 --target x86_64-windows` makes its workers for Windows (#294)"}
-  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "`--target`, and the steps that refuse `x86_64-windows` (#294), `build` too, since it writes only ELF files, except `link`, which only `link_windows` does (#294); a Windows program spells each source root with `/` (#291); `object -O3` takes the target too (#294); `--lossy-casts CRATE`, which the steps that make or check a proof refuse"}
-  - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "A step's session is told the target (#294); `link_inputs` refuses the Windows target and names `link_windows` through `windows_link`, and `open_objects` is public for it; `link_error` words a Windows link's errors with `messages::windows_link_error`; `--lossy-casts` reaches the step's session"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "`--target`, and the steps that refuse `x86_64-windows` (#294), `build` too, since it writes only ELF files, except `link`, which only `link_windows` does (#294); a Windows program spells each source root with `/` (#291); `object -O3` takes the target too (#294); `--lossy-casts CRATE`, which the steps that make or check a proof refuse; `arm64-link`, `--target arm64-macos`/`aarch64-linux`, `--cpu`, `--dynamic-linker` (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "A step's session is told the target (#294); `link_inputs` refuses the Windows target and names `link_windows` through `windows_link`, and `open_objects` is public for it; `link_error` words a Windows link's errors with `messages::windows_link_error`; `--lossy-casts` reaches the step's session; `arm64_link`: MIR crates to a Mach-O or aarch64 ELF executable (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "`windows_link_error`: `link::Error::TooLarge` for a Windows executable names the loader's limit of 2 GiB, not the Linux one (#294)"}
   - {"path": "rattle/compiler/driver/src/modules.rt", "change": "edited", "why": "For Windows, `NAME.windows.rt` takes the place of `NAME.rt` (#294); a U+FEFF at the start of a source is dropped, as in rustc (#291); `set_lossy_casts`"}
   - {"path": "rattle/compiler/syntax/expand/src/conditions.rt", "change": "edited", "why": "`Configuration::has_lossy_casts`, for an unproved build's `as`"}
@@ -327,8 +327,8 @@ files:
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/vector/proofs/Answers/Body/Memory/Joined.antt", "change": "edited", "why": "Answer `body-memory-joined-lanes_at-{b,c,d}-requires` by hand: `grind` no longer closes them since #217"}
   - {"path": "rattle/examples/zlib/benchmark/run.sh", "change": "edited", "why": "(#648)"}
   - {"path": "rattle/examples/zlib/benchmark/report.js", "change": "edited", "why": "Group the 11 Canterbury files from one archive as a single source when computing benchmark leads; see also #649"}
-  - {"path": "rattle/compiler/cli/src/lib.rt", "change": "edited", "why": "Declare the modules `host`, `paths` and `windows_link`, which spell a source root for a Windows program (#291) and link one (#291)"}
-  - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Spell the source roots of the command line for a Windows program before parsing it (#291)"}
+  - {"path": "rattle/compiler/cli/src/lib.rt", "change": "edited", "why": "Declare the modules `host`, `paths` and `windows_link`, which spell a source root for a Windows program (#291) and link one (#291); Dispatch the `arm64-link` step (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/main.rt", "change": "edited", "why": "Spell the source roots of the command line for a Windows program before parsing it (#291); Route the `arm64-link` step (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/driver/tests/BUILD.bazel", "change": "edited", "why": "The driver's tests depend on `//compiler/cli`, to test the spelling of source roots (#291)"}
   - {"path": "antt/tools/recursion-audit/allowed.txt", "change": "edited", "why": "Excuse `antt_matches::rec::together::one_part`, whose recursion through `together` is three levels at most: a part of a cut `mutual` block is not cut again"}
   - {"path": "rattle/NOTICE", "change": "edited", "why": "Name what is ported from or follows Rust's standard library for Windows: the four twins of `std::path`, the command-line parser, and the splitting and joining of path lists in `std::env` (#294)"}
@@ -339,7 +339,7 @@ files:
   - {"path": "rattle/compiler/backend/codegen/src/system_calls.rt", "change": "edited", "why": "`in_objects` is public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/link/src/lib.rt", "change": "edited", "why": "Modules `contents`, `elf`, `layout`, `parts`, `reach`, `section` and `stubs` are public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/link/src/parts.rt", "change": "edited", "why": "The fields of `Parts` are public, for `compiler/backend/windows` (#294)"}
-  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "Module `inputs`, and `at`, `routine`, `settings`, `table_bytes`, `breakpoint`, `ud2` and the thread helpers `fill_in_pointers`, `load_locals_size` and `record_settings` are public, for `compiler/backend/windows` (#294)"}
+  - {"path": "rattle/compiler/backend/runtime/src/lib.rt", "change": "edited", "why": "Module `inputs`, and `at`, `routine`, `settings`, `table_bytes`, `breakpoint`, `ud2` and the thread helpers `fill_in_pointers`, `load_locals_size` and `record_settings` are public, for `compiler/backend/windows` (#294); `with_start_unproved` for `--unproved` builds (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/backend/runtime/src/fills.rt", "change": "edited", "why": "`make_tables` is public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/backend/runtime/src/wanted.rt", "change": "edited", "why": "`Calls::has` is public, for `compiler/backend/windows` (#294)"}
   - {"path": "rattle/compiler/cli/src/stored.rt", "change": "edited", "why": "`load_crossings`, `load_reached` and `load_whole` are public, for `compiler/cli/link_windows` (#294)"}
@@ -417,3 +417,19 @@ files:
   - {"path": "rattle/library/core/proofs/Invariants/Panicking.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Numbers/Operators/Indices.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
+  - {"path": ".gitignore", "change": "edited", "why": "Ignore Python caches, the root build/ the macOS bootstrap writes, and .DS_Store (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/backend/build/src/lib.rt", "change": "edited", "why": "`optimized_mir`: O3's target-independent passes for a generator that reads MIR (ARM64) (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/backend/runtime/proofs/Answers/Root/WithStart.antt", "change": "edited", "why": "Proof that `with_start_unproved` asks only for its listed system calls (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/backend/runtime/src/calls.rt", "change": "edited", "why": "`UNPROVED_CALLS`: system calls only `--unproved` builds may link (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/BUILD.bazel", "change": "edited", "why": "Depend on the arm64 macOS backend (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/BUILD.bazel", "change": "edited", "why": "Depend on the arm64 macOS backend (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "ARM64 targets build at O3 through the MIR generator (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/incremental.rt", "change": "edited", "why": "Incremental builds for the ARM64 targets (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/kept.rt", "change": "edited", "why": "Keep each crate's MIR across ARM64 incremental rounds (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/round.rt", "change": "edited", "why": "`run_arm64`: every crate's MIR unit, skipping x86 code generation (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/whole.rt", "change": "edited", "why": "Whole builds for `arm64-macos` and `aarch64-linux` (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/hosted.rt", "change": "edited", "why": "Hosted runs for the ARM64 targets (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/rattle/src/proved.rt", "change": "edited", "why": "Proved builds for the ARM64 targets and `--cpu` (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`write_executable_bytes` for the ARM64 writer (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "Build the `os-linux-unproved` module (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/library/std/src/os/linux.rt", "change": "edited", "why": "Re-export the unproved Linux calls (`fork`, `execve`, io_uring, raw maps) (macOS port, from xymoxy/rattle)"}

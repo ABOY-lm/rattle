@@ -131,6 +131,9 @@ On a Mac, start with [AnTT](antt/docs/building-on-macos.md): it builds in about 
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
+> [!NOTE]
+> **Apple Silicon Macs**: Rattle builds itself natively on an Apple Silicon Mac, with no C compiler, LLVM, `ld` or `codesign`: its own arm64 backend writes and signs the Mach-O file, and stage 3 and stage 4 of the bootstrap are byte for byte the same. `--target x86_64-linux` still works, and `--target aarch64-linux` is new. Start with [rattle/bootstrap/macos/README.md](rattle/bootstrap/macos/README.md). Ported from [xymoxy/rattle](https://github.com/xymoxy/rattle).
+
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
 - **Correctness**: Rattle enables end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.

@@ -1,0 +1,2221 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Stateful incremental ARM64 machine-code compiler and fast Mach-O/ELF64 relinker.
+//!
+//! Exploits two invariants of Rattle's MIR and ARM64 emitter:
+//! 1. `emit::compile_function` is a pure function of `(type_impl_map, PackedFunction,
+//!    canonical generic arguments, foreign_adapter_ids, armv80_atomics, short_branches)`.
+//! 2. `layout::Types` reads only `Declaration::Type` and `Declaration::Impl` from `ItemMap`.
+//!
+//! Across `--incremental` rounds, unchanged crates (`Arc::ptr_eq`) require zero re-indexing,
+//! and unchanged monomorphized functions/tables/statics/locals/adapters reuse cached
+//! pre-fixup ARM64 machine code and encoded data via O(1) dense-ID tables. Any modification
+//! or removal of a `Type`/`Impl` declaration triggers a full clean invalidation, so that layouts
+//! are a fresh build's. The program behaves like a fresh build's, but its bytes can differ.
+
+use crate::arm64::{b_rel, bl_rel, movk, movz};
+use crate::buf::*;
+use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
+use crate::data::{self, EncodedData, Interner};
+use crate::emit;
+use crate::linux_elf;
+use crate::linux_runtime::{self, linux_base_imports};
+use crate::macho::{self, LayoutOffsets};
+use crate::runtime::{self, rt_key};
+use crate::{Arm64Cpu, Arm64Os, align_up, extract_crossing, is_all_zero, push_u64_le};
+use base::ItemId;
+use codegen::Unit;
+use foreign::{Crossing, Role};
+use layout::{Concrete, ItemMap, Types, View};
+use limits::CompilationConfig;
+use mir::{Declaration, Generics, List, PackedDeclaration, PackedFunction, Term, TermBuf, Ty};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Table-independent structural representation of a `layout::Concrete` handle.
+#[derive(Clone, PartialEq, Eq, Hash, Drop)]
+enum CanonNode {
+    Scalar(Ty),
+    Array(u32, u64),
+    Simd(u32, u64),
+    MaybeUninit(u32),
+    Const(u64),
+    Instance(ItemId, Vec<u32>),
+    Witness(ItemId, Vec<u32>),
+}
+
+/// Persistent canonical type table (stable across rounds while `type_impl_map` is compatible).
+#[derive(Drop)]
+struct CanonTypes {
+    map: HashMap<CanonNode, u32>,
+    nodes: Vec<CanonNode>,
+}
+
+impl CanonTypes {
+    fn new() -> Self {
+        CanonTypes {
+            map: HashMap::new(),
+            nodes: Vec::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.nodes.clear();
+    }
+
+    fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    fn intern(&mut self, node: CanonNode) -> u32 {
+        if let Some(&id) = self.map.get(&node) {
+            return id;
+        }
+        let id = self.nodes.len() as u32;
+        self.nodes.push(node.clone());
+        self.map.insert(node, id);
+        id
+    }
+
+    #[partial]
+    fn from_concrete(
+        &mut self,
+        types: &Types<'_>,
+        c: Concrete,
+        memo: &mut HashMap<Concrete, u32>,
+    ) -> u32 {
+        if let Some(&id) = memo.get(&c) {
+            return id;
+        }
+        let node = match types.view(c) {
+            View::Scalar(ty) => CanonNode::Scalar(ty),
+            View::Const(n) => CanonNode::Const(n),
+            View::Array(elem, len) => {
+                let eid = self.from_concrete(types, elem, memo);
+                CanonNode::Array(eid, len)
+            }
+            View::Simd(lane, count) => {
+                let lid = self.from_concrete(types, lane, memo);
+                CanonNode::Simd(lid, count)
+            }
+            View::MaybeUninit(inner) => {
+                let iid = self.from_concrete(types, inner, memo);
+                CanonNode::MaybeUninit(iid)
+            }
+            View::Instance(item_id) => {
+                let raw_args = types.arguments_of(c);
+                let mut arg_ids = Vec::with_capacity(raw_args.len());
+                for a in raw_args {
+                    arg_ids.push(self.from_concrete(types, a, memo));
+                }
+                CanonNode::Instance(item_id, arg_ids)
+            }
+            View::Witness(item_id) => {
+                let raw_args = types.arguments_of(c);
+                let mut arg_ids = Vec::with_capacity(raw_args.len());
+                for a in raw_args {
+                    arg_ids.push(self.from_concrete(types, a, memo));
+                }
+                CanonNode::Witness(item_id, arg_ids)
+            }
+        };
+        let id = self.intern(node);
+        memo.insert(c, id);
+        id
+    }
+
+    #[partial]
+    fn emit_term(
+        &self,
+        id: u32,
+        buf: &mut TermBuf,
+        local: &mut HashMap<u32, u32>,
+        emitted: &mut Vec<(u32, u32)>,
+    ) -> Result<u32, String> {
+        if let Some(&tidx) = local.get(&id) {
+            return Ok(tidx);
+        }
+        let Some(node) = self.nodes.get(id as usize) else {
+            return Err(String::from("arm64: missing canonical type node"));
+        };
+        let tidx = match node {
+            CanonNode::Scalar(ty) => buf.push(&Term::Type(*ty)),
+            CanonNode::Const(n) => buf.push(&Term::Const(*n)),
+            CanonNode::Array(elem, len) => {
+                let ei = self.emit_term(*elem, buf, local, emitted)?;
+                buf.push(&Term::FixedArray(Ty::Term(ei), *len))
+            }
+            CanonNode::Simd(lane, count) => {
+                let li = self.emit_term(*lane, buf, local, emitted)?;
+                if *count <= u32::MAX as u64 {
+                    buf.push(&Term::FixedSimd(Ty::Term(li), *count as u32))
+                } else {
+                    let ci = buf.push(&Term::Const(*count));
+                    buf.push(&Term::Simd(li, ci))
+                }
+            }
+            CanonNode::MaybeUninit(inner) => {
+                let ii = self.emit_term(*inner, buf, local, emitted)?;
+                buf.push(&Term::MaybeUninit(Ty::Term(ii)))
+            }
+            CanonNode::Instance(item_id, args) => {
+                let mut arg_tidxs = Vec::with_capacity(args.len());
+                for &a in args {
+                    arg_tidxs.push(self.emit_term(a, buf, local, emitted)?);
+                }
+                buf.push(&Term::Named(*item_id, List::new(arg_tidxs.as_slice())))
+            }
+            CanonNode::Witness(item_id, args) => {
+                let mut arg_tidxs = Vec::with_capacity(args.len());
+                for &a in args {
+                    arg_tidxs.push(self.emit_term(a, buf, local, emitted)?);
+                }
+                buf.push(&Term::Impl(*item_id, List::new(arg_tidxs.as_slice())))
+            }
+        };
+        local.insert(id, tidx);
+        emitted.push((id, tidx));
+        Ok(tidx)
+    }
+
+    #[partial]
+    fn to_concrete(
+        &self,
+        id: u32,
+        types: &mut Types<'_>,
+        to_c: &mut HashMap<u32, Concrete>,
+        from_c: &mut HashMap<Concrete, u32>,
+    ) -> Result<Concrete, String> {
+        if let Some(&c) = to_c.get(&id) {
+            return Ok(c);
+        }
+        let mut buf = TermBuf::new();
+        let mut local: HashMap<u32, u32> = HashMap::new();
+        let mut emitted: Vec<(u32, u32)> = Vec::new();
+        let root_tidx = self.emit_term(id, &mut buf, &mut local, &mut emitted)?;
+        let generics = Generics {
+            parameter_count: 0,
+            terms: buf.as_list(),
+        };
+        let env = types
+            .instantiate(&generics, &[])
+            .map_err(|_| String::from("arm64: materialize canonical type failed"))?;
+        for &(cid, tidx) in &emitted {
+            if let Ok(c) = env.lookup(tidx) {
+                to_c.insert(cid, c);
+                from_c.insert(c, cid);
+            }
+        }
+        env.lookup(root_tidx)
+            .map_err(|_| String::from("arm64: canonical type lookup failed"))
+    }
+}
+
+/// Persistent canonical callee table mapping `(ItemId, Vec<CanonTypeId>)` -> dense `u32`.
+#[derive(Clone, PartialEq, Eq, Hash, Drop)]
+struct CanonCalleeKey {
+    id: ItemId,
+    args: Vec<u32>,
+}
+
+#[derive(Drop)]
+struct CanonCallees {
+    map: HashMap<CanonCalleeKey, u32>,
+    items: Vec<CanonCalleeKey>,
+}
+
+impl CanonCallees {
+    fn new() -> Self {
+        CanonCallees {
+            map: HashMap::new(),
+            items: Vec::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.items.clear();
+    }
+
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    fn intern(&mut self, id: ItemId, args: Vec<u32>) -> u32 {
+        let key = CanonCalleeKey { id, args };
+        if let Some(&ccid) = self.map.get(&key) {
+            return ccid;
+        }
+        let ccid = self.items.len() as u32;
+        self.items.push(key.clone());
+        self.map.insert(key, ccid);
+        ccid
+    }
+}
+
+/// Persistent syscall name interner.
+#[derive(Drop)]
+struct CanonSyscalls {
+    map: HashMap<String, u32>,
+    names: Vec<String>,
+}
+
+impl CanonSyscalls {
+    fn new() -> Self {
+        CanonSyscalls {
+            map: HashMap::new(),
+            names: Vec::new(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    fn intern(&mut self, name: &str) -> u32 {
+        let s = String::from(name);
+        if let Some(&sid) = self.map.get(&s) {
+            return sid;
+        }
+        let sid = self.names.len() as u32;
+        self.names.push(s.clone());
+        self.map.insert(s, sid);
+        sid
+    }
+}
+
+/// Round-independent target key for code fixups and data pointer relocations.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum CanonTarget {
+    Function(u32),
+    Descriptor(u32),
+    Table(u32),
+    Static(u64),
+    Local(u64),
+    Runtime(u64),
+    Syscall(u32),
+    ForeignAdapter(u64),
+}
+
+#[derive(Clone, Copy)]
+struct CanonFixup {
+    byte_off: u32,
+    target: CanonTarget,
+    kind: FixupKind,
+}
+
+#[derive(Clone, Copy)]
+struct CanonPtrReloc {
+    offset: u64,
+    target: CanonTarget,
+    addend: u64,
+}
+
+#[derive(Drop)]
+struct CachedCode {
+    bytes: Vec<u8>,
+    fixups: Vec<CanonFixup>,
+    extra_deps: Vec<CanonTarget>,
+}
+
+#[derive(Drop)]
+struct CachedFunc {
+    crate_idx: usize,
+    crate_gen: u64,
+    pf: PackedFunction,
+    code: CachedCode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DataSection {
+    Rodata,
+    Data,
+    Bss { size: u64, align: u64 },
+}
+
+#[derive(Drop)]
+struct CachedData {
+    bytes: Vec<u8>,
+    align: u64,
+    section: DataSection,
+    relocs: Vec<CanonPtrReloc>,
+    extra_deps: Vec<CanonTarget>,
+}
+
+#[derive(Drop)]
+struct CachedStatic {
+    crate_idx: usize,
+    crate_gen: u64,
+    pd: PackedDeclaration,
+    data: CachedData,
+}
+
+#[derive(Drop)]
+struct CachedLocal {
+    crate_idx: usize,
+    crate_gen: u64,
+    pd: PackedDeclaration,
+    size: u64,
+    align: u64,
+}
+
+#[derive(Drop)]
+struct FuncEntry {
+    crate_idx: usize,
+    crate_gen: u64,
+    pf: PackedFunction,
+}
+
+#[derive(Drop)]
+struct DeclEntry {
+    crate_idx: usize,
+    crate_gen: u64,
+    pd: PackedDeclaration,
+}
+
+#[derive(Drop)]
+struct CrateSnapshot {
+    unit: Arc<Unit>,
+    crate_gen: u64,
+    func_ids: Vec<u64>,
+    static_ids: Vec<u64>,
+    local_ids: Vec<u64>,
+    crossing_pds: Vec<(u64, PackedDeclaration)>,
+    type_impl_pds: HashMap<u64, PackedDeclaration>,
+}
+
+#[derive(Clone, Copy)]
+enum CodeSource {
+    CachedFunc(u32),
+    CachedSyscall(u32),
+    CachedAdapter(u64, u32),
+    Ephemeral(usize),
+}
+
+#[derive(Clone, Copy)]
+enum DataSource {
+    CachedTable(u32),
+    CachedStatic(u64),
+    Descriptor(u32),
+}
+
+/// Fast BFS worklist with dense bit-vectors for high-frequency targets.
+#[derive(Drop)]
+struct Worklist {
+    queue: Vec<CanonTarget>,
+    seen_fn: Vec<bool>,
+    seen_desc: Vec<bool>,
+    seen_table: Vec<bool>,
+    seen_syscall: Vec<bool>,
+    seen_other: HashSet<CanonTarget>,
+}
+
+impl Worklist {
+    fn new(n_fn: usize, n_table: usize, n_sys: usize) -> Self {
+        Worklist {
+            queue: Vec::with_capacity(n_fn.max(64)),
+            seen_fn: vec![false; n_fn],
+            seen_desc: vec![false; n_fn],
+            seen_table: vec![false; n_table],
+            seen_syscall: vec![false; n_sys],
+            seen_other: HashSet::new(),
+        }
+    }
+
+    #[partial]
+    fn mark_vec(v: &mut Vec<bool>, idx: usize) -> bool {
+        if idx >= v.len() {
+            let new_len = idx.wrapping_add(1).max(v.len().wrapping_mul(2));
+            while v.len() < new_len {
+                v.push(false);
+            }
+        }
+        if let Some(slot) = v.get_mut(idx) {
+            if *slot {
+                return false;
+            }
+            *slot = true;
+            return true;
+        }
+        false
+    }
+
+    #[partial]
+    fn enqueue(&mut self, target: CanonTarget) {
+        let is_new = match target {
+            CanonTarget::Function(id) => Self::mark_vec(&mut self.seen_fn, id as usize),
+            CanonTarget::Descriptor(id) => Self::mark_vec(&mut self.seen_desc, id as usize),
+            CanonTarget::Table(id) => Self::mark_vec(&mut self.seen_table, id as usize),
+            CanonTarget::Syscall(id) => Self::mark_vec(&mut self.seen_syscall, id as usize),
+            other => self.seen_other.insert(other),
+        };
+        if is_new {
+            self.queue.push(target);
+        }
+    }
+}
+
+/// Dense + map symbol offset table for O(1) fixup resolution.
+#[derive(Drop)]
+struct OffsetTable {
+    fn_offs: Vec<u64>,
+    desc_offs: Vec<u64>,
+    table_offs: Vec<u64>,
+    syscall_offs: Vec<u64>,
+    other: HashMap<CanonTarget, u64>,
+}
+
+const UNSET_OFF: u64 = u64::MAX;
+
+impl OffsetTable {
+    fn new(n_fn: usize, n_table: usize, n_sys: usize) -> Self {
+        OffsetTable {
+            fn_offs: vec![UNSET_OFF; n_fn],
+            desc_offs: vec![UNSET_OFF; n_fn],
+            table_offs: vec![UNSET_OFF; n_table],
+            syscall_offs: vec![UNSET_OFF; n_sys],
+            other: HashMap::new(),
+        }
+    }
+
+    fn insert(&mut self, target: CanonTarget, off: u64) {
+        match target {
+            CanonTarget::Function(id) => {
+                if let Some(slot) = self.fn_offs.get_mut(id as usize) {
+                    *slot = off;
+                }
+            }
+            CanonTarget::Descriptor(id) => {
+                if let Some(slot) = self.desc_offs.get_mut(id as usize) {
+                    *slot = off;
+                }
+            }
+            CanonTarget::Table(id) => {
+                if let Some(slot) = self.table_offs.get_mut(id as usize) {
+                    *slot = off;
+                }
+            }
+            CanonTarget::Syscall(id) => {
+                if let Some(slot) = self.syscall_offs.get_mut(id as usize) {
+                    *slot = off;
+                }
+            }
+            other => {
+                self.other.insert(other, off);
+            }
+        }
+    }
+
+    fn get(&self, target: CanonTarget) -> Option<u64> {
+        let v = match target {
+            CanonTarget::Function(id) => *self.fn_offs.get(id as usize)?,
+            CanonTarget::Descriptor(id) => *self.desc_offs.get(id as usize)?,
+            CanonTarget::Table(id) => *self.table_offs.get(id as usize)?,
+            CanonTarget::Syscall(id) => *self.syscall_offs.get(id as usize)?,
+            other => return self.other.get(&other).copied(),
+        };
+        if v == UNSET_OFF { None } else { Some(v) }
+    }
+}
+
+/// Stateful incremental ARM64 backend kept alive across `--incremental` / `--watch` rounds.
+#[derive(Drop)]
+pub struct Arm64Incremental {
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    limits: CompilationConfig,
+    generation: u64,
+    short_branches: bool,
+    needs_full_sync: bool,
+    crates: Vec<CrateSnapshot>,
+    type_impl_map: ItemMap,
+    funcs: HashMap<u64, FuncEntry>,
+    statics: HashMap<u64, DeclEntry>,
+    locals: HashMap<u64, DeclEntry>,
+    foreign_adapters: HashMap<u64, Crossing>,
+    foreign_adapter_ids: HashSet<u64>,
+    canon_types: CanonTypes,
+    canon_callees: CanonCallees,
+    canon_syscalls: CanonSyscalls,
+    func_cache: Vec<Option<CachedFunc>>,
+    table_cache: Vec<Option<CachedData>>,
+    static_cache: HashMap<u64, CachedStatic>,
+    local_cache: HashMap<u64, CachedLocal>,
+    syscall_cache: Vec<Option<CachedCode>>,
+    adapter_cache: HashMap<(u64, u32), CachedCode>,
+}
+
+const ZERO_PAGE: [u8; 4096] = [0u8; 4096];
+
+#[partial]
+fn pad_zeros(out: &mut Vec<u8>, target: usize) {
+    while out.len() < target {
+        let chunk = target.wrapping_sub(out.len()).min(ZERO_PAGE.len());
+        if let Some(slice) = ZERO_PAGE.get(0..chunk) {
+            out.extend_from_slice(slice);
+        } else {
+            break;
+        }
+    }
+}
+
+#[partial]
+fn words_to_le_bytes(words: &[u32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(words.len().wrapping_mul(4));
+    let mut i: usize = 0;
+    while i < words.len() {
+        if let Some(&w) = words.get(i) {
+            let arr = [
+                (w & 0xFF) as u8,
+                ((w >> 8) & 0xFF) as u8,
+                ((w >> 16) & 0xFF) as u8,
+                ((w >> 24) & 0xFF) as u8,
+            ];
+            bytes.extend_from_slice(&arr);
+        }
+        i = i.wrapping_add(1);
+    }
+    bytes
+}
+
+fn write_u32_le_at(buf: &mut [u8], off: usize, v: u32) {
+    if let Some(s) = buf.get_mut(off) {
+        *s = (v & 0xFF) as u8;
+    }
+    if let Some(s) = buf.get_mut(off.wrapping_add(1)) {
+        *s = ((v >> 8) & 0xFF) as u8;
+    }
+    if let Some(s) = buf.get_mut(off.wrapping_add(2)) {
+        *s = ((v >> 16) & 0xFF) as u8;
+    }
+    if let Some(s) = buf.get_mut(off.wrapping_add(3)) {
+        *s = ((v >> 24) & 0xFF) as u8;
+    }
+}
+
+#[partial]
+fn ensure_opt_slot<T: Drop>(v: &mut Vec<Option<T>>, idx: usize) {
+    while v.len() <= idx {
+        v.push(None);
+    }
+}
+
+/// Convert a hand-written runtime `CodeBuf` (which references only `KIND_RUNTIME` and
+/// optionally `main_placeholder` -> `main_ccid`) into a `CachedCode`.
+#[partial]
+fn encode_runtime_buf(buf: &CodeBuf, main_ccid: u32) -> CachedCode {
+    let bytes = words_to_le_bytes(&buf.words);
+    let mut fixups = Vec::with_capacity(buf.fixups.len());
+    let mut i: usize = 0;
+    while i < buf.fixups.len() {
+        if let Some(fix) = buf.fixups.get(i).copied() {
+            let target = if fix.target.kind == KIND_FUNCTION {
+                CanonTarget::Function(main_ccid)
+            } else {
+                CanonTarget::Runtime(fix.target.id)
+            };
+            fixups.push(CanonFixup {
+                byte_off: (fix.word_idx as u32).wrapping_mul(4),
+                target,
+                kind: fix.kind,
+            });
+        }
+        i = i.wrapping_add(1);
+    }
+    CachedCode {
+        bytes,
+        fixups,
+        extra_deps: Vec::new(),
+    }
+}
+
+/// Convert a syscall or foreign adapter `CodeBuf` (which references only `KIND_RUNTIME`).
+#[partial]
+fn encode_plain_stub(buf: &CodeBuf) -> CachedCode {
+    let bytes = words_to_le_bytes(&buf.words);
+    let mut fixups = Vec::with_capacity(buf.fixups.len());
+    let mut i: usize = 0;
+    while i < buf.fixups.len() {
+        if let Some(fix) = buf.fixups.get(i).copied() {
+            fixups.push(CanonFixup {
+                byte_off: (fix.word_idx as u32).wrapping_mul(4),
+                target: CanonTarget::Runtime(fix.target.id),
+                kind: fix.kind,
+            });
+        }
+        i = i.wrapping_add(1);
+    }
+    CachedCode {
+        bytes,
+        fixups,
+        extra_deps: Vec::new(),
+    }
+}
+
+#[partial]
+fn translate_item_key(
+    key: ItemKey,
+    tmp: &Interner,
+    types: &Types<'_>,
+    canon_types: &mut CanonTypes,
+    canon_callees: &mut CanonCallees,
+    canon_syscalls: &mut CanonSyscalls,
+    c2canon: &mut HashMap<Concrete, u32>,
+) -> Result<CanonTarget, String> {
+    if key.kind == KIND_FUNCTION {
+        let Some(callee) = tmp.callees.get(key.id as usize) else {
+            return Err(String::from("arm64: internal missing callee in tmp interner"));
+        };
+        let mut cargs = Vec::with_capacity(callee.args.len());
+        for &a in &callee.args {
+            cargs.push(canon_types.from_concrete(types, a, c2canon));
+        }
+        let ccid = canon_callees.intern(callee.id, cargs);
+        Ok(CanonTarget::Function(ccid))
+    } else if key.kind == KIND_DESCRIPTOR {
+        let Some(callee) = tmp.callees.get(key.id as usize) else {
+            return Err(String::from("arm64: internal missing descriptor callee in tmp interner"));
+        };
+        let mut cargs = Vec::with_capacity(callee.args.len());
+        for &a in &callee.args {
+            cargs.push(canon_types.from_concrete(types, a, c2canon));
+        }
+        let ccid = canon_callees.intern(callee.id, cargs);
+        Ok(CanonTarget::Descriptor(ccid))
+    } else if key.kind == KIND_TABLE {
+        let Some(&concrete) = tmp.tables.get(key.id as usize) else {
+            return Err(String::from("arm64: internal missing table in tmp interner"));
+        };
+        let ctid = canon_types.from_concrete(types, concrete, c2canon);
+        Ok(CanonTarget::Table(ctid))
+    } else if key.kind == KIND_STATIC {
+        Ok(CanonTarget::Static(key.id))
+    } else if key.kind == KIND_LOCAL {
+        Ok(CanonTarget::Local(key.id))
+    } else if key.kind == KIND_RUNTIME {
+        Ok(CanonTarget::Runtime(key.id))
+    } else if key.kind == KIND_SYSCALL {
+        let Some(name) = tmp.syscalls.get(key.id as usize) else {
+            return Err(String::from("arm64: internal missing syscall in tmp interner"));
+        };
+        let csid = canon_syscalls.intern(name.as_str());
+        Ok(CanonTarget::Syscall(csid))
+    } else if key.kind == KIND_FOREIGN_ADAPTER {
+        let Some(&adapter_id) = tmp.foreign_adapters.get(key.id as usize) else {
+            return Err(String::from("arm64: internal missing foreign adapter in tmp interner"));
+        };
+        Ok(CanonTarget::ForeignAdapter(adapter_id.to_bits()))
+    } else {
+        Err(format!("arm64: unknown item kind {}", key.kind))
+    }
+}
+
+#[partial]
+fn translate_code_buf(
+    buf: &CodeBuf,
+    tmp: &Interner,
+    types: &Types<'_>,
+    canon_types: &mut CanonTypes,
+    canon_callees: &mut CanonCallees,
+    canon_syscalls: &mut CanonSyscalls,
+    c2canon: &mut HashMap<Concrete, u32>,
+) -> Result<CachedCode, String> {
+    let bytes = words_to_le_bytes(&buf.words);
+    let mut fixups = Vec::with_capacity(buf.fixups.len());
+    let mut seen_targets: HashSet<CanonTarget> = HashSet::new();
+    let mut i: usize = 0;
+    while i < buf.fixups.len() {
+        if let Some(fix) = buf.fixups.get(i).copied() {
+            let target = translate_item_key(
+                fix.target,
+                tmp,
+                types,
+                canon_types,
+                canon_callees,
+                canon_syscalls,
+                c2canon,
+            )?;
+            seen_targets.insert(target);
+            fixups.push(CanonFixup {
+                byte_off: (fix.word_idx as u32).wrapping_mul(4),
+                target,
+                kind: fix.kind,
+            });
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut extra_deps = Vec::new();
+    i = 0;
+    while i < tmp.worklist.len() {
+        if let Some(&wk) = tmp.worklist.get(i) {
+            let target = translate_item_key(
+                wk,
+                tmp,
+                types,
+                canon_types,
+                canon_callees,
+                canon_syscalls,
+                c2canon,
+            )?;
+            if seen_targets.insert(target) {
+                extra_deps.push(target);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+
+    Ok(CachedCode {
+        bytes,
+        fixups,
+        extra_deps,
+    })
+}
+
+#[partial]
+fn translate_encoded_data(
+    enc: EncodedData,
+    is_static: bool,
+    tmp: &Interner,
+    types: &Types<'_>,
+    canon_types: &mut CanonTypes,
+    canon_callees: &mut CanonCallees,
+    canon_syscalls: &mut CanonSyscalls,
+    c2canon: &mut HashMap<Concrete, u32>,
+) -> Result<CachedData, String> {
+    let mut relocs = Vec::with_capacity(enc.relocs.len());
+    let mut seen_targets: HashSet<CanonTarget> = HashSet::new();
+    let mut i: usize = 0;
+    while i < enc.relocs.len() {
+        if let Some(r) = enc.relocs.get(i).copied() {
+            let target = translate_item_key(
+                r.target,
+                tmp,
+                types,
+                canon_types,
+                canon_callees,
+                canon_syscalls,
+                c2canon,
+            )?;
+            seen_targets.insert(target);
+            relocs.push(CanonPtrReloc {
+                offset: r.offset,
+                target,
+                addend: r.addend,
+            });
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut extra_deps = Vec::new();
+    i = 0;
+    while i < tmp.worklist.len() {
+        if let Some(&wk) = tmp.worklist.get(i) {
+            let target = translate_item_key(
+                wk,
+                tmp,
+                types,
+                canon_types,
+                canon_callees,
+                canon_syscalls,
+                c2canon,
+            )?;
+            if seen_targets.insert(target) {
+                extra_deps.push(target);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let (section, bytes) = if !relocs.is_empty() {
+        (DataSection::Data, enc.bytes)
+    } else if is_static && enc.writable {
+        if is_all_zero(&enc.bytes) {
+            (
+                DataSection::Bss {
+                    size: enc.bytes.len() as u64,
+                    align: enc.align,
+                },
+                Vec::new(),
+            )
+        } else {
+            (DataSection::Data, enc.bytes)
+        }
+    } else {
+        (DataSection::Rodata, enc.bytes)
+    };
+
+    Ok(CachedData {
+        bytes,
+        align: enc.align,
+        section,
+        relocs,
+        extra_deps,
+    })
+}
+
+/// Compare two `crossing_pds` lists (ignoring order) for exact equality.
+#[partial]
+fn same_crossings(a: &[(u64, PackedDeclaration)], b: &[(u64, PackedDeclaration)]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        let Some((id_a, pd_a)) = a.get(i) else {
+            return false;
+        };
+        let mut found = false;
+        let mut j: usize = 0;
+        while j < b.len() {
+            if let Some((id_b, pd_b)) = b.get(j) {
+                if id_a == id_b && pd_a.is_same(pd_b) {
+                    found = true;
+                    break;
+                }
+            }
+            j = j.wrapping_add(1);
+        }
+        if !found {
+            return false;
+        }
+        i = i.wrapping_add(1);
+    }
+    true
+}
+
+impl Arm64Incremental {
+    pub fn new(os: Arm64Os, cpu: Arm64Cpu, limits: CompilationConfig) -> Self {
+        Arm64Incremental {
+            os,
+            cpu,
+            limits,
+            generation: 0,
+            short_branches: true,
+            needs_full_sync: true,
+            crates: Vec::new(),
+            type_impl_map: ItemMap::new(limits),
+            funcs: HashMap::new(),
+            statics: HashMap::new(),
+            locals: HashMap::new(),
+            foreign_adapters: HashMap::new(),
+            foreign_adapter_ids: HashSet::new(),
+            canon_types: CanonTypes::new(),
+            canon_callees: CanonCallees::new(),
+            canon_syscalls: CanonSyscalls::new(),
+            func_cache: Vec::new(),
+            table_cache: Vec::new(),
+            static_cache: HashMap::new(),
+            local_cache: HashMap::new(),
+            syscall_cache: Vec::new(),
+            adapter_cache: HashMap::new(),
+        }
+    }
+
+    fn clear_structural_caches(&mut self) {
+        self.canon_types.clear();
+        self.canon_callees.clear();
+        self.func_cache.clear();
+        self.table_cache.clear();
+        self.static_cache.clear();
+        self.local_cache.clear();
+        self.adapter_cache.clear();
+    }
+
+    /// Synchronize crate units with incremental state, updating only edited crates
+    /// and automatically invalidating caches on any `Type`/`Impl` modification or removal.
+    #[partial]
+    fn sync_crates(&mut self, units: &[Arc<Unit>]) {
+        if self.needs_full_sync || units.len() != self.crates.len() {
+            self.full_sync(units);
+            return;
+        }
+
+        let mut structural_invalidated = false;
+        let mut crossings_changed = false;
+        let mut changed_indices: Vec<usize> = Vec::new();
+        let mut i: usize = 0;
+        while i < units.len() {
+            if let (Some(new_u), Some(old_snap)) = (units.get(i), self.crates.get(i)) {
+                if !Arc::ptr_eq(&old_snap.unit, new_u) {
+                    changed_indices.push(i);
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+
+        if changed_indices.is_empty() {
+            return;
+        }
+
+        self.generation = self.generation.wrapping_add(1);
+        let cur_gen = self.generation;
+
+        // First inspect changed crates to classify structural (`Type`/`Impl`) and crossing deltas.
+        let mut new_type_impls_to_insert: Vec<(ItemId, PackedDeclaration)> = Vec::new();
+        let mut ci: usize = 0;
+        while ci < changed_indices.len() {
+            let idx = *changed_indices.get(ci).unwrap_or(&0);
+            let Some(new_unit) = units.get(idx) else {
+                ci = ci.wrapping_add(1);
+                continue;
+            };
+            let mut new_ti: HashMap<u64, PackedDeclaration> = HashMap::new();
+            let mut new_crossings: Vec<(u64, PackedDeclaration)> = Vec::new();
+            let mut new_func_ids = Vec::with_capacity(new_unit.functions().len());
+            let mut new_static_ids = Vec::new();
+            let mut new_local_ids = Vec::new();
+
+            for d in new_unit.declarations() {
+                let id_bits = d.id().to_bits();
+                let decl = d.item().get();
+                match &decl {
+                    Declaration::Type(_) | Declaration::Impl(_) => {
+                        new_ti.insert(id_bits, d.item().clone());
+                    }
+                    Declaration::Static(st) => {
+                        new_static_ids.push(id_bits);
+                        if let Some(crossing) = extract_crossing(d.id(), st) {
+                            if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                                let adapter = foreign::adapter_name(crossing.name().as_str());
+                                let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                                new_crossings.push((adapter_bits, d.item().clone()));
+                            }
+                        }
+                    }
+                    Declaration::ThreadLocal(_) => {
+                        new_local_ids.push(id_bits);
+                    }
+                }
+            }
+
+            if let Some(old_snap) = self.crates.get(idx) {
+                // Check whether every old Type/Impl still exists with byte-identical MIR.
+                // Pure additions of brand-new Type/Impl IDs (e.g., closures in a new helper fn)
+                // can be inserted incrementally without invalidating existing compiled functions!
+                if !structural_invalidated {
+                    for (old_id, old_pd) in &old_snap.type_impl_pds {
+                        match new_ti.get(old_id) {
+                            Some(new_pd) if old_pd.is_same(new_pd) => {}
+                            _ => {
+                                structural_invalidated = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if !structural_invalidated {
+                    for (new_id, new_pd) in &new_ti {
+                        if !old_snap.type_impl_pds.contains_key(new_id) {
+                            new_type_impls_to_insert.push((ItemId::from_bits(*new_id), new_pd.clone()));
+                        }
+                    }
+                }
+                if !same_crossings(&old_snap.crossing_pds, &new_crossings) {
+                    crossings_changed = true;
+                }
+
+                // Remove old functions/statics/locals owned by this crate.
+                for &fid in &old_snap.func_ids {
+                    if matches!(self.funcs.get(&fid), Some(e) if e.crate_idx == idx) {
+                        self.funcs.remove(&fid);
+                    }
+                }
+                for &sid in &old_snap.static_ids {
+                    if matches!(self.statics.get(&sid), Some(e) if e.crate_idx == idx) {
+                        self.statics.remove(&sid);
+                    }
+                }
+                for &lid in &old_snap.local_ids {
+                    if matches!(self.locals.get(&lid), Some(e) if e.crate_idx == idx) {
+                        self.locals.remove(&lid);
+                    }
+                }
+            }
+
+            // Insert updated functions/statics/locals for this crate.
+            for f in new_unit.functions() {
+                let fid = f.id().to_bits();
+                new_func_ids.push(fid);
+                self.funcs.insert(
+                    fid,
+                    FuncEntry {
+                        crate_idx: idx,
+                        crate_gen: cur_gen,
+                        pf: f.item().clone(),
+                    },
+                );
+            }
+            for d in new_unit.declarations() {
+                let id_bits = d.id().to_bits();
+                match d.item().get() {
+                    Declaration::Static(_) => {
+                        self.statics.insert(
+                            id_bits,
+                            DeclEntry {
+                                crate_idx: idx,
+                                crate_gen: cur_gen,
+                                pd: d.item().clone(),
+                            },
+                        );
+                    }
+                    Declaration::ThreadLocal(_) => {
+                        self.locals.insert(
+                            id_bits,
+                            DeclEntry {
+                                crate_idx: idx,
+                                crate_gen: cur_gen,
+                                pd: d.item().clone(),
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+            }
+
+            if let Some(slot) = self.crates.get_mut(idx) {
+                *slot = CrateSnapshot {
+                    unit: Arc::clone(new_unit),
+                    crate_gen: cur_gen,
+                    func_ids: new_func_ids,
+                    static_ids: new_static_ids,
+                    local_ids: new_local_ids,
+                    crossing_pds: new_crossings,
+                    type_impl_pds: new_ti,
+                };
+            }
+            ci = ci.wrapping_add(1);
+        }
+
+        if structural_invalidated {
+            self.rebuild_type_impl_map();
+            self.clear_structural_caches();
+        } else {
+            for (item_id, pd) in &new_type_impls_to_insert {
+                let decl = pd.get();
+                self.type_impl_map.insert(*item_id, &decl);
+            }
+        }
+
+        if crossings_changed {
+            self.rebuild_crossings();
+            self.func_cache.clear();
+            self.adapter_cache.clear();
+        }
+    }
+
+    #[partial]
+    fn full_sync(&mut self, units: &[Arc<Unit>]) {
+        self.generation = self.generation.wrapping_add(1);
+        let cur_gen = self.generation;
+        self.crates.clear();
+        self.type_impl_map = ItemMap::new(self.limits);
+        self.funcs.clear();
+        self.statics.clear();
+        self.locals.clear();
+        self.foreign_adapters.clear();
+        self.foreign_adapter_ids.clear();
+        self.clear_structural_caches();
+
+        let mut idx: usize = 0;
+        while idx < units.len() {
+            if let Some(unit) = units.get(idx) {
+                let mut func_ids = Vec::with_capacity(unit.functions().len());
+                let mut static_ids = Vec::new();
+                let mut local_ids = Vec::new();
+                let mut crossing_pds = Vec::new();
+                let mut type_impl_pds = HashMap::new();
+
+                for f in unit.functions() {
+                    let fid = f.id().to_bits();
+                    func_ids.push(fid);
+                    self.funcs.insert(
+                        fid,
+                        FuncEntry {
+                            crate_idx: idx,
+                            crate_gen: cur_gen,
+                            pf: f.item().clone(),
+                        },
+                    );
+                }
+
+                for d in unit.declarations() {
+                    let id_bits = d.id().to_bits();
+                    let decl = d.item().get();
+                    match &decl {
+                        Declaration::Type(_) | Declaration::Impl(_) => {
+                            self.type_impl_map.insert(d.id(), &decl);
+                            type_impl_pds.insert(id_bits, d.item().clone());
+                        }
+                        Declaration::Static(st) => {
+                            static_ids.push(id_bits);
+                            self.statics.insert(
+                                id_bits,
+                                DeclEntry {
+                                    crate_idx: idx,
+                                    crate_gen: cur_gen,
+                                    pd: d.item().clone(),
+                                },
+                            );
+                            if let Some(crossing) = extract_crossing(d.id(), st) {
+                                if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                                    let adapter = foreign::adapter_name(crossing.name().as_str());
+                                    let adapter_bits =
+                                        object::foreign_id(adapter.as_str()).to_bits();
+                                    crossing_pds.push((adapter_bits, d.item().clone()));
+                                    self.foreign_adapter_ids.insert(adapter_bits);
+                                    self.foreign_adapters.insert(adapter_bits, crossing);
+                                }
+                            }
+                        }
+                        Declaration::ThreadLocal(_) => {
+                            local_ids.push(id_bits);
+                            self.locals.insert(
+                                id_bits,
+                                DeclEntry {
+                                    crate_idx: idx,
+                                    crate_gen: cur_gen,
+                                    pd: d.item().clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+
+                self.crates.push(CrateSnapshot {
+                    unit: Arc::clone(unit),
+                    crate_gen: cur_gen,
+                    func_ids,
+                    static_ids,
+                    local_ids,
+                    crossing_pds,
+                    type_impl_pds,
+                });
+            }
+            idx = idx.wrapping_add(1);
+        }
+        self.needs_full_sync = false;
+    }
+
+    #[partial]
+    fn rebuild_type_impl_map(&mut self) {
+        self.type_impl_map = ItemMap::new(self.limits);
+        let mut i: usize = 0;
+        while i < self.crates.len() {
+            if let Some(snap) = self.crates.get(i) {
+                for (&id_bits, pd) in &snap.type_impl_pds {
+                    let decl = pd.get();
+                    self.type_impl_map.insert(ItemId::from_bits(id_bits), &decl);
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+    }
+
+    #[partial]
+    fn rebuild_crossings(&mut self) {
+        self.foreign_adapters.clear();
+        self.foreign_adapter_ids.clear();
+        let mut i: usize = 0;
+        while i < self.crates.len() {
+            if let Some(snap) = self.crates.get(i) {
+                for d in snap.unit.declarations() {
+                    if let Declaration::Static(st) = d.item().get() {
+                        if let Some(crossing) = extract_crossing(d.id(), &st) {
+                            if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                                let adapter = foreign::adapter_name(crossing.name().as_str());
+                                let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                                self.foreign_adapter_ids.insert(adapter_bits);
+                                self.foreign_adapters.insert(adapter_bits, crossing);
+                            }
+                        }
+                    }
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+    }
+
+    /// Incrementally compile and link all crates into a ready-to-run native ARM64 executable.
+    #[partial]
+    pub fn compile(
+        &mut self,
+        units: &[Arc<Unit>],
+        main_crate: &str,
+        foreign_dylib: Option<&str>,
+        dynamic_linker: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
+        self.sync_crates(units);
+        let outcome = self.link_round(main_crate, foreign_dylib, dynamic_linker);
+        match outcome {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => {
+                // Text exceeded +/-128 MiB with short branches: recompile with full-width calls.
+                self.short_branches = false;
+                self.func_cache.clear();
+                self.syscall_cache.clear();
+                self.adapter_cache.clear();
+                match self.link_round(main_crate, foreign_dylib, dynamic_linker)? {
+                    Some(bytes) => Ok(bytes),
+                    None => Err(String::from("arm64: text image exceeds branch range")),
+                }
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Returns `Ok(None)` only when `short_branches` is true and `.text` exceeds 128 MiB.
+    #[partial]
+    fn link_round(
+        &mut self,
+        main_crate: &str,
+        foreign_dylib: Option<&str>,
+        dynamic_linker: Option<&str>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let is_linux = matches!(self.os, Arm64Os::Linux);
+        let armv80_atomics = matches!(self.cpu, Arm64Cpu::Armv80A);
+        let is_bionic = matches!(
+            linux_elf::detect_libc(dynamic_linker),
+            linux_elf::LinuxLibc::Bionic
+        );
+        let short_branches = self.short_branches;
+
+        let main_id = ItemId::root(main_crate).child("main");
+        if !self.funcs.contains_key(&main_id.to_bits()) {
+            return Err(format!("error: missing `{main_crate}::main`"));
+        }
+
+        // 1. Initialize OS GOT import tables
+        let mut imports: Vec<DylibImport> = Vec::new();
+        let mut linux_imports: Vec<String> = Vec::new();
+        let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
+        let mut uses_foreign_dylib = false;
+        let mut linux_dynamic = is_linux && (foreign_dylib.is_some() || dynamic_linker.is_some());
+
+        let mut i: usize = 0;
+        if is_linux {
+            let base_imports = linux_base_imports(is_bionic);
+            while i < base_imports.len() {
+                if let Some(&sym) = base_imports.get(i) {
+                    let s = String::from(sym);
+                    foreign_got_by_sym.insert(s.clone(), i as u32);
+                    linux_imports.push(s);
+                }
+                i = i.wrapping_add(1);
+            }
+        } else {
+            imports.reserve(LIBSYSTEM_IMPORTS.len().wrapping_add(64));
+            while i < LIBSYSTEM_IMPORTS.len() {
+                if let Some(&sym) = LIBSYSTEM_IMPORTS.get(i) {
+                    imports.push(DylibImport {
+                        symbol: String::from(sym),
+                        ordinal: 1,
+                    });
+                }
+                i = i.wrapping_add(1);
+            }
+        }
+
+        // 2. Seed BFS worklist (`main` first, then runtime stubs — mirrors `emit_program`)
+        let main_ccid = self.canon_callees.intern(main_id, Vec::new());
+        let mut work = Worklist::new(
+            self.canon_callees.len().max(64),
+            self.canon_types.len().max(64),
+            self.canon_syscalls.len().max(16),
+        );
+        work.enqueue(CanonTarget::Function(main_ccid));
+        work.enqueue(CanonTarget::Runtime(RT_START));
+        work.enqueue(CanonTarget::Runtime(RT_PANIC));
+        work.enqueue(CanonTarget::Runtime(RT_OVERFLOW));
+        work.enqueue(CanonTarget::Runtime(RT_MAP_PAGES));
+        work.enqueue(CanonTarget::Runtime(RT_UNMAP_PAGES));
+        work.enqueue(CanonTarget::Runtime(RT_REMAP_PAGES));
+        work.enqueue(CanonTarget::Runtime(RT_WAIT));
+        work.enqueue(CanonTarget::Runtime(RT_WAKE));
+        work.enqueue(CanonTarget::Runtime(RT_SPAWN));
+        work.enqueue(CanonTarget::Runtime(RT_SETTINGS));
+        work.enqueue(CanonTarget::Runtime(RT_IGNORE_ACTION));
+        work.enqueue(CanonTarget::Runtime(RT_BOUNDS));
+
+        // 3. Lazy round-local layout table (zero cost for cache hits!)
+        let mut types = Types::new(&self.type_impl_map);
+        let mut canon_to_c: HashMap<u32, Concrete> = HashMap::new();
+        let mut c_to_canon: HashMap<Concrete, u32> = HashMap::new();
+
+        let mut code_items: Vec<(CanonTarget, CodeSource)> = Vec::new();
+        let mut ephemeral_code: Vec<CachedCode> = Vec::new();
+        let mut rodata_items: Vec<(CanonTarget, DataSource)> = Vec::new();
+        let mut data_items: Vec<(CanonTarget, DataSource)> = Vec::new();
+        let mut bss_items: Vec<(CanonTarget, u64, u64)> = Vec::new();
+        let mut local_items: Vec<(CanonTarget, u64, u64)> = Vec::new();
+        let mut linux_start_idx: Option<usize> = None;
+        let mut linux_spawn_idx: Option<usize> = None;
+
+        let dummy_main_key = ItemKey {
+            kind: KIND_FUNCTION,
+            id: 0,
+            extra: 0,
+        };
+
+        // 4. BFS reachability & cached emission loop
+        let mut wi: usize = 0;
+        while wi < work.queue.len() {
+            let Some(target) = work.queue.get(wi).copied() else {
+                break;
+            };
+            wi = wi.wrapping_add(1);
+
+            match target {
+                CanonTarget::Function(ccid) => {
+                    let Some(callee_key) = self.canon_callees.items.get(ccid as usize).cloned() else {
+                        return Err(String::from("arm64: missing canonical callee"));
+                    };
+                    let Some(entry) = self.funcs.get(&callee_key.id.to_bits()) else {
+                        return Err(format!(
+                            "arm64: missing MIR function id={}",
+                            callee_key.id.to_bits()
+                        ));
+                    };
+
+                    ensure_opt_slot(&mut self.func_cache, ccid as usize);
+                    let mut is_hit = false;
+                    if let Some(Some(cached)) = self.func_cache.get_mut(ccid as usize) {
+                        if cached.crate_idx == entry.crate_idx
+                            && (cached.crate_gen == entry.crate_gen || cached.pf.is_same(&entry.pf))
+                        {
+                            cached.crate_gen = entry.crate_gen;
+                            is_hit = true;
+                        }
+                    }
+
+                    if !is_hit {
+                        let mut concrete_args = Vec::with_capacity(callee_key.args.len());
+                        for &aid in &callee_key.args {
+                            concrete_args.push(self.canon_types.to_concrete(
+                                aid,
+                                &mut types,
+                                &mut canon_to_c,
+                                &mut c_to_canon,
+                            )?);
+                        }
+                        let func = entry.pf.get();
+                        let mut tmp = Interner::new();
+                        let buf = emit::compile_function(
+                            &mut types,
+                            &func,
+                            &concrete_args,
+                            &mut tmp,
+                            &self.foreign_adapter_ids,
+                            armv80_atomics,
+                            short_branches,
+                        )?;
+                        let code = translate_code_buf(
+                            &buf,
+                            &tmp,
+                            &types,
+                            &mut self.canon_types,
+                            &mut self.canon_callees,
+                            &mut self.canon_syscalls,
+                            &mut c_to_canon,
+                        )?;
+                        if let Some(slot) = self.func_cache.get_mut(ccid as usize) {
+                            *slot = Some(CachedFunc {
+                                crate_idx: entry.crate_idx,
+                                crate_gen: entry.crate_gen,
+                                pf: entry.pf.clone(),
+                                code,
+                            });
+                        }
+                    }
+
+                    if let Some(Some(cached)) = self.func_cache.get(ccid as usize) {
+                        let mut fi: usize = 0;
+                        while fi < cached.code.fixups.len() {
+                            if let Some(f) = cached.code.fixups.get(fi) {
+                                work.enqueue(f.target);
+                            }
+                            fi = fi.wrapping_add(1);
+                        }
+                        let mut di: usize = 0;
+                        while di < cached.code.extra_deps.len() {
+                            if let Some(&dep) = cached.code.extra_deps.get(di) {
+                                work.enqueue(dep);
+                            }
+                            di = di.wrapping_add(1);
+                        }
+                    }
+                    code_items.push((target, CodeSource::CachedFunc(ccid)));
+                }
+                CanonTarget::Descriptor(ccid) => {
+                    work.enqueue(CanonTarget::Function(ccid));
+                    data_items.push((target, DataSource::Descriptor(ccid)));
+                }
+                CanonTarget::Table(ctid) => {
+                    ensure_opt_slot(&mut self.table_cache, ctid as usize);
+                    let is_hit = matches!(self.table_cache.get(ctid as usize), Some(Some(_)));
+                    if !is_hit {
+                        let concrete = self.canon_types.to_concrete(
+                            ctid,
+                            &mut types,
+                            &mut canon_to_c,
+                            &mut c_to_canon,
+                        )?;
+                        let mut tmp = Interner::new();
+                        let enc = data::encode_table(&mut types, concrete, &mut tmp)?;
+                        let cdata = translate_encoded_data(
+                            enc,
+                            false,
+                            &tmp,
+                            &types,
+                            &mut self.canon_types,
+                            &mut self.canon_callees,
+                            &mut self.canon_syscalls,
+                            &mut c_to_canon,
+                        )?;
+                        if let Some(slot) = self.table_cache.get_mut(ctid as usize) {
+                            *slot = Some(cdata);
+                        }
+                    }
+                    if let Some(Some(cdata)) = self.table_cache.get(ctid as usize) {
+                        let mut ri: usize = 0;
+                        while ri < cdata.relocs.len() {
+                            if let Some(r) = cdata.relocs.get(ri) {
+                                work.enqueue(r.target);
+                            }
+                            ri = ri.wrapping_add(1);
+                        }
+                        let mut di: usize = 0;
+                        while di < cdata.extra_deps.len() {
+                            if let Some(&dep) = cdata.extra_deps.get(di) {
+                                work.enqueue(dep);
+                            }
+                            di = di.wrapping_add(1);
+                        }
+                        match cdata.section {
+                            DataSection::Rodata => {
+                                rodata_items.push((target, DataSource::CachedTable(ctid)));
+                            }
+                            DataSection::Data => {
+                                data_items.push((target, DataSource::CachedTable(ctid)));
+                            }
+                            DataSection::Bss { size, align } => {
+                                bss_items.push((target, size, align));
+                            }
+                        }
+                    }
+                }
+                CanonTarget::Static(sid_bits) => {
+                    let Some(entry) = self.statics.get(&sid_bits) else {
+                        return Err(format!("arm64: missing static declaration id={sid_bits}"));
+                    };
+                    let mut is_hit = false;
+                    if let Some(cached) = self.static_cache.get_mut(&sid_bits) {
+                        if cached.crate_idx == entry.crate_idx
+                            && (cached.crate_gen == entry.crate_gen || cached.pd.is_same(&entry.pd))
+                        {
+                            cached.crate_gen = entry.crate_gen;
+                            is_hit = true;
+                        }
+                    }
+                    if !is_hit {
+                        let decl = entry.pd.get();
+                        if let Declaration::Static(st) = decl {
+                            let mut tmp = Interner::new();
+                            let enc = data::encode_static(&mut types, &st, &mut tmp)?;
+                            let cdata = translate_encoded_data(
+                                enc,
+                                true,
+                                &tmp,
+                                &types,
+                                &mut self.canon_types,
+                                &mut self.canon_callees,
+                                &mut self.canon_syscalls,
+                                &mut c_to_canon,
+                            )?;
+                            self.static_cache.insert(
+                                sid_bits,
+                                CachedStatic {
+                                    crate_idx: entry.crate_idx,
+                                    crate_gen: entry.crate_gen,
+                                    pd: entry.pd.clone(),
+                                    data: cdata,
+                                },
+                            );
+                        }
+                    }
+                    if let Some(cached) = self.static_cache.get(&sid_bits) {
+                        let mut ri: usize = 0;
+                        while ri < cached.data.relocs.len() {
+                            if let Some(r) = cached.data.relocs.get(ri) {
+                                work.enqueue(r.target);
+                            }
+                            ri = ri.wrapping_add(1);
+                        }
+                        let mut di: usize = 0;
+                        while di < cached.data.extra_deps.len() {
+                            if let Some(&dep) = cached.data.extra_deps.get(di) {
+                                work.enqueue(dep);
+                            }
+                            di = di.wrapping_add(1);
+                        }
+                        match cached.data.section {
+                            DataSection::Rodata => {
+                                rodata_items.push((target, DataSource::CachedStatic(sid_bits)));
+                            }
+                            DataSection::Data => {
+                                data_items.push((target, DataSource::CachedStatic(sid_bits)));
+                            }
+                            DataSection::Bss { size, align } => {
+                                bss_items.push((target, size, align));
+                            }
+                        }
+                    }
+                }
+                CanonTarget::Local(lid_bits) => {
+                    let Some(entry) = self.locals.get(&lid_bits) else {
+                        return Err(format!("arm64: missing thread_local declaration id={lid_bits}"));
+                    };
+                    let mut is_hit = false;
+                    if let Some(cached) = self.local_cache.get_mut(&lid_bits) {
+                        if cached.crate_idx == entry.crate_idx
+                            && (cached.crate_gen == entry.crate_gen || cached.pd.is_same(&entry.pd))
+                        {
+                            cached.crate_gen = entry.crate_gen;
+                            is_hit = true;
+                        }
+                    }
+                    if !is_hit {
+                        let decl = entry.pd.get();
+                        if let Declaration::ThreadLocal(tl) = decl {
+                            let generics = Generics {
+                                parameter_count: 0,
+                                terms: tl.terms.clone(),
+                            };
+                            let env = types
+                                .instantiate(&generics, &[])
+                                .map_err(|_| String::from("arm64: thread_local instantiate failed"))?;
+                            let ty = env
+                                .resolve(tl.ty)
+                                .map_err(|_| String::from("arm64: thread_local ty resolve failed"))?;
+                            let l = types
+                                .layout(ty)
+                                .map_err(|_| String::from("arm64: thread_local layout failed"))?;
+                            self.local_cache.insert(
+                                lid_bits,
+                                CachedLocal {
+                                    crate_idx: entry.crate_idx,
+                                    crate_gen: entry.crate_gen,
+                                    pd: entry.pd.clone(),
+                                    size: l.size().max(1),
+                                    align: l.align().max(1),
+                                },
+                            );
+                        }
+                    }
+                    if let Some(cached) = self.local_cache.get(&lid_bits) {
+                        local_items.push((target, cached.size, cached.align));
+                    }
+                }
+                CanonTarget::Runtime(rt_id) => {
+                    if rt_id == RT_START {
+                        let buf = if is_linux {
+                            linux_start_idx = Some(code_items.len());
+                            linux_runtime::emit_start(dummy_main_key)
+                        } else {
+                            runtime::emit_start(dummy_main_key)
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_PANIC {
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_trap(1)));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_OVERFLOW {
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_trap(2)));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_MAP_PAGES {
+                        let buf = if is_linux {
+                            linux_runtime::emit_map_pages()
+                        } else {
+                            runtime::emit_map_pages()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_UNMAP_PAGES {
+                        let buf = if is_linux {
+                            linux_runtime::emit_unmap_pages()
+                        } else {
+                            runtime::emit_unmap_pages()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_REMAP_PAGES {
+                        let buf = if is_linux {
+                            linux_runtime::emit_remap_pages()
+                        } else {
+                            runtime::emit_remap_pages()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_WAIT {
+                        let buf = if is_linux {
+                            linux_runtime::emit_wait()
+                        } else {
+                            runtime::emit_wait()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_WAKE {
+                        let buf = if is_linux {
+                            linux_runtime::emit_wake()
+                        } else {
+                            runtime::emit_wake()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_SPAWN {
+                        let buf = if is_linux {
+                            linux_spawn_idx = Some(code_items.len());
+                            linux_runtime::emit_spawn()
+                        } else {
+                            runtime::emit_spawn()
+                        };
+                        let eidx = ephemeral_code.len();
+                        ephemeral_code.push(encode_plain_stub(&buf));
+                        code_items.push((target, CodeSource::Ephemeral(eidx)));
+                    } else if rt_id == RT_SETTINGS {
+                        bss_items.push((target, 4208, 16));
+                    } else if rt_id == RT_IGNORE_ACTION {
+                        bss_items.push((target, 32, 8));
+                    } else if rt_id == RT_BOUNDS {
+                        bss_items.push((target, 48, 8));
+                    }
+                }
+                CanonTarget::Syscall(csid) => {
+                    ensure_opt_slot(&mut self.syscall_cache, csid as usize);
+                    if !matches!(self.syscall_cache.get(csid as usize), Some(Some(_))) {
+                        let Some(name) = self.canon_syscalls.names.get(csid as usize) else {
+                            return Err(String::from("arm64: internal missing syscall"));
+                        };
+                        let buf = if is_linux {
+                            linux_runtime::emit_syscall(name.as_str())
+                        } else {
+                            runtime::emit_syscall(name.as_str())
+                        };
+                        if let Some(slot) = self.syscall_cache.get_mut(csid as usize) {
+                            *slot = Some(encode_plain_stub(&buf));
+                        }
+                    }
+                    code_items.push((target, CodeSource::CachedSyscall(csid)));
+                }
+                CanonTarget::ForeignAdapter(adapter_bits) => {
+                    let Some(crossing) = self.foreign_adapters.get(&adapter_bits) else {
+                        return Err(String::from("arm64: internal missing foreign crossing"));
+                    };
+                    let Some(sym) = crossing.symbol() else {
+                        return Err(format!(
+                            "arm64: foreign function `{}` has no symbol",
+                            crossing.name().as_str()
+                        ));
+                    };
+                    let got_slot = if is_linux {
+                        linux_dynamic = true;
+                        if matches!(crossing.role(), Role::ShimImport) && foreign_dylib.is_none() {
+                            return Err(format!(
+                                "error: foreign function `{}` requires `--image <shared-library>`",
+                                crossing.name().as_str()
+                            ));
+                        }
+                        if foreign_dylib.is_some() {
+                            uses_foreign_dylib = true;
+                        }
+                        let linux_sym = String::from(sym.as_str());
+                        if let Some(&slot) = foreign_got_by_sym.get(&linux_sym) {
+                            slot
+                        } else {
+                            let slot = linux_imports.len() as u32;
+                            linux_imports.push(linux_sym.clone());
+                            foreign_got_by_sym.insert(linux_sym, slot);
+                            slot
+                        }
+                    } else {
+                        let darwin_sym = format!("_{}", sym.as_str());
+                        if let Some(&slot) = foreign_got_by_sym.get(&darwin_sym) {
+                            slot
+                        } else {
+                            let needs_dylib = matches!(crossing.role(), Role::ShimImport)
+                                || foreign_dylib.is_some();
+                            let ordinal: u8 = if needs_dylib {
+                                if foreign_dylib.is_none() {
+                                    return Err(format!(
+                                        "error: foreign function `{}` requires `--image <dylib>`",
+                                        crossing.name().as_str()
+                                    ));
+                                }
+                                uses_foreign_dylib = true;
+                                2
+                            } else {
+                                1
+                            };
+                            let slot = imports.len() as u32;
+                            imports.push(DylibImport {
+                                symbol: darwin_sym.clone(),
+                                ordinal,
+                            });
+                            foreign_got_by_sym.insert(darwin_sym, slot);
+                            slot
+                        }
+                    };
+                    let cache_key = (adapter_bits, got_slot);
+                    if !self.adapter_cache.contains_key(&cache_key) {
+                        let buf =
+                            runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?;
+                        self.adapter_cache.insert(cache_key, encode_plain_stub(&buf));
+                    }
+                    code_items.push((target, CodeSource::CachedAdapter(adapter_bits, got_slot)));
+                }
+            }
+        }
+
+        // Upgrade Linux `_start` and `spawn` for dynamic-PIE when foreign imports or `--image` are present.
+        if is_linux && linux_dynamic {
+            if let Some(idx) = linux_start_idx {
+                let eidx = ephemeral_code.len();
+                let buf = linux_runtime::emit_start_dynamic(dummy_main_key, is_bionic);
+                ephemeral_code.push(encode_runtime_buf(&buf, main_ccid));
+                if let Some(slot) = code_items.get_mut(idx) {
+                    slot.1 = CodeSource::Ephemeral(eidx);
+                }
+            }
+            if let Some(idx) = linux_spawn_idx {
+                let eidx = ephemeral_code.len();
+                let buf = linux_runtime::emit_spawn_dynamic();
+                ephemeral_code.push(encode_plain_stub(&buf));
+                if let Some(slot) = code_items.get_mut(idx) {
+                    slot.1 = CodeSource::Ephemeral(eidx);
+                }
+            }
+        }
+
+        if !is_linux && imports.len() > 2048 {
+            return Err(String::from("arm64: more than 2048 dynamic imports in GOT page"));
+        }
+
+        // 5. Compute section-relative offsets
+        let mut rodata_rel: Vec<u64> = Vec::with_capacity(rodata_items.len());
+        let mut rodata_size: u64 = 0;
+        i = 0;
+        while i < rodata_items.len() {
+            if let Some((_, src)) = rodata_items.get(i) {
+                let (len, align) = match *src {
+                    DataSource::CachedTable(ctid) => match self.table_cache.get(ctid as usize) {
+                        Some(Some(d)) => (d.bytes.len() as u64, d.align),
+                        _ => (0, 1),
+                    },
+                    DataSource::CachedStatic(sid) => match self.static_cache.get(&sid) {
+                        Some(s) => (s.data.bytes.len() as u64, s.data.align),
+                        None => (0, 1),
+                    },
+                    DataSource::Descriptor(_) => (8, 8),
+                };
+                rodata_size = align_up(rodata_size, align);
+                rodata_rel.push(rodata_size);
+                rodata_size = rodata_size.wrapping_add(len);
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let mut text_rel: Vec<u64> = Vec::with_capacity(code_items.len());
+        let mut text_size: u64 = 0;
+        i = 0;
+        while i < code_items.len() {
+            if let Some((_, src)) = code_items.get(i) {
+                let len = match *src {
+                    CodeSource::CachedFunc(ccid) => match self.func_cache.get(ccid as usize) {
+                        Some(Some(f)) => f.code.bytes.len() as u64,
+                        _ => 0,
+                    },
+                    CodeSource::CachedSyscall(csid) => match self.syscall_cache.get(csid as usize) {
+                        Some(Some(c)) => c.bytes.len() as u64,
+                        _ => 0,
+                    },
+                    CodeSource::CachedAdapter(aid, slot) => {
+                        match self.adapter_cache.get(&(aid, slot)) {
+                            Some(c) => c.bytes.len() as u64,
+                            None => 0,
+                        }
+                    }
+                    CodeSource::Ephemeral(eidx) => match ephemeral_code.get(eidx) {
+                        Some(c) => c.bytes.len() as u64,
+                        None => 0,
+                    },
+                };
+                text_rel.push(text_size);
+                text_size = text_size.wrapping_add(len);
+            }
+            i = i.wrapping_add(1);
+        }
+
+        if short_branches && text_size > 0x0800_0000 {
+            return Ok(None);
+        }
+
+        let mut data_rel: Vec<u64> = Vec::with_capacity(data_items.len());
+        let mut data_size: u64 = 0;
+        let mut total_relocs: u64 = 0;
+        i = 0;
+        while i < data_items.len() {
+            if let Some((_, src)) = data_items.get(i) {
+                let (len, align, nrel) = match *src {
+                    DataSource::CachedTable(ctid) => match self.table_cache.get(ctid as usize) {
+                        Some(Some(d)) => (d.bytes.len() as u64, d.align, d.relocs.len() as u64),
+                        _ => (0, 1, 0),
+                    },
+                    DataSource::CachedStatic(sid) => match self.static_cache.get(&sid) {
+                        Some(s) => (
+                            s.data.bytes.len() as u64,
+                            s.data.align,
+                            s.data.relocs.len() as u64,
+                        ),
+                        None => (0, 1, 0),
+                    },
+                    DataSource::Descriptor(_) => (8, 8, 1),
+                };
+                data_size = align_up(data_size, align);
+                data_rel.push(data_size);
+                data_size = data_size.wrapping_add(len);
+                total_relocs = total_relocs.wrapping_add(nrel);
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let mut bss_rel: Vec<u64> = Vec::with_capacity(bss_items.len());
+        let mut bss_size: u64 = 0;
+        i = 0;
+        while i < bss_items.len() {
+            if let Some(&(_, sz, al)) = bss_items.get(i) {
+                bss_size = align_up(bss_size, al);
+                bss_rel.push(bss_size);
+                bss_size = bss_size.wrapping_add(sz);
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let mut locals_rel: Vec<u64> = Vec::with_capacity(local_items.len());
+        let mut locals_size: u64 = 0;
+        i = 0;
+        while i < local_items.len() {
+            if let Some(&(_, sz, al)) = local_items.get(i) {
+                locals_size = align_up(locals_size, al);
+                locals_rel.push(locals_size);
+                locals_size = locals_size.wrapping_add(sz);
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let pointers_len = total_relocs.wrapping_mul(24);
+        let mut linux_dyn_plan: Option<linux_elf::DynamicPlan> = None;
+        let layout = if is_linux {
+            if linux_dynamic {
+                let active_linux_lib = if uses_foreign_dylib || foreign_dylib.is_some() {
+                    foreign_dylib
+                } else {
+                    None
+                };
+                let (l, plan) = linux_elf::compute_dynamic_layout(
+                    pointers_len,
+                    rodata_size,
+                    text_size,
+                    data_size,
+                    bss_size,
+                    locals_size,
+                    &linux_imports,
+                    active_linux_lib,
+                    dynamic_linker,
+                );
+                linux_dyn_plan = Some(plan);
+                l
+            } else {
+                linux_elf::compute_layout(
+                    pointers_len,
+                    rodata_size,
+                    text_size,
+                    data_size,
+                    bss_size,
+                    locals_size,
+                )
+            }
+        } else {
+            LayoutOffsets::compute(
+                pointers_len,
+                rodata_size,
+                text_size,
+                data_size,
+                bss_size,
+                locals_size,
+            )
+        };
+
+        // 6. Populate O(1) global symbol offset table
+        let mut offsets = OffsetTable::new(
+            self.canon_callees.len(),
+            self.canon_types.len(),
+            self.canon_syscalls.len(),
+        );
+        i = 0;
+        while i < rodata_items.len() {
+            if let (Some(&(t, _)), Some(&rel)) = (rodata_items.get(i), rodata_rel.get(i)) {
+                offsets.insert(t, layout.rodata_start.wrapping_add(rel));
+            }
+            i = i.wrapping_add(1);
+        }
+        i = 0;
+        while i < code_items.len() {
+            if let (Some(&(t, _)), Some(&rel)) = (code_items.get(i), text_rel.get(i)) {
+                offsets.insert(t, layout.text_start.wrapping_add(rel));
+            }
+            i = i.wrapping_add(1);
+        }
+        i = 0;
+        while i < data_items.len() {
+            if let (Some(&(t, _)), Some(&rel)) = (data_items.get(i), data_rel.get(i)) {
+                offsets.insert(t, layout.data_start.wrapping_add(rel));
+            }
+            i = i.wrapping_add(1);
+        }
+        i = 0;
+        while i < bss_items.len() {
+            if let (Some(&(t, _, _)), Some(&rel)) = (bss_items.get(i), bss_rel.get(i)) {
+                offsets.insert(t, layout.bss_start.wrapping_add(rel));
+            }
+            i = i.wrapping_add(1);
+        }
+        i = 0;
+        while i < local_items.len() {
+            if let (Some(&(t, _, _)), Some(&rel)) = (local_items.get(i), locals_rel.get(i)) {
+                offsets.insert(t, layout.locals_start.wrapping_add(rel));
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let entry_offset = offsets
+            .get(CanonTarget::Runtime(RT_START))
+            .unwrap_or(layout.text_start);
+        offsets.insert(CanonTarget::Runtime(MARKER_POINTERS_START), layout.pointers_start);
+        offsets.insert(CanonTarget::Runtime(MARKER_POINTERS_END), layout.pointers_end);
+        offsets.insert(CanonTarget::Runtime(MARKER_IMPORTS_START), layout.imports_start);
+        offsets.insert(CanonTarget::Runtime(MARKER_LOCALS_START), layout.locals_start);
+        offsets.insert(CanonTarget::Runtime(MARKER_LOCALS_SIZE), locals_size);
+        offsets.insert(CanonTarget::Runtime(MARKER_START_OFF), entry_offset);
+
+        // 7. Copy pre-encoded `.text` chunks and patch link-time fixups in place
+        let mut text_bytes: Vec<u8> = Vec::with_capacity(text_size as usize);
+        i = 0;
+        while i < code_items.len() {
+            if let Some(&(_, src)) = code_items.get(i) {
+                let code_opt = match src {
+                    CodeSource::CachedFunc(ccid) => {
+                        self.func_cache.get(ccid as usize).and_then(|o| o.as_ref()).map(|f| &f.code)
+                    }
+                    CodeSource::CachedSyscall(csid) => {
+                        self.syscall_cache.get(csid as usize).and_then(|o| o.as_ref())
+                    }
+                    CodeSource::CachedAdapter(aid, slot) => self.adapter_cache.get(&(aid, slot)),
+                    CodeSource::Ephemeral(eidx) => ephemeral_code.get(eidx),
+                };
+                if let Some(code) = code_opt {
+                    let base_off = text_bytes.len();
+                    text_bytes.extend_from_slice(&code.bytes);
+                    let mut fi: usize = 0;
+                    while fi < code.fixups.len() {
+                        if let Some(fix) = code.fixups.get(fi).copied() {
+                            let Some(target_off) = offsets.get(fix.target) else {
+                                return Err(String::from("arm64: unresolved incremental code fixup"));
+                            };
+                            let patch_off = base_off.wrapping_add(fix.byte_off as usize);
+                            match fix.kind {
+                                FixupKind::Branch { link } => {
+                                    let pc = layout.text_start.wrapping_add(patch_off as u64);
+                                    let delta = target_off.wrapping_sub(pc) as i64;
+                                    if delta < -0x0800_0000
+                                        || delta >= 0x0800_0000
+                                        || (delta & 3) != 0
+                                    {
+                                        return Err(String::from("arm64: text branch out of range"));
+                                    }
+                                    let w = if link {
+                                        bl_rel(delta >> 2)
+                                    } else {
+                                        b_rel(delta >> 2)
+                                    };
+                                    write_u32_le_at(&mut text_bytes, patch_off, w);
+                                }
+                                FixupKind::U32Offset { rd, addend } => {
+                                    let val = target_off.wrapping_add(addend);
+                                    if val > 0xFFFF_FFFF {
+                                        return Err(String::from(
+                                            "arm64: image exceeds 4 GiB offset limit",
+                                        ));
+                                    }
+                                    write_u32_le_at(
+                                        &mut text_bytes,
+                                        patch_off,
+                                        movz(rd, (val & 0xFFFF) as u32, 0),
+                                    );
+                                    write_u32_le_at(
+                                        &mut text_bytes,
+                                        patch_off.wrapping_add(4),
+                                        movk(rd, ((val >> 16) & 0xFFFF) as u32, 1),
+                                    );
+                                }
+                            }
+                        }
+                        fi = fi.wrapping_add(1);
+                    }
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+
+        // 8. Emit `rodata`, `data`, and `pointers` relocation table
+        let mut rodata_bytes: Vec<u8> = Vec::with_capacity(rodata_size as usize);
+        i = 0;
+        while i < rodata_items.len() {
+            if let (Some(&(_, src)), Some(&rel)) = (rodata_items.get(i), rodata_rel.get(i)) {
+                pad_zeros(&mut rodata_bytes, rel as usize);
+                match src {
+                    DataSource::CachedTable(ctid) => {
+                        if let Some(Some(d)) = self.table_cache.get(ctid as usize) {
+                            rodata_bytes.extend_from_slice(&d.bytes);
+                        }
+                    }
+                    DataSource::CachedStatic(sid) => {
+                        if let Some(s) = self.static_cache.get(&sid) {
+                            rodata_bytes.extend_from_slice(&s.data.bytes);
+                        }
+                    }
+                    DataSource::Descriptor(_) => {
+                        rodata_bytes.extend_from_slice(&[0u8; 8]);
+                    }
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+
+        let mut data_bytes: Vec<u8> = Vec::with_capacity(data_size as usize);
+        let mut pointers_bytes: Vec<u8> = Vec::with_capacity(pointers_len as usize);
+        let reloc_type: u64 = if is_linux {
+            linux_elf::R_AARCH64_RELATIVE
+        } else {
+            8
+        };
+        i = 0;
+        while i < data_items.len() {
+            if let (Some(&(_, src)), Some(&rel)) = (data_items.get(i), data_rel.get(i)) {
+                pad_zeros(&mut data_bytes, rel as usize);
+                let item_off = layout.data_start.wrapping_add(rel);
+                match src {
+                    DataSource::Descriptor(ccid) => {
+                        data_bytes.extend_from_slice(&[0u8; 8]);
+                        let Some(target_off) = offsets.get(CanonTarget::Function(ccid)) else {
+                            return Err(String::from("arm64: unresolved descriptor target"));
+                        };
+                        push_u64_le(&mut pointers_bytes, item_off);
+                        push_u64_le(&mut pointers_bytes, reloc_type);
+                        push_u64_le(&mut pointers_bytes, target_off);
+                    }
+                    DataSource::CachedTable(ctid) => {
+                        if let Some(Some(d)) = self.table_cache.get(ctid as usize) {
+                            data_bytes.extend_from_slice(&d.bytes);
+                            let mut ri: usize = 0;
+                            while ri < d.relocs.len() {
+                                if let Some(r) = d.relocs.get(ri).copied() {
+                                    let Some(target_off) = offsets.get(r.target) else {
+                                        return Err(String::from(
+                                            "arm64: unresolved table pointer reloc",
+                                        ));
+                                    };
+                                    push_u64_le(&mut pointers_bytes, item_off.wrapping_add(r.offset));
+                                    push_u64_le(&mut pointers_bytes, reloc_type);
+                                    push_u64_le(&mut pointers_bytes, target_off.wrapping_add(r.addend));
+                                }
+                                ri = ri.wrapping_add(1);
+                            }
+                        }
+                    }
+                    DataSource::CachedStatic(sid) => {
+                        if let Some(s) = self.static_cache.get(&sid) {
+                            data_bytes.extend_from_slice(&s.data.bytes);
+                            let mut ri: usize = 0;
+                            while ri < s.data.relocs.len() {
+                                if let Some(r) = s.data.relocs.get(ri).copied() {
+                                    let Some(target_off) = offsets.get(r.target) else {
+                                        return Err(String::from(
+                                            "arm64: unresolved static pointer reloc",
+                                        ));
+                                    };
+                                    push_u64_le(&mut pointers_bytes, item_off.wrapping_add(r.offset));
+                                    push_u64_le(&mut pointers_bytes, reloc_type);
+                                    push_u64_le(&mut pointers_bytes, target_off.wrapping_add(r.addend));
+                                }
+                                ri = ri.wrapping_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+            i = i.wrapping_add(1);
+        }
+
+        // 9. Emit complete native ARM64 executable (Linux ELF64 or self-signed macOS Mach-O)
+        if is_linux {
+            let image = if let Some(ref plan) = linux_dyn_plan {
+                linux_elf::emit_dynamic_executable(
+                    layout,
+                    plan,
+                    entry_offset,
+                    &pointers_bytes,
+                    &rodata_bytes,
+                    &text_bytes,
+                    &data_bytes,
+                )
+            } else {
+                linux_elf::emit_executable(
+                    layout,
+                    entry_offset,
+                    &pointers_bytes,
+                    &rodata_bytes,
+                    &text_bytes,
+                    &data_bytes,
+                )
+            };
+            return Ok(Some(image));
+        }
+
+        let active_dylib = if uses_foreign_dylib {
+            foreign_dylib
+        } else {
+            None
+        };
+        let image = macho::emit_executable(
+            layout,
+            entry_offset,
+            &pointers_bytes,
+            &rodata_bytes,
+            &text_bytes,
+            &data_bytes,
+            &imports,
+            active_dylib,
+        );
+        Ok(Some(image))
+    }
+}

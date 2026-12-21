@@ -9,9 +9,10 @@ use super::jobs::{self, Below};
 use super::kept::{Kept, Step, Turn};
 use super::sources::Finding;
 use super::specialized::{Export, Specialized};
-use base::ItemId;
+use base::{ItemId, Name};
 use cli::arguments::{Arguments, has_name};
 use cli::{disk, steps};
+use codegen::Unit;
 use driver::Loaded;
 use limits::FILES_PER_LOOK;
 use object::Object;
@@ -100,6 +101,20 @@ pub fn run(
     }
 }
 
+/// Gives every crate's MIR `Unit` and foreign function names, in order, skipping x86 codegen.
+#[never_panics]
+#[unconfined]
+pub fn run_arm64(
+    listed: &[Crate<'_>],
+    crates: &mut Vec<Option<Kept>>,
+    bases: &mut Bases,
+    pool: &Pool,
+) -> Result<(Vec<Arc<Unit>>, Vec<Vec<Name>>), String> {
+    look(listed, crates, pool);
+    update_arm64(&*listed, crates, bases, pool)?;
+    arm64_units_of(crates)
+}
+
 /// Finds the files that have changed, in every crate at once.
 #[never_panics]
 #[unconfined]
@@ -184,6 +199,42 @@ fn update<'a>(
     Ok(round.error.is_none())
 }
 
+/// Brings interfaces and ARM64 MIR `Unit`s up to date for all edited/affected crates.
+#[never_panics]
+#[unconfined]
+fn update_arm64<'a>(
+    listed: &'a [Crate<'a>],
+    crates: &mut Vec<Option<Kept>>,
+    bases: &mut Bases,
+    pool: &Pool,
+) -> Result<(), String> {
+    let mut round = Round {
+        waiting: listed.iter().collect(),
+        finished: Vec::new(),
+        published: vec![None; listed.len()],
+        error: None,
+    };
+
+    loop {
+        let wave = round.next_wave(crates, bases);
+        if wave.is_empty() {
+            break;
+        }
+        round.take(wave, crates, pool);
+    }
+
+    bases.keep_current(&round.published);
+
+    let turns = round.stale_arm64(crates);
+    round.take(turns, crates, pool);
+    round.note_damage(listed);
+
+    if let Some((_, report)) = round.error.take() {
+        return Err(report);
+    }
+    Ok(())
+}
+
 impl<'a> Round<'a> {
     /// A crate never gets a turn if a dependency's interface has an error, and needs none if it is up to
     /// date. Its dependents come later in the list, so they don't wait for it.
@@ -215,6 +266,17 @@ impl<'a> Round<'a> {
         for listed in std::mem::replace(&mut self.finished, Vec::new()) {
             if object_at(listed.position, crates).is_none() {
                 add_turn(listed, Step::Object, crates, &mut turns);
+            }
+        }
+        turns
+    }
+
+    #[never_panics]
+    fn stale_arm64(&mut self, crates: &mut Vec<Option<Kept>>) -> Vec<Turn<'a>> {
+        let mut turns = Vec::new();
+        for listed in std::mem::replace(&mut self.finished, Vec::new()) {
+            if arm64_unit_at(listed.position, crates).is_none() {
+                add_turn(listed, Step::Arm64Mir, crates, &mut turns);
             }
         }
         turns
@@ -400,6 +462,29 @@ fn put_back(kept: Kept, position: usize, crates: &mut Vec<Option<Kept>>) {
 #[never_panics]
 fn object_at(position: usize, crates: &[Option<Kept>]) -> Option<Arc<Object>> {
     crates.get(position)?.as_ref()?.object.clone()
+}
+
+#[never_panics]
+fn arm64_unit_at(position: usize, crates: &[Option<Kept>]) -> Option<Arc<Unit>> {
+    crates.get(position)?.as_ref()?.arm64.as_ref()?.unit.clone()
+}
+
+#[never_panics]
+fn arm64_units_of(crates: &[Option<Kept>]) -> Result<(Vec<Arc<Unit>>, Vec<Vec<Name>>), String> {
+    let (mut versions, mut units, mut foreign) = (Vec::new(), Vec::new(), Vec::new());
+    for it in crates {
+        if let Some(kept) = it
+            && let Some(arm64) = &kept.arm64
+            && let Some(unit) = &arm64.unit
+        {
+            versions.push(kept.versions.copy());
+            units.push(Arc::clone(unit));
+            foreign.push(arm64.foreign.clone());
+        }
+    }
+
+    steps::check_versions(&versions)?;
+    Ok((units, foreign))
 }
 
 #[never_panics]

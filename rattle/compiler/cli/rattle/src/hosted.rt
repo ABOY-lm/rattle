@@ -8,7 +8,7 @@
 use crate::ids::Ids;
 use crate::{axioms, bodies, config, proved};
 use backend::Program;
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Target};
 use cli::steps::{image_error, link_error};
 use cli::{disk, messages};
 use codegen::Unlinked;
@@ -27,6 +27,45 @@ pub fn write_executable(
     logic_axioms: &[String],
     pool: &Pool,
 ) -> Result<(), String> {
+    let arm64_os = match arguments.target {
+        Target::Arm64Macos => Some(arm64_macos::Arm64Os::Macos),
+        Target::Arm64Linux => Some(arm64_macos::Arm64Os::Linux),
+        Target::X86_64Linux | Target::X86_64Windows => None,
+    };
+    if let Some(os) = arm64_os {
+        axioms::check(&arguments.axioms, verdict.imports())?;
+        let hints = bodies::read_all(&arguments.bodies, verdict.limits())?;
+        let program = Program {
+            crates: verdict.crates(),
+            hints: &hints,
+            assembly: &[],
+            main: verdict.main(),
+            limits: verdict.limits(),
+            runtime: arguments.runtime(),
+        };
+        let mut crossings = Vec::new();
+        for import in verdict.imports() {
+            crossings.push(import.crossing());
+        }
+        let image = proved::arm64_image_with_crossings(
+            os,
+            arguments,
+            program,
+            &crossings,
+            arguments.image,
+            pool,
+        )?;
+        ids.with_own()?;
+
+        let list = axioms::list(verdict.imports(), logic_axioms);
+        disk::note(list.trim_end())?;
+        disk::write(&disk::axioms_beside(arguments.output), list.as_bytes())?;
+        if let Err(message) = disk::write_executable_bytes(arguments.output, &image) {
+            disk::remove_old(&disk::axioms_beside(arguments.output))?;
+            return Err(message);
+        }
+        return Ok(());
+    }
     axioms::check(&arguments.axioms, verdict.imports())?;
     let bytes = executable(arguments, verdict, pool)?;
     ids.with_own()?;

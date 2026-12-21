@@ -32,6 +32,11 @@
 
 pub mod fs;
 pub mod net;
+mod unproved;
+
+pub use unproved::{
+    execve, fork, io_uring_enter, io_uring_register, io_uring_setup, mmap_fd, munmap_raw, wait4,
+};
 
 /// Only unconfined code can call this.
 #[partial]

@@ -377,6 +377,15 @@ pub fn write_executable(path: &str, bytes: &Rope) -> Result<(), String> {
     end_executable(path, file, &partial, outcome)
 }
 
+#[unconfined]
+pub fn write_executable_bytes(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let (mut file, partial) = begin_executable(path)?;
+    let outcome = file
+        .write_all(bytes)
+        .map_err(|error| cannot("write", path, &error));
+    end_executable(path, file, &partial, outcome)
+}
+
 /// Gives a new, empty file, which no other build has, and its name. It gets its last name only once it is
 /// whole, since an executable has no checksum.
 #[unconfined]

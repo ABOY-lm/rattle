@@ -16,7 +16,7 @@ ghost { from std.List use map };
 use crate::ids::Ids;
 use crate::{bodies, config, notes};
 use backend::{Built, Config, Program, Retry};
-use cli::arguments::Arguments;
+use cli::arguments::{Arguments, Arm64Cpu, Target};
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
 use object::Rope;
@@ -35,6 +35,25 @@ pub fn write_executable(
     config: RuntimeConfig,
     pool: &Pool,
 ) -> Result<(), String> {
+    let arm64_os = match arguments.target {
+        Target::Arm64Macos => Some(arm64_macos::Arm64Os::Macos),
+        Target::Arm64Linux => Some(arm64_macos::Arm64Os::Linux),
+        Target::X86_64Linux | Target::X86_64Windows => None,
+    };
+    if let Some(os) = arm64_os {
+        ids.with_own()?;
+        let hints = bodies::read_all(&arguments.bodies, verdict.limits())?;
+        let program = Program {
+            crates: verdict.crates(),
+            hints: &hints,
+            assembly: &[],
+            main: verdict.main(),
+            limits: verdict.limits(),
+            runtime: config,
+        };
+        let image = arm64_image(os, arguments, program, None, pool)?;
+        return disk::write_executable_bytes(arguments.output, &image);
+    }
     let bytes = executable(arguments, verdict, config, pool)?;
     ids.with_own()?;
 
@@ -45,6 +64,71 @@ pub fn write_executable(
         &error,
     ));
     disk::end_executable(arguments.output, file, &partial, outcome)
+}
+
+/// Both builds and verdicts lower the same MIR for ARM64, on macOS and Linux. The verdict
+/// is about the source MIR. This native code generator is outside that proof.
+#[never_panics]
+#[unconfined]
+pub fn arm64_image(
+    os: arm64_macos::Arm64Os,
+    arguments: &Arguments<'_>,
+    program: Program<'_>,
+    dylib: Option<&str>,
+    pool: &Pool,
+) -> Result<Vec<u8>, String> {
+    arm64_image_with_crossings(os, arguments, program, &[], dylib, pool)
+}
+
+#[never_panics]
+#[unconfined]
+pub fn arm64_image_with_crossings(
+    os: arm64_macos::Arm64Os,
+    arguments: &Arguments<'_>,
+    program: Program<'_>,
+    extra_crossings: &[&arm64_macos::Crossing],
+    dylib: Option<&str>,
+    pool: &Pool,
+) -> Result<Vec<u8>, String> {
+    let optimized = if matches!(arguments.level(), cli::arguments::Level::O3) {
+        let settings = config::of(arguments).keeping_atomics();
+        match worded(arguments, backend::optimized_mir(program, settings, pool)) {
+            Ok(changed) => changed,
+            Err(message) if arguments.refuses_fallback => return Err(message),
+            Err(message) => {
+                disk::note(&format!("note: using original MIR after O3 failed: {message}"))?;
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let units = match &optimized {
+        Some(changed) => changed.as_slice(),
+        None => program.crates,
+    };
+    let cpu = arm64_cpu(arguments, os);
+    arm64_macos::compile_program_with_crossings_and_linker(
+        os,
+        cpu,
+        units,
+        program.crates,
+        extra_crossings,
+        arguments.crate_name,
+        dylib,
+        arguments.dynamic_linker,
+        program.limits,
+    )
+}
+
+/// The CPU that `--cpu` names, or else the usual one for `os`.
+#[never_panics]
+pub fn arm64_cpu(arguments: &Arguments<'_>, os: arm64_macos::Arm64Os) -> arm64_macos::Arm64Cpu {
+    match arguments.cpu {
+        Some(Arm64Cpu::Armv80A) => arm64_macos::Arm64Cpu::Armv80A,
+        Some(Arm64Cpu::Armv81Lse) => arm64_macos::Arm64Cpu::Armv81Lse,
+        None => os.default_cpu(),
+    }
 }
 
 /// The last `requires` is for a verdict with an `asm fn`.

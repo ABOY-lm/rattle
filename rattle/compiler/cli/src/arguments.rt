@@ -24,6 +24,7 @@ steps:
   object BODIES EXPORT... write machine code that no theorem covers, given every crate below
   imports OBJECT...       write an ELF object that names their foreign functions, for an image
   link OBJECT...          write an executable that runs the crate's main
+  arm64-link MIR...       compile MIR crates directly to a native arm64 Mach-O or aarch64-linux ELF executable
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
   logic                   check the logic into a folder, for the steps below
@@ -91,6 +92,10 @@ options:
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)
   --seed NUMBER             what decides the interpret step's choices, such as its schedule (default: 0)
+  --target TARGET           executable target: x86_64-linux (default), x86_64-windows, arm64-macos, or aarch64-linux (or arm64-linux)
+  --cpu CPU                 ARM64 atomic ISA profile: armv8.0-a (LL/SC; default on aarch64-linux)
+                            or armv8.1-lse (LSE atomics; default on arm64-macos)
+  --dynamic-linker PATH     ELF PT_INTERP path on aarch64-linux (default: /lib/ld-linux-aarch64.so.1; supports musl & Android Bionic)
 
 options of build, object and verdict, which by default make a dev build. That specializes generic
 code, inlines small functions and allocates registers, and compiles quickly:
@@ -177,6 +182,7 @@ pub enum Step {
     Bodies,
     Export,
     Link,
+    Arm64Link,
     Interpret,
     Expand,
     Logic,
@@ -185,6 +191,20 @@ pub enum Step {
     Typing,
     Verdict,
     TestList,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Arm64Macos,
+    Arm64Linux,
+    X86_64Linux,
+    X86_64Windows,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Arm64Cpu {
+    Armv80A,
+    Armv81Lse,
 }
 
 /// How much to optimize. Each names a preset of the backend's `Config`.
@@ -255,6 +275,9 @@ pub struct Arguments<'a> {
     pub if_io_tests: Vec<&'a str>,
     pub threads: Option<usize>,
     pub seed: Option<u64>,
+    pub target: Target,
+    pub cpu: Option<Arm64Cpu>,
+    pub dynamic_linker: Option<&'a str>,
 }
 
 impl<'a> Arguments<'a> {
@@ -314,6 +337,9 @@ impl<'a> Arguments<'a> {
             if_io_tests: Vec::new(),
             threads: None,
             seed: None,
+            target: Target::X86_64Linux,
+            cpu: None,
+            dynamic_linker: None,
         };
 
         let mut allows_unproved = false;
@@ -389,6 +415,7 @@ impl<'a> Arguments<'a> {
         arguments.check_target()?;
         arguments.check_processor()?;
         arguments.check_mir()?;
+        arguments.check_cpu()?;
         if arguments.is_trial && !matches!(arguments.step, Step::Theorem) {
             return Err(String::from("error: only the `theorem` step takes `--trial`"));
         }
@@ -533,6 +560,7 @@ impl<'a> Arguments<'a> {
             Step::Export
             | Step::Imports
             | Step::Link
+            | Step::Arm64Link
             | Step::Interpret
             | Step::Logic
             | Step::Typing
@@ -558,6 +586,7 @@ impl<'a> Arguments<'a> {
             Step::Export
             | Step::Imports
             | Step::Link
+            | Step::Arm64Link
             | Step::Interpret
             | Step::Logic
             | Step::Contracts
@@ -608,6 +637,26 @@ impl<'a> Arguments<'a> {
         Ok(())
     }
 
+    fn check_cpu(&self) -> Result<(), String> {
+        if self.cpu.is_none() {
+            return Ok(());
+        }
+        if matches!(self.target, Target::X86_64Linux | Target::X86_64Windows) {
+            return Err(String::from(
+                "error: `--cpu` is only supported on ARM64 targets (`arm64-macos` and `aarch64-linux`)",
+            ));
+        }
+        if !matches!(self.step, Step::Build | Step::Arm64Link | Step::Verdict) {
+            return Err(String::from(
+                "error: only `build`, `arm64-link` and `verdict` take `--cpu`",
+            ));
+        }
+        if self.writes_mir {
+            return Err(String::from("error: `--cpu` cannot be combined with `--mir`"));
+        }
+        Ok(())
+    }
+
     fn check_level(&self) -> Result<(), String> {
         if (self.level.is_some() || self.fuel.is_some())
             && !matches!(self.step, Step::Build | Step::Object | Step::Verdict)
@@ -637,8 +686,15 @@ impl<'a> Arguments<'a> {
     }
 
     fn check_image(&self) -> Result<(), String> {
-        if self.image.is_some() && !matches!(self.step, Step::Link | Step::Verdict) {
-            return Err(String::from("error: only `link` and `verdict` take an `--image`"));
+        if self.image.is_some()
+            && !matches!(
+                self.step,
+                Step::Link | Step::Verdict | Step::Arm64Link | Step::Build
+            )
+        {
+            return Err(String::from(
+                "error: only `link`, `arm64-link`, `build` and `verdict` take an `--image`",
+            ));
         }
         if !self.axioms.is_empty()
             && (self.image.is_none() || !matches!(self.step, Step::Verdict))
@@ -646,6 +702,24 @@ impl<'a> Arguments<'a> {
             return Err(String::from(
                 "error: only a verdict with an `--image` takes an `--axiom` for foreign code",
             ));
+        }
+        if let Some(interp) = self.dynamic_linker {
+            if !matches!(
+                self.step,
+                Step::Build | Step::Arm64Link | Step::Verdict
+            ) {
+                return Err(String::from(
+                    "error: only `build`, `arm64-link` and `verdict` take `--dynamic-linker`",
+                ));
+            }
+            if !matches!(self.target, Target::Arm64Linux) {
+                return Err(String::from(
+                    "error: `--dynamic-linker` is only supported with `--target aarch64-linux`",
+                ));
+            }
+            if interp.is_empty() {
+                return Err(String::from("error: `--dynamic-linker` requires a non-empty path"));
+            }
         }
         Ok(())
     }
@@ -773,9 +847,14 @@ impl<'a> Arguments<'a> {
             "--table-space" => self.table_space = parse_size(value)?,
             "--processor" => self.uses_avx512 = parse_processor(value)?,
             "--foreign-stack" => self.foreign_stack = parse_size(value)?,
-            "--target" => self.is_windows = parse_target(value)?,
             "--threads" => self.threads = Some(parse_count(value)?),
             "--seed" => self.seed = Some(parse_amount(value)?),
+            "--target" => {
+                self.target = parse_target(value)?;
+                self.is_windows = matches!(self.target, Target::X86_64Windows);
+            }
+            "--cpu" => self.cpu = Some(parse_cpu(value)?),
+            "--dynamic-linker" => self.dynamic_linker = Some(value),
             _ => set_effort(&mut self.effort, option, value)?,
         }
         Ok(())
@@ -819,7 +898,7 @@ fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
 /// Whether the step writes an executable with no verdict.
 fn writes_unproved(step: Step) -> bool {
     match step {
-        Step::Build | Step::Link => true,
+        Step::Build | Step::Link | Step::Arm64Link => true,
         Step::Interface
         | Step::CodegenInterface
         | Step::Shims
@@ -862,6 +941,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "export" => Ok(Step::Export),
         "imports" => Ok(Step::Imports),
         "link" => Ok(Step::Link),
+        "arm64-link" => Ok(Step::Arm64Link),
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
         "logic" => Ok(Step::Logic),
@@ -991,12 +1071,25 @@ fn parse_processor(word: &str) -> Result<bool, String> {
     }
 }
 
-/// Whether it is Windows. The only other target is Linux, which is the default.
-fn parse_target(word: &str) -> Result<bool, String> {
+fn parse_target(word: &str) -> Result<Target, String> {
     match word {
-        "x86_64-linux" => Ok(false),
-        "x86_64-windows" => Ok(true),
-        _ => Err(format!("error: unknown target `{word}`")),
+        "arm64-macos" => Ok(Target::Arm64Macos),
+        "aarch64-linux" | "arm64-linux" => Ok(Target::Arm64Linux),
+        "x86_64-linux" => Ok(Target::X86_64Linux),
+        "x86_64-windows" => Ok(Target::X86_64Windows),
+        _ => Err(format!(
+            "error: unknown target `{word}` (expected `arm64-macos`, `aarch64-linux`, `arm64-linux`, `x86_64-linux`, or `x86_64-windows`)"
+        )),
+    }
+}
+
+fn parse_cpu(word: &str) -> Result<Arm64Cpu, String> {
+    match word {
+        "armv8.0-a" => Ok(Arm64Cpu::Armv80A),
+        "armv8.1-lse" => Ok(Arm64Cpu::Armv81Lse),
+        _ => Err(format!(
+            "error: unknown `--cpu` `{word}` (expected `armv8.0-a` or `armv8.1-lse`)"
+        )),
     }
 }
 

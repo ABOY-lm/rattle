@@ -1,0 +1,122 @@
+# Builds the compiler on Apple Silicon from the last release, checks that it reproduces itself,
+# and runs the programs that it builds on macOS and on ARM64 Linux.
+name: macOS port
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &paths
+      - "rattle/**"
+      - "antt/**"
+      - "x86-model/**"
+      - ".github/workflows/macos.yml"
+      - "!**.md"
+      - "!antt/mathlib/**"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: Build and test on macOS
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The AnTT library comes from the release too, so this does not test changes to its Rust code.
+      - name: Download the bootstrap compiler
+        env:
+          TAG: v0.1.3-arm64-macos
+          SHA256: d9e568c10e820b5a668ec6dab0b3279d76e84242a28b14b96c6b6e0050ea1510
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/rattle.tar.gz" \
+            "https://github.com/xymoxy/rattle/releases/download/$TAG/rattle-$TAG.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/rattle.tar.gz" | shasum -a 256 -c
+          mkdir -p build
+          tar -xzf "$RUNNER_TEMP/rattle.tar.gz" -C build
+
+      - name: Restore antt
+        id: antt
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: antt/target/release/antt
+          key: antt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('antt/crates/**', 'antt/kernels/**', 'antt/tools/agda2antt/**', 'antt/third_party/**', 'antt/lib/**', 'antt/Cargo.*', 'antt/rust-toolchain.toml') }}
+
+      - name: Build antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        working-directory: antt
+        run: cargo build --release --locked --bin antt
+
+      - name: Rebuild the compiler until it reproduces itself
+        run: python3 -B rattle/bootstrap/macos/rebuild_local.py
+
+      - name: Self-test
+        run: ./rattle/bootstrap/macos/rattle-macos self-test
+
+      - name: Build the ARM64 Linux programs
+        run: |
+          out="$PWD/build/linux"
+          mkdir -p "$out"
+          tests=bootstrap/macos/tests
+          cd rattle
+          build() {
+            local name=$1 source=$2 level=$3
+            shift 3
+            ../build/rattle build --unproved --target aarch64-linux "$@" \
+              --crate-name "$name" --output "$out/$name-$level" --threads 3 \
+              --library-crates core,os,access,heap,global,alloc,std \
+              core=library/core/src/lib.rt \
+              os=library/os/src/lib.rt,core \
+              global=library/global/src/lib.rt,core \
+              access=library/access/src/lib.rt,core,os \
+              alloc=library/alloc/src/lib.rt,core,global \
+              heap=library/heap/src/lib.rt,core,os,access,alloc \
+              std=library/std/src/lib.rt,core,os,access,heap,global,alloc \
+              "$name=$source,core,os,std"
+          }
+          for program in "suite $tests/linux_arm64_suite/src/main.rt" "fs_test $tests/fs_test/src/main.rt"; do
+            build $program baseline --baseline
+            build $program o3 -O3 --whole-program --no-fallback
+          done
+          ./bootstrap/macos/rattle-macos prove "$tests/proved_demo/proved_demo.rt" -o "$out/proved_demo" \
+            --proof "Lib.antt=$tests/proved_demo/proofs.antt" --target aarch64-linux
+          tar -C "$out" -cf ../build/linux.tar .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-programs
+          path: build/linux.tar
+          retention-days: 3
+
+  linux:
+    name: Run the programs on ARM64 Linux
+    needs: macos
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-programs
+      - name: Run
+        run: |
+          tar -xf linux.tar
+          for level in baseline o3; do
+            echo "== $level"
+            RATTLE_ARM64_TEST=verified_ok timeout 120 "./suite-$level" alpha beta42
+            timeout 60 "./fs_test-$level"
+          done
+          status=0
+          ./proved_demo || status=$?
+          echo "proved_demo: exit $status (expected 42)"
+          [ "$status" = 42 ]

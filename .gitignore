@@ -1,4 +1,11 @@
 __pycache__/
+*.py[cod]
 
 # Cloudflare wrangler cache, left by tools/maintainer/deploy-site.sh
 /.wrangler/
+
+# Local build outputs (the macOS bootstrap writes build/ at the root)
+/build/
+
+# macOS Finder metadata
+.DS_Store

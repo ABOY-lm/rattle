@@ -1,0 +1,951 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native Apple Silicon ARM64 Mach-O backend for Rattle.
+//!
+//! Compiles MIR [`Unit`]s directly into a self-signed 64-bit ARM64 Mach-O executable
+//! (16 KiB pages, `LC_DYLD_CHAINED_FIXUPS`, optional `libantt_facade.dylib` binding,
+//! and embedded ad-hoc `LC_CODE_SIGNATURE`) with zero external C compiler, linker, or `codesign`.
+
+#![targets("x86_64-linux")]
+#![total(derives)]
+#![never_panics]
+
+mod arm64;
+mod buf;
+mod darwin;
+mod data;
+mod emit;
+mod incremental;
+mod linux_elf;
+mod linux_runtime;
+mod macho;
+mod ops;
+mod runtime;
+mod sha256;
+
+pub use incremental::Arm64Incremental;
+
+/// Target operating system & executable format for the ARM64 backend.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Arm64Os {
+    /// Apple Silicon macOS: 16 KiB self-signed Mach-O executable + libSystem + ARMv8.1 LSE atomics by default.
+    Macos,
+    /// Linux aarch64: 64 KiB-aligned static-PIE or dynamic-PIE ELF64 + `svc #0` + ARMv8.0-A LL/SC atomics by default.
+    Linux,
+}
+
+/// ARM64 atomic ISA profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Arm64Cpu {
+    /// Portable ARMv8.0-A LL/SC atomics (`ldaxr`/`stlxr`; Cortex-A53 safe, zero LSE instructions).
+    Armv80A,
+    /// ARMv8.1-A Large System Extensions (`ldaddal`, `ldclral`, `ldeoral`, `ldsetal`,
+    /// `ldsmaxal`, `ldsminal`, `ldumaxal`, `lduminal`, `swpal`, `casal`).
+    Armv81Lse,
+}
+
+impl Arm64Os {
+    pub fn default_cpu(self) -> Arm64Cpu {
+        match self {
+            Arm64Os::Macos => Arm64Cpu::Armv81Lse,
+            Arm64Os::Linux => Arm64Cpu::Armv80A,
+        }
+    }
+}
+
+use crate::arm64::{b_rel, bl_rel, movk, movz};
+use crate::buf::*;
+use crate::darwin::{DylibImport, LIBSYSTEM_IMPORTS};
+use crate::data::{EncodedData, Interner};
+use crate::linux_runtime::linux_base_imports;
+use crate::macho::LayoutOffsets;
+use crate::runtime::rt_key;
+use base::ItemId;
+use codegen::Unit;
+pub use foreign::Crossing;
+use foreign::Role;
+use layout::{ItemMap, Types};
+use limits::CompilationConfig;
+use mir::{Constant, Declaration, Generics, PackedDeclaration, PackedFunction, Static};
+use std::collections::{HashMap, HashSet};
+
+pub(crate) fn align_up(v: u64, align: u64) -> u64 {
+    let a = align.max(1);
+    let rem = v.checked_rem(a).unwrap_or(0);
+    if rem == 0 {
+        v
+    } else {
+        v.wrapping_add(a.wrapping_sub(rem))
+    }
+}
+
+#[partial]
+pub(crate) fn is_all_zero(bytes: &[u8]) -> bool {
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if *bytes.get(i).unwrap_or(&0) != 0 {
+            return false;
+        }
+        i = i.wrapping_add(1);
+    }
+    true
+}
+
+pub(crate) fn push_u32_le(out: &mut Vec<u8>, v: u32) {
+    out.push((v & 0xFF) as u8);
+    out.push(((v >> 8) & 0xFF) as u8);
+    out.push(((v >> 16) & 0xFF) as u8);
+    out.push(((v >> 24) & 0xFF) as u8);
+}
+
+pub(crate) fn push_u64_le(out: &mut Vec<u8>, v: u64) {
+    push_u32_le(out, (v & 0xFFFF_FFFF) as u32);
+    push_u32_le(out, ((v >> 32) & 0xFFFF_FFFF) as u32);
+}
+
+#[partial]
+fn pad_to(out: &mut Vec<u8>, target_len: usize) {
+    while out.len() < target_len {
+        out.push(0);
+    }
+}
+
+pub(crate) fn extract_crossing(id: ItemId, st: &Static<'_>) -> Option<Crossing> {
+    if let Constant::Aggregate(_, _, fields) = &st.initial {
+        if let Some(raw) = fields.as_bytes() {
+            if Crossing::is_in(id, raw) {
+                return Crossing::from_bytes(raw);
+            }
+        }
+    }
+    None
+}
+
+/// Compile a full program's MIR [`Unit`]s into a self-signed native Apple Silicon ARM64 Mach-O binary.
+#[partial]
+pub fn compile_program(
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    compile_program_for(Arm64Os::Macos, crates, main_crate, foreign_dylib, limits)
+}
+
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS (`Macos` Mach-O or `Linux` static/dynamic-PIE ELF64)
+/// using the OS's default ARM64 CPU profile (`Armv81Lse` on macOS, `Armv80A` on Linux).
+#[partial]
+pub fn compile_program_for(
+    os: Arm64Os,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    compile_program_for_cpu(os, os.default_cpu(), crates, main_crate, foreign_dylib, limits)
+}
+
+/// Compile a full program's MIR [`Unit`]s for the selected ARM64 OS and explicit [`Arm64Cpu`] profile.
+#[partial]
+pub fn compile_program_for_cpu(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    compile_program_for_with_linker(os, cpu, crates, main_crate, foreign_dylib, None, limits)
+}
+
+/// Compile a full program's MIR [`Unit`]s with an optional ELF `PT_INTERP` dynamic linker path.
+#[partial]
+pub fn compile_program_for_with_linker(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        cpu,
+        crates,
+        crates,
+        &[],
+        main_crate,
+        foreign_dylib,
+        dynamic_linker,
+        limits,
+        true,
+    )
+}
+
+/// Compile a program whose MIR may have been transformed by whole-program O3 passes (`crates`),
+/// preserving foreign crossing metadata and type declarations from `original_crates` as well as
+/// explicit `extra_crossings` (supplied by conditional AnTT verdicts).
+#[partial]
+pub fn compile_program_with_crossings(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        cpu,
+        crates,
+        original_crates,
+        extra_crossings,
+        main_crate,
+        foreign_dylib,
+        None,
+        limits,
+        true,
+    )
+}
+
+/// Compile a program with preserved foreign crossings and an optional ELF `PT_INTERP` dynamic linker path.
+#[partial]
+pub fn compile_program_with_crossings_and_linker(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
+    limits: CompilationConfig,
+) -> Result<Vec<u8>, String> {
+    emit_program(
+        os,
+        cpu,
+        crates,
+        original_crates,
+        extra_crossings,
+        main_crate,
+        foreign_dylib,
+        dynamic_linker,
+        limits,
+        true,
+    )
+}
+
+#[partial]
+fn emit_program(
+    os: Arm64Os,
+    cpu: Arm64Cpu,
+    crates: &[Unit],
+    original_crates: &[Unit],
+    extra_crossings: &[&Crossing],
+    main_crate: &str,
+    foreign_dylib: Option<&str>,
+    dynamic_linker: Option<&str>,
+    limits: CompilationConfig,
+    short_branches: bool,
+) -> Result<Vec<u8>, String> {
+    let is_linux = matches!(os, Arm64Os::Linux);
+    let armv80_atomics = matches!(cpu, Arm64Cpu::Armv80A);
+    let linux_libc = linux_elf::detect_libc(dynamic_linker);
+    let is_bionic = matches!(linux_libc, linux_elf::LinuxLibc::Bionic);
+    // 1. Index all MIR declarations, functions, statics, thread-locals, and foreign crossings
+    let mut item_map = ItemMap::new(limits);
+    let mut funcs: HashMap<u64, &PackedFunction> = HashMap::new();
+    let mut statics: HashMap<u64, &PackedDeclaration> = HashMap::new();
+    let mut locals: HashMap<u64, &PackedDeclaration> = HashMap::new();
+    let mut owned_crossings: Vec<(u64, Crossing)> = Vec::new();
+    let mut foreign_adapter_ids: HashSet<u64> = HashSet::new();
+
+    // Seed type/item declarations and foreign crossings from `original_crates` first,
+    // because whole-program MIR pruning vacates unreferenced `extern-crossing` statics.
+    for unit in original_crates {
+        for d in unit.declarations() {
+            let decl = d.item().get();
+            item_map.insert(d.id(), &decl);
+            if let Declaration::Static(st) = &decl {
+                if let Some(crossing) = extract_crossing(d.id(), st) {
+                    if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                        let adapter = foreign::adapter_name(crossing.name().as_str());
+                        let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                        if foreign_adapter_ids.insert(adapter_bits) {
+                            owned_crossings.push((adapter_bits, crossing));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for unit in crates {
+        for f in unit.functions() {
+            funcs.insert(f.id().to_bits(), f.item());
+        }
+        for d in unit.declarations() {
+            let decl = d.item().get();
+            item_map.insert(d.id(), &decl);
+            match &decl {
+                Declaration::Static(st) => {
+                    statics.insert(d.id().to_bits(), d.item());
+                    if let Some(crossing) = extract_crossing(d.id(), st) {
+                        if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                            let adapter = foreign::adapter_name(crossing.name().as_str());
+                            let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                            if foreign_adapter_ids.insert(adapter_bits) {
+                                owned_crossings.push((adapter_bits, crossing));
+                            }
+                        }
+                    }
+                }
+                Declaration::ThreadLocal(_) => {
+                    locals.insert(d.id().to_bits(), d.item());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut foreign_adapters: HashMap<u64, &Crossing> = HashMap::new();
+    let mut ci: usize = 0;
+    while ci < owned_crossings.len() {
+        if let Some((bits, crossing)) = owned_crossings.get(ci) {
+            foreign_adapters.insert(*bits, crossing);
+        }
+        ci = ci.wrapping_add(1);
+    }
+    ci = 0;
+    while ci < extra_crossings.len() {
+        if let Some(&crossing) = extra_crossings.get(ci) {
+            if matches!(crossing.role(), Role::Import | Role::ShimImport) {
+                let adapter = foreign::adapter_name(crossing.name().as_str());
+                let adapter_bits = object::foreign_id(adapter.as_str()).to_bits();
+                foreign_adapter_ids.insert(adapter_bits);
+                foreign_adapters.insert(adapter_bits, crossing);
+            }
+        }
+        ci = ci.wrapping_add(1);
+    }
+
+    let main_id = ItemId::root(main_crate).child("main");
+    if !funcs.contains_key(&main_id.to_bits()) {
+        return Err(format!("error: missing `{main_crate}::main`"));
+    }
+
+    // 2. Initialize layout engine, interner, and OS GOT import tables
+    let mut types = Types::new(&item_map);
+    let mut interner = Interner::new();
+
+    let mut imports: Vec<DylibImport> = Vec::new();
+    let mut linux_imports: Vec<String> = Vec::new();
+    let mut foreign_got_by_sym: HashMap<String, u32> = HashMap::new();
+    let mut uses_foreign_dylib = false;
+    let mut linux_dynamic = is_linux && (foreign_dylib.is_some() || dynamic_linker.is_some());
+
+    let mut i: usize = 0;
+    if is_linux {
+        let base_imports = linux_base_imports(is_bionic);
+        while i < base_imports.len() {
+            if let Some(&sym) = base_imports.get(i) {
+                let s = String::from(sym);
+                foreign_got_by_sym.insert(s.clone(), i as u32);
+                linux_imports.push(s);
+            }
+            i = i.wrapping_add(1);
+        }
+    } else {
+        imports.reserve(LIBSYSTEM_IMPORTS.len().wrapping_add(64));
+        while i < LIBSYSTEM_IMPORTS.len() {
+            if let Some(&sym) = LIBSYSTEM_IMPORTS.get(i) {
+                imports.push(DylibImport {
+                    symbol: String::from(sym),
+                    ordinal: 1,
+                });
+            }
+            i = i.wrapping_add(1);
+        }
+    }
+
+    // 3. Seed worklist: Start first, then core runtime, then `main`
+    let main_cid = interner.intern_callee(main_id, Vec::new());
+    let main_key = ItemKey {
+        kind: KIND_FUNCTION,
+        id: main_cid,
+        extra: 0,
+    };
+    interner.enqueue(rt_key(RT_START));
+    interner.enqueue(rt_key(RT_PANIC));
+    interner.enqueue(rt_key(RT_OVERFLOW));
+    interner.enqueue(rt_key(RT_MAP_PAGES));
+    interner.enqueue(rt_key(RT_UNMAP_PAGES));
+    interner.enqueue(rt_key(RT_REMAP_PAGES));
+    interner.enqueue(rt_key(RT_WAIT));
+    interner.enqueue(rt_key(RT_WAKE));
+    interner.enqueue(rt_key(RT_SPAWN));
+    interner.enqueue(rt_key(RT_SETTINGS));
+    interner.enqueue(rt_key(RT_IGNORE_ACTION));
+    interner.enqueue(rt_key(RT_BOUNDS));
+
+    // 4. BFS monomorphization & emission loop
+    let mut code_items: Vec<(ItemKey, CodeBuf)> = Vec::new();
+    let mut rodata_items: Vec<(ItemKey, EncodedData)> = Vec::new();
+    let mut data_items: Vec<(ItemKey, EncodedData)> = Vec::new();
+    let mut bss_items: Vec<(ItemKey, u64, u64)> = Vec::new();
+    let mut local_items: Vec<(ItemKey, u64, u64)> = Vec::new();
+    let mut linux_start_idx: Option<usize> = None;
+    let mut linux_spawn_idx: Option<usize> = None;
+
+    let mut wi: usize = 0;
+    while wi < interner.worklist.len() {
+        let Some(key) = interner.worklist.get(wi).copied() else {
+            break;
+        };
+        wi = wi.wrapping_add(1);
+
+        if key.kind == KIND_FUNCTION {
+            let Some(callee) = interner.callees.get(key.id as usize).cloned() else {
+                return Err(String::from("arm64: internal missing callee in interner"));
+            };
+            let Some(&pf) = funcs.get(&callee.id.to_bits()) else {
+                return Err(format!(
+                    "arm64: missing MIR function id={}",
+                    callee.id.to_bits()
+                ));
+            };
+            let func = pf.get();
+            let buf = emit::compile_function(
+                &mut types,
+                &func,
+                &callee.args,
+                &mut interner,
+                &foreign_adapter_ids,
+                armv80_atomics,
+                short_branches,
+            )?;
+            code_items.push((key, buf));
+        } else if key.kind == KIND_DESCRIPTOR {
+            let enc = data::encode_descriptor(key.id);
+            data_items.push((key, enc));
+        } else if key.kind == KIND_TABLE {
+            let Some(&target) = interner.tables.get(key.id as usize) else {
+                return Err(String::from("arm64: internal missing table in interner"));
+            };
+            let enc = data::encode_table(&mut types, target, &mut interner)?;
+            if enc.relocs.is_empty() {
+                rodata_items.push((key, enc));
+            } else {
+                data_items.push((key, enc));
+            }
+        } else if key.kind == KIND_STATIC {
+            let Some(&pd) = statics.get(&key.id) else {
+                return Err(format!("arm64: missing static declaration id={}", key.id));
+            };
+            let decl = pd.get();
+            if let Declaration::Static(st) = decl {
+                let enc = data::encode_static(&mut types, &st, &mut interner)?;
+                if !enc.relocs.is_empty() {
+                    data_items.push((key, enc));
+                } else if enc.writable {
+                    if is_all_zero(&enc.bytes) {
+                        bss_items.push((key, enc.bytes.len() as u64, enc.align));
+                    } else {
+                        data_items.push((key, enc));
+                    }
+                } else {
+                    rodata_items.push((key, enc));
+                }
+            }
+        } else if key.kind == KIND_LOCAL {
+            let Some(&pd) = locals.get(&key.id) else {
+                return Err(format!("arm64: missing thread_local declaration id={}", key.id));
+            };
+            let decl = pd.get();
+            if let Declaration::ThreadLocal(tl) = decl {
+                let generics = Generics {
+                    parameter_count: 0,
+                    terms: tl.terms.clone(),
+                };
+                let env = types
+                    .instantiate(&generics, &[])
+                    .map_err(|_| String::from("arm64: thread_local instantiate failed"))?;
+                let ty = env
+                    .resolve(tl.ty)
+                    .map_err(|_| String::from("arm64: thread_local ty resolve failed"))?;
+                let l = types
+                    .layout(ty)
+                    .map_err(|_| String::from("arm64: thread_local layout failed"))?;
+                local_items.push((key, l.size().max(1), l.align().max(1)));
+            }
+        } else if key.kind == KIND_RUNTIME {
+            if key.id == RT_START {
+                let buf = if is_linux {
+                    linux_start_idx = Some(code_items.len());
+                    linux_runtime::emit_start(main_key)
+                } else {
+                    runtime::emit_start(main_key)
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_PANIC {
+                code_items.push((key, runtime::emit_trap(1)));
+            } else if key.id == RT_OVERFLOW {
+                code_items.push((key, runtime::emit_trap(2)));
+            } else if key.id == RT_MAP_PAGES {
+                let buf = if is_linux {
+                    linux_runtime::emit_map_pages()
+                } else {
+                    runtime::emit_map_pages()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_UNMAP_PAGES {
+                let buf = if is_linux {
+                    linux_runtime::emit_unmap_pages()
+                } else {
+                    runtime::emit_unmap_pages()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_REMAP_PAGES {
+                let buf = if is_linux {
+                    linux_runtime::emit_remap_pages()
+                } else {
+                    runtime::emit_remap_pages()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_WAIT {
+                let buf = if is_linux {
+                    linux_runtime::emit_wait()
+                } else {
+                    runtime::emit_wait()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_WAKE {
+                let buf = if is_linux {
+                    linux_runtime::emit_wake()
+                } else {
+                    runtime::emit_wake()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_SPAWN {
+                let buf = if is_linux {
+                    linux_spawn_idx = Some(code_items.len());
+                    linux_runtime::emit_spawn()
+                } else {
+                    runtime::emit_spawn()
+                };
+                code_items.push((key, buf));
+            } else if key.id == RT_SETTINGS {
+                bss_items.push((key, 4208, 16));
+            } else if key.id == RT_IGNORE_ACTION {
+                bss_items.push((key, 32, 8));
+            } else if key.id == RT_BOUNDS {
+                bss_items.push((key, 48, 8));
+            }
+        } else if key.kind == KIND_SYSCALL {
+            let Some(name) = interner.syscalls.get(key.id as usize) else {
+                return Err(String::from("arm64: internal missing syscall in interner"));
+            };
+            let buf = if is_linux {
+                linux_runtime::emit_syscall(name.as_str())
+            } else {
+                runtime::emit_syscall(name.as_str())
+            };
+            code_items.push((key, buf));
+        } else if key.kind == KIND_FOREIGN_ADAPTER {
+            let Some(&adapter_id) = interner.foreign_adapters.get(key.id as usize) else {
+                return Err(String::from("arm64: internal missing foreign adapter"));
+            };
+            let Some(&crossing) = foreign_adapters.get(&adapter_id.to_bits()) else {
+                return Err(String::from("arm64: internal missing foreign crossing"));
+            };
+            let Some(sym) = crossing.symbol() else {
+                return Err(format!(
+                    "arm64: foreign function `{}` has no symbol",
+                    crossing.name().as_str()
+                ));
+            };
+            let got_slot = if is_linux {
+                linux_dynamic = true;
+                if matches!(crossing.role(), Role::ShimImport) && foreign_dylib.is_none() {
+                    return Err(format!(
+                        "error: foreign function `{}` requires `--image <shared-library>`",
+                        crossing.name().as_str()
+                    ));
+                }
+                if foreign_dylib.is_some() {
+                    uses_foreign_dylib = true;
+                }
+                let linux_sym = String::from(sym.as_str());
+                if let Some(&slot) = foreign_got_by_sym.get(&linux_sym) {
+                    slot
+                } else {
+                    let slot = linux_imports.len() as u32;
+                    linux_imports.push(linux_sym.clone());
+                    foreign_got_by_sym.insert(linux_sym, slot);
+                    slot
+                }
+            } else {
+                let darwin_sym = format!("_{}", sym.as_str());
+                if let Some(&slot) = foreign_got_by_sym.get(&darwin_sym) {
+                    slot
+                } else {
+                    let needs_dylib = matches!(crossing.role(), Role::ShimImport)
+                        || foreign_dylib.is_some();
+                    let ordinal: u8 = if needs_dylib {
+                        if foreign_dylib.is_none() {
+                            return Err(format!(
+                                "error: foreign function `{}` requires `--image <dylib>`",
+                                crossing.name().as_str()
+                            ));
+                        }
+                        uses_foreign_dylib = true;
+                        2
+                    } else {
+                        1
+                    };
+                    let slot = imports.len() as u32;
+                    imports.push(DylibImport {
+                        symbol: darwin_sym.clone(),
+                        ordinal,
+                    });
+                    foreign_got_by_sym.insert(darwin_sym, slot);
+                    slot
+                }
+            };
+            let buf = runtime::emit_foreign_adapter(crossing, &mut types, got_slot, is_linux)?;
+            code_items.push((key, buf));
+        }
+    }
+
+    // Upgrade Linux `_start` and `spawn` to hosted libc (`__libc_start_main`/`__libc_init` + `pthread_create`)
+    // when emitting a dynamic-PIE ELF64 binary; static-PIE keeps raw `_start` + `clone(220)`.
+    if is_linux && linux_dynamic {
+        if let Some(idx) = linux_start_idx {
+            if let Some(slot) = code_items.get_mut(idx) {
+                slot.1 = linux_runtime::emit_start_dynamic(main_key, is_bionic);
+            }
+        }
+        if let Some(idx) = linux_spawn_idx {
+            if let Some(slot) = code_items.get_mut(idx) {
+                slot.1 = linux_runtime::emit_spawn_dynamic();
+            }
+        }
+    }
+
+    if !is_linux && imports.len() > 2048 {
+        return Err(String::from("arm64: more than 2048 dynamic imports in GOT page"));
+    }
+
+    // 5. Compute section-relative offsets
+    let mut rodata_rel: Vec<u64> = Vec::with_capacity(rodata_items.len());
+    let mut rodata_size: u64 = 0;
+    i = 0;
+    while i < rodata_items.len() {
+        if let Some((_, enc)) = rodata_items.get(i) {
+            rodata_size = align_up(rodata_size, enc.align);
+            rodata_rel.push(rodata_size);
+            rodata_size = rodata_size.wrapping_add(enc.bytes.len() as u64);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut text_rel: Vec<u64> = Vec::with_capacity(code_items.len());
+    let mut text_size: u64 = 0;
+    i = 0;
+    while i < code_items.len() {
+        if let Some((_, buf)) = code_items.get(i) {
+            text_rel.push(text_size);
+            text_size = text_size.wrapping_add(buf.byte_len());
+        }
+        i = i.wrapping_add(1);
+    }
+
+    // B and BL span +/-128 MiB. For larger images select full-width calls instead.
+    if short_branches && text_size > 0x0800_0000 {
+        return emit_program(
+            os,
+            cpu,
+            crates,
+            original_crates,
+            extra_crossings,
+            main_crate,
+            foreign_dylib,
+            dynamic_linker,
+            limits,
+            false,
+        );
+    }
+
+    let mut data_rel: Vec<u64> = Vec::with_capacity(data_items.len());
+    let mut data_size: u64 = 0;
+    let mut total_relocs: u64 = 0;
+    i = 0;
+    while i < data_items.len() {
+        if let Some((_, enc)) = data_items.get(i) {
+            data_size = align_up(data_size, enc.align);
+            data_rel.push(data_size);
+            data_size = data_size.wrapping_add(enc.bytes.len() as u64);
+            total_relocs = total_relocs.wrapping_add(enc.relocs.len() as u64);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut bss_rel: Vec<u64> = Vec::with_capacity(bss_items.len());
+    let mut bss_size: u64 = 0;
+    i = 0;
+    while i < bss_items.len() {
+        if let Some(&(_, sz, al)) = bss_items.get(i) {
+            bss_size = align_up(bss_size, al);
+            bss_rel.push(bss_size);
+            bss_size = bss_size.wrapping_add(sz);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut locals_rel: Vec<u64> = Vec::with_capacity(local_items.len());
+    let mut locals_size: u64 = 0;
+    i = 0;
+    while i < local_items.len() {
+        if let Some(&(_, sz, al)) = local_items.get(i) {
+            locals_size = align_up(locals_size, al);
+            locals_rel.push(locals_size);
+            locals_size = locals_size.wrapping_add(sz);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let pointers_len = total_relocs.wrapping_mul(24);
+    let mut linux_dyn_plan: Option<linux_elf::DynamicPlan> = None;
+    let layout = if is_linux {
+        if linux_dynamic {
+            let active_linux_lib = if uses_foreign_dylib || foreign_dylib.is_some() {
+                foreign_dylib
+            } else {
+                None
+            };
+            let (l, plan) = linux_elf::compute_dynamic_layout(
+                pointers_len,
+                rodata_size,
+                text_size,
+                data_size,
+                bss_size,
+                locals_size,
+                &linux_imports,
+                active_linux_lib,
+                dynamic_linker,
+            );
+            linux_dyn_plan = Some(plan);
+            l
+        } else {
+            linux_elf::compute_layout(
+                pointers_len,
+                rodata_size,
+                text_size,
+                data_size,
+                bss_size,
+                locals_size,
+            )
+        }
+    } else {
+        LayoutOffsets::compute(
+            pointers_len,
+            rodata_size,
+            text_size,
+            data_size,
+            bss_size,
+            locals_size,
+        )
+    };
+
+    // 6. Build global symbol -> image-offset map
+    let mut offsets: HashMap<ItemKey, u64> = HashMap::new();
+    i = 0;
+    while i < rodata_items.len() {
+        if let (Some((k, _)), Some(&rel)) = (rodata_items.get(i), rodata_rel.get(i)) {
+            offsets.insert(*k, layout.rodata_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < code_items.len() {
+        if let (Some((k, _)), Some(&rel)) = (code_items.get(i), text_rel.get(i)) {
+            offsets.insert(*k, layout.text_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < data_items.len() {
+        if let (Some((k, _)), Some(&rel)) = (data_items.get(i), data_rel.get(i)) {
+            offsets.insert(*k, layout.data_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < bss_items.len() {
+        if let (Some(&(k, _, _)), Some(&rel)) = (bss_items.get(i), bss_rel.get(i)) {
+            offsets.insert(k, layout.bss_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+    i = 0;
+    while i < local_items.len() {
+        if let (Some(&(k, _, _)), Some(&rel)) = (local_items.get(i), locals_rel.get(i)) {
+            offsets.insert(k, layout.locals_start.wrapping_add(rel));
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let entry_offset = *offsets
+        .get(&rt_key(RT_START))
+        .unwrap_or(&layout.text_start);
+    offsets.insert(rt_key(MARKER_POINTERS_START), layout.pointers_start);
+    offsets.insert(rt_key(MARKER_POINTERS_END), layout.pointers_end);
+    offsets.insert(rt_key(MARKER_IMPORTS_START), layout.imports_start);
+    offsets.insert(rt_key(MARKER_LOCALS_START), layout.locals_start);
+    offsets.insert(rt_key(MARKER_LOCALS_SIZE), locals_size);
+    offsets.insert(rt_key(MARKER_START_OFF), entry_offset);
+
+    // 7. Patch code fixups and emit `__text` bytes
+    let mut text_bytes: Vec<u8> = Vec::with_capacity(text_size as usize);
+    i = 0;
+    while i < code_items.len() {
+        if let Some((_, buf)) = code_items.get_mut(i) {
+            let mut fi: usize = 0;
+            while fi < buf.fixups.len() {
+                if let Some(fix) = buf.fixups.get(fi).copied() {
+                    let Some(&target_off) = offsets.get(&fix.target) else {
+                        return Err(format!(
+                            "arm64: unresolved code fixup kind={} id={}",
+                            fix.target.kind, fix.target.id
+                        ));
+                    };
+                    match fix.kind {
+                        FixupKind::Branch { link } => {
+                            let pc = layout.text_start.wrapping_add(text_bytes.len() as u64)
+                                .wrapping_add((fix.word_idx as u64).wrapping_mul(4));
+                            let delta = target_off.wrapping_sub(pc) as i64;
+                            if delta < -0x0800_0000 || delta >= 0x0800_0000 || (delta & 3) != 0 {
+                                return Err(String::from("arm64: text branch out of range"));
+                            }
+                            if let Some(word) = buf.words.get_mut(fix.word_idx) {
+                                *word = if link { bl_rel(delta >> 2) } else { b_rel(delta >> 2) };
+                            }
+                        }
+                        FixupKind::U32Offset { rd, addend } => {
+                            let val = target_off.wrapping_add(addend);
+                            if val > 0xFFFF_FFFF {
+                                return Err(String::from("arm64: image exceeds 4 GiB offset limit"));
+                            }
+                            if let Some(w0) = buf.words.get_mut(fix.word_idx) {
+                                *w0 = movz(rd, (val & 0xFFFF) as u32, 0);
+                            }
+                            if let Some(w1) = buf.words.get_mut(fix.word_idx.wrapping_add(1)) {
+                                *w1 = movk(rd, ((val >> 16) & 0xFFFF) as u32, 1);
+                            }
+                        }
+                    }
+                }
+                fi = fi.wrapping_add(1);
+            }
+            let mut wi2: usize = 0;
+            while wi2 < buf.words.len() {
+                if let Some(&w) = buf.words.get(wi2) {
+                    push_u32_le(&mut text_bytes, w);
+                }
+                wi2 = wi2.wrapping_add(1);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+
+    // 8. Emit `rodata`, `data`, and `pointers` relocation table
+    let mut rodata_bytes: Vec<u8> = Vec::with_capacity(rodata_size as usize);
+    i = 0;
+    while i < rodata_items.len() {
+        if let (Some((_, enc)), Some(&rel)) = (rodata_items.get(i), rodata_rel.get(i)) {
+            pad_to(&mut rodata_bytes, rel as usize);
+            rodata_bytes.extend_from_slice(&enc.bytes);
+        }
+        i = i.wrapping_add(1);
+    }
+
+    let mut data_bytes: Vec<u8> = Vec::with_capacity(data_size as usize);
+    let mut pointers_bytes: Vec<u8> = Vec::with_capacity(pointers_len as usize);
+    i = 0;
+    while i < data_items.len() {
+        if let (Some((_, enc)), Some(&rel)) = (data_items.get(i), data_rel.get(i)) {
+            pad_to(&mut data_bytes, rel as usize);
+            data_bytes.extend_from_slice(&enc.bytes);
+            let item_off = layout.data_start.wrapping_add(rel);
+            let mut ri: usize = 0;
+            while ri < enc.relocs.len() {
+                if let Some(r) = enc.relocs.get(ri).copied() {
+                    let Some(&target_off) = offsets.get(&r.target) else {
+                        return Err(format!(
+                            "arm64: unresolved pointer reloc kind={} id={}",
+                            r.target.kind, r.target.id
+                        ));
+                    };
+                    let place_off = item_off.wrapping_add(r.offset);
+                    let final_target = target_off.wrapping_add(r.addend);
+                    let reloc_type: u64 = if is_linux {
+                        linux_elf::R_AARCH64_RELATIVE
+                    } else {
+                        8
+                    };
+                    push_u64_le(&mut pointers_bytes, place_off);
+                    push_u64_le(&mut pointers_bytes, reloc_type);
+                    push_u64_le(&mut pointers_bytes, final_target);
+                }
+                ri = ri.wrapping_add(1);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+
+    // 9. Emit complete native ARM64 executable (Linux static/dynamic-PIE ELF64 or macOS Mach-O)
+    if is_linux {
+        let image = if let Some(ref plan) = linux_dyn_plan {
+            linux_elf::emit_dynamic_executable(
+                layout,
+                plan,
+                entry_offset,
+                &pointers_bytes,
+                &rodata_bytes,
+                &text_bytes,
+                &data_bytes,
+            )
+        } else {
+            linux_elf::emit_executable(
+                layout,
+                entry_offset,
+                &pointers_bytes,
+                &rodata_bytes,
+                &text_bytes,
+                &data_bytes,
+            )
+        };
+        return Ok(image);
+    }
+
+    let active_dylib = if uses_foreign_dylib {
+        foreign_dylib
+    } else {
+        None
+    };
+    let image = macho::emit_executable(
+        layout,
+        entry_offset,
+        &pointers_bytes,
+        &rodata_bytes,
+        &text_bytes,
+        &data_bytes,
+        &imports,
+        active_dylib,
+    );
+    Ok(image)
+}

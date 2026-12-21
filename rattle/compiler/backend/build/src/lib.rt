@@ -123,6 +123,32 @@ where
     }
 }
 
+/// Run the target-independent part of O3 for a generator which consumes MIR.
+/// Keep indirect calls on the generic ABI: the ARM64 generator does its own
+/// monomorphization and does not use the x86 runtime's descriptor copies.
+pub fn optimized_mir<level l>(
+    program: Program<'_>,
+    mut config: Config,
+    pool: &Pool,
+) -> Result<Option<Vec<Unit>>, BuildError>
+where
+    l >= 1,
+    logic l
+{
+    let units = passes::run(config.passes(), program, pool)?;
+    let Some(optimizer) = config.optimizer_mut() else {
+        return Ok(None);
+    };
+    optimizer.budget.specializes_pointers = false;
+    let optimized = optimize::run(
+        units, Some(optimizer), program, &profile::Profile::none(), &Outgrown::none(), pool,
+    )?;
+    match optimized.units {
+        Units::Changed(kept) => Ok(Some(kept)),
+        Units::Given(_) => Ok(None),
+    }
+}
+
 fn run_stages<level l>(
     program: Program<'_>,
     config: &mut Config,

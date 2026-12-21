@@ -1,0 +1,702 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! AArch64 (arm64) ISA types and 32-bit little-endian instruction encoder for Apple Silicon macOS.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    B8,
+    B16,
+    B32,
+    B64,
+}
+
+impl Width {
+    pub fn bits(self) -> u32 {
+        match self {
+            Width::B8 => 0,
+            Width::B16 => 1,
+            Width::B32 => 2,
+            Width::B64 => 3,
+        }
+    }
+
+    pub fn bytes(self) -> u64 {
+        match self {
+            Width::B8 => 1,
+            Width::B16 => 2,
+            Width::B32 => 4,
+            Width::B64 => 8,
+        }
+    }
+
+    pub fn from_bytes(n: u64) -> Width {
+        if n <= 1 {
+            Width::B8
+        } else if n <= 2 {
+            Width::B16
+        } else if n <= 4 {
+            Width::B32
+        } else {
+            Width::B64
+        }
+    }
+}
+
+/// General-purpose register indices (0..30 = X0..X30, 31 = XZR or SP depending on instruction).
+pub const X0: u32 = 0;
+pub const X1: u32 = 1;
+pub const X2: u32 = 2;
+pub const X3: u32 = 3;
+pub const X4: u32 = 4;
+pub const X5: u32 = 5;
+pub const X6: u32 = 6;
+pub const X7: u32 = 7;
+pub const X8: u32 = 8;
+pub const X9: u32 = 9;
+pub const X10: u32 = 10;
+pub const X11: u32 = 11;
+pub const X12: u32 = 12;
+pub const X13: u32 = 13;
+pub const X14: u32 = 14;
+pub const X15: u32 = 15;
+pub const X16: u32 = 16;
+pub const X17: u32 = 17;
+pub const X19: u32 = 19;
+pub const X20: u32 = 20;
+pub const X21: u32 = 21;
+pub const X22: u32 = 22;
+pub const X23: u32 = 23;
+pub const X24: u32 = 24;
+pub const X25: u32 = 25;
+pub const X26: u32 = 26;
+pub const X27: u32 = 27;
+pub const X28: u32 = 28;
+pub const X29: u32 = 29;
+pub const X30: u32 = 30;
+pub const XZR: u32 = 31;
+pub const SP: u32 = 31;
+
+/// Dedicated Rattle Apple Silicon ABI registers (all AAPCS64 callee-saved across C/libSystem calls).
+pub const FP: u32 = X29;
+pub const LR: u32 = X30;
+pub const TLS_REG: u32 = X26;
+pub const BASE_REG: u32 = X27;
+pub const LIMIT_REG: u32 = X28;
+pub const RES_REG: u32 = X8;
+
+pub fn arg_reg(index: usize) -> u32 {
+    match index {
+        0 => X0,
+        1 => X1,
+        2 => X2,
+        3 => X3,
+        4 => X4,
+        5 => X5,
+        6 => X6,
+        7 => X7,
+        _ => X0,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Cond {
+    Eq = 0,
+    Ne = 1,
+    Hs = 2,
+    Lo = 3,
+    Mi = 4,
+    Pl = 5,
+    Vs = 6,
+    Vc = 7,
+    Hi = 8,
+    Ls = 9,
+    Ge = 10,
+    Lt = 11,
+    Gt = 12,
+    Le = 13,
+}
+
+impl Cond {
+    pub fn code(self) -> u32 {
+        self as u32
+    }
+
+    pub fn invert(self) -> Cond {
+        match self {
+            Cond::Eq => Cond::Ne,
+            Cond::Ne => Cond::Eq,
+            Cond::Hs => Cond::Lo,
+            Cond::Lo => Cond::Hs,
+            Cond::Mi => Cond::Pl,
+            Cond::Pl => Cond::Mi,
+            Cond::Vs => Cond::Vc,
+            Cond::Vc => Cond::Vs,
+            Cond::Hi => Cond::Ls,
+            Cond::Ls => Cond::Hi,
+            Cond::Ge => Cond::Lt,
+            Cond::Lt => Cond::Ge,
+            Cond::Gt => Cond::Le,
+            Cond::Le => Cond::Gt,
+        }
+    }
+}
+
+fn mask_signed(bits: u32, v: i64) -> u32 {
+    let mask = if bits >= 32 {
+        u32::MAX
+    } else {
+        1u32.wrapping_shl(bits).wrapping_sub(1)
+    };
+    (v as u32) & mask
+}
+
+fn rd_rn(rd: u32, rn: u32) -> u32 {
+    ((rn & 31) << 5) | (rd & 31)
+}
+
+fn rd_rn_rm(rd: u32, rn: u32, rm: u32) -> u32 {
+    ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31)
+}
+
+fn rd_rn_imm12(rd: u32, rn: u32, imm: u32) -> u32 {
+    ((imm & 0xFFF) << 10) | ((rn & 31) << 5) | (rd & 31)
+}
+
+// ---- Move wide immediates (64-bit)
+
+pub fn movz(rd: u32, imm16: u32, hw: u32) -> u32 {
+    0xD280_0000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31)
+}
+
+pub fn movk(rd: u32, imm16: u32, hw: u32) -> u32 {
+    0xF280_0000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31)
+}
+
+pub fn movn(rd: u32, imm16: u32, hw: u32) -> u32 {
+    0x9280_0000 | ((hw & 3) << 21) | ((imm16 & 0xFFFF) << 5) | (rd & 31)
+}
+
+// ---- Add / Sub immediate (64-bit; works with SP!)
+
+pub fn add_imm(rd: u32, rn: u32, imm: u32) -> u32 {
+    0x9100_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn add_imm12(rd: u32, rn: u32, imm: u32) -> u32 {
+    0x9140_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn sub_imm(rd: u32, rn: u32, imm: u32) -> u32 {
+    0xD100_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn sub_imm12(rd: u32, rn: u32, imm: u32) -> u32 {
+    0xD140_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn adds_imm(rd: u32, rn: u32, imm: u32) -> u32 {
+    0xB100_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn subs_imm(rd: u32, rn: u32, imm: u32) -> u32 {
+    0xF100_0000 | rd_rn_imm12(rd, rn, imm)
+}
+
+pub fn cmp_imm(rn: u32, imm: u32) -> u32 {
+    subs_imm(XZR, rn, imm)
+}
+
+pub fn cmn_imm(rn: u32, imm: u32) -> u32 {
+    adds_imm(XZR, rn, imm)
+}
+
+/// Move register (do NOT use with SP; use `mov_sp` when either operand is SP).
+pub fn mov_reg(rd: u32, rm: u32) -> u32 {
+    0xAA00_03E0 | ((rm & 31) << 16) | (rd & 31)
+}
+
+/// Move to/from SP via `add rd, rn, #0`.
+pub fn mov_sp(rd: u32, rn: u32) -> u32 {
+    add_imm(rd, rn, 0)
+}
+
+// ---- PC-relative addressing
+
+pub fn adr(rd: u32, delta_bytes: i64) -> u32 {
+    let imm = mask_signed(21, delta_bytes);
+    let lo = imm & 3;
+    let hi = (imm >> 2) & 0x7FFFF;
+    (lo << 29) | 0x1000_0000 | (hi << 5) | (rd & 31)
+}
+
+// ---- ALU register (64-bit)
+
+pub fn add_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x8B00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn add_sp_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x8B20_6000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn sub_sp_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xCB20_6000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn adds_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xAB00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn adc_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9A00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn adcs_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xBA00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn sub_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xCB00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn subs_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xEB00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn sbc_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xDA00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn sbcs_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xFA00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn cmp_reg(rn: u32, rm: u32) -> u32 {
+    subs_reg(XZR, rn, rm)
+}
+
+pub fn neg_reg(rd: u32, rm: u32) -> u32 {
+    sub_reg(rd, XZR, rm)
+}
+
+pub fn and_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x8A00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn orr_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xAA00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn eor_reg(rd: u32, rn: u32, rm: u32) -> u32 {
+    0xCA00_0000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn mvn_reg(rd: u32, rm: u32) -> u32 {
+    0xAA20_03E0 | ((rm & 31) << 16) | (rd & 31)
+}
+
+// ---- Variable shifts & rotates
+
+pub fn lslv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_2000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn lsrv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_2400 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn asrv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_2800 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn rorv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_2C00 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn lslv32(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x1AC0_2000 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn lsrv32(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x1AC0_2400 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn asrv32(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x1AC0_2800 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn rorv32(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x1AC0_2C00 | rd_rn_rm(rd, rn, rm)
+}
+
+// ---- Bitfields, immediate shifts, extensions
+
+pub fn ubfm64(rd: u32, rn: u32, immr: u32, imms: u32) -> u32 {
+    0xD340_0000 | ((immr & 63) << 16) | ((imms & 63) << 10) | rd_rn(rd, rn)
+}
+
+pub fn sbfm64(rd: u32, rn: u32, immr: u32, imms: u32) -> u32 {
+    0x9340_0000 | ((immr & 63) << 16) | ((imms & 63) << 10) | rd_rn(rd, rn)
+}
+
+pub fn uxt(w: Width, rd: u32, rn: u32) -> u32 {
+    match w {
+        Width::B8 => ubfm64(rd, rn, 0, 7),
+        Width::B16 => ubfm64(rd, rn, 0, 15),
+        Width::B32 => ubfm64(rd, rn, 0, 31),
+        Width::B64 => mov_reg(rd, rn),
+    }
+}
+
+pub fn sxt(w: Width, rd: u32, rn: u32) -> u32 {
+    match w {
+        Width::B8 => sbfm64(rd, rn, 0, 7),
+        Width::B16 => sbfm64(rd, rn, 0, 15),
+        Width::B32 => sbfm64(rd, rn, 0, 31),
+        Width::B64 => mov_reg(rd, rn),
+    }
+}
+
+pub fn lsr_imm(rd: u32, rn: u32, k: u32) -> u32 {
+    ubfm64(rd, rn, k & 63, 63)
+}
+
+pub fn asr_imm(rd: u32, rn: u32, k: u32) -> u32 {
+    sbfm64(rd, rn, k & 63, 63)
+}
+
+pub fn lsl_imm(rd: u32, rn: u32, k: u32) -> u32 {
+    let s = k & 63;
+    if s == 0 {
+        mov_reg(rd, rn)
+    } else {
+        ubfm64(rd, rn, 64u32.wrapping_sub(s), 63u32.wrapping_sub(s))
+    }
+}
+
+// ---- Multiply / Divide
+
+pub fn mul(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9B00_7C00 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn umulh(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9BC0_7C00 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn smulh(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9B40_7C00 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn udiv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_0800 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn sdiv(rd: u32, rn: u32, rm: u32) -> u32 {
+    0x9AC0_0C00 | rd_rn_rm(rd, rn, rm)
+}
+
+pub fn msub(rd: u32, rn: u32, rm: u32, ra: u32) -> u32 {
+    0x9B00_8000 | ((rm & 31) << 16) | ((ra & 31) << 10) | rd_rn(rd, rn)
+}
+
+// ---- Bit manipulation
+
+pub fn clz(rd: u32, rn: u32) -> u32 {
+    0xDAC0_1000 | rd_rn(rd, rn)
+}
+
+pub fn rbit(rd: u32, rn: u32) -> u32 {
+    0xDAC0_0000 | rd_rn(rd, rn)
+}
+
+pub fn rev64(rd: u32, rn: u32) -> u32 {
+    0xDAC0_0C00 | rd_rn(rd, rn)
+}
+
+pub fn rev32(rd: u32, rn: u32) -> u32 {
+    0x5AC0_0800 | rd_rn(rd, rn)
+}
+
+pub fn rev16(rd: u32, rn: u32) -> u32 {
+    0x5AC0_0400 | rd_rn(rd, rn)
+}
+
+pub fn cset(rd: u32, c: Cond) -> u32 {
+    0x9A9F_07E0 | (c.invert().code() << 12) | (rd & 31)
+}
+
+pub fn csel(rd: u32, rn: u32, rm: u32, c: Cond) -> u32 {
+    0x9A80_0000 | ((rm & 31) << 16) | (c.code() << 12) | rd_rn(rd, rn)
+}
+
+// ---- Loads & Stores
+
+pub fn ldr_uoff(w: Width, rt: u32, rn: u32, scaled: u32) -> u32 {
+    (w.bits() << 30) | 0x3940_0000 | rd_rn_imm12(rt, rn, scaled)
+}
+
+pub fn str_uoff(w: Width, rt: u32, rn: u32, scaled: u32) -> u32 {
+    (w.bits() << 30) | 0x3900_0000 | rd_rn_imm12(rt, rn, scaled)
+}
+
+pub fn ldur(w: Width, rt: u32, rn: u32, offset: i64) -> u32 {
+    (w.bits() << 30) | 0x3840_0000 | (mask_signed(9, offset) << 12) | rd_rn(rt, rn)
+}
+
+pub fn stur(w: Width, rt: u32, rn: u32, offset: i64) -> u32 {
+    (w.bits() << 30) | 0x3800_0000 | (mask_signed(9, offset) << 12) | rd_rn(rt, rn)
+}
+
+pub fn stp_pre(rt: u32, rt2: u32, rn: u32, offset_words: i64) -> u32 {
+    0xA980_0000 | (mask_signed(7, offset_words) << 15) | ((rt2 & 31) << 10) | rd_rn(rt, rn)
+}
+
+pub fn ldp_post(rt: u32, rt2: u32, rn: u32, offset_words: i64) -> u32 {
+    0xA8C0_0000 | (mask_signed(7, offset_words) << 15) | ((rt2 & 31) << 10) | rd_rn(rt, rn)
+}
+
+pub fn stp_off(rt: u32, rt2: u32, rn: u32, offset_words: i64) -> u32 {
+    0xA900_0000 | (mask_signed(7, offset_words) << 15) | ((rt2 & 31) << 10) | rd_rn(rt, rn)
+}
+
+pub fn ldp_off(rt: u32, rt2: u32, rn: u32, offset_words: i64) -> u32 {
+    0xA940_0000 | (mask_signed(7, offset_words) << 15) | ((rt2 & 31) << 10) | rd_rn(rt, rn)
+}
+
+// ---- Branches & Traps
+
+pub fn b_rel(words: i64) -> u32 {
+    0x1400_0000 | mask_signed(26, words)
+}
+
+pub fn bl_rel(words: i64) -> u32 {
+    0x9400_0000 | mask_signed(26, words)
+}
+
+pub fn b_cond(c: Cond, words: i64) -> u32 {
+    0x5400_0000 | (mask_signed(19, words) << 5) | c.code()
+}
+
+pub fn cbz(rt: u32, words: i64) -> u32 {
+    0xB400_0000 | (mask_signed(19, words) << 5) | (rt & 31)
+}
+
+pub fn cbnz(rt: u32, words: i64) -> u32 {
+    0xB500_0000 | (mask_signed(19, words) << 5) | (rt & 31)
+}
+
+pub fn br(rn: u32) -> u32 {
+    0xD61F_0000 | ((rn & 31) << 5)
+}
+
+pub fn blr(rn: u32) -> u32 {
+    0xD63F_0000 | ((rn & 31) << 5)
+}
+
+pub const RET: u32 = 0xD65F_03C0;
+pub const NOP: u32 = 0xD503_201F;
+pub const YIELD: u32 = 0xD503_203F;
+pub const DMB_ISH: u32 = 0xD503_3BBF;
+pub const CLREX: u32 = 0xD503_3F5F;
+
+pub fn svc(imm16: u32) -> u32 {
+    0xD400_0001 | ((imm16 & 0xFFFF) << 5)
+}
+
+pub fn brk(imm16: u32) -> u32 {
+    0xD420_0000 | ((imm16 & 0xFFFF) << 5)
+}
+
+// ---- Atomics (ARMv8.0-A LL/SC and ARMv8.1 LSE)
+
+pub fn ldar(w: Width, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x08DF_FC00 | rd_rn(rt, rn)
+}
+
+pub fn stlr(w: Width, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x089F_FC00 | rd_rn(rt, rn)
+}
+
+pub fn ldaxr(w: Width, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x085F_FC00 | rd_rn(rt, rn)
+}
+
+pub fn stlxr(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x0800_FC00 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn swpal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_8000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldaddal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_0000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldclral(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_1000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldeoral(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_2000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsetal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_3000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsmaxal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_4000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldsminal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_5000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn ldumaxal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_6000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn lduminal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x38E0_7000 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+pub fn casal(w: Width, rs: u32, rt: u32, rn: u32) -> u32 {
+    (w.bits() << 30) | 0x08E0_FC00 | ((rs & 31) << 16) | rd_rn(rt, rn)
+}
+
+// ---- Scalar Floating-Point & NEON popcount
+
+fn ftype(is_double: bool) -> u32 {
+    if is_double { 0x40_0000 } else { 0 }
+}
+
+pub fn fmov_from_gpr(is_double: bool, fd: u32, rn: u32) -> u32 {
+    if is_double {
+        0x9E67_0000 | rd_rn(fd, rn)
+    } else {
+        0x1E27_0000 | rd_rn(fd, rn)
+    }
+}
+
+pub fn fmov_to_gpr(is_double: bool, rd: u32, fn_reg: u32) -> u32 {
+    if is_double {
+        0x9E66_0000 | rd_rn(rd, fn_reg)
+    } else {
+        0x1E26_0000 | rd_rn(rd, fn_reg)
+    }
+}
+
+pub fn fadd(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_2800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fsub(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_3800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fmul(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_0800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fdiv(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_1800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fmin(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_5800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fmax(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_4800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fminnm(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_7800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fmaxnm(d: bool, fd: u32, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_6800 | ftype(d) | rd_rn_rm(fd, fn_r, fm)
+}
+
+pub fn fsqrt(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E21_C000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn fabs(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E20_C000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn fneg(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E21_4000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn frintz(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E25_C000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn frintm(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E25_4000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn frintp(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E24_C000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn frinta(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E26_4000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn frintn(d: bool, fd: u32, fn_r: u32) -> u32 {
+    0x1E24_4000 | ftype(d) | rd_rn(fd, fn_r)
+}
+
+pub fn fmadd(d: bool, fd: u32, fn_r: u32, fm: u32, fa: u32) -> u32 {
+    0x1F00_0000 | ftype(d) | ((fm & 31) << 16) | ((fa & 31) << 10) | rd_rn(fd, fn_r)
+}
+
+pub fn fcmp(d: bool, fn_r: u32, fm: u32) -> u32 {
+    0x1E20_2000 | ftype(d) | ((fm & 31) << 16) | ((fn_r & 31) << 5)
+}
+
+pub fn fcvt_s2d(fd: u32, fn_r: u32) -> u32 {
+    0x1E22_C000 | rd_rn(fd, fn_r)
+}
+
+pub fn fcvt_d2s(fd: u32, fn_r: u32) -> u32 {
+    0x1E62_4000 | rd_rn(fd, fn_r)
+}
+
+pub fn fcvtzs(int64: bool, d: bool, rd: u32, fn_r: u32) -> u32 {
+    let sf = if int64 { 0x8000_0000 } else { 0 };
+    sf | 0x1E38_0000 | ftype(d) | rd_rn(rd, fn_r)
+}
+
+pub fn fcvtzu(int64: bool, d: bool, rd: u32, fn_r: u32) -> u32 {
+    let sf = if int64 { 0x8000_0000 } else { 0 };
+    sf | 0x1E39_0000 | ftype(d) | rd_rn(rd, fn_r)
+}
+
+pub fn scvtf(int64: bool, d: bool, fd: u32, rn: u32) -> u32 {
+    let sf = if int64 { 0x8000_0000 } else { 0 };
+    sf | 0x1E22_0000 | ftype(d) | rd_rn(fd, rn)
+}
+
+pub fn ucvtf(int64: bool, d: bool, fd: u32, rn: u32) -> u32 {
+    let sf = if int64 { 0x8000_0000 } else { 0 };
+    sf | 0x1E23_0000 | ftype(d) | rd_rn(fd, rn)
+}
+
+pub fn cnt_8b(vd: u32, vn: u32) -> u32 {
+    0x0E20_5800 | rd_rn(vd, vn)
+}
+
+pub fn addv_8b(vd: u32, vn: u32) -> u32 {
+    0x0E31_B800 | rd_rn(vd, vn)
+}
+
+pub fn umov_b0(rd: u32, vn: u32) -> u32 {
+    0x0E01_3C00 | rd_rn(rd, vn)
+}

@@ -121,7 +121,8 @@ fn run() -> Result<(), String>
         | Step::Mir
         | Step::Object
         | Step::Imports
-        | Step::Link => { cli::compile(&arguments, &pool) }
+        | Step::Link
+        | Step::Arm64Link => { cli::compile(&arguments, &pool) }
         Step::TestList => testing::list(&arguments, &pool),
     }
 }

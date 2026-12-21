@@ -11,26 +11,38 @@ use super::executable::Executable;
 use super::kept::Kept;
 use super::round::{self, Bases};
 use super::specialized::Export;
-use cli::arguments::Arguments;
+use base::{ItemId, Name};
+use cli::arguments::{Arguments, Target};
+use cli::{disk, messages};
+use codegen::Unit;
 use driver::Scratches;
 use limits::{
-    WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WATCH_LONGEST_LOOK_MILLISECONDS,
-    WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK,
+    WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS,
+    WATCH_LONGEST_LOOK_MILLISECONDS, WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK,
 };
+use mir::PackedFunction;
 use pool::Pool;
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 #[never_panics]
 #[unconfined]
 pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Result<(), String> {
+    let arm64 = match arguments.target {
+        Target::Arm64Macos => Some(Arm64State::new(arm64_macos::Arm64Os::Macos, arguments)),
+        Target::Arm64Linux => Some(Arm64State::new(arm64_macos::Arm64Os::Linux, arguments)),
+        Target::X86_64Linux | Target::X86_64Windows => None,
+    };
     let mut build = Build {
         crates: Vec::new(),
         bases: Bases::new(),
         offered: Vec::new(),
         executable: Executable::new(arguments.output),
         edited: Vec::new(),
+        arm64,
     };
     let scratches = Scratches::new();
     for it in listed {
@@ -46,6 +58,172 @@ pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Resu
     outcome.and(cleaned)
 }
 
+/// Persistent ARM64 incremental backend + incremental ID collision checker.
+#[derive(Drop)]
+struct Arm64State {
+    backend: arm64_macos::Arm64Incremental,
+    checked_units: Vec<Arc<Unit>>,
+    checked_foreign: Vec<Name>,
+    id_names: HashMap<ItemId, (usize, Name)>,
+    id_funcs: HashMap<ItemId, (usize, PackedFunction)>,
+    crate_name_ids: Vec<Vec<ItemId>>,
+    crate_func_ids: Vec<Vec<ItemId>>,
+    ids_dirty: bool,
+}
+
+impl Arm64State {
+    #[never_panics]
+    fn new(os: arm64_macos::Arm64Os, arguments: &Arguments<'_>) -> Self {
+        let cpu = crate::proved::arm64_cpu(arguments, os);
+        Arm64State {
+            backend: arm64_macos::Arm64Incremental::new(os, cpu, arguments.limits),
+            checked_units: Vec::new(),
+            checked_foreign: Vec::new(),
+            id_names: HashMap::new(),
+            id_funcs: HashMap::new(),
+            crate_name_ids: Vec::new(),
+            crate_func_ids: Vec::new(),
+            ids_dirty: true,
+        }
+    }
+
+    #[never_panics]
+    fn check_all_ids(
+        &mut self,
+        units: &[Arc<Unit>],
+        foreign_by_crate: &[Vec<Name>],
+        main_crate: &str,
+    ) -> Result<(), String> {
+        let mut foreign = Vec::new();
+        for names in foreign_by_crate {
+            foreign.extend(names.iter().cloned());
+        }
+
+        // If any non-leaf crate changed or we need a full sync, validate all crates cleanly.
+        let non_leaf_changed = !self.ids_dirty
+            && units.len() == self.checked_units.len()
+            && units.len() > 1
+            && (0..units.len().saturating_sub(1)).any(|idx| {
+                !matches!(
+                    (self.checked_units.get(idx), units.get(idx)),
+                    (Some(old), Some(new)) if Arc::ptr_eq(old, new)
+                )
+            });
+
+        if self.ids_dirty || units.len() != self.checked_units.len() || non_leaf_changed {
+            self.ids_dirty = true;
+            self.id_names.clear();
+            self.id_funcs.clear();
+            self.crate_name_ids.clear();
+            self.crate_func_ids.clear();
+            self.checked_units.clear();
+            let main_id = ItemId::root(main_crate).child("main");
+            self.id_names.insert(
+                main_id,
+                (usize::MAX, Name::from_string(format!("{main_crate}::main"))),
+            );
+            for (idx, unit) in units.iter().enumerate() {
+                crate::foreign::check_ids(unit, &foreign)?;
+                let (mut owned_names, mut owned_funcs) = (Vec::new(), Vec::new());
+                self.check_and_add_unit(idx, unit, &mut owned_names, &mut owned_funcs)?;
+                self.crate_name_ids.push(owned_names);
+                self.crate_func_ids.push(owned_funcs);
+                self.checked_units.push(Arc::clone(unit));
+            }
+            self.checked_foreign = foreign;
+            self.ids_dirty = false;
+            return Ok(());
+        }
+
+        let foreign_changed = foreign != self.checked_foreign;
+        for (idx, unit) in units.iter().enumerate() {
+            let is_same = matches!(self.checked_units.get(idx), Some(old) if Arc::ptr_eq(old, unit));
+            if !is_same {
+                if let Some(old_names) = self.crate_name_ids.get(idx) {
+                    for &id in old_names {
+                        if matches!(self.id_names.get(&id), Some((owner, _)) if *owner == idx) {
+                            self.id_names.remove(&id);
+                        }
+                    }
+                }
+                if let Some(old_funcs) = self.crate_func_ids.get(idx) {
+                    for &id in old_funcs {
+                        if matches!(self.id_funcs.get(&id), Some((owner, _)) if *owner == idx) {
+                            self.id_funcs.remove(&id);
+                        }
+                    }
+                }
+                if let Err(err) = crate::foreign::check_ids(unit, &foreign) {
+                    self.ids_dirty = true;
+                    return Err(err);
+                }
+                let (mut owned_names, mut owned_funcs) = (Vec::new(), Vec::new());
+                if let Err(err) = self.check_and_add_unit(idx, unit, &mut owned_names, &mut owned_funcs) {
+                    self.ids_dirty = true;
+                    return Err(err);
+                }
+                if let Some(slot) = self.crate_name_ids.get_mut(idx) {
+                    *slot = owned_names;
+                }
+                if let Some(slot) = self.crate_func_ids.get_mut(idx) {
+                    *slot = owned_funcs;
+                }
+                if let Some(slot) = self.checked_units.get_mut(idx) {
+                    *slot = Arc::clone(unit);
+                }
+            } else if foreign_changed {
+                if let Err(err) = crate::foreign::check_ids(unit, &foreign) {
+                    self.ids_dirty = true;
+                    return Err(err);
+                }
+            }
+        }
+        self.checked_foreign = foreign;
+        Ok(())
+    }
+
+    #[never_panics]
+    fn check_and_add_unit(
+        &mut self,
+        idx: usize,
+        unit: &Unit,
+        owned_names: &mut Vec<ItemId>,
+        owned_funcs: &mut Vec<ItemId>,
+    ) -> Result<(), String> {
+        for it in unit.functions() {
+            let id = it.id();
+            if let Some((_, other_name)) = self.id_names.get(&id) {
+                if other_name != it.name() {
+                    return Err(format!("error: {}", messages::collision(other_name, it.name())));
+                }
+            } else {
+                self.id_names.insert(id, (idx, it.name().clone()));
+                owned_names.push(id);
+            }
+            if let Some((_, other_pf)) = self.id_funcs.get(&id) {
+                if !other_pf.is_same(it.item()) {
+                    return Err(format!("error: `{}` is defined twice", it.name().as_str()));
+                }
+            } else {
+                self.id_funcs.insert(id, (idx, it.item().clone()));
+                owned_funcs.push(id);
+            }
+        }
+        for it in unit.declarations() {
+            let id = it.id();
+            if let Some((_, other_name)) = self.id_names.get(&id) {
+                if other_name != it.name() {
+                    return Err(format!("error: {}", messages::collision(other_name, it.name())));
+                }
+            } else {
+                self.id_names.insert(id, (idx, it.name().clone()));
+                owned_names.push(id);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Drop)]
 struct Build {
     /// One for each listed crate. It is missing only while some thread has it.
@@ -56,6 +234,8 @@ struct Build {
     executable: Executable,
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
+    /// Present only for `--target arm64-macos | aarch64-linux`.
+    arm64: Option<Arm64State>,
 }
 
 impl Build {
@@ -163,6 +343,10 @@ impl Build {
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> Result<(), String> {
+        if self.arm64.is_some() {
+            return self.rebuild_arm64(arguments, listed, pool);
+        }
+
         self.executable.set_aside()?;
 
         let objects = round::run(
@@ -187,6 +371,39 @@ impl Build {
         } else {
             outcome?;
         }
+        super::note_unproved()
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn rebuild_arm64(
+        &mut self,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+    ) -> Result<(), String> {
+        // Remove any previous executable first so a failed round never leaves a stale binary.
+        disk::remove_old(arguments.output)?;
+
+        let (units, foreign_by_crate) = round::run_arm64(
+            listed,
+            &mut self.crates,
+            &mut self.bases,
+            pool,
+        )?;
+        let Some(state) = &mut self.arm64 else {
+            return Err(String::from("error: internal missing arm64 incremental state"));
+        };
+        state.check_all_ids(&units, &foreign_by_crate, arguments.crate_name)?;
+        let image = state
+            .backend
+            .compile(
+                &units,
+                arguments.crate_name,
+                arguments.image,
+                arguments.dynamic_linker,
+            )?;
+        disk::write_executable_bytes(arguments.output, &image)?;
         super::note_unproved()
     }
 

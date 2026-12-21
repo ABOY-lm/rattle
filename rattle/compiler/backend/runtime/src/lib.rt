@@ -123,7 +123,7 @@ pub fn unproved_object(
             fills,
         ),
     };
-    with_start(main, calls, fills, start, tables, reserve)
+    with_start_unproved(main, calls, fills, start, tables, reserve)
 }
 
 /// At least a page. The linker refuses a size that is too large.
@@ -172,6 +172,38 @@ fn with_start(
     ];
     definitions.append(&mut report_if_wanted(calls));
     definitions.append(&mut system_calls(calls::CALLS, calls));
+    Object::new(definitions, imports(main, fills))
+}
+
+/// Runtime assembly for `--unproved` builds, which may additionally link unvetted syscalls
+/// (`calls::UNPROVED_CALLS`) excluded from the proved `RattleLinux.SystemCalls.allowed` table.
+fn with_start_unproved(
+    main: Declaration,
+    calls: &Calls,
+    fills: &Fills,
+    start: Code,
+    tables: u64,
+    reserve: u32,
+) -> Object
+    requires { (reserve < 2 ^ 31) × (4096 ≤ tables) × (tables ≤ 2 ^ 47) }
+{
+    let mut definitions = vec![
+        routine(Runtime::Start, "_start", start),
+        routine(Runtime::Overflow, "_overflow", breakpoint()),
+        routine(Runtime::MapPages, "_map_pages", pages::map(reserve as i32)),
+        routine(Runtime::UnmapPages, "_unmap_pages", pages::unmap()),
+        routine(Runtime::Spawn, "_spawn", thread::spawn(reserve as i32)),
+        routine(Runtime::Wait, "_wait", futex::wait()),
+        routine(Runtime::Wake, "_wake", futex::wake()),
+        routine(Runtime::IgnoreAction, "_ignore_action", ignore_action()),
+        routine(Runtime::Panic, "_panic", ud2()),
+        routine(Runtime::RemapPages, "_remap_pages", pages::remap()),
+        settings(tables),
+        inputs::bounds(),
+    ];
+    definitions.append(&mut report_if_wanted(calls));
+    definitions.append(&mut system_calls(calls::CALLS, calls));
+    definitions.append(&mut unproved_system_calls(calls::UNPROVED_CALLS, calls));
     Object::new(definitions, imports(main, fills))
 }
 
@@ -253,6 +285,16 @@ fn system_calls(calls: &[(&str, u16, u8)], wanted: &Calls) -> Vec<Definition>
     requires { map (λ call. (call.0.now, call.1, call.2)) calls.now ≡ map routine_for allowed }
     ensures { HasAllowedCalls (wanted_by wanted.now) result }
 {
+    let mut definitions = Vec::new();
+    for call in calls {
+        if wanted.has(ItemId::root(call.0)) {
+            definitions.push(system_call(call.0, call.1, call.2));
+        }
+    }
+    definitions
+}
+
+fn unproved_system_calls(calls: &[(&str, u16, u8)], wanted: &Calls) -> Vec<Definition> {
     let mut definitions = Vec::new();
     for call in calls {
         if wanted.has(ItemId::root(call.0)) {
