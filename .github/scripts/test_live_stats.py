@@ -517,7 +517,7 @@ class Page(unittest.TestCase):
         self.assertFalse((ROOT / "tools/maintainer/refresh-site-daily.sh").exists())
         self.assertFalse((ROOT / "tools/maintainer/org.openrattle.refresh-site.plist").exists())
         for rel in ("AGENTS.md", ".github/workflows/pages.yml", "tools/maintainer/deploy-site.sh", "tools/maintainer/land-pr.sh",
-                    "site/_headers", "tools/site-stats/README.md", "tools/site-stats/desktop.py", "tools/site-stats/publish.sh"):
+                    "site/_headers", "tools/site-stats/README.md", "tools/site-stats/publish.sh"):
             self.assertNotIn("refresh-site", (ROOT / rel).read_text(encoding="utf-8"), rel)
 
 

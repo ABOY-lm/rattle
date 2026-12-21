@@ -1,8 +1,7 @@
 """tools/site-stats builds stats.json from GitHub and never writes a bad one.
 
-It also draws card.svg, the README's picture of the same numbers, and is
-run from two places (the workflow of openrattleorg/stats and a
-maintainer's desktop) through one script, publish.sh.
+It also draws card.svg, the README's picture of the same numbers, and the
+workflow of openrattleorg/stats runs it through one script, publish.sh.
 
 The job's logic (src/stats.js) is run in node against a made-up GitHub:
 a small world of forks the test describes, with failures switched on where
@@ -334,12 +333,18 @@ class Files(unittest.TestCase):
         self.assertEqual(urls, {"https://api.github.com"})
         self.assertEqual(json.loads((JOB / "package.json").read_text(encoding="utf-8"))["type"], "module")
 
-    def test_the_workflow_runs_on_the_timer_with_no_secret(self):
+    def test_the_workflow_starts_its_own_next_run_with_no_secret(self):
         text = (JOB / "stats.yml").read_text(encoding="utf-8")
         body = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-        # four times an hour, off the minutes where GitHub's timers are busiest
+        # the timer only starts a broken chain again: each run waits five minutes, then starts the next, worked or not
         self.assertIn('cron: "7,22,37,52 * * * *"', body)
         self.assertIn("contents: write", body)
+        self.assertIn("actions: write", body)
+        self.assertIn("environment: every-five-minutes", body)
+        self.assertIn("concurrency:\n  group: stats\n", body)  # never two chains
+        self.assertNotIn("cancel-in-progress", body)
+        self.assertTrue(body.rstrip().endswith("run: gh workflow run stats.yml -R openrattleorg/stats"), body[-200:])
+        self.assertIn("if: ${{ !cancelled() }}", body[body.index("- name: Start the next run"):])
         self.assertNotIn("secrets.", body)
         self.assertNotRegex(body, r"pull_request|issue_comment|push:")  # nobody else's code or text reaches it
         self.assertIn("github.repository == 'openrattleorg/stats'", body)
@@ -349,7 +354,7 @@ class Files(unittest.TestCase):
         for pin in re.findall(r"uses: (\S+)", body):
             self.assertRegex(pin, r"@[0-9a-f]{40}$")
 
-    def test_one_script_publishes_for_the_workflow_and_the_desktop_alike(self):
+    def test_publish_commits_the_two_files_and_never_forces(self):
         text = (JOB / "publish.sh").read_text(encoding="utf-8")
         self.assertTrue(os.access(JOB / "publish.sh", os.X_OK))
         self.assertIn("set -euo pipefail", text)
@@ -414,36 +419,16 @@ class Files(unittest.TestCase):
                 self.assertEqual(rounds, 4)  # the table is not whole: the run does all its rounds
                 if during is nothing:
                     self.assertEqual(author, "github-actions[bot]")
-        self.extra = {"WHOLE": "1", "STATS_NAME": "desk", "STATS_EMAIL": "d@d"}
+        self.extra = {"WHOLE": "1"}
         with tempfile.TemporaryDirectory() as tmp:
             done, rounds, author = self.publish(tmp, nothing)
-            self.assertEqual((done.returncode, rounds, author), (0, 1, "desk"))
+            self.assertEqual((done.returncode, rounds, author), (0, 1, "github-actions[bot]"))
 
-    def test_the_desktop_writer_takes_a_token_for_the_data_repo_alone(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("stats_desktop", JOB / "desktop.py")
-        desk = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(desk)
-        # every file a run needs is fetched from main: the job's own files, all of them
-        have = {str(p.relative_to(JOB)) for p in JOB.rglob("*") if p.is_file() and p.suffix in (".js", ".mjs", ".json", ".sh")}
-        self.assertEqual(set(desk.FILES), have)
-        self.assertEqual((desk.DATA, desk.SERVICE, desk.LABEL), ("openrattleorg/stats", "openrattle-stats", "org.openrattle.stats"))
-        self.assertTrue(desk.gc.usable("ghp_" + "a" * 36))  # a classic token is refused
-        self.assertIsNone(desk.gc.usable("github_pat_" + "a" * 30))
-        env = desk.git_env("github_pat_x", Path("/tmp/w"))
-        self.assertEqual(env["HOME"], "/tmp/w")
-        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")  # the token goes to github.com only
-        self.assertEqual(set(env) - {"GITHUB_TOKEN", "HOME", "TMPDIR", "PATH", "LANG"},
-                         {"GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-                          "STATS_NAME", "STATS_EMAIL"})
-        for cmd in desk.commands(Path("/tmp/w")):
-            self.assertNotIn("github_pat_x", " ".join(cmd))  # never on a command line
-        files = desk.schedule_files(Path("/x/desktop.py"), "/usr/bin/python3")
-        for path, text in files.items():
-            self.assertNotRegex(path.name + text, r"openrattle[.-]gc|Actions collector")
-        code = (JOB / "desktop.py").read_text(encoding="utf-8")
-        self.assertNotIn("--force", code)
-        self.assertNotRegex(code, r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9]")
+    def test_nobodys_computer_writes_the_numbers(self):
+        self.assertFalse((JOB / "desktop.py").exists())
+        for rel in ("AGENTS.md", ".github/workflows/welcome.yml", "PROVIDER-SETUP.yaml", "tools/site-stats/README.md",
+                    "tools/site-stats/publish.sh", "tools/site-stats/stats.yml"):
+            self.assertNotRegex((ROOT / rel).read_text(encoding="utf-8"), r"site-stats/desktop|desktop\.py|launchd", rel)
 
     def test_the_alarm_opens_one_issue_when_the_file_stops_and_closes_it_after(self):
         text = (ROOT / ".github/workflows/welcome.yml").read_text(encoding="utf-8")
