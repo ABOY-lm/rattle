@@ -22,6 +22,22 @@ enforcement:
   - workflow:.github/workflows/antt.yml
   merge-only-the-reviewed-head:
   - test:.github/scripts/test_land_pr.py::test_reviewed_head_is_checked_before_any_pr_code_runs
+  nobody-merges-over-a-required-check:
+  - test:.github/scripts/test_land_pr.py::test_no_landing_merges_with_administrator_rights
+  - test:.github/scripts/test_trusted_base.py::test_an_approval_by_anyone_but_the_owner_counts_for_nothing
+  - test:.github/scripts/test_merge_audit.py::test_a_commit_merged_past_the_queue_is_found
+  - test:.github/scripts/test_merge_audit.py::test_a_check_no_longer_required_or_a_bypass_is_found
+  - workflow:.github/workflows/merge-audit.yml
+  main-takes-only-what-the-queue-tested:
+  - test:.github/scripts/test_ci_queue.py::test_the_required_checks_report_in_the_merge_queue
+  - test:.github/scripts/test_ci_queue.py::test_the_merge_queues_runs_are_never_swept
+  - test:.github/scripts/test_merge_audit.py::test_only_a_passed_run_on_the_queues_own_branch_counts
+  - workflow:.github/workflows/merge-audit.yml
+  a-red-main-is-told-and-rechecked-once:
+  - test:.github/scripts/test_main_watch.py::test_a_red_main_opens_one_issue_and_starts_the_failed_jobs_once
+  - test:.github/scripts/test_main_watch.py::test_a_second_failure_is_a_real_one_and_is_not_started_again
+  - test:.github/scripts/test_main_watch.py::test_a_flaky_failure_closes_the_alarm_and_stays_on_record
+  - workflow:.github/workflows/automerge.yml
   gating-jobs-are-short-and-on-linux:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_long_job_beside_the_gate_is_refused
@@ -44,6 +60,9 @@ body:
   closed-prs-stop-their-runs: Runs for a closed pull request are cancelled; the head of an open one never is.
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
   merge-only-the-reviewed-head: A maintainer lands a pull request at the commit they reviewed, after the full check list passes.
+  nobody-merges-over-a-required-check: ci-ok and trusted-base are required of everyone, the owner included, by a rule with no bypass; the owner's paths pass trusted-base only with the owner's owner-approved status on the exact commit, nobody merges with administrator rights, and an hourly audit (merge-audit.yml) opens an issue for any commit that reached main another way or any weakening of the rule.
+  main-takes-only-what-the-queue-tested: Main moves only through the merge queue, which runs ci-ok on the exact merge that lands; a break-glass is the owner switching the rule off, which the audit reports until the commit is listed with its reason in merge_audit.py (EXCUSED).
+  a-red-main-is-told-and-rechecked-once: A failed gate run of main opens one issue and its failed jobs run once more; a pass on the second try is recorded as a flaky test, a second failure is a real one, and nothing is reverted automatically.
   gating-jobs-are-short-and-on-linux: Every job ci-ok needs runs on ubuntu-* within 60 minutes; longer or scarcer lanes live in their own workflows and are advisory.
   limits-are-twice-the-slowest-run: A gating job's limit is at least twice its slowest green run, checked daily, and a limit over an hour is listed with its reason.
   long-lanes-run-on-request: A job over an hour runs on a pull request only under the platforms label, and a sharded job runs each part's share once.

@@ -113,7 +113,7 @@ class CoreSelfMerge(unittest.TestCase):
         os.environ["PR_BODY"], os.environ["PR_AUTHOR"] = body, author
         try:
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                return T.main(["HEAD", "HEAD"], statuses=lambda sha: statuses), out.getvalue()
+                return T.main(["base", "head"], statuses=lambda sha: statuses, commit=lambda ref: "c" * 40), out.getvalue()
         finally:
             T.changed_files = saved[0]
             for k, v in (("PR_AUTHOR", saved[1]), ("PR_BODY", saved[2])):

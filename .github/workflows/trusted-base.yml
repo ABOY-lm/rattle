@@ -42,7 +42,7 @@ permissions:
 # The merge queue's runs have no number: each has a branch of its own, and
 # one shared group would let every queued pull request cancel the one before.
 concurrency:
-  group: trusted-base-${{ github.event.pull_request.number || (!startsWith(github.ref, 'refs/heads/gh-readonly-queue/') && inputs.pr) || github.ref }}
+  group: trusted-base-${{ github.event.pull_request.number || github.event_name == 'merge_group' && github.ref || inputs.pr }}
   cancel-in-progress: true
 
 jobs:

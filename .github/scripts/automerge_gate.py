@@ -55,11 +55,16 @@ REASONS = {
     "generated": "the bot's own checklist PR does not match a fresh regeneration",
     "unreadable": "the bot could not read the change",
     "moved": "the PR's head moved while the bot was reading it",
+    "queue": "the merge queue tested it merged with main twice and it failed both times, "
+             "so it does not work together with main as it is now",
 }
 
 # Reasons that clear up on their own: the bot does not comment about them.
 TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved"}
 
+# How often the bot adds one head of a PR to the merge queue. A second try
+# forgives one flaky run; more would spend a full CI run every ten minutes.
+QUEUE_TRIES = 2
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
 PASSING = {"success", "skipped", "neutral"}
 # Checks that report but do not gate, exactly as ci-ok treats them: the

@@ -178,7 +178,12 @@ def changed_files(base, head, cwd=ROOT):
     return [f for f in diff.split("\0") if f]
 
 
-def main(argv, statuses=statuses_of):
+def commit_of(ref):
+    return subprocess.run(["git", "rev-parse", f"{ref}^{{commit}}"], cwd=ROOT, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def main(argv, statuses=statuses_of, commit=commit_of):
     try:
         pats = patterns()
     except BadPattern as e:
@@ -200,8 +205,7 @@ def main(argv, statuses=statuses_of):
     if alone:
         for f in alone[:50]:
             print(f"  {f}")
-        head = subprocess.run(["git", "rev-parse", f"{argv[1]}^{{commit}}"], cwd=ROOT, check=True,
-                              capture_output=True, text=True).stdout.strip()
+        head = commit(argv[1])
         if not approved(statuses(head)):
             print("::error::These paths are the owner's alone, whoever wrote the PR, and the owner has "
                   f"not approved commit {head[:9]}: the owner lands it with tools/maintainer/land-pr.sh, "

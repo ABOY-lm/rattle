@@ -75,6 +75,9 @@ def when(stamp: str) -> dt.datetime:
     return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
+MERGE_QUEUE = "gh-readonly-queue/"
+
+
 def kind(run: dict, repo: str) -> str | None:
     """`pull`, `main`, `branch`, or None for a run the sweep leaves alone.
 
@@ -94,6 +97,10 @@ def kind(run: dict, repo: str) -> str | None:
     if event not in ("push", "dynamic", "workflow_dispatch"):
         return None
     if (run.get("head_repository") or {}).get("full_name") != repo or not branch:
+        return None
+    if branch.startswith(MERGE_QUEUE):
+        # The merge queue's own branch: its run is what lets the pull request
+        # merge, and the queue removes the branch itself.
         return None
     if branch == "main":
         # A dispatched run on main is the merge bot's own gate run.
