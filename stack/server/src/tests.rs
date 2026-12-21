@@ -1209,5 +1209,7 @@ fn a_handler_sees_the_client_address_over_a_socket_and_none_on_a_pipe() {
 }
 
 mod h2;
+#[cfg(any(unix, windows))]
+mod asynch;
 mod switch;
 mod transport;

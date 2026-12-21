@@ -7,7 +7,7 @@
 //! (16 KiB pages, `LC_DYLD_CHAINED_FIXUPS`, optional `libantt_facade.dylib` binding,
 //! and embedded ad-hoc `LC_CODE_SIGNATURE`) with zero external C compiler, linker, or `codesign`.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 #![never_panics]
 

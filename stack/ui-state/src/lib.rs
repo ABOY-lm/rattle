@@ -36,12 +36,14 @@ pub mod resource;
 pub mod router;
 pub mod runtime;
 pub mod selector;
+pub mod shortcuts;
 pub mod signals;
 pub mod sorted;
 pub mod stores;
 pub mod suspense;
 pub mod testing;
 pub mod transfer;
+pub mod window;
 
 #[cfg(test)]
 mod tests;

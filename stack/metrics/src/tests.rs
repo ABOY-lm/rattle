@@ -330,6 +330,28 @@ fn alive_and_ready_are_two_answers_and_a_failing_check_is_named() {
 }
 
 #[test]
+fn an_unrepresentable_timeout_means_no_deadline() {
+    let empty = Health::new().timeout(Duration::MAX).ready();
+    assert!(empty.ok);
+    assert!(empty.checks.is_empty());
+    assert_eq!(empty.response().status, 200);
+    assert_eq!(String::from_utf8(empty.response().body).unwrap(), "ok\n");
+
+    let health = Health::new().timeout(Duration::MAX).ready_check("ok", || Ok(()));
+    let report = health.ready();
+    assert!(report.ok);
+    assert_eq!(report.checks, vec![("ok".to_string(), Ok(()))]);
+}
+
+#[test]
+fn a_normal_timeout_still_allows_a_check_to_finish() {
+    let health = Health::new().timeout(Duration::from_secs(1)).ready_check("ok", || Ok(()));
+    let report = health.ready();
+    assert!(report.ok);
+    assert_eq!(report.checks, vec![("ok".to_string(), Ok(()))]);
+}
+
+#[test]
 fn a_check_that_hangs_fails_alone_within_its_time_and_is_started_once() {
     let starts = Arc::new(AtomicUsize::new(0));
     let hang = starts.clone();

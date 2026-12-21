@@ -93,7 +93,7 @@ fn build_listed<'a>(
             pool.set_brief(false);
         }
         whole::write_executable(arguments, &build.bodies, pool)?;
-        return note_unproved();
+        return note_unproved(arguments);
     }
 
     match config::of(arguments).generator() {

@@ -74,6 +74,16 @@
 //!
 //! One case is lost on purpose: a request still in transit at the very
 //! moment of the stop may be dropped, as if it had come a moment later.
+//!
+//! `Server::serve_async` (issue #270, `asynch.rs`) serves the same requests with the same answers, limits and
+//! timeouts on a fixed number of threads, `loops + workers` of its `AsyncConfig`, however many connections are
+//! open: the event loops of `runtime` wait for all of them, and a handler runs on a worker. `serve` stays as it is,
+//! one thread per connection. Plain HTTP only, since a `Transport` sets a connection up with blocking calls.
+
+#[cfg(any(unix, windows))]
+mod asynch;
+#[cfg(any(unix, windows))]
+pub use asynch::{serve_async, AsyncConfig, MAX_ASYNC_CONNECTIONS};
 
 mod h2;
 
@@ -182,9 +192,30 @@ struct State {
 /// An open connection, as `stop` sees it.
 struct Conn {
     id: u64,
-    socket: Arc<TcpStream>,
+    handle: Handle,
     /// Still in `Transport::accept`: `stop` cuts it at once, since it has no request to finish.
     handshaking: bool,
+}
+
+/// How `stop` reaches a connection.
+enum Handle {
+    /// One thread per connection: the socket, which `stop` shuts down.
+    Socket(Arc<TcpStream>),
+    /// The async mode: the connection's task, which `stop` wakes and tells to end.
+    #[cfg(any(unix, windows))]
+    Task(Arc<asynch::Gate>),
+}
+
+impl Conn {
+    fn cut(&self) {
+        match &self.handle {
+            Handle::Socket(socket) => {
+                let _ = socket.shutdown(How::Both);
+            }
+            #[cfg(any(unix, windows))]
+            Handle::Task(gate) => gate.cut(),
+        }
+    }
 }
 
 struct Shared {
@@ -197,6 +228,14 @@ struct Shared {
     changed: Condvar,
     /// Where `stop` connects to wake `accept`.
     wake: Vec<SocketAddr>,
+    /// The accept tasks of the async mode (`serve_async`), which `stop` wakes without a connection.
+    #[cfg(any(unix, windows))]
+    acceptors: Mutex<Vec<Arc<asynch::Gate>>>,
+    /// Threads that the async mode runs now.
+    threads: std::sync::atomic::AtomicUsize,
+    /// Test seam: how many of the next accepts of the async mode fail as if no descriptor were left.
+    #[cfg(test)]
+    fail_accepts: std::sync::atomic::AtomicU32,
 }
 
 impl Shared {
@@ -326,6 +365,11 @@ impl<T: Transport> Server<T> {
             state: Mutex::new(state),
             changed: Condvar::new(),
             wake,
+            #[cfg(any(unix, windows))]
+            acceptors: Mutex::new(Vec::new()),
+            threads: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            fail_accepts: std::sync::atomic::AtomicU32::new(0),
         };
         Ok(Server { listener, shared: Arc::new(shared), transport: Arc::new(transport) })
     }
@@ -456,7 +500,7 @@ fn accept_connections<T: Transport>(
         if !T::RAW {
             state.handshaking += 1;
         }
-        state.conns.push(Conn { id, socket: cut, handshaking: !T::RAW });
+        state.conns.push(Conn { id, handle: Handle::Socket(cut), handshaking: !T::RAW });
         drop(state);
         let (router, shared, transport) = (Arc::clone(router), Arc::clone(shared), Arc::clone(transport));
         let (refuse, server) = (Arc::clone(&socket), Arc::clone(&shared));
@@ -571,6 +615,12 @@ impl Stopper {
         self.0.stopping()
     }
 
+    /// How many threads the async mode (`serve_async`) runs now: its event loops, its workers and one for each
+    /// connection that a `101` handed over. Zero for the mode of one thread per connection.
+    pub fn async_threads(&self) -> usize {
+        self.0.threads.load(Ordering::SeqCst)
+    }
+
     /// How many connections failed to be set up by the transport and how many were turned away for
     /// `MAX_HANDSHAKES`, since the server started. (Always zero for plain HTTP.)
     pub fn handshakes(&self) -> Handshakes {
@@ -601,7 +651,19 @@ impl Stopper {
         // (The accept loop counts a connection under this lock after looking at the flag, so none is missed.)
         let state = shared.state();
         for conn in state.conns.iter().filter(|conn| conn.handshaking) {
-            let _ = conn.socket.shutdown(How::Both);
+            conn.cut();
+        }
+        // The async mode has no thread that looks at the flag every `IDLE_TICK`: its tasks are woken to look now.
+        #[cfg(any(unix, windows))]
+        {
+            for conn in &state.conns {
+                if let Handle::Task(gate) = &conn.handle {
+                    gate.nudge();
+                }
+            }
+            for gate in shared.acceptors.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+                gate.nudge();
+            }
         }
         let accepting = state.accepting;
         drop(state);
@@ -624,7 +686,7 @@ impl Stopper {
         let woken = reached || !state.accepting;
         let cut_off = state.open;
         for conn in &state.conns {
-            let _ = conn.socket.shutdown(How::Both);
+            conn.cut();
         }
         let report = *state.report.get_or_insert(Report { cut_off, woken });
         drop(state);
