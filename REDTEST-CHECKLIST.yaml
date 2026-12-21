@@ -10,12 +10,12 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60467
+  tracked_files: 60463
   classes:
-    production: 26763
+    production: 26761
     test: 19362
     vendored: 12982
-    tooling: 1190
+    tooling: 1188
     docs: 170
   exclusions:
     vendored:
@@ -117,7 +117,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: ci-automation
-    production_files: 9
+    production_files: 7
     check_ids: [ci-queue]
   - id: patched-vendored
     production_files: 15
