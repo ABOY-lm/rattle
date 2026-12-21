@@ -50,10 +50,13 @@ CI_AUTOMATION = {
     ".github/scripts/ci_queue.py",
     ".github/scripts/automerge_gate.py",
     ".github/scripts/automerge_bot.py",
+    ".github/scripts/main_watch.py",
+    ".github/scripts/merge_audit.py",
     ".github/workflows/antt.yml",
     ".github/workflows/pr-closed.yml",
     ".github/workflows/ci-sweep.yml",
     ".github/workflows/automerge.yml",
+    ".github/workflows/merge-audit.yml",
 }
 
 # The checks that run today, one per CI job or step that asserts behavior.
@@ -110,7 +113,7 @@ CHECKS = [
         "id": "ci-queue",
         "label": "the CI queue: closed pull requests' runs are stopped, main's runs are never cut short, the merge bot reads main's colour from runs that tested something",
         "owners": ["ci-automation"],
-        "entry": "python3 -B -m unittest test_ci_queue test_pr_closed test_automerge_gate (CI job: repo checks)",
+        "entry": "python3 -B -m unittest test_ci_queue test_pr_closed test_automerge_gate test_automerge_bot test_main_watch test_merge_audit (CI job: repo checks)",
         "environment": "host",
         "control": "automatic: .github/scripts/ci_controls.py plants each bug in a copy of .github/ and requires exactly its named tests to fail (CI job: repo checks)",
     },

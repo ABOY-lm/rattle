@@ -6,13 +6,21 @@
 #      path ownerless in .github/CODEOWNERS, every check on the head green,
 #      nothing opaque, hidden, binary or build-related added;
 #   3. after a merge, regenerates REDTEST-CHECKLIST.yaml in a one-file bot PR
-#      and merges that too, then starts main's gates.
+#      and merges that too, then starts main's gates;
+#   4. watches main (.github/scripts/main_watch.py): a red main is one open
+#      issue, its failed jobs are started once more to tell a flaky test from
+#      a real failure, and a queued pull request whose checks never started
+#      gets them started.
+# With a merge queue on main, "merges" means "adds to the queue": the queue
+# tests the pull request merged with main as it is then, and merges it.
 # Everything else waits for a maintainer (tools/maintainer/land-pr.sh).
 #
 # It has no pull_request trigger, never checks out a PR, never runs a file
 # from one and never downloads an artifact: PR heads are fetched as git data.
 # It merges with GITHUB_TOKEN, which is not an admin, so branch protection's
 # code-owner review still refuses any owned path even if the gate were wrong.
+# It can write no commit status (statuses: read), so it cannot make the
+# owner's approval that trusted-base asks for on the owner's paths.
 # Off: set the repository variable AUTOMERGE to anything but `on`.
 name: automerge
 
@@ -80,3 +88,11 @@ jobs:
           AUTOMERGE: ${{ vars.AUTOMERGE }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: python3 -B .github/scripts/automerge_bot.py merge
+      # Not held by the AUTOMERGE switch: a red main is said out loud either way.
+      - name: Watch main and the merge queue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python3 -B .github/scripts/main_watch.py

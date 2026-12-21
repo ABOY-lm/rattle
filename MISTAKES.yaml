@@ -14,6 +14,33 @@ enforcement:
   - test:.github/scripts/test_land_pr.py::test_a_green_commit_is_merged_at_that_commit
   - test:.github/scripts/test_land_pr.py::test_a_new_merge_with_main_waits_for_its_own_verdict
   - test:.github/scripts/test_land_pr.py::test_no_verdict_is_never_a_pass
+  admin-merge-skips-every-check:
+  - test:.github/scripts/test_land_pr.py::test_no_landing_merges_with_administrator_rights
+  - test:.github/scripts/test_land_pr.py::test_the_owners_approval_is_recorded_on_the_exact_commit_before_the_merge
+  - test:.github/scripts/test_land_pr.py::test_a_red_trusted_base_is_started_once_more_and_never_merged
+  - test:.github/scripts/test_trusted_base.py::test_an_approval_by_anyone_but_the_owner_counts_for_nothing
+  - test:.github/scripts/test_trusted_base.py::test_the_owner_takes_an_approval_back_with_a_newer_status
+  - test:.github/scripts/test_merge_audit.py::test_a_commit_merged_past_the_queue_is_found
+  - test:.github/scripts/test_merge_audit.py::test_a_check_no_longer_required_or_a_bypass_is_found
+  - workflow:.github/workflows/merge-audit.yml
+  green-alone-red-together:
+  - test:.github/scripts/test_ci_queue.py::test_the_required_checks_report_in_the_merge_queue
+  - test:.github/scripts/test_ci_queue.py::test_the_merge_queues_runs_are_never_swept
+  - test:.github/scripts/test_land_pr.py::test_with_a_merge_queue_on_main_the_pull_request_joins_it
+  - test:.github/scripts/test_merge_audit.py::test_the_queue_switched_off_is_found_with_what_landed_meanwhile
+  - test:.github/scripts/test_merge_audit.py::test_only_a_passed_run_on_the_queues_own_branch_counts
+  - workflow:.github/workflows/merge-audit.yml
+  red-main-nobody-told:
+  - test:.github/scripts/test_main_watch.py::test_a_red_main_opens_one_issue_and_starts_the_failed_jobs_once
+  - test:.github/scripts/test_main_watch.py::test_a_second_failure_is_a_real_one_and_is_not_started_again
+  - test:.github/scripts/test_main_watch.py::test_a_flaky_failure_closes_the_alarm_and_stays_on_record
+  - test:.github/scripts/test_main_watch.py::test_cancelled_and_waiting_runs_say_nothing
+  - test:.github/scripts/test_main_watch.py::test_only_an_old_entry_with_no_run_at_all_is_started
+  - workflow:.github/workflows/automerge.yml
+  bot-dies-on-one-5xx:
+  - test:.github/scripts/test_automerge_bot.py::test_a_503_on_a_read_is_asked_again
+  - test:.github/scripts/test_automerge_bot.py::test_a_write_is_never_sent_twice
+  - test:.github/scripts/test_automerge_bot.py::test_a_comment_github_does_not_take_never_ends_the_run
   stored-totals-break-on-merge:
   - test:.github/scripts/test_functionality_checklist.py::test_wrong_totals
   - test:.github/scripts/test_functionality_checklist.py::test_fix_recounts
@@ -472,7 +499,23 @@ lessons:
     guards: [.github/scripts/test_ci_queue.py GcYaml in the repo checks job, ci-sweep workflow, tools/gc/gc.py on maintainer desktops, .github/scripts/test_gc_desktop.py]
   landed-before-ci-finished:
     cause: land-pr.sh pushed the merge with main, slept 5 seconds and merged with --admin, which passes a red or missing ci-ok; two pull requests with an unquoted shell variable in a workflow (#1127, #1129) landed that way, their runs were cancelled before they finished, and repo checks then failed on every open pull request (22 Dec 2026)
-    prevention: land-pr.sh merges only after ci_ok.py sees ci-ok pass on the exact commit, and passes that commit to --match-head-commit; no agent merges with a bare gh pr merge --admin
+    prevention: land-pr.sh merges only after ci_ok.py sees ci-ok pass on the exact commit, and names that commit in the merge request; no agent merges with administrator rights at all (see admin-merge-skips-every-check)
+  admin-merge-skips-every-check:
+    cause: trusted-base failed by design on every pull request that touched an owner-only path, so the owner's landings needed gh pr merge --admin, and administrator rights pass over every required check, ci-ok included; 22 of the last 60 merges reached main that way without a green ci-ok, each from the owner account, and main was red again and again (22 Dec 2026)
+    prevention: A required check never fails by design for the one who must land the change. The owner approves the exact commit with a commit status (owner-approved, counted only from the owner's account), trusted-base passes on it, and land-pr.sh merges with no administrator rights, so GitHub holds the owner to ci-ok and trusted-base as it holds everyone; the rule that requires them has no bypass, and merge_audit.py reports every hour any commit that reached main another way, a required check dropped from the rule, or a bypass added to it
+    guards: [.github/scripts/test_land_pr.py Landing tests, .github/scripts/test_trusted_base.py approval tests, .github/scripts/merge_audit.py in merge-audit.yml every hour, .github/scripts/ci_controls.py]
+  green-alone-red-together:
+    cause: Main did not ask a pull request to be tested with what landed before it (strict was off, and strict on would restart every open pull request at each merge), so two pull requests that were each green broke main together, #1050 with the checklist totals and #1116 with #1166 (22 Dec 2026)
+    prevention: Main takes merges only from GitHub's merge queue, which runs ci-ok on the exact merge that will land, in order, and puts a pull request out when it fails; antt.yml and trusted-base.yml run on merge_group, the sweep leaves the queue's runs alone, land-pr.sh and the merge bot hand a pull request to the queue and never merge it themselves, and merge_audit.py reports a commit on main the queue did not test
+    guards: [.github/scripts/test_ci_queue.py test_the_required_checks_report_in_the_merge_queue, .github/scripts/test_merge_audit.py, .github/scripts/merge_audit.py in merge-audit.yml every hour]
+  red-main-nobody-told:
+    cause: A racy negative control failed once on a busy runner and main turned red; nobody was told, the merge bot read that one old result for hours because the newer runs of main were cancelled or waiting, and it held every pull request without a visible reason (22 Dec 2026)
+    prevention: main_watch.py runs with the merge bot every ten minutes; a failed gate run of main opens one issue that names the last green and first red commit and the failed jobs, starts the failed jobs once more, closes the issue and records the flaky jobs in their own issue when they pass, and calls the failure real when they fail again; it starts the gate when main's newest commit has no run. A rerun never hides a failure, since the second failure stays red and the first stays on record. With the merge queue on, the bot no longer holds pull requests for main's colour, because the queue tests each one on top of main
+    guards: [.github/scripts/test_main_watch.py in the repo checks job, .github/scripts/ci_controls.py, Watch main step in automerge.yml]
+  bot-dies-on-one-5xx:
+    cause: automerge_bot.py ran every gh call once with check=True, so one HTTP 503 from GitHub while reading a pull request's comments ended the whole run (run 50904669029) and no pull request after it was looked at (22 Dec 2026)
+    prevention: A read is asked again three times (after 5, 20 and 60 seconds) on a 5xx, a 429 or a network error, and on nothing else; a write is never sent twice, since GitHub may have done it; a comment GitHub does not take is logged and the run goes on to the next pull request
+    guards: [.github/scripts/test_automerge_bot.py Retry and Comments tests in the repo checks job, .github/scripts/ci_controls.py]
     guards: [.github/scripts/test_land_pr.py runs land-pr.sh against a small repository in the repo checks job, tools/maintainer/ci_ok.py]
   stored-totals-break-on-merge:
     cause: FUNCTIONALITY-CHECKLIST.yaml stores how many rows it has per state, and the gate failed on a wrong total; two pull requests that each finish a row write the same new total, git merges them without a conflict, and main and every pull request after it fail though no row is wrong (22 Dec 2026)

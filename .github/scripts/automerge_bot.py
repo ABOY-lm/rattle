@@ -31,6 +31,10 @@ BOX_RUN_MINUTES = 60  # a run the box stops ends in minutes, unless its last job
 BOX_MARK = "<!-- automerge-box -->"
 BOX_STEP = "Its author ran tools/check.py (the line in the description)"  # its name in every workflow
 MERGED_MARK = "<!-- automerge-merged -->"
+QUEUED = re.compile(r"<!-- automerge-queued: ([0-9a-f]{40}) (\d+) -->")
+# What gh prints when GitHub itself is in trouble for a moment, not when it refuses.
+PASSING_TROUBLE = re.compile(r"HTTP 5\d\d|HTTP 429|timeout|timed out|connection re|unexpected EOF|TLS handshake", re.I)
+WAITS = (5, 20, 60)
 CLEARED = "Update: the earlier reasons have cleared. Nothing blocks this PR on the bot's side now."
 
 
@@ -42,39 +46,34 @@ def log(msg):
             fh.write(msg + "\n")
 
 
-SERVER_ERROR = re.compile(r"HTTP 5\d\d")
-WAITS = (2, 10, 30)  # seconds before each new try of a read
+def run_gh(cmd, data=None, retry=True, run=subprocess.run, sleep=time.sleep):
+    """gh's output. A question GitHub answers with a 5xx, or does not answer,
+    is asked again three times, a minute at the longest, and then fails as before.
 
-
-def read(cmd):
-    """The output of a `gh api` read, tried again when GitHub answers 5xx.
-
-    Only a read: a write whose answer was lost may have happened.
+    One 503 on a read used to end the whole run, and with it every merge of
+    that run (MISTAKES: bot-dies-on-one-5xx). A write is never sent twice:
+    GitHub may have done it before the answer was lost.
     """
-    n = 0
-    while True:
+    for wait in (*WAITS, None):
         try:
-            return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+            return run(cmd, check=True, capture_output=True, text=True,
+                       input=json.dumps(data) if data is not None else None).stdout
         except subprocess.CalledProcessError as e:
-            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):
+            if wait is None or not retry or not PASSING_TROUBLE.search(e.stderr or ""):
                 raise
-        time.sleep(WAITS[n])
-        n += 1
+            log(f"gh: {(e.stderr or '').strip()[:120]}; asking again in {wait} s")
+            sleep(wait)
 
 
-def gh(*args, data=None):
+def gh(*args, data=None, retry=None):
     """`gh api` returning parsed JSON (or None for an empty answer)."""
     cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json", *args]
-    if data is None and "-X" not in args:
-        out = read(cmd)
-    else:
-        out = subprocess.run(cmd, check=True, capture_output=True, text=True,
-                             input=json.dumps(data) if data is not None else None).stdout
+    out = run_gh(cmd, data, retry=("-X" not in args) if retry is None else retry)
     return json.loads(out) if out.strip() else None
 
 
 def gh_pages(path):
-    pages = json.loads(read(["gh", "api", "--paginate", "--slurp", path]))
+    pages = json.loads(run_gh(["gh", "api", "--paginate", "--slurp", path]))
     items = []
     for p in pages:
         items.extend(p if isinstance(p, list) else p.get("workflow_runs", p.get("check_runs", [])))
@@ -151,6 +150,7 @@ def pr_facts(raw):
     pushed = [parse_time(c["commit"]["committer"]["date"]) for c in commits[-1:]
               if c.get("commit", {}).get("committer", {}).get("date")]
     age_from = max([created] + [min(p, now()) for p in pushed])
+    threads, in_queue = open_threads(number)
     return {
         "number": number, "state": full["state"], "draft": full.get("draft", False),
         "base_ref": full["base"]["ref"], "mergeable": full.get("mergeable"),
@@ -162,18 +162,19 @@ def pr_facts(raw):
         "head_sha": head["sha"], "head_ref": head["ref"],
         "same_repo": (head.get("repo") or {}).get("full_name") == REPO,
         "age_minutes": (now() - age_from).total_seconds() / 60,
-        "open_threads": open_threads(number),
+        "open_threads": threads, "in_queue": in_queue, "node_id": full["node_id"],
     }
 
 
 THREADS = """query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    isInMergeQueue
     reviewThreads(first: 100, after: $after) {
       nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }"""
 
 
 def open_threads(number):
-    """How many review conversations on the PR are unresolved."""
+    """How many review conversations on the PR are unresolved, and whether it is in the merge queue."""
     owner, name = REPO.split("/")
     count, after = 0, None
     while True:
@@ -181,10 +182,11 @@ def open_threads(number):
                 "-F", f"number={number}"]
         if after:
             args += ["-f", f"after={after}"]
-        page = gh(*args)["data"]["repository"]["pullRequest"]["reviewThreads"]
+        pull = gh(*args)["data"]["repository"]["pullRequest"]
+        page = pull["reviewThreads"]
         count += sum(1 for t in page["nodes"] if not t["isResolved"])
         if not page["pageInfo"]["hasNextPage"]:
-            return count
+            return count, bool(pull.get("isInMergeQueue"))
         after = page["pageInfo"]["endCursor"]
 
 
@@ -220,11 +222,18 @@ def bot_comments(number):
 
 
 def say(number, body, mark=MARK):
-    """One sticky comment per PR per mark, edited only when its text changes."""
+    """One sticky comment per PR per mark, edited only when its text changes.
+    A comment GitHub does not take is logged and written on the next run: it never ends this one."""
     if not acting():
         log(f"  #{number}: would comment: {body.splitlines()[0]}")
         return
-    body = f"{mark}\n{body}"
+    try:
+        _say(number, f"{mark}\n{body}", mark)
+    except subprocess.CalledProcessError as e:
+        log(f"  #{number}: the comment was not written: {(e.stderr or '').strip()[:200]}")
+
+
+def _say(number, body, mark):
     for c in bot_comments(number):
         if (c.get("body") or "").startswith(mark):
             if c["body"] != body:
@@ -236,6 +245,13 @@ def say(number, body, mark=MARK):
 
 def clear(number):
     """Mark an earlier hold comment as cleared, so it no longer reads as blocking."""
+    try:
+        _clear(number)
+    except subprocess.CalledProcessError as e:
+        log(f"  #{number}: the hold comment was not cleared: {(e.stderr or '').strip()[:200]}")
+
+
+def _clear(number):
     for c in bot_comments(number):
         body = c.get("body") or ""
         if body.startswith(MARK + "\n") and CLEARED not in body:
@@ -466,11 +482,47 @@ def checklist_stale():
     return fresh != git("show", f"origin/main:{G.RECONCILE_FILE}").stdout.encode(), fresh
 
 
+def queue_on():
+    """True when a rule on main sends every merge through GitHub's merge queue."""
+    return any(r.get("type") == "merge_queue" for r in gh(f"repos/{REPO}/rules/branches/main") or [])
+
+
+def queue_tries(number, sha):
+    """How often the bot has queued this PR at this head, from its own comment."""
+    for c in bot_comments(number):
+        m = QUEUED.search(c.get("body") or "")
+        if m and m.group(1) == sha:
+            return int(m.group(2))
+    return 0
+
+
+ENQUEUE = """mutation($pr: ID!, $head: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $pr, expectedHeadOid: $head}) { mergeQueueEntry { position } } }"""
+
+
+def enqueue(facts):
+    """Add the PR to the merge queue at the judged head; "" or what GitHub said against it.
+
+    The mutation only adds what can be added now, and never arms an auto-merge
+    that would fire on a later, unjudged push.
+    """
+    try:
+        gh("graphql", "-f", f"query={ENQUEUE}", "-f", f"pr={facts['node_id']}",
+           "-f", f"head={facts['head_sha']}", retry=False)
+        return ""
+    except subprocess.CalledProcessError as e:
+        return (e.stderr or e.stdout or "refused").strip()
+
+
 def merge():
     git("fetch", "--quiet", "origin", "main")
     ctx = base_context()
     policy = ctx["policy"]
-    ctx["main_red"] = main_red()
+    # The queue tests every change merged with main as it is now, so a red
+    # run of main no longer has to hold everything: what is still broken
+    # fails in the queue, and what is not goes on (main_watch.py raises the alarm).
+    queued = queue_on()
+    ctx["main_red"] = False if queued else main_red()
     if ctx["main_red"]:
         ensure_main_run()
     per_author, total = merges_today()
@@ -487,6 +539,9 @@ def merge():
             log(f"merge: #{number} unreadable: {e.stderr.strip()[:200]}")
             continue
         reconcile_case = G.is_reconcile(facts)
+        if facts["in_queue"]:
+            rows.append((number, "queued", []))
+            continue
         # A stale REDTEST-CHECKLIST.yaml on main holds nothing: it is one
         # generated file, and the next land-pr or checklist PR refreshes it.
         if merged >= policy["merges_per_run"]:
@@ -502,6 +557,9 @@ def merge():
         ctx["author_merges_today"] = per_author.get(facts["author_id"], 0)
         ctx["repo_merges_today"] = total
         verdict, reasons = G.judge(facts, files, head_checks(facts["head_sha"]), ctx)
+        tries = queue_tries(number, facts["head_sha"]) if queued and verdict == "auto" else 0
+        if tries >= G.QUEUE_TRIES:
+            verdict, reasons = "hold", ["queue"]
         rows.append((number, verdict, reasons))
         if verdict != "auto":
             durable = [r for r in reasons if r not in G.TRANSIENT]
@@ -513,17 +571,31 @@ def merge():
         if not acting():
             log(f"merge: #{number} would merge at {facts['head_sha'][:7]}")
             continue
-        done = subprocess.run(["gh", "pr", "merge", str(number), "--merge",
-                               "--match-head-commit", facts["head_sha"]],
-                              capture_output=True, text=True)
-        if done.returncode != 0:
-            log(f"merge: #{number} refused by GitHub: {done.stderr.strip()[:300]}")
+        if queued:
+            refused = enqueue(facts)
+        else:
+            done = subprocess.run(["gh", "pr", "merge", str(number), "--merge",
+                                   "--match-head-commit", facts["head_sha"]],
+                                  capture_output=True, text=True)
+            refused = done.stderr.strip() if done.returncode else ""
+        if refused:
+            log(f"merge: #{number} refused by GitHub: {refused[:300]}")
             rows[-1] = (number, "hold", ["refused"])
             continue
         clear(number)
         merged += 1
         total += 1
         per_author[facts["author_id"]] = per_author.get(facts["author_id"], 0) + 1
+        if queued:
+            # The merge itself comes later, from the queue; main_watch.py starts
+            # main's gates then, and the next run sees a stale checklist.
+            rows[-1] = (number, "queued", [])
+            say(number, f"<!-- automerge-queued: {facts['head_sha']} {tries + 1} -->\n"
+                        f"Added to the merge queue at {facts['head_sha'][:7]}: every check passed and the "
+                        "auto-merge gate found nothing to hold. The queue tests it once more, merged with "
+                        f"main as it is now, and then merges it. Thank you, @{facts['author_login']}! "
+                        "The commits are yours, as you wrote them.", mark=MERGED_MARK)
+            continue
         if not reconcile_case:
             gh(f"repos/{REPO}/issues/{number}/comments", "-X", "POST", "--input", "-", data={
                 "body": f"{MERGED_MARK}\nMerged automatically at {facts['head_sha'][:7]}: every check "

@@ -30,8 +30,8 @@ body:
       approves it on its next run when the PR changes no workflow and no binary.'
     - '**The bot merges what it can.** It runs on a schedule and checks each open PR. If the PR touches only open paths (the lines
       in [CODEOWNERS](.github/CODEOWNERS) with no owner: docs, crates, tests, examples, `stack/`), both required checks pass
-      and the static checks in [automerge_gate.py](.github/scripts/automerge_gate.py) find nothing, it merges with a merge
-      commit. Otherwise it leaves one comment saying why, in plain words; run `python3 .github/scripts/automerge_gate.py
+      and the static checks in [automerge_gate.py](.github/scripts/automerge_gate.py) find nothing, it adds the PR to the merge
+      queue, which tests it together with what lands before it and merges it with a merge commit when that passes. Otherwise it leaves one comment saying why, in plain words; run `python3 .github/scripts/automerge_gate.py
       --explain` to see the reasons.'
     - '**A maintainer lands the rest.** A PR that touches an owned path (the trusted base, `.github/`, `tools/`, the site,
       root files) is reviewed and merged by a maintainer, who may fix it up first; you stay the author either way. Answer

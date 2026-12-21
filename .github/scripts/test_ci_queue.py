@@ -298,6 +298,14 @@ class Sweep(unittest.TestCase):
         got = planned(runs, open_prs=[a_pr(3, ref="upstream-sync"), a_pr(4, ref="land-7", repo="fork/r")])
         self.assertEqual(sorted(got), [1, 2])
 
+    def test_the_merge_queues_runs_are_never_swept(self):
+        # The queue's branch has no open pull request of its own, and its run is
+        # what lets the queued pull request merge.
+        branch = "gh-readonly-queue/main/pr-7-" + "a" * 40
+        runs = [a_run(1, "merge_group", branch, minutes=90), a_run(2, "workflow_dispatch", branch, minutes=90),
+                a_run(3, "push", branch, minutes=90)]
+        self.assertEqual(planned(runs), {})
+
     def test_the_sweep_never_cancels_itself_or_a_finished_run(self):
         runs = [a_run(1, sha="gone"), a_run(2, sha="gone", status="completed")]
         self.assertEqual(planned(runs, own=1), {})
@@ -645,6 +653,22 @@ class Workflows(unittest.TestCase):
         self.assertIn("    if: always()\n", ci_ok)
         needs = re.search(r"^    needs: \[(.+)\]$", ci_ok, re.M)[1].split(", ")
         self.assertLessEqual({"changes", "build", "stack", "repo"}, set(needs))
+
+    def test_the_required_checks_report_in_the_merge_queue(self):
+        # Without the trigger a required check never reports on the queue's
+        # commit, and nothing can merge. Each queued pull request has a group
+        # of its own: a shared one would cancel the run of the one ahead.
+        def queued(number):
+            return event("merge_group", ref=f"refs/heads/gh-readonly-queue/main/pr-{number}-" + "a" * 40)
+        for name in ("antt.yml", "trusted-base.yml"):
+            self.assertEqual(self.on[name].get("merge_group"), "", name)
+            self.assertNotEqual(group_of(self.texts[name], queued(7))[0], group_of(self.texts[name], queued(8))[0], name)
+            self.assertNotEqual(group_of(self.texts[name], queued(7))[0], group_of(self.texts[name], pull(7))[0], name)
+        self.assertFalse(group_of(self.texts["antt.yml"], queued(7))[1])
+        changes = jobs(self.texts["antt.yml"])["changes"]
+        self.assertIn("github.event.merge_group.base_sha", changes)
+        self.assertIn("github.event.merge_group.head_sha", changes)
+        self.assertIn('[ "$EVENT" != merge_group ]', changes)
 
     def test_the_repo_checks_job_runs_these_tests(self):
         repo = jobs(self.texts["antt.yml"])["repo"]
