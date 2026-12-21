@@ -84,8 +84,8 @@ class CoreSelfMerge(unittest.TestCase):
 
     def test_the_real_prose_lines_leave_workflows_the_owners(self):
         self.assertEqual(T.owner_only(["README.md", "site/index.html", "AGENTS.md", ".github/workflows/a.yml",
-                                       ".github/CODEOWNERS", "site/_headers"]),
-                         [".github/workflows/a.yml", ".github/CODEOWNERS"])
+                                       ".github/CODEOWNERS", "site/_headers", ".github/workflows/trusted-base.yml"]),
+                         [".github/CODEOWNERS", ".github/workflows/trusted-base.yml"])
 
     def test_core_maintainers_may_merge_everything_that_cannot_take_the_repo_over(self):
         self.assertEqual(T.owner_only(["antt/third_party/x.rs", "rattle/library/third_party/std/a.rt",
@@ -95,14 +95,17 @@ class CoreSelfMerge(unittest.TestCase):
     def test_what_could_take_the_repo_over_stays_the_owners(self):
         # The org can be taken only through the workflows' secrets and rules, code run with the owner's
         # login, or the list of who is core; everything else is the core team's (owner, 21 Dec 2026).
-        files = ["MAINTAINERS", "tools/maintainer/land-pr.sh", "tools/hooks/pre-commit", ".github/CODEOWNERS",
-                 ".github/workflows/ci.yml", ".github/scripts/trusted_base.py"]
+        files = ["MAINTAINERS", "tools/maintainer/land-pr.sh", "tools/maintainer/sandboxed.sh",
+                 "tools/hooks/pre-commit", ".github/CODEOWNERS", ".github/workflows/trusted-base.yml",
+                 ".github/scripts/trusted_base.py"]
         self.assertEqual(T.owner_only(files), files)
 
     def test_what_cannot_take_the_org_over_is_the_core_teams(self):
         files = ["AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md", "site/app.js",
                  "antt/Cargo.lock", "antt/rust-toolchain.toml", "antt/devloop.sh", "rattle/bazel/a.bzl",
-                 "x86-model/lakefile.lean", "win-model/win-user/lean/lean-toolchain", "win-model/new.antt"]
+                 "x86-model/lakefile.lean", "win-model/win-user/lean/lean-toolchain", "win-model/new.antt",
+                 ".github/workflows/ci.yml", ".github/workflows/pages.yml", ".github/scripts/automerge_gate.py",
+                 "tools/no-core-in-checkout.sh", ".github/ISSUE_TEMPLATE/bug.yml"]
         self.assertEqual(T.owner_only(files), [])
 
     def test_the_owners_paths_fail_whoever_wrote_the_pr(self):
@@ -110,7 +113,7 @@ class CoreSelfMerge(unittest.TestCase):
         # must fail as well: the author is never consulted.
         import io, contextlib
         saved = T.changed_files, os.environ.get("PR_AUTHOR"), os.environ.get("PR_BODY")
-        T.changed_files = lambda base, head: [".github/workflows/ci.yml"]
+        T.changed_files = lambda base, head: ["tools/maintainer/land-pr.sh"]
         os.environ["PR_BODY"] = "## Soundness\nfine\n"
         try:
             for author in ("noler-projects", "AlxcBTW", "a-new-account", ""):

@@ -2,6 +2,11 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  owner-login-reachable-from-repo-code:
+  - test:.github/scripts/test_sandboxed.py::test_every_call_of_repo_code_runs_boxed
+  - test:.github/scripts/test_sandboxed.py::test_the_sandbox_takes_the_network_and_the_keychain
+  - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
+  - workflow:.github/workflows/trusted-base.yml
   owner-paths-judged-by-author:
   - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
@@ -270,3 +275,7 @@ lessons:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  owner-login-reachable-from-repo-code:
+    cause: Opening workflows, CI scripts and tools/ to the core team (owner, 22 Dec 2026) meant land-pr.sh and the git hooks would run code a core maintainer merged, on the owner's machine with the owner's gh login and keychain at hand, and a core maintainer could also weaken trusted_base.py to let a change to land-pr.sh through; either way the login, and with it the org, was one merge away
+    prevention: The owner keeps only what could take the org over, MAINTAINERS, .github/CODEOWNERS, tools/maintainer/, tools/hooks/ and the trusted-base check itself; every call of repo code from land-pr.sh and the hooks runs under tools/maintainer/sandboxed.sh, with no network, no keychain and no login files
+    guards: [.github/scripts/test_sandboxed.py and test_trusted_base.py test_what_could_take_the_repo_over_stays_the_owners in the repo checks job, trusted-base workflow]

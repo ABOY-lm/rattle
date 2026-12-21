@@ -31,9 +31,11 @@
 # The trusted base. The core-maintainers team, which only the owner can
 # change, is a second code owner on the core and on everything `*` covers:
 # either approval lets another person's PR merge. What could take the repo
-# over stays the owner's alone: CI, tools, this file, MAINTAINERS, the agent
-# rules, the site, the license, build files and toolchain pins. trusted_base.py
-# fails any PR touching those, whoever wrote it (MAINTAINERS, "Core maintainers").
+# or the org over stays the owner's alone: this file, MAINTAINERS, and the
+# tools that run on the owner's machine with the owner's login (tools/maintainer/,
+# tools/hooks/), and the check that enforces this (trusted-base.yml,
+# trusted_base.py). trusted_base.py fails any PR touching those, whoever wrote it
+# (MAINTAINERS, "Core maintainers").
 /antt/kernels/                 @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-core/        @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-elab/        @noler-projects @openrattleorg/core-maintainers
@@ -60,8 +62,13 @@
 /stack/crypto/                 @noler-projects @openrattleorg/core-maintainers
 /stack/tls/                    @noler-projects @openrattleorg/core-maintainers
 /stack/controls.py             @noler-projects @openrattleorg/core-maintainers
-/.github/                      @noler-projects
-/tools/                        @noler-projects
+/.github/                      @noler-projects @openrattleorg/core-maintainers
+/tools/                        @noler-projects @openrattleorg/core-maintainers
+/.github/CODEOWNERS            @noler-projects
+/tools/maintainer/             @noler-projects
+/tools/hooks/                  @noler-projects
+/.github/workflows/trusted-base.yml @noler-projects
+/.github/scripts/trusted_base.py @noler-projects
 /skills/                       @noler-projects @openrattleorg/core-maintainers
 /site/                         @noler-projects @openrattleorg/core-maintainers
 /MAINTAINERS                   @noler-projects
@@ -74,8 +81,7 @@
 # Prose the core team may merge: plain-wording docs, issue and PR templates
 # and the site's text. Being owned, these come last so they override `*` and
 # /.github/ above. `# prose` keeps them out of the trusted base (no
-# `## Soundness` needed); the build files, scripts, workflows, AGENTS.md and
-# this file stay the owner's.
+# `## Soundness` needed); scripts, workflows and build files still need one.
 /README.md                     @noler-projects @openrattleorg/core-maintainers # prose
 /CONTRIBUTING.yaml             @noler-projects @openrattleorg/core-maintainers # prose
 /ROADMAP.yaml                  @noler-projects @openrattleorg/core-maintainers # prose

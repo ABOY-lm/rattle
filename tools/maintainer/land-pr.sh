@@ -15,6 +15,8 @@
 # Usage: tools/maintainer/land-pr.sh PR_NUMBER --reviewed SHA [--no-merge]
 #   SHA is the PR head commit whose diff you read (gh pr view N --json headRefOid).
 set -euo pipefail
+# Repo code the PR may have changed runs boxed: no network, keychain or login.
+sb="$(cd "$(dirname "$0")" && pwd)/sandboxed.sh"
 usage="usage: land-pr.sh PR_NUMBER --reviewed SHA [--no-merge]"
 pr=${1:?$usage}; shift
 reviewed= nomerge=
@@ -82,24 +84,24 @@ PY
   fi
   if printf '%s\n' "$conflicted" | grep -qxF REDTEST-CHECKLIST.yaml; then
     git checkout -q --theirs REDTEST-CHECKLIST.yaml
-    python3 -B .github/scripts/redtest_checklist.py >/dev/null
+    "$sb" python3 -B .github/scripts/redtest_checklist.py >/dev/null
     git add REDTEST-CHECKLIST.yaml
   fi
   git commit -q --no-edit
 fi
 
-python3 -B .github/scripts/redtest_checklist.py >/dev/null
+"$sb" python3 -B .github/scripts/redtest_checklist.py >/dev/null
 if ! git diff --quiet REDTEST-CHECKLIST.yaml; then
   git commit -q -m "REDTEST-CHECKLIST.yaml: regenerate for #$pr" -m "No-lesson: routine reconcile when landing a PR" REDTEST-CHECKLIST.yaml
 fi
 
-python3 -B .github/scripts/windows_paths.py >/dev/null
-python3 -B .github/scripts/fork_changes.py refs/upstream/main
-python3 -B .github/scripts/md_links.py >/dev/null
-python3 -B .github/scripts/skill_models.py
-python3 -B .github/scripts/mistakes.py >/dev/null
-python3 -B .github/scripts/redtest_checklist.py --check >/dev/null
-[ ! -f antt/tools/american/american.py ] || python3 -B antt/tools/american/american.py --check >/dev/null
+"$sb" python3 -B .github/scripts/windows_paths.py >/dev/null
+"$sb" python3 -B .github/scripts/fork_changes.py refs/upstream/main
+"$sb" python3 -B .github/scripts/md_links.py >/dev/null
+"$sb" python3 -B .github/scripts/skill_models.py
+"$sb" python3 -B .github/scripts/mistakes.py >/dev/null
+"$sb" python3 -B .github/scripts/redtest_checklist.py --check >/dev/null
+[ ! -f antt/tools/american/american.py ] || "$sb" python3 -B antt/tools/american/american.py --check >/dev/null
 
 if [ "$(git rev-parse HEAD)" != "$before" ]; then
   git push -q --no-verify "https://github.com/$owner/$name.git" "HEAD:$ref"
