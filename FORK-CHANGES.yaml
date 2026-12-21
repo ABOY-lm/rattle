@@ -417,7 +417,6 @@ files:
   - {"path": "rattle/library/core/proofs/Invariants/Panicking.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Invariants.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
   - {"path": "rattle/library/core/proofs/Numbers/Operators/Indices.antt", "change": "edited", "why": "The proofs that #917's bounds messages need"}
-  - {"path": ".gitignore", "change": "edited", "why": "Ignore Python caches, the root build/ the macOS bootstrap writes, and .DS_Store (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/backend/build/src/lib.rt", "change": "edited", "why": "`optimized_mir`: O3's target-independent passes for a generator that reads MIR (ARM64) (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/backend/runtime/proofs/Answers/Root/WithStart.antt", "change": "edited", "why": "Proof that `with_start_unproved` asks only for its listed system calls (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/compiler/backend/runtime/src/calls.rt", "change": "edited", "why": "`UNPROVED_CALLS`: system calls only `--unproved` builds may link (macOS port, from xymoxy/rattle)"}
