@@ -29,6 +29,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 Q = "scripts/ci_queue.py"
 G = "scripts/automerge_gate.py"
+B = "scripts/automerge_bot.py"
 ANTT = "workflows/antt.yml"
 CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
@@ -36,6 +37,15 @@ W = "scripts/workflow_limits.py"
 J = "scripts/job_times.py"
 
 CONTROLS = [
+    # The merged tree is not checked, so two changes that pass alone turn main red together.
+    (B, 'broken = None if reconcile_case else merge_breaks(facts["head_sha"])', "broken = None",
+     "test_automerge_merge", "test_a_pr_that_breaks_main_once_merged_is_not_merged"),
+    # The PR's head is checked instead of what merging it makes.
+    (B, '"-u", G.merge_result(base, head, cwd)]', '"-u", head]',
+     "test_automerge_merge", "test_a_merge_result_with_a_broken_link_is_held"),
+    # The checks run from the PR's own .github/, which it can rewrite.
+    (B, '["git", "checkout", "--quiet", base, "--", ".github"]', '["git", "checkout", "--quiet", head, "--", ".github"]',
+     "test_automerge_merge", "test_the_checks_are_mains_own"),
     # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
     ("scripts/tracked_binaries.py", "if what and size > EXECUTABLE:", "if what and size > LARGEST:",
      "test_tracked_binaries", ("test_a_large_executable_is_refused", "test_a_staged_build_output_fails_and_is_named",

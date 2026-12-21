@@ -517,9 +517,12 @@ class Workflow(unittest.TestCase):
 
     def test_bot_never_runs_a_pr_file(self):
         bot = (SCRIPTS / "automerge_bot.py").read_text()
-        # The one script it runs from a checkout is main's own generator, under owned .github/.
-        runs = re.findall(r"sys\.executable, \"-B\", \"([^\"]+)\"", bot)
-        self.assertEqual(runs, [".github/scripts/redtest_checklist.py"])
+        # What it runs is main's own, under owned .github/: the generator, and
+        # the checks of merge_breaks, whose .github/ is main's
+        # (test_automerge_merge.py, test_the_checks_are_mains_own).
+        runs = re.findall(r"sys\.executable, \"-B\", f?\"([^\"]+)\"", bot)
+        self.assertEqual(len(runs), bot.count("sys.executable"))
+        self.assertEqual(sorted(runs), [".github/scripts/redtest_checklist.py", ".github/scripts/{script}"])
 
 
 def run(id, conclusion="success", event="push", branch="main", repo="o/r", status="completed"):

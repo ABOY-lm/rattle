@@ -2,6 +2,9 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  green-alone-red-together:
+  - test:.github/scripts/test_automerge_merge.py::test_a_merge_result_with_a_broken_link_is_held
+  - test:.github/scripts/test_automerge_merge.py::test_a_pr_that_breaks_main_once_merged_is_not_merged
   waiting-state-left-out:
   - test:.github/scripts/test_ci_queue.py::test_an_approval_wait_for_a_stale_head_is_swept
   fixed-budget-oldest-first:
@@ -225,6 +228,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  green-alone-red-together:
+    cause: 'The merge bot trusted the checks on a PR''s head. They ran against main as it was then: a PR that links to a file, and another that removes it, each pass alone and turn main red together (Mythos F-06, 21 Dec 2026)'
+    prevention: 'Before a merge, run main''s quick whole-tree checks on the tree the merge would make, not on the branch'
+    guards: [.github/scripts/automerge_bot.py, .github/scripts/test_automerge_merge.py]
   waiting-state-left-out:
     cause: 'The sweep listed five waiting states and missed the sixth: 31 runs waited for an approval (action_required, which GitHub lists as completed) on commits no open pull request had any more, and the merge bot read them all every ten minutes (Mythos F-21, 21 Dec 2026)'
     prevention: 'The sweep reads the approval state too and deletes such a run once its commit heads no open pull request'

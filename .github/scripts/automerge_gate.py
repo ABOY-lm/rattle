@@ -56,6 +56,8 @@ REASONS = {
     "generated": "the bot's own checklist PR does not match a fresh regeneration",
     "unreadable": "the bot could not read the change",
     "moved": "the PR's head moved while the bot was reading it",
+    "stale-base": "merged into today's main it breaks a repo check (a link, a path or a name that main has "
+                  "changed since): merge main into the branch and look at what the check says",
 }
 
 # Reasons that clear up on their own: the bot does not comment about them.

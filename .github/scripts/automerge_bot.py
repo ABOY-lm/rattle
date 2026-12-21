@@ -14,8 +14,10 @@ to only report), GITHUB_STEP_SUMMARY (optional).
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -382,6 +384,42 @@ def ensure_main_run():
         subprocess.run(["gh", "workflow", "run", "antt.yml", "--ref", "main"], check=True)
 
 
+# main's own whole-tree checks that are quick enough to run before each merge.
+MERGE_CHECKS = ("md_links.py", "windows_paths.py", "support_matrix.py --check", "naming.py --check")
+
+
+def merge_breaks(head, base="origin/main", cwd=ROOT, checks=MERGE_CHECKS):
+    """What main's own checks say against the tree this merge would make, or None.
+
+    A PR's checks ran against main as it was then; main has moved since, and
+    two changes that each pass alone can fail together. The tree is written to
+    a temporary folder as data. .github/ there is main's, never the PR's, and
+    the checks run without the bot's token.
+    """
+    with tempfile.TemporaryDirectory(prefix="merge-result-") as tmp:
+        tree = Path(tmp) / "tree"
+        tree.mkdir()
+        env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        env.update(GIT_DIR=git_dir(cwd), GIT_WORK_TREE=str(tree), GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        subprocess.run(["git", "read-tree", "--reset", "-u", G.merge_result(base, head, cwd)],
+                       cwd=tree, env=env, check=True, capture_output=True)
+        shutil.rmtree(tree / ".github", ignore_errors=True)
+        subprocess.run(["git", "checkout", "--quiet", base, "--", ".github"], cwd=tree, env=env,
+                       check=True, capture_output=True)
+        for check in checks:
+            script, *args = check.split()
+            done = subprocess.run([sys.executable, "-B", f".github/scripts/{script}", *args],
+                                  cwd=tree, env=env, capture_output=True, text=True)
+            if done.returncode != 0:
+                return f"{script}: {(done.stdout + done.stderr).strip()[-600:]}"
+    return None
+
+
+def git_dir(cwd):
+    return subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
 def checklist_stale():
     git("fetch", "--quiet", "origin", "main")
     fresh = regenerate()
@@ -431,6 +469,17 @@ def merge():
                 say(number, hold_text(durable))
             elif not reconcile_case:
                 clear(number)
+            continue
+        try:
+            broken = None if reconcile_case else merge_breaks(facts["head_sha"])
+        except subprocess.CalledProcessError as e:
+            rows[-1] = (number, "hold", ["unreadable"])
+            log(f"merge: #{number}: the merged tree could not be made: {e}")
+            continue
+        if broken:
+            log(f"merge: #{number} breaks a check once merged: {broken}")
+            rows[-1] = (number, "hold", ["stale-base"])
+            say(number, hold_text(["stale-base"]))
             continue
         if not acting():
             log(f"merge: #{number} would merge at {facts['head_sha'][:7]}")
