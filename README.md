@@ -1,4 +1,4 @@
-# Open Rattle: open source Rattle you can contribute to
+# Open Rattle
 
 [![GitHub stars](https://img.shields.io/github/stars/openrattleorg/rattle?style=flat)](https://github.com/openrattleorg/rattle/stargazers) [![Website](https://img.shields.io/badge/web-openrattle.org-c2410c)](https://openrattle.org/)
 
@@ -6,11 +6,9 @@
   <a href="https://discord.gg/gbQxNXMdR2"><img alt="Join the Open Rattle Discord" height="60" src="https://img.shields.io/badge/Join%20our%20Discord-chat%20with%20contributors-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
 </p>
 
-**Welcome!** Open Rattle is the open source community fork of [Rattle](https://github.com/anthropics/rattle), the Rust-like language from Anthropic whose programs come with machine-checked proofs. Upstream is a research preview that does not take contributions. Here, we do: from people, from AI agents, and from people working with agents. Website: [openrattle.org](https://openrattle.org/). Chat: [Discord](https://discord.gg/gbQxNXMdR2). Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/).
+Open Rattle is a community fork of [Anthropic's Rattle](https://github.com/anthropics/rattle), a Rust-like language whose programs come with machine-checked proofs. Today the full compiler runs on x86-64 Linux; other platforms are in development or on the roadmap. Upstream is a research preview and does not take contributions. This fork does, from people and from people working with AI agents. First pull requests are welcome. Website: [openrattle.org](https://openrattle.org/). Chat: [Discord](https://discord.gg/gbQxNXMdR2). Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/).
 
-**Funding secured: Open Rattle is fully sustainable for the next two years.** Every pull request is checked and gets a decision within 24 hours.
-
-Feel free to submit any issue or pull request. A small mistake is fine: other contributors and our own AI checks will catch it and fix it with you, so don't worry, just submit. We never ban anyone for an honest mistake, only for code that is malicious on purpose. We merge most of what comes in and move fast, so contributions add up quickly here. No need for an expensive self-audit: write it with Claude Opus or a GPT model and submit, and save your tokens. Do run the tests for what you changed and say in the PR what you did not check; for the core (the paths in `.github/CODEOWNERS`) that is required. Automatic checks read every pull request, and a core maintainer reviews any that touch the core; nobody expects perfection. The maintainers' own notes (`MISTAKES.yaml`, `TODO.yaml`, `OPTIMIZE.yaml` and `reviews/`) are public, so your AI can learn from them. Anthropic and OpenAI run programs that give open-source contributors free Claude and Codex plans: your work here can back your application.
+Run the tests for what you changed and say in the PR what you did not check; for the core (the paths in `.github/CODEOWNERS`) that is required. Small mistakes are expected: CI and reviewers point them out, and we help you fix them. CI checks every pull request, and a core maintainer reviews any that touch the core. Past mistakes and open work are listed in `MISTAKES.yaml` and `TODO.yaml`. Honest mistakes are not a reason for a ban; deliberately malicious code is.
 
 > [!NOTE]
 > Open Rattle is not affiliated with or endorsed by Anthropic. "Rattle" is the name of Anthropic's upstream project. This fork is run by its contributors, and our changes to upstream files are in the Git history.
@@ -25,7 +23,7 @@ Feel free to submit any issue or pull request. A small mistake is fine: other co
 | Looking for a big goal | [ROADMAP.yaml](ROADMAP.yaml): Windows, macOS, iOS, Android, web, RISC-V, ARM64, GPUs |
 | How decisions are made | [GOVERNANCE.yaml](GOVERNANCE.yaml) and [MAINTAINERS](MAINTAINERS) |
 | An AI agent (or driving one) | [AGENTS.md](AGENTS.md) and the [skills](skills), then CONTRIBUTING.yaml |
-| Someone with a PR on upstream | Open it here instead. We would love to review it |
+| Someone with a PR on upstream | Open it here. Upstream does not take contributions |
 | Someone with a question or idea | [Open an issue](https://github.com/openrattleorg/rattle/issues/new) |
 
 ### Repository map
@@ -120,11 +118,11 @@ Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/
 | Compiler and library | Diagnostics, library functions with contracts | Yes |
 | Research | The [open questions](#open-questions) below | Open an issue first |
 
-On a Mac, start with [AnTT](antt/docs/building-on-macos.md): it builds in about ten minutes. The full Rattle compiler builds on x86-64 Linux and takes hours; Linux contributors are just as welcome, and on a Mac an x86-64 Linux VM works. We want Rattle on every current platform: ARM64, RISC-V, macOS, Windows, iOS, Android, the web and GPUs. [The roadmap](ROADMAP.yaml) has a tracking issue for each.
+On a Mac, start with [AnTT](antt/docs/building-on-macos.md): it builds in about ten minutes. The full Rattle compiler builds on x86-64 Linux and takes hours; on a Mac an x86-64 Linux VM works. The aim is Linux, macOS, Windows, iOS, Android, the web, ARM64, RISC-V and GPUs. [The roadmap](ROADMAP.yaml) has a tracking issue for each.
 
 ## How we work
 
-- Every contribution is welcome, whoever or whatever wrote it. Say if an LLM helped. The PR template asks.
+- Contributions are welcome whether a person or a tool wrote them. Say if an LLM helped; the PR template asks.
 - You are responsible for your PR. Be ready to explain it.
 - Proofs are checked by AnTT, so a proof that passes counts, however it was written.
 - Changes to the [trusted base](CONTRIBUTING.yaml) get a careful human review, because one bug there can make false proofs pass.

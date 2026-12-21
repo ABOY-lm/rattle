@@ -3,8 +3,7 @@ document: ROADMAP
 title: Roadmap
 body:
   intro:
-  - 'Open Rattle wants proved code to run on every current platform. Two things make that hard, and this page is honest about
-    both:'
+  - 'Open Rattle wants proved code to run on every current platform. Two things make that hard:'
   - list:
     - '**Logic-level proofs carry to new targets; machine-level proofs don''t.** A proof about a Rattle function holds on
       any target its crate allows. A proof that the machine code does what the function says is written against one processor
@@ -42,7 +41,7 @@ body:
       promise: Someone is working on it; CI may not build it
       today: Everything else below
   now-next-8-weeks:
-  - In this order. Each step is what the next one stands on.
+  - In this order.
   - table:
     - step: S0
       goal: Reproduce the x86-64 bootstrap once in this fork and record its hashes. Until then, Linux x86-64 is inherited

@@ -25,7 +25,7 @@ use super::calls::{Arguments, is_unsafe};
 use super::steps::{Rest, Step};
 use crate::context::Frame;
 use crate::tree::{Filling, count};
-use crate::{Closure, Error, Expr, ExprKind, Pattern, Run};
+use crate::{Callee, Closure, Error, Expr, ExprKind, Pattern, Run};
 use base::{ItemId, SmallVec, Span, checked};
 use destructors::Lender;
 pub(super) use futures::OpenFuture;
@@ -242,8 +242,11 @@ impl<'src> Checker<'src> {
         };
         let value_ty = self.own_type(source.span(), item, declared);
         self.is_constant = item.constant().is_some();
+        // A `static mut` holds an `UnsafeCell`, and as in Rust it needn't be `Sync`.
+        let is_mutable = self.is_mutable_static(item);
 
         if matches!(kind, ItemKind::Static(_))
+            && !is_mutable
             && let Some(sync) = self.cx.lang(LangItem::Sync)
         {
             self.require_trait(source.span(), sync, &[value_ty]);
@@ -252,13 +255,22 @@ impl<'src> Checker<'src> {
         let ty = self.function_of(0, &[], value_ty);
         let parameters = self.cx.add_subpatterns(&[]);
         self.forbid_return();
-        Closure::new(
-            ty,
-            false,
-            None,
-            parameters,
-            self.check_expr(source, value_ty),
-        )
+        // The cell's field is private to `core`, so the value goes through `UnsafeCell::new`.
+        let body = if is_mutable {
+            let (span, inner) = (source.span(), self.cx.child(value_ty, 0));
+            let written = self.check_expr(source, inner);
+            match self.cx.lang(LangItem::UnsafeCellNew) {
+                Some(new) => {
+                    let callee = Callee::Item(new, self.cx.add_types(&[inner]));
+                    let operands = self.cx.add_exprs(&[written]);
+                    self.cx.add(ExprKind::Call(callee, operands), value_ty, span)
+                }
+                None => self.reject(span, Error::MissingLangItem),
+            }
+        } else {
+            self.check_expr(source, value_ty)
+        };
+        Closure::new(ty, false, None, parameters, body)
     }
 
     pub(super) fn number(&mut self, offset: u32, block: Block<'src>, scalar: Scalar) -> Closure

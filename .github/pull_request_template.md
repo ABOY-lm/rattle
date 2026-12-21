@@ -8,7 +8,7 @@
 
 ## What I could not check
 
-<!-- Anything not built, tested or reproduced, and why. "Nothing" is a fine answer. -->
+<!-- Write what you did not build, test or reproduce, and why. If you checked everything, write that. -->
 
 ## Soundness
 
@@ -26,4 +26,4 @@
 ## LLM use
 
 - [ ] No LLM was used.
-- [ ] An LLM helped. Model(s): <!-- Harness (exact model), e.g. Claude Code (claude-opus-5-5) or Antigravity (gemini-4.0-pro); never a bare tool name --> and what it did: <!-- code / proofs / tests / docs --> Each commit carries an `Assisted-by: Harness (model)` trailer.
+- [ ] An LLM helped. Model(s): <!-- Harness (exact model), e.g. Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon); never a bare tool name --> and what it did: <!-- code / proofs / tests / docs --> Each commit carries an `Assisted-by: Harness (model)` trailer.

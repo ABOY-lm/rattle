@@ -166,6 +166,8 @@ struct Checker<'src> {
     is_unsafe: bool,
     has_long_array: bool,
     is_constant: bool,
+    /// The path that a `&raw const` or `&raw mut` borrows, which may name a `static mut` safely.
+    raw_path: Option<Span>,
     is_unreachable: bool,
     /// Why the method lookup that is under way can't be trusted.
     lookup_doubt: Option<Feature>,
@@ -210,6 +212,7 @@ impl<'src> Checker<'src> {
             is_unsafe: false,
             has_long_array: false,
             is_constant: false,
+            raw_path: None,
             is_unreachable: false,
             lookup_doubt: None,
             lookup_result: None,
@@ -308,6 +311,9 @@ impl<'src> Checker<'src> {
                 return self.written_borrow(span, access, place, expected);
             }
             Source::RawBorrow { is_mutable, place } => {
+                if matches!(place.kind(), Source::Path(_)) {
+                    self.raw_path = Some(self.at(place.span()));
+                }
                 return self.expr(place, None, Rest::RawBorrowed { span, is_mutable });
             }
 
