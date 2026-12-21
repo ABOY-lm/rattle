@@ -808,7 +808,9 @@ const NOT_COMPUTED: &str = "what the two";
 /// whatever the reason in its brackets quotes; or the two texts agree as far as they are printed, "the first 4096 bytes of the two types are identical".
 /// (That two types are identical as printed, from end to end, is a finding.)
 pub(crate) fn shows_nothing(clause: &str) -> bool {
-    clause.starts_with(NOT_COMPUTED) || agree_as_far_as_read(clause)
+    clause.starts_with(NOT_COMPUTED)
+        || clause.contains("could not be written out within the step limit")
+        || agree_as_far_as_read(clause)
 }
 
 /// Whether `clause` says only that the two texts agree as far as they were read.
@@ -1679,7 +1681,7 @@ fn differ<'s>(
         ) {
             (true, true) => {
                 return format!(
-                    "{lead} two {what} cannot be compared as printed: neither side could be written out within the step limit: "
+                    "{lead} two {what} cannot be compared, neither side could be written out within the step limit: "
                 );
             }
             (true, false) => (one.0, (other.0, head(other.1))),
@@ -1687,7 +1689,7 @@ fn differ<'s>(
             (false, false) => unreachable!(),
         };
         return format!(
-            "{lead} two {what} cannot be compared as printed: the {hidden} side could not be written out within the step limit (moving a repeated part into a top-level definition may make it small enough); the other side begins `{}` ({}): ",
+            "{lead} two {what} cannot be compared, the {hidden} side could not be written out within the step limit (moving a repeated part into a top-level definition may make it small enough), and the other side begins `{}` ({}): ",
             shown.1, shown.0
         );
     }
@@ -9665,8 +9667,9 @@ mod tests {
         );
         assert!(
             said.starts_with(
-                "as printed, the two types cannot be compared as printed: the expected side could not be written out"
-            ) && said.contains("the other side begins `shows c.reg whole 0` (found)"),
+                "as printed, the two types cannot be compared, the expected side could not be written out"
+            ) && said.contains("the other side begins `shows c.reg whole 0` (found)")
+                && super::shows_nothing(&said),
             "{said}"
         );
         let said = where_they_differ("types", ("expected", "A × B"), ("found", shown));

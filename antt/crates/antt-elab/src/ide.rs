@@ -472,6 +472,12 @@ pub struct SurfaceAnalysis {
     goals: Vec<(Span, Vec<crate::report::Goal>)>,
     /// [`smallest_nodes`] of `goals`, made at the first question
     smallest_goal: Stretches,
+    /// goals synthesized from refusals at steps that are no holes (the type each was checked
+    /// against): consulted only by `hover`, never as holes, so hole actions and `goals()`
+    /// see only real holes
+    step_goals: Vec<(Span, Vec<crate::report::Goal>)>,
+    /// [`smallest_nodes`] of `step_goals`, made at the first question
+    smallest_step_goal: Stretches,
     /// the caller's own bound on a type's text, if it set one ([`crate::report::WholeTypes::limit`])
     type_limit: Option<usize>,
     /// the imported modules' sources as read, each with where this file imports it
@@ -1278,6 +1284,7 @@ fn analyze_in(
         }
     }
     let mut goal_hovers: Map<Span, Vec<crate::report::Goal>> = Map::default();
+    let mut step_goal_hovers: Map<Span, Vec<crate::report::Goal>> = Map::default();
     let plain = recovery::without_comments(written);
     let lines = recovery::Lines::of(&plain);
     let item_around = |at: u32| {
@@ -1341,47 +1348,32 @@ fn analyze_in(
                 message: worded(e),
                 related: places(&e.related),
             });
-            // (a step that is no hole still stands at a goal: the type it was checked against.
-            // Answer there with just that, as a hole's goal does without its context, so asking
-            // at a failing step — a tactic call, a script step — shows what it had to prove.
-            // Only the first such refusal at a span: later ones at the same place are its fallout.)
+            // (a step that is no hole still stands at a goal: the type it was checked against,
+            // where the refusal recorded it in its sides. Kept apart from the holes' goals, so
+            // hole actions, completion, and `goals()` never see it; `hover` alone consults it,
+            // and only where no name stands. Only the first such refusal at a span.)
             if matches!(
                 e.kind,
                 crate::elab::error::ElabErrorKind::TypeMismatch
                     | crate::elab::error::ElabErrorKind::ExpectedRecord
                     | crate::elab::error::ElabErrorKind::ExpectedType
                     | crate::elab::error::ElabErrorKind::ExpectedFunctionType
-            ) && !(resolutions.iter()).any(|r| r.occurrence.start == e.span.start)
-            {
+            ) {
                 use crate::message::Part;
-                let part_text = |part: &Part| match part {
-                    Part::Term(t) | Part::Clipped(t, _) => {
-                        Some(antt_text::show::layout(t, None, None))
-                    }
-                    Part::Words(w) => Some(w.to_string()),
-                    _ => None,
-                };
-                // (the sides, where the refusal recorded them; else the term the message
-                // itself calls the expected type)
                 let text = e
                     .sides
                     .as_ref()
                     .and_then(|sides| sides.expected.as_ref())
-                    .and_then(part_text)
-                    .or_else(|| {
-                        let parts: Vec<&Part> = e.message.found().iter().collect();
-                        parts.windows(2).find_map(|pair| match pair[0] {
-                            Part::Words(w)
-                                if w.contains("expected") || w.contains("checked against") =>
-                            {
-                                part_text(pair[1])
-                            }
-                            _ => None,
-                        })
-                    });
-                if let Some(text) = text.filter(|text| !text.is_empty()) {
+                    .and_then(|part| match part {
+                        Part::Term(t) | Part::Clipped(t, _) => {
+                            Some(antt_text::show::layout(t, None, None))
+                        }
+                        _ => None,
+                    })
+                    .filter(|text| !text.is_empty());
+                if let Some(text) = text {
                     let at = put_aside(e.span.start, e.span.end).unwrap_or(e.span);
-                    let goals_at = goal_hovers.entry(at).or_default();
+                    let goals_at = step_goal_hovers.entry(at).or_default();
                     if !goals_at.iter().any(|g| g.span == e.span) {
                         goals_at.push(crate::report::Goal {
                             span: e.span,
@@ -1928,6 +1920,8 @@ fn analyze_in(
         refused,
         goals: goal_hovers.into_sorted().collect(),
         smallest_goal: Default::default(),
+        step_goals: step_goal_hovers.into_sorted().collect(),
+        smallest_step_goal: Default::default(),
         type_limit: whole_types.and_then(|whole| whole.limit),
         caught,
     }
@@ -1980,6 +1974,8 @@ impl SurfaceAnalysis {
             refused: Some(message),
             goals: Vec::new(),
             smallest_goal: Default::default(),
+            step_goals: Vec::new(),
+            smallest_step_goal: Default::default(),
             type_limit: None,
             caught: Vec::new(),
         }
@@ -3068,6 +3064,33 @@ impl Analysis for SurfaceAnalysis {
                 declared,
                 instantiated: None,
                 context: (!context.is_empty()).then(|| context.join("\n")),
+                doc: None,
+                declared_names: Vec::new(),
+                instantiated_names: Vec::new(),
+                declared_cut: None,
+                instantiated_cut: None,
+            });
+        }
+        // a failing step that is no hole: what it was checked against, where no name stands
+        if let Some((span, gs)) = smallest_at(&self.step_goals, &self.smallest_step_goal, offset)
+            && !self
+                .refs_at(offset)
+                .first()
+                .is_some_and(|r| r.occurrence.start <= offset && offset < r.occurrence.end)
+            && !self
+                .node_at(offset)
+                .is_some_and(|(s, _)| s.start > span.start && s.end < span.end)
+        {
+            let declared = gs
+                .iter()
+                .map(|g| format!("⊢ {}", crate::report::goal_type_text_behind(g, 2)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Some(Hover {
+                span: (*span).into(),
+                declared,
+                instantiated: None,
+                context: None,
                 doc: None,
                 declared_names: Vec::new(),
                 instantiated_names: Vec::new(),
