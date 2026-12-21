@@ -64,6 +64,26 @@ class MistakesTest(unittest.TestCase):
         r = Repo(GOOD.replace("::test_fast", "::test_renamed"))
         self.assertIn("slow-thing: test:tests/t.py::test_renamed: tests/t.py has no test_renamed", r.check())
 
+    def workflow(self, ref):
+        r = Repo(GOOD.replace("gate:tools/guard.sh", ref))
+        (r.root / "ci.yml").write_text(
+            "name: ci\njobs:\n  a:\n    name: 'job a'\n    steps:\n"
+            "      - name: Run the guard\n        run: tools/guard.sh\n      # - name: Gone\n")
+        return r.check()
+
+    def test_a_workflow_ref_names_a_step_or_a_job(self):
+        self.assertEqual(self.workflow("workflow:ci.yml::Run the guard"), [])
+        self.assertEqual(self.workflow("workflow:ci.yml::job a"), [])
+
+    def test_a_workflow_ref_without_a_step_fails(self):
+        self.assertEqual(self.workflow("workflow:ci.yml"),
+                         ["slow-thing: workflow:ci.yml: a workflow ref is workflow:PATH::STEP NAME"])
+
+    def test_a_workflow_ref_to_a_missing_step_fails(self):
+        for name in ("Run the", "Gone", "ci"):   # a part of a name, a comment, the workflow itself
+            self.assertEqual(self.workflow(f"workflow:ci.yml::{name}"),
+                             [f"slow-thing: workflow:ci.yml::{name}: ci.yml has no step or job named {name!r}"])
+
     def test_an_empty_cause_fails(self):
         r = Repo(GOOD.replace("    cause: it was slow\n", ""))
         self.assertIn("slow-thing: cause is missing", r.check())

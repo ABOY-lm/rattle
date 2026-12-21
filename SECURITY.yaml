@@ -5,14 +5,14 @@ enforcement:
   no-keys-in-commits:
   - gate:.github/scripts/no_secrets.py
   - test:.github/scripts/test_no_secrets.py::test_a_key_added_then_deleted_is_still_refused
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   no-key-files:
   - test:.github/scripts/test_no_secrets.py::test_key_and_environment_files_are_refused
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   ci-runs-only-trusted-code-with-secrets:
   - gate:.github/scripts/trusted_base.py
   - test:.github/scripts/test_trusted_base.py::test_not_trusted
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::Fetch the PR's commits as data
   landing-checks-the-reviewed-head:
   - test:.github/scripts/test_land_pr.py::test_reviewed_head_is_checked_before_any_pr_code_runs
   site-text-is-never-markup:

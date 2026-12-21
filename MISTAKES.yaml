@@ -1,7 +1,10 @@
 schema: mistakes
 document: MISTAKES
-# key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
+# key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH::STEP NAME, RT-/OPT- id)
 enforcement:
+  guard-is-a-file-that-exists:
+  - test:.github/scripts/test_mistakes.py::test_a_workflow_ref_without_a_step_fails
+  - test:.github/scripts/test_mistakes.py::test_a_workflow_ref_to_a_missing_step_fails
   gate-stricter-than-policy:
   - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_a_core_path_is_not_owned
   - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_a_soundness_path_is_owned
@@ -27,7 +30,7 @@ enforcement:
   - test:.github/scripts/test_functionality_checklist.py::test_wrong_totals
   - test:.github/scripts/test_functionality_checklist.py::test_fix_recounts
   workflow-lint-only-in-ci:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::actionlint
   - gate:tools/hooks/pre-commit
   build-output-committed:
   - test:.github/scripts/test_tracked_binaries.py::test_a_staged_build_output_fails_and_is_named
@@ -37,29 +40,29 @@ enforcement:
   - test:.github/scripts/test_automerge_gate.py::test_a_running_run_with_ci_ok_done_decides_main
   - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_main_run_counts
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   red-flag-with-no-way-out:
   - test:.github/scripts/test_automerge_gate.py::test_red_main_with_no_run_for_tip_dispatches_one
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   stale-duplicate-check-counts:
   - test:.github/scripts/test_automerge_gate.py::test_an_older_cancelled_run_of_a_check_is_superseded
   - test:.github/scripts/test_automerge_gate.py::test_a_newer_failed_run_still_holds
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   lazy-api-field-read-as-fact:
   - test:.github/scripts/test_automerge_gate.py::test_an_unknown_mergeable_flag_is_not_a_hold
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   unknown-identity-passes:
   - test:.github/scripts/test_automerge_gate.py::test_a_commit_with_no_account_is_held
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   soundness-regex-on-all-files:
   - test:.github/scripts/test_automerge_gate.py::test_sorry_in_a_python_comment_is_not_an_axiom
   - test:.github/scripts/test_automerge_gate.py::test_an_axiom_in_a_proof_file_is_held
   - gate:.github/scripts/automerge_gate.py
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   stack-controls-run-whole-on-every-pr:
   - test:.github/scripts/test_stack_scope.py::test_a_crate_change_reaches_every_crate_built_on_it
   - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
@@ -83,41 +86,41 @@ enforcement:
   - test:.github/scripts/test_trusted_base.py::test_the_owners_paths_fail_whoever_wrote_the_pr
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
   - gate:.github/scripts/trusted_base.py
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::A change to the trusted base says why it is sound
   vague-model-declaration:
   - gate:.github/scripts/model_declaration.py
   - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
   - test:.github/scripts/test_model_declaration.py::test_an_ai_co_author_needs_an_assisted_by
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::An AI disclosure names the harness and the exact model
   codeql-in-the-repo:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_missing_codeql_workflow_is_refused
   - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
-  - workflow:.github/workflows/codeql.yml
+  - workflow:.github/workflows/codeql.yml::analyze (${{ matrix.language }})
   job-without-time-limit:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
   invented-name:
   - lint:.github/scripts/naming.py
   - test:.github/scripts/test_naming.py::test_an_invented_crate_folder_is_refused
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Names follow Rust, never invented ones (NAMING.yaml)
   env-signal-across-forkserver:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/landing.yml::Gate
   vm-core-dump-in-checkout:
   - gate:tools/no-core-in-checkout.sh
   python-cache-committed:
   - gate:tools/hooks/pre-commit
   windows-reserved-path:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Every tracked path can be checked out on Windows
   - gate:tools/hooks/pre-commit
   fork-changes-row-missing:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::FORK-CHANGES.yaml lists every upstream file we change
   - gate:tools/hooks/pre-push
   edits-split-into-wrong-pr:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Build
   stale-tree-commit-drops-files:
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::The support grid in README and on the page matches site/support.json
   - gate:.github/scripts/md_links.py
   - gate:.github/scripts/support_matrix.py
   lesson-without-guard:
@@ -125,7 +128,7 @@ enforcement:
   - test:.github/scripts/test_mistakes.py::test_a_guard_that_does_not_exist_fails
   fmt-checked-one-crate:
   - gate:tools/hooks/pre-push
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/landing.yml::Gate
   workflow-group-not-stopped:
   - gate:tools/hooks/pre-push
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
@@ -170,7 +173,7 @@ enforcement:
   branch-switched-under-a-running-land:
   - gate:tools/maintainer/land-pr.sh
   key-in-repo:
-  - workflow:.github/workflows/trusted-base.yml
+  - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   - gate:tools/hooks/pre-commit
   - test:.github/scripts/test_no_secrets.py::test_a_key_added_then_deleted_is_still_refused
   site-grid-turned-into-cards:
@@ -180,7 +183,7 @@ enforcement:
   - test:.github/scripts/test_support_matrix.py::test_the_published_grid_has_a_count_in_every_cell_and_no_proof_level_codes
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
   ci-queue-grew-unbounded:
-  - workflow:.github/workflows/ci-sweep.yml
+  - workflow:.github/workflows/ci-sweep.yml::Sweep
   - gate:.github/scripts/ci_queue.py
   - gate:tools/hooks/pre-push
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
@@ -203,37 +206,41 @@ enforcement:
   - gate:.github/scripts/free_ports.py
   - test:.github/scripts/test_free_ports.py::test_a_port_from_a_dropped_listener_is_refused
   - test:.github/scripts/test_free_ports.py::test_the_tree_has_none
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::No test picks a port by dropping its listener (MISTAKES.yaml test-port-picked-then-dropped)
   long-job-holds-gating-run:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_long_job_beside_the_gate_is_refused
-  - workflow:.github/workflows/landing.yml
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/landing.yml::Gate
+  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
   required-check-on-scarce-runner:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_required_job_on_macos_is_refused
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
   time-limit-at-observed-time:
   - gate:.github/scripts/job_times.py
   - test:.github/scripts/test_job_times.py::test_a_job_over_half_its_limit_is_reported
-  - workflow:.github/workflows/job-times.yml
+  - workflow:.github/workflows/job-times.yml::Compare run times with limits
   trigger-on-every-completion:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_workflow_run_without_a_conclusion_filter_is_refused
-  - workflow:.github/workflows/automerge.yml
+  - workflow:.github/workflows/automerge.yml::Merge what the gate passes
   same-suite-in-every-shard:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_an_unsharded_step_in_a_sharded_job_is_refused
-  - workflow:.github/workflows/antt.yml
+  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
   advisory-lane-on-every-push:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_long_advisory_lane_on_every_pull_request_is_refused
-  - workflow:.github/workflows/platforms.yml
+  - workflow:.github/workflows/platforms.yml::does this need every platform
   limit-present-but-unbounded:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  guard-is-a-file-that-exists:
+    cause: 'A lesson could name a whole workflow file as its guard, so the step that did the checking could be deleted and every lesson still passed (Mythos F-19, 21 Dec 2026)'
+    prevention: 'A workflow ref names the step or job too, and mistakes.py and floor_docs.py look for that name in the file'
+    guards: [.github/scripts/mistakes.py, .github/scripts/floor_docs.py, .github/scripts/test_mistakes.py]
   gate-stricter-than-policy:
     cause: 'MAINTAINERS lets a core maintainer merge their own PR with no second review, but the merge bot judged it like a stranger''s and told them to wait for a maintainer (Mythos F-13, 21 Dec 2026)'
     prevention: 'The gate reads the core team from MAINTAINERS and the owners from CODEOWNERS, and tells a core author when their PR is ready for them to merge'

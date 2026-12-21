@@ -4,7 +4,7 @@ SECURITY.yaml, PRIVACY.yaml, ARCHITECTURE.yaml, CICD.yaml, LINT-RULES.yaml
 and OPERATIONS.yaml each hold `enforcement:` (rule key -> refs) and `body:`
 (rule key -> the rule in words). A rule with no ref, a ref with no rule, or a
 ref that does not resolve (same forms as MISTAKES.yaml: test:PATH::NAME,
-gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id) fails. So do UPSTREAM.yaml,
+gate:PATH, lint:PATH, workflow:PATH::STEP NAME, RT-/OPT- id) fails. So do UPSTREAM.yaml,
 OWNERSHIP.yaml and UI-DESIGN.yaml. Each document in REQUIRED must exist and
 name itself in a `document:` line, DEVELOPMENT-CHECKS.yaml must list every
 check script in .github/scripts, and only those, and DOCUMENTATION.yaml must

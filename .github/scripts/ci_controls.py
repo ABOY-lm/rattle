@@ -37,6 +37,9 @@ W = "scripts/workflow_limits.py"
 J = "scripts/job_times.py"
 
 CONTROLS = [
+    # A workflow ref only needs the file, so the step that enforces a rule can be deleted unseen.
+    ("scripts/mistakes.py", "return None if name in names else", "return None if name else",
+     "test_mistakes", "test_a_workflow_ref_to_a_missing_step_fails"),
     # A core maintainer's PR on a proof kernel or a cipher is called ready like any other.
     (G, "            and not path.startswith(SOUNDNESS))", "            and True)",
      "test_automerge_gate", "test_a_core_author_on_a_soundness_path_is_owned"),
