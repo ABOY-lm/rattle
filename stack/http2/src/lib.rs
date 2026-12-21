@@ -5,8 +5,8 @@
 //! `unsafe`; and frames (RFC 9113): reading and writing each of the ten
 //! types with section 6's rules checked (`frame`); and the server's stream
 //! states and flow-control windows (`stream`); and one server connection
-//! driven from bytes to events and back (`conn`). `server` integration
-//! follows in a later PR.
+//! driven from bytes to events and back (`conn`). The `server` crate runs
+//! it on its sockets.
 //!
 //! Like the rest of `stack/`, these files use Rattle's Rust dialect (`.rs`),
 //! so `rustc` builds them today; contracts come when moved to `.rt`.

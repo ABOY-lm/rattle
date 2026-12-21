@@ -121,7 +121,10 @@ fn address_space_left_by_proc() -> Option<u64> {
     Some(limit.saturating_sub(taken * 1024))
 }
 
-/// The number after the first `key` that begins a line of `text`: `/proc` gives these in KiB, a control group in bytes.
+/// The number after the first `key` that begins a line of `text`.
+/// The values read from `/proc/self/status` and `/proc/meminfo` are in KiB;
+/// `/proc/self/limits` (`Max address space`) and control groups are in bytes.
+/// Callers convert KiB to bytes when needed.
 fn kib_after(text: &[u8], key: &[u8]) -> Option<u64> {
     let line = text.split(|&b| b == b'\n').find(|l| l.starts_with(key))?;
     let digits = (line[key.len()..].iter()).skip_while(|b| b.is_ascii_whitespace());
@@ -394,6 +397,12 @@ mod tests {
             kib_after(b"VmRSS: 99999999999999999999999 kB", b"VmRSS:"),
             None
         );
+    }
+
+    #[test]
+    fn an_address_space_limit_is_read_in_bytes() {
+        let text = b"Max address space         1073741824            1073741824            bytes\n";
+        assert_eq!(kib_after(text, b"Max address space"), Some(1_073_741_824));
     }
 
     #[test]

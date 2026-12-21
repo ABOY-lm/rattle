@@ -311,6 +311,94 @@ stdout in place of the one in Rattle.json, and the build needs no network
   folders are named by package), `--sync` and `--respect-source-config` have nothing to
   act on yet.
 
+## Update
+
+```console
+$ cargo rattle update [NAME...] [--precise VERSION] [--recursive] [--dry-run] [--manifest-path FILE] [--index INDEX]
+```
+
+`update` takes newer versions of the packages in the `packages` of `Rattle.json` and
+writes `Rattle.lock.json` again. `Rattle.json` is the lock that a build reads (the RFC
+for packages: "`Rattle.json` is the lock file as well"), so the entries that move are
+rewritten there: `version`, `url` and `sha256`, as the index's record gives them. Every
+other key stays, and the file is written as `add` writes it (two-space indent). What a
+version requires is read from the index, whose records hold `requires` from the archive's
+own manifest, so no archive is downloaded.
+
+```console
+$ cargo rattle update
+cargo rattle: adding ascii 0.2.0
+cargo rattle: updating http 0.1.0 -> 0.1.1
+cargo rattle: wrote Rattle.json
+cargo rattle: wrote Rattle.lock.json (2 package(s))
+```
+
+It follows `cargo update` where it can:
+
+- **The bounds** are those of the RFC: a version is within them when it is compatible with
+  the one in the entry, which is the same first number, or the same first two while the
+  first is 0, and not older. Without `NAME`, every package goes to the newest such version
+  that is not yanked. A newer version outside the bounds is named, and left to you: change
+  `requires` and the entry by hand, as for a breaking update in Cargo.
+- **With `NAME`**, only those packages move. Another package moves only when a package that
+  moves needs it (a `requires` that its version does not meet), and then to the least
+  version that meets it, as the RFC's minimal version selection says, not the newest. A
+  package that nobody lists yet is added the same way. Cargo does the same: "Its transitive
+  dependencies are updated only if SPEC cannot be updated without them."
+- **`--recursive`** moves what `NAME` needs to its newest too.
+- **`--precise VERSION`** sets one package to one version, newer or older, within the
+  bounds. A yanked version is allowed, with a warning, as in Cargo.
+- **`--dry-run`** prints what would change and writes nothing.
+- **A version is skipped** when what it requires cannot be had within the bounds (a
+  package that is fixed, a first number that would change, or a package that the index
+  lacks). The next older version is tried. If nothing fits, `update` refuses, names the
+  requirement, and writes nothing.
+
+Where it differs, and why:
+
+- It never removes an entry. Cargo drops a package that nothing needs from `Cargo.lock`,
+  but a program that lists no `requires` needs all of its `packages`, so here the entry
+  stays and a note names it.
+- A `path` package, a package that the index does not have, and an entry whose `sha256` is
+  not the index's for its version are left as they are, and the line says why. `cargo rattle audit`
+  (planned in the RFC) is for the last one.
+- A yanked version that is locked is kept and never moved to another yanked one.
+- There is no `--workspace`, `--locked`, `--offline` or `--frozen`: a `Rattle.json` is one
+  program, and `--index` may be a folder, which needs no network.
+
+## Search
+
+```console
+$ cargo rattle search [QUERY...] [--limit N] [--index INDEX]
+$ cargo rattle search parser
+http = "0.1.1"    # An HTTP/1.1 parser
+```
+
+`search` lists the packages whose name or description has every word of `QUERY`, ignoring
+case, the best match first: the name that is the query, then names that start with it, then
+names that have it, then the rest, and by name within each. Each line is `name = "version"`,
+the newest version that is not yanked (the one `add` would pick), and the description after
+a `#`. A package whose every version is yanked is shown with its newest and `(yanked)`.
+Nothing found prints a line on stderr and exits 0. Text from the index is cleaned before it
+is shown: a character that no record may hold becomes `?` or U+FFFD, so a description cannot
+move the cursor.
+
+Where it follows `cargo search`: the output, `--limit` (10 by default, at most 100) and
+`--index`. Where it differs, and why:
+
+- **The index cannot be listed over HTTPS.** Its files can only be asked for by name (RFC,
+  "Reading it"). For an address, `search` reads the `search.json` that the site builder
+  (`.github/scripts/crate_site.py`) writes: one folder above `index/`, or beside the index
+  files when they are at the top of the site. The default is `https://crates.openrattle.org/index/`,
+  so `https://crates.openrattle.org/search.json`. When that file is not served, `search`
+  says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
+  package file by package file and needs no network.
+- **The search is by words in the name and the description**, done here, not by a server
+  (the RFC has none). There are no keywords or categories in a record.
+- **`search.json` is not trusted**: it is at most 4 MiB, each entry has to have the form that
+  the builder writes, and one that does not ends the command.
+- A value of `--limit` outside 1 to 100 is refused.
+
 ## Design notes
 
 - **Package names are crate names.** `crates.bzl` accepts lowercase letters
@@ -389,6 +477,13 @@ $ python3 -m unittest discover -s tests -v
 `tests/test_test_command.py` covers `test`: the targets it picks, the filter, `--no-run`,
 the summary line and the exit statuses, against a fake `run_bazel` that records its
 calls (no test starts Bazel or the compiler).
+
+`tests/test_update.py` covers `update`: the bounds, yanked versions, what a version
+requires, `--precise`, `--recursive` and `--dry-run`, and that a refusal writes nothing. The index
+is a folder that each test fills.
+
+`tests/test_search.py` covers `search`: what matches and in which order, the display, the
+cleaning of text, and both sources (a folder, and a `search.json` that a fake serves).
 
 `tests/test_publish.py` covers `publish`, `yank` and `unyank`: each rule of the
 index that an entry can break has a package that breaks it and is refused with the

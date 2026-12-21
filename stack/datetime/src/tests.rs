@@ -193,3 +193,14 @@ fn a_zone_file_that_is_wrong_anywhere_is_refused() {
     let fixed = tzif(&[(0, 1)], &YORK_TYPES, YORK_CHARS, 0, "");
     assert_eq!(Zone::tzif(&fixed).unwrap().offset(4_000_000_000).seconds(), -14_400);
 }
+
+#[test]
+fn an_offset_with_seconds_is_written_in_whole_minutes_and_utc_keeps_the_instant() {
+    // The seconds of the offset (+01:01:01) are dropped, with no change to the local time.
+    let time = DateTime::from_unix(784_111_777, 0, east(3661)).unwrap();
+    assert_eq!(time.rfc3339(), "1994-11-06T09:50:38+01:01");
+    assert_eq!(DateTime::parse_rfc3339(&time.rfc3339()).map(|t| t.unix()), Some(time.unix() + 1));
+    // Writing it in UTC first keeps the instant.
+    let utc = DateTime::from_unix(time.unix(), time.nanos(), Offset::UTC).unwrap();
+    assert_eq!(DateTime::parse_rfc3339(&utc.rfc3339()).map(|t| t.unix()), Some(time.unix()));
+}

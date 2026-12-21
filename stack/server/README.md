@@ -31,6 +31,27 @@ A handler gets a `Call`: the parsed `request`, the route's decoded `params`, the
 
 An HTTP/1.1 connection is kept for up to 100 requests, and pipelined requests are answered in order. It is closed, with `Connection: close` in the last answer, after `Connection: close` (in any case, in any field, among other items), after any HTTP/1.0 request, after a streamed answer whose body ends with the connection (`Response::until_close`, which rpc's downloads and event streams use), after a refused request, after a 404 or 405 for a request that has a body, after a panic, and after the 100th request. A body (chunked ones too, decoded, trailers dropped) is always read in full before the handler runs, so none of it can be taken for the next request. The next request is read only after a streamed answer is written.
 
+## HTTP/2
+
+The same port speaks HTTP/2 with prior knowledge ([RFC 9113 section 3.3](https://www.rfc-editor.org/rfc/rfc9113#section-3.3)): a client that starts with the 24-byte preface `PRI * HTTP/2.0 ...` gets HTTP/2, and any other first bytes get HTTP/1.1 as before. Nothing is set up for it: `curl --http2-prior-knowledge http://127.0.0.1:8080/` works against any server built with `serve`. A handler is the same for both: it gets a `Call` with the same `Request` (`:method`, `:path` and `:authority` become the method, the path and query, and `Host`; several `cookie` fields become one; the version reads `(1, 1)`), and its `Response` is sent as HTTP/2 frames.
+
+| What | How |
+|---|---|
+| Which version | The first 24 bytes. A byte that is not the preface's ends the look, so a short HTTP/1.1 request never waits. Only the whole preface makes it HTTP/2 |
+| Streams | Received side by side, at most `MAX_STREAMS` (16) open at once (the 17th is refused with `REFUSED_STREAM`), but **answered one at a time**, in the order they are complete, on the connection's one thread. A slow handler holds up the other streams of its connection and nobody else |
+| Waiting for the client's window | The connection keeps reading: PING, WINDOW_UPDATE, a reset and new requests are seen at once. A client that leaves a response without room for `TIMEOUT` ends the connection |
+| Malformed request (RFC 9113 sections 8.2, 8.3) | `RST_STREAM` `PROTOCOL_ERROR`, the handler never runs. Malformed is: an upper-case name, a connection-specific field, `te` other than `trailers`, a pseudo-field late, twice or unknown, a missing `:method`, `:scheme` or `:path`, a `:path` that is not an absolute path, a NUL, CR or LF in a value or a blank at its ends, a bad `:authority`, a `host` that differs from it, a wrong `content-length` |
+| `CONNECT` / more than 100 fields / body over 1 MiB | 501 / 431 / 413 (a body over the limit also gets `RST_STREAM` `NO_ERROR` after the answer, section 8.1, so the client stops sending) |
+| Streamed body that fails or is not as long as promised | `RST_STREAM` `INTERNAL_ERROR`, never `END_STREAM`: the client sees a cut body, never a wrong one that looks whole |
+| `101` | 501: there is no upgrade in HTTP/2, and a WebSocket over it (RFC 8441) is not built |
+| Handler panics | 500 on that stream; the connection goes on |
+| Protocol error by the client | `GOAWAY` and the connection ends. Requests that had arrived but were not answered yet are dropped, so the stream named in `last_stream` may not have been answered |
+| Stop | `GOAWAY` `NO_ERROR` once the request in hand is answered; the deadline cuts what is left |
+| Idle for `TIMEOUT` with no request in progress (PING does not count) | `GOAWAY` `NO_ERROR`, then closed |
+| Request not complete `TIMEOUT` after its first frame | `RST_STREAM` `CANCEL` |
+
+Limits of this first slice: no `Upgrade: h2c` (RFC 9113 removed it), no TLS (ALPN `h2` follows with the TLS transport: `h2::serve` takes any stream that is known to speak HTTP/2, so it will be called from there without the look at the first bytes), no server push (the connection tells the client `ENABLE_PUSH` 0), no WebSocket over HTTP/2, no priorities (ignored, as RFC 9113 deprecates them), no cap on the number of requests one connection carries (HTTP/1.1 has `MAX_REQUESTS`), `Response::until_close` is sent as any streamed body, trailers of a request are dropped and a response has none. A connection counts as one of `MAX_CONNECTIONS`, however many streams it has, and may hold up to `MAX_STREAMS` request bodies of 1 MiB at once.
+
 ## Switching protocols
 
 A handler that answers `101` with `Response::switching(then)` (a WebSocket handshake, say) gets the socket: the server writes the head, then calls `then(stream, early)` on the connection's thread, where `early` are the bytes the client sent after its request. The connection is closed when `then` returns, and a panic in it is caught. The read timeout is taken off (the new protocol keeps its own), the write timeout stays. A switch is refused, with `Connection: close`, when it cannot be served: `501` from `handle` (no socket to give), `503` when the connection is closing anyway (`Connection: close`, HTTP/1.0, the 100th request, a stop) or for `HEAD`. A switched connection does not count in the 256 of `MAX_CONNECTIONS`, which are for requests: it counts in `MAX_UPGRADED` (256), and past that a switch is refused with a `503`. A stop cuts switched connections at its deadline, like any other.
@@ -111,4 +132,7 @@ Each case in the tables above has a test (the transport ones with a small greeti
 
 ```sh
 stack/test.sh server
+python3 -B stack/server/h2-curl.py PROGRAM  # against curl --http2-prior-knowledge, if curl has HTTP/2
 ```
+
+The HTTP/2 cases (`src/tests/h2.rs`) send raw bytes (preface, SETTINGS, HEADERS, DATA) and read the frames that come back with a client's HPACK decoder: a GET, a body in two frames, two streams on one connection in both orders, each malformed request above, a body over the limit, the errors, streamed bodies, a stop, the timeouts, a response that waits for the client's window over a real socket, and an HTTP/1.1 client and an HTTP/2 client on one port. `h2-curl.py` starts a program built with `serve` (the `notes` example) and asks it for `/health` and a page over HTTP/2 with curl; it is not part of `test.sh`, and says so when curl has no HTTP/2.

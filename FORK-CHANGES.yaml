@@ -38,6 +38,7 @@ files:
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "`antt check` writes the project YAML templates a repository lacks"}
   - {"path": "antt/crates/antt/build.rs", "change": "edited", "why": "Windows: ask the linker for a hash of the program, the build id there (#16)"}
   - {"path": "antt/crates/antt-elab/src/tests/modules.rs", "change": "edited", "why": "Exercise the stack limit with and without incremental compilation and check the reason for refusal; Windows: links through `try_link`, names that Windows cannot hold left out, the built-in file only where the program has a build id (#16)"}
+  - {"path": "antt/crates/antt-elab/src/tests/deep.rs", "change": "edited", "why": "Windows: the stack of the long-numeral test is twice as large, since a frame is bigger there"}
   - {"path": "antt/crates/antt-elab/src/interface.rs", "change": "edited", "why": "Windows: read at a place with `seek_read` (#16)"}
   - {"path": "antt/crates/antt-elab/src/session/below.rs", "change": "edited", "why": "Windows: hold a folder of parts open by its file id (`antt-process-sys`), so that a folder that a step replaced is seen there as on Unix (#16)"}
   - {"path": "antt/crates/antt-values/src/bitset.rs", "change": "edited", "why": "Test `BitSet::add_up` at word and iteration widths"}
@@ -86,7 +87,7 @@ files:
   - {"path": "antt/crates/antt-refiner/src/con.rs", "change": "renamed to `constructors.rs`", "why": "`CON` is a reserved name on Windows, so the file could not be checked out there (#33)"}
   - {"path": "antt/crates/antt-refiner/src/lib.rs", "change": "edited", "why": "Follows the rename of `con.rs` (#33)"}
   - {"path": "antt/crates/antt-process-sys/src/lib.rs", "change": "edited", "why": "macOS process limits, resident size and physical memory; Windows: `pid_alive` by `OpenProcess`, the unix-only calls gated; the running program's image on Windows; what a process and the machine hold of memory there; who an open file or folder is (`file_id`); how many names a file has (`link_count`), so that `antt fmt` keeps hard links on Windows; `committed_bytes`, the private commit of the running process on Windows (#16)"}
-  - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "Read with `seek_read` on Windows. Watch process memory and set a default limit on Windows and macOS"}
+  - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "Read with `seek_read` on Windows. Watch process memory and set a default limit on Windows and macOS; clarify `/proc` KiB versus byte units and test `Max address space` in bytes"}
   - {"path": "antt/crates/antt-meter/Cargo.toml", "change": "edited", "why": "Use `antt-process-sys` for memory readings on macOS and Windows"}
   - {"path": "antt/crates/antt-appendvec/miri-checked", "change": "edited", "why": "New Miri record for the Windows `reserve.rs` (Miri run by @AlxcBTW, #83); new Miri record for the commit by use (#289)"}
   - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "Windows: reserve and commit with `VirtualAlloc`; generalize the `TooLarge` diagnostic, the system calls behind a per-OS `sys` module; commit a table in chunks that grow from 256 KiB to 64 MiB, and an index tier exactly, so that commit charge follows use (#289)"}
@@ -432,3 +433,4 @@ files:
   - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`write_executable_bytes` for the ARM64 writer (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/library/std/BUILD.bazel", "change": "edited", "why": "Build the `os-linux-unproved` module (macOS port, from xymoxy/rattle)"}
   - {"path": "rattle/library/std/src/os/linux.rt", "change": "edited", "why": "Re-export the unproved Linux calls (`fork`, `execve`, io_uring, raw maps) (macOS port, from xymoxy/rattle)"}
+  - {"path": "rattle/examples/chunks/README.md", "change": "edited", "why": "Document the chunk specs, proofs, test limits and unproved termination of `between`"}

@@ -1,0 +1,63 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Vector addition of count f32 values, one thread per element.
+// Parameters: device pointers a, b, out and the element count as u32.
+.version 9.0
+.target sm_120
+.address_size 64
+
+.visible .entry vector_add(
+    .param .u64 vector_add_param_0,
+    .param .u64 vector_add_param_1,
+    .param .u64 vector_add_param_2,
+    .param .u32 vector_add_param_3
+)
+{
+    .reg .pred %p;
+    .reg .b32 %block_idx;
+    .reg .b32 %block_size;
+    .reg .b32 %thread_idx;
+    .reg .b32 %index;
+    .reg .b32 %count;
+    .reg .b64 %a_ptr;
+    .reg .b64 %b_ptr;
+    .reg .b64 %out_ptr;
+    .reg .b64 %a_global;
+    .reg .b64 %b_global;
+    .reg .b64 %out_global;
+    .reg .b64 %offset;
+    .reg .b64 %a_addr;
+    .reg .b64 %b_addr;
+    .reg .b64 %out_addr;
+    .reg .f32 %a_value;
+    .reg .f32 %b_value;
+    .reg .f32 %sum;
+
+    mov.u32 %block_idx, %ctaid.x;
+    mov.u32 %block_size, %ntid.x;
+    mov.u32 %thread_idx, %tid.x;
+    mad.lo.u32 %index, %block_idx, %block_size, %thread_idx;
+    ld.param.u32 %count, [vector_add_param_3];
+    setp.ge.u32 %p, %index, %count;
+    @%p bra done;
+
+    ld.param.u64 %a_ptr, [vector_add_param_0];
+    ld.param.u64 %b_ptr, [vector_add_param_1];
+    ld.param.u64 %out_ptr, [vector_add_param_2];
+    cvta.to.global.u64 %a_global, %a_ptr;
+    cvta.to.global.u64 %b_global, %b_ptr;
+    cvta.to.global.u64 %out_global, %out_ptr;
+    mul.wide.u32 %offset, %index, 4;
+    add.u64 %a_addr, %a_global, %offset;
+    add.u64 %b_addr, %b_global, %offset;
+    add.u64 %out_addr, %out_global, %offset;
+
+    ld.global.f32 %a_value, [%a_addr];
+    ld.global.f32 %b_value, [%b_addr];
+    add.f32 %sum, %a_value, %b_value;
+    st.global.f32 [%out_addr], %sum;
+
+done:
+    ret;
+}

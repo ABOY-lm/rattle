@@ -13,7 +13,8 @@
 //! before 1970; RFC 3339 text is written with four-digit years (0000 to
 //! 9999) and a fraction only when there is one, and read strictly (the
 //! date must exist, hours below 24, a leap second `:60` refused, `-00:00`
-//! read as UTC); `parse(format(x)) == x`.
+//! read as UTC). `parse(format(x)) == x` when the offset is a whole number
+//! of minutes.
 
 pub mod calendar;
 pub mod http;
@@ -84,6 +85,10 @@ impl DateTime {
     }
 
     /// RFC 3339 text: `2024-02-29T23:59:59Z`, `1994-11-06T03:49:37.5-05:00`.
+    /// A numeric offset is truncated to whole minutes without changing the
+    /// local time. If the offset contains seconds, convert to UTC with
+    /// `DateTime::from_unix(self.unix(), self.nanos(), Offset::UTC)` first
+    /// to preserve the instant, when the UTC year is 0000 to 9999.
     pub fn rfc3339(&self) -> String {
         let (h, m, s) = self.time();
         let d = self.date;

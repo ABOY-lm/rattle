@@ -27,6 +27,7 @@ mod observe;
 mod memos;
 mod props;
 mod resource;
+mod root_context;
 mod router;
 mod sorted;
 mod stores;

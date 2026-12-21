@@ -24,6 +24,7 @@
 //! one type per signature, so components passed that way are told apart
 //! only by key and place.
 
+use crate::context::Context;
 use crate::signals::Reader;
 use std::any::{Any, TypeId, type_name};
 use std::collections::BTreeMap;
@@ -118,6 +119,7 @@ pub struct Tree {
     next: u64,
     reran: Vec<String>,
     dropped: Vec<Reader>,
+    context: Context,
 }
 
 /// What a component sees while it renders.
@@ -135,6 +137,12 @@ pub struct Scope<'t> {
 impl Tree {
     pub fn new() -> Tree {
         Tree::default()
+    }
+
+    /// The context at the root of this tree, the same one its components
+    /// see as `Scope::context`. Each tree has its own.
+    pub fn context(&self) -> &Context {
+        &self.context
     }
 
     /// Render from `root`: the first time everything runs; after that only
@@ -387,6 +395,13 @@ impl Scope<'_> {
     /// component alone when one of them changes.
     pub fn reader(&self) -> Reader {
         self.id as Reader
+    }
+
+    /// The context at the root of this component's tree, however deep the
+    /// component is: `provide_root` gives the whole tree a value and `find`
+    /// reads one.
+    pub fn context(&self) -> &Context {
+        &self.tree.context
     }
 
     /// Use another component like a tag. `key` names it among its

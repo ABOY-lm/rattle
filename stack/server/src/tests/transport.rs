@@ -410,3 +410,15 @@ fn a_connection_that_gets_no_thread_is_closed_unanswered_on_a_transport_that_is_
     assert_eq!((state.open, state.handshaking, state.conns.len()), (0, 0, 0));
     assert_eq!(server.shared.failed.load(Ordering::SeqCst), 0, "no handshake was begun");
 }
+
+#[test]
+fn a_transport_that_is_not_raw_does_not_look_for_the_preface_of_http2() {
+    // Prior knowledge is for cleartext; a transport that speaks HTTP/2 says so itself (ALPN) and calls `h2::serve`.
+    let running = greeting_server(true);
+    let mut stream = welcomed(running.address);
+    stream.write_all(http2::frame::PREFACE).unwrap();
+    stream.write_all(b"\r\n").unwrap();
+    let out = until_closed(&mut stream);
+    assert!(String::from_utf8_lossy(&out).starts_with("HTTP/1.1 400 "), "{}", String::from_utf8_lossy(&out));
+    stop(running);
+}

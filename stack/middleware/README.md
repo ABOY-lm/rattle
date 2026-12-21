@@ -1,6 +1,6 @@
 # middleware
 
-Layers around [`server`](../server/README.md) handlers, with CORS and gzip as the first of them. Tracking: [#276](https://github.com/openrattleorg/rattle/issues/276).
+Layers around [`server`](../server/README.md) handlers: CORS, gzip and a rate limit. Tracking: [#276](https://github.com/openrattleorg/rattle/issues/276).
 
 ## What a middleware is
 
@@ -41,6 +41,29 @@ The server's side of the [Fetch standard's CORS protocol](https://fetch.spec.wha
 | Other `OPTIONS` | Go to the handler |
 | Two `Origin` headers | Allow nothing, also with `allow_any_origin()`: no `Access-Control-*` header, and a preflight gets 403 |
 | A handler's own `Access-Control-*` headers | Removed: the layer is the only authority |
+
+## Rate limit
+
+`limit::Config::new(requests, per)` is a limit of `requests` in each `per`, for each client. A client may make `requests` at once (`burst(n)` sets another size), and gets one request back every `per / requests`. Past that it gets `429 Too Many Requests` (RFC 6585 section 4) with `Retry-After` in whole seconds, rounded up and never 0 (RFC 9110 section 10.2.3), and the handler does not run.
+
+```rust
+use middleware::{limit, Stack};
+use std::time::Duration;
+
+let limit = limit::Config::new(100, Duration::from_secs(60)).exempt_path("/health").build()?;
+let router = Stack::new().layer(limit).router(router);   // 100 a minute for each client
+```
+
+| Rule | |
+|---|---|
+| Who a client is | Its peer's address without the port. IPv6 counts by the first 64 bits, and `::ffff:a.b.c.d` is the IPv4 address. No header is believed: `X-Forwarded-For` is the client's own text. Behind a proxy, `key(\|call\| ...)` reads the header that only the proxy sets, and `None` from it goes to one shared bucket, as does a request with no peer |
+| A refused request is free | It does not push the time back, so a client that keeps trying is let in again exactly when one that waited is |
+| Memory | At most `max_keys` clients (10,000) are tracked. A client whose bucket is full again is forgotten, which changes nothing. When no tracked client's bucket is full again, a new one is refused until the first bucket is, even if its client may still make requests: a flood of addresses cannot reset the clients that are tracked |
+| Health checks | `exempt_path("/health")` neither counts nor refuses that path, exactly, without the query |
+| A rate that cannot work | Refused by `build`: no requests, no time, no burst, no table, more than one request a nanosecond, an exempt path without a leading `/` |
+| The sums | Steps of `1 / requests` of a nanosecond in `u128`, so `per / requests` is exact: no floating point, no drift; the largest `Duration` does not overflow |
+
+The count is in memory, in one process: with several copies of the server each has its own, so the limit is `requests` times the copies. Use the layer with `Stack::router`, so that probes of paths that do not exist are counted too. Tests: `src/limit/tests.rs`.
 
 ## A time limit for a handler: left out
 

@@ -2185,6 +2185,480 @@ def cmd_test(args):
         sys.exit(FAILED)
 
 
+# ---------------------------------------------------------------------------
+# update: take newer versions of the packages in `packages`, as `cargo update`
+# does. `Rattle.json` is the lock (rfcs/0000-packages.md, "Versions"), so the
+# command rewrites the `version`, `url` and `sha256` of the entries that move,
+# and then `Rattle.lock.json`. What a version requires is read from the index
+# (its records hold `requires`, built from the archive's own manifest), so no
+# archive is downloaded. A version is "within bounds" when it is compatible with
+# the one in the entry: the same first number, or the same first two if that is 0
+# (the RFC's rule, `version_satisfies`). A newer first number is a decision for
+# the author: change `requires` and `packages` by hand.
+
+
+def _number(version):
+    return tuple(int(n) for n in version.split("."))
+
+
+def _same_line(a, b):
+    """Whether two versions are compatible with each other (either one is the older)."""
+    low, high = sorted((a, b), key=_number)
+    return version_satisfies(high, low) is True
+
+
+def _release(file, vers):
+    """The record of version `vers` of a package file, or None if it has none."""
+    record = file.versions.get(vers) if type(vers) is str else None
+    return record if type(record) is dict else None
+
+
+def _record_requires(record, name):
+    requires = record.get("requires", {})
+    if type(requires) is not dict or any(
+            type(k) is not str or type(v) is not str for k, v in requires.items()):
+        raise Refusal("index-invalid", "the index has `requires` of %s %s that is not an "
+                      "object of version texts" % (name, q(record.get("vers"))))
+    return requires
+
+
+def _record_entry(record, name):
+    """The `packages` entry that an index record gives, checked for form, since it goes
+    into a file that the build reads."""
+    url, digest = record.get("url"), record.get("sha256")
+    if type(url) is not str or url_problem(url) or type(digest) is not str \
+            or not _SHA256.fullmatch(digest):
+        raise Refusal("index-invalid", "the index has a record of %s %s whose url or "
+                      "sha256 is not in the form that the index requires"
+                      % (name, q(record.get("vers"))))
+    return {"version": record["vers"], "url": url, "sha256": digest}
+
+
+def _usable(file, vers):
+    """Whether `vers` is a version of the file that is in the right form and not yanked."""
+    return type(vers) is str and _VERS.fullmatch(vers) is not None \
+        and _release(file, vers) is not None and vers not in file.yanked
+
+
+class _Resolver:
+    """Chooses the version of every package that `update` ends with.
+
+    `movable` are the packages that the index knows at their current version and sha256
+    (name -> version); `fixed` are all others of `packages`: a `path` package, one that
+    the index does not have, or one whose sha256 is not the index's (name -> (version,
+    requires)). `targets` are the movable packages that are to be set to the newest
+    version within bounds, `pins` those that are set to one version (`--precise`). Every
+    other movable package stays, unless a package that moves needs a newer one: then it
+    moves to the least version that meets the need (the RFC's rule), and a package that
+    nobody lists yet is added at that version.
+
+    A requirement is only ever a least version, so raising a package never breaks another
+    requirement of it, but it may add new ones. That is repeated until nothing changes. If
+    a requirement cannot be met within bounds (the other package is fixed, or its newer
+    versions have another first number), the version that asks for it is not taken, and
+    the next older one is tried."""
+
+    def __init__(self, known, root, movable, fixed, targets, pins):
+        self.known, self.root = known, root
+        self.movable, self.fixed = dict(movable), dict(fixed)
+        self.targets, self.pins = set(targets), dict(pins)
+        self.excluded = set()
+        self.added = set()
+
+    def newest(self, name):
+        """Newest version that `name` may move to, within bounds (the current one if none)."""
+        file = self.known.package(name)
+        current = self.movable[name]
+        better = [v for v in file.versions if _usable(file, v) and _number(v) > _number(current)
+                  and version_satisfies(v, current) is True and (name, v) not in self.excluded]
+        return max(better, key=_number) if better else current
+
+    def requires(self, name, vers):
+        if name in self.fixed:
+            return self.fixed[name][1]
+        return _record_requires(_release(self.known.package(name), vers), name)
+
+    def settle(self, chosen):
+        """Raise packages until every requirement is met. None when done, else (holder,
+        reason): a holder, as (name, version) or None for the program, whose requirement
+        cannot be met."""
+        while True:
+            holders = [(None, self.root)] + [
+                ((n, v), r) for n, (v, r) in sorted(self.fixed.items())] + [
+                ((n, v), self.requires(n, v)) for n, v in sorted(chosen.items())]
+            changed = False
+            for holder, requires in holders:
+                for dep, want in sorted(requires.items()):
+                    have = chosen.get(dep) or (self.fixed[dep][0] if dep in self.fixed else None)
+                    if have is not None and version_satisfies(have, want) is True:
+                        continue
+                    who = "the program" if holder is None else "%s %s" % holder
+                    if dep in self.fixed or dep in self.pins:
+                        return holder, "%s requires %s %s, and %s stays at %s" % (
+                            who, dep, want, dep, have)
+                    file = self.known.package(dep) if _INDEX_NAME.fullmatch(dep) else None
+                    if file is None:
+                        return holder, "%s requires %s %s, which the index does not have" % (
+                            who, dep, want)
+                    fits = [v for v in file.versions if _usable(file, v)
+                            and (dep, v) not in self.excluded
+                            and version_satisfies(v, want) is True
+                            and (have is None or _same_line(v, have))]
+                    if not fits:
+                        return holder, ("%s requires %s %s, and no version of %s meets that "
+                                        "and is compatible with the %s that is listed or "
+                                        "chosen" % (who, dep, want, dep, have))
+                    if dep not in self.movable:
+                        self.added.add(dep)
+                    chosen[dep] = min(fits, key=_number)
+                    changed = True
+            if not changed:
+                return None
+
+    def run(self):
+        """{name: version} for every movable and added package."""
+        while True:
+            self.added = set()
+            chosen = {}
+            for name, current in self.movable.items():
+                if name in self.pins:
+                    chosen[name] = self.pins[name]
+                elif name in self.targets:
+                    chosen[name] = self.newest(name)
+                else:
+                    chosen[name] = current
+            blame = self.settle(chosen)
+            if blame is None:
+                return chosen
+            holder, why = blame
+            if holder is None or holder[0] not in self.targets or holder[0] in self.pins \
+                    or holder[1] == self.movable[holder[0]]:
+                raise Refusal("update-conflict", why)
+            self.excluded.add(holder)
+
+
+def _closure(names, requires_of):
+    """`names` and everything they need, directly or not."""
+    seen, todo = set(), sorted(names)
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo.extend(requires_of(name))
+    return seen
+
+
+class _Known:
+    """The package files of the index that `update` reads, each once."""
+
+    def __init__(self, index):
+        self.index, self.files = index, {}
+
+    def package(self, name):
+        if name not in self.files:
+            self.files[name] = read_package(self.index, name) \
+                if _INDEX_NAME.fullmatch(name) else None
+        return self.files[name]
+
+
+def plan_update(folder, index, names, precise, recursive):
+    """What `update` does to the program in FOLDER, as (data, lock, lines): the new
+    contents of Rattle.json and Rattle.lock.json as dictionaries, and the messages.
+    Reads the index and local files, and writes nothing."""
+    data, _ = _read_root_manifest(folder)
+    if not (folder / MANIFEST).is_file():
+        die("there is no %s in %s, and `update` has nothing to write to" % (MANIFEST, folder))
+    packages = data.get("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % MANIFEST)
+    graph = read_graph(folder, None)
+    lock_path = folder / LOCK_FILE
+    old_lock = _read_lock(lock_path)
+    lines = []
+    for name in names:
+        if name not in packages:
+            die("%s is not in the `packages` of %s" % (name, MANIFEST))
+    known = _Known(index)
+    nodes = {node["name"]: node for node in graph["packages"]}
+    movable, fixed, stays = {}, {}, {}
+    for name in sorted(packages):
+        entry, node = packages[name], nodes[name]
+        file = known.package(name) if "path" not in entry and _NAME_OK.match(name) else None
+        record = _release(file, entry["version"]) if file is not None else None
+        if record is not None and record.get("sha256") == entry.get("sha256") \
+                and _VERS.fullmatch(entry["version"]):
+            movable[name] = entry["version"]
+            continue
+        if node["dependencies"] is not None:
+            requires = {e["name"]: e["req"] for e in node["dependencies"]}
+        else:
+            old = ({p["name"]: p for p in old_lock["packages"]} if old_lock else {}).get(name)
+            if old is None or old.get("version") != node["version"] \
+                    or old.get("source") != node["source"] or type(old.get("requires")) is not dict:
+                die("%s: what it requires is not known: it is not in the index with this "
+                    "version and sha256, and its archive is not here (`cargo rattle lock` "
+                    "reads it)" % name)
+            requires = old["requires"]
+        fixed[name] = (entry["version"], requires)
+        if "path" in entry:
+            stays[name] = "a path dependency"
+        elif file is None:
+            stays[name] = "not in the index"
+        elif record is None:
+            stays[name] = "its version is not in the index"
+        else:
+            stays[name] = "its sha256 is not the index's for this version"
+        if name in names or (not names and "path" not in entry):
+            lines.append("cargo rattle: %s stays at %s (%s)" % (name, entry["version"],
+                                                                stays[name]))
+
+    if precise is not None:
+        name = names[0]
+        if name in fixed:
+            die("%s cannot be set to a version: %s" % (name, stays[name]))
+        file = known.package(name)
+        if not _VERS.fullmatch(precise) or _release(file, precise) is None:
+            die("the index has no version %s of %s" % (precise, name))
+        if not _same_line(precise, movable[name]):
+            die("%s %s is not compatible with %s, which the entry has: another first number "
+                "is a change of `requires` and `packages` by hand" % (name, precise, movable[name]))
+        if precise in file.yanked:
+            lines.append("cargo rattle: warning: %s %s is yanked; a yanked version is "
+                         "not recommended" % (name, precise))
+        pins = {name: precise}
+    else:
+        pins = {}
+    targets = set(names) & movable.keys() if names else set(movable)
+    if recursive:
+        def needs(name):
+            if name in fixed:
+                return fixed[name][1]
+            return _record_requires(_release(known.package(name), movable[name]), name)
+        targets = _closure(targets, lambda n: [d for d in needs(n) if d in movable or d in fixed]
+                           ) & movable.keys()
+
+    root = {e["name"]: e["req"] for e in graph["root"]["dependencies"] if e["req"] is not None}
+    resolver = _Resolver(known, root, movable, fixed, targets, pins)
+    chosen = resolver.run()
+
+    new_packages = dict(packages)
+    for name in sorted(chosen):
+        vers = chosen[name]
+        record = _release(known.package(name), vers)
+        if name in movable:
+            if vers != movable[name]:
+                new_packages[name] = _record_entry(record, name)
+                lines.append("cargo rattle: updating %s %s -> %s" % (name, movable[name], vers))
+        else:
+            new_packages[name] = _record_entry(record, name)
+            lines.append("cargo rattle: adding %s %s" % (name, vers))
+    for name in sorted(targets - pins.keys()):
+        file = known.package(name)
+        later = [v for v in file.versions if _usable(file, v) and _number(v) > _number(chosen[name])]
+        if later:
+            lines.append("cargo rattle: %s stays at %s (latest: %s, which is not within bounds)"
+                         % (name, chosen[name], max(later, key=_number)))
+    if not any(l.startswith(("cargo rattle: updating", "cargo rattle: adding")) for l in lines):
+        lines.append("cargo rattle: nothing to update")
+
+    # What an update stops needing stays in `packages`: a program that lists no `requires`
+    # needs all its packages, and `update` never takes an entry away.
+    if root:
+        def needed(versions):
+            def below(n):
+                if n in fixed:
+                    return fixed[n][1]
+                return _record_requires(_release(known.package(n), versions[n]), n)
+            return _closure([r for r in root if r in versions],
+                            lambda n: [d for d in below(n) if d in versions])
+        before = needed({**movable, **{n: v for n, (v, _r) in fixed.items()}})
+        after = needed({**chosen, **{n: v for n, (v, _r) in fixed.items()}})
+        for name in sorted(before - after):
+            lines.append("cargo rattle: note: %s is no longer required by the program or by any "
+                         "package; it stays in `packages`" % name)
+
+    new_nodes = []
+    for name in sorted(new_packages):
+        entry = new_packages[name]
+        if "path" in entry:
+            source = {"kind": "path", "path": entry["path"]}
+        else:
+            source = {"kind": "url", "url": entry["url"], "sha256": entry["sha256"]}
+        if name in fixed:
+            requires = fixed[name][1]
+        else:
+            requires = _record_requires(_release(known.package(name), entry["version"]), name)
+        new_nodes.append({"name": name, "version": entry["version"], "source": source,
+                          "dependencies": [{"name": d, "req": requires[d]}
+                                           for d in sorted(requires)]})
+    lock, _ = _lock_from_graph({"packages": new_nodes, "root": graph["root"]}, None, False)
+    problems = _lock_problems(lock)
+    if problems:
+        die("the updated packages would not meet their requirements; nothing was changed:\n%s"
+            % "\n".join("  " + p for p in problems))
+    new_data = dict(data)
+    new_data["packages"] = new_packages
+    return new_data, lock, lines, new_packages != packages
+
+
+def cmd_update(args):
+    manifest_file = Path(args.manifest_path or MANIFEST)
+    if manifest_file.name != MANIFEST or not manifest_file.is_file():
+        die("--manifest-path has to be a %s that exists, not %s" % (MANIFEST, manifest_file))
+    folder = manifest_file.resolve().parent
+    names = list(dict.fromkeys(args.package))
+    if args.precise is not None and (len(names) != 1 or args.recursive):
+        die("--precise needs exactly one NAME, and cannot be used with --recursive")
+    if args.recursive and not names:
+        die("--recursive needs at least one NAME: without one, every package is updated")
+    data, lock, lines, changed = plan_update(folder, IndexSource(args.index), names,
+                                             args.precise, args.recursive)
+    for line in lines:
+        print(line)
+    if args.dry_run:
+        print("cargo rattle: warning: not writing %s or %s, because of --dry-run"
+              % (MANIFEST, LOCK_FILE))
+        return
+    if changed:
+        (folder / MANIFEST).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8",
+                                       newline="\n")
+        print("cargo rattle: wrote %s" % MANIFEST)
+    path = folder / LOCK_FILE
+    text = _lock_text(lock)
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
+    else:
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print("cargo rattle: wrote %s (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
+
+
+# ---------------------------------------------------------------------------
+# search: find packages by name or description, as `cargo search` does. The index
+# is one file for each package, and a file can only be asked for by its name
+# (rfcs/0000-package-index.md, "Reading it"), so an address cannot be searched
+# file by file. The site that is built from the index writes `search.json`, the
+# name, description, latest version and yanked mark of every package
+# (.github/scripts/crate_site.py), and `search` reads that. An index that is a
+# folder (a checkout) needs no such file: its package files are read.
+
+SEARCH_INDEX = "https://crates.openrattle.org/index/"
+MOST_SEARCH = 4 << 20  # bytes of search.json; the site builder fails above this
+LIMIT, MOST_LIMIT = 10, 100  # results shown by default, and at most (as `cargo search`)
+
+
+def search_address(where):
+    """The address of search.json for the index at the address `where`: the site's top is
+    the folder above `index/` (the site builder's default), or `where` itself when the
+    index files are at the top (`--index-at .`)."""
+    where = where if where.endswith("/") else where + "/"
+    return (where[:-len("index/")] if where.endswith("/index/") else where) + "search.json"
+
+
+def _search_text(value, most=MOST_TEXT):
+    """Text of an index as a line of this terminal shows it: characters that no record may
+    have become U+FFFD, so that a package cannot move the cursor or hide words."""
+    value = _BAD_TEXT.sub("\ufffd", value)
+    return value if len(value) <= most else value[:most - 1] + "\u2026"
+
+
+def _listing_entry(item, where):
+    """One entry of search.json, or a Refusal that names it. The file is not trusted:
+    what it holds is shown in a terminal."""
+    if type(item) is not dict or type(item.get("name")) is not str \
+            or not _INDEX_NAME.fullmatch(item["name"]) or len(item["name"]) > LONGEST_NAME \
+            or type(item.get("version")) is not str or not _VERS.fullmatch(item["version"]) \
+            or type(item.get("description")) is not str or type(item.get("yanked")) is not bool:
+        raise Refusal("search-invalid", "%s has an entry that is not {\"name\", \"version\", "
+                      "\"description\", \"yanked\"} of the right forms: %s" % (where, q(item, 80)))
+    return {"name": item["name"], "version": item["version"], "yanked": item["yanked"],
+            "description": _search_text(item["description"])}
+
+
+def read_listing(index):
+    """The list of every package of IndexSource `index`, each as {name, version, yanked,
+    description}: from its folder, or from the search.json of its site."""
+    if index.local:
+        listing = []
+        for name in index.names():
+            file = read_package(index, name)
+            versions = [v for v in file.versions if type(v) is str and _VERS.fullmatch(v)]
+            if not versions:
+                continue
+            open_ = [v for v in versions if v not in file.yanked]
+            shown = max(open_ or versions, key=_number)
+            description = file.versions[shown].get("description", "")
+            listing.append({"name": name, "version": shown, "yanked": not open_,
+                            "description": _search_text(description) if type(description) is str
+                            else ""})
+        return listing
+    address = search_address(index.where)
+    data = fetch(address, MOST_SEARCH, missing_ok=True)
+    if data is None:
+        raise Refusal("search-missing", "%s is not served, so this index cannot be searched "
+                      "from its address (its files can only be asked for by name). Search a "
+                      "checkout of it with --index FOLDER" % q(address, 100))
+    try:
+        items = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Refusal("search-invalid", "%s is not valid JSON" % q(address, 100)) from None
+    if type(items) is not list:
+        raise Refusal("search-invalid", "%s is not a list" % q(address, 100))
+    return [_listing_entry(item, q(address, 100)) for item in items]
+
+
+def search_matches(listing, query):
+    """The entries of `listing` that match every word of `query` (in the name or the
+    description, ignoring case), the best first: the name that is the query, then names
+    that start with it, then other names that have it, then the rest; by name within each."""
+    words = query.lower().split()
+    found = []
+    for item in listing:
+        name, description = item["name"], item["description"].lower()
+        if not all(w in name or w in description for w in words):
+            continue
+        whole = " ".join(words)
+        rank = 0 if name == whole else 1 if whole and name.startswith(whole) \
+            else 2 if whole and whole in name else 3
+        found.append((rank, name, item))
+    return [item for _rank, _name, item in sorted(found, key=lambda f: f[:2])]
+
+
+def _printable(text, encoding):
+    """TEXT with what `encoding` cannot show replaced by `?`, so that a terminal that is not
+    UTF-8 does not stop the command."""
+    return text.encode(encoding or "utf-8", "replace").decode(encoding or "utf-8")
+
+
+def cmd_search(args):
+    query = " ".join(args.query)
+    found = search_matches(read_listing(IndexSource(args.index)), query)
+    if not found:
+        print("cargo rattle: no package matches %s" % (q(query, 60) if query else "anything"),
+              file=sys.stderr)
+        return
+    shown = found[:args.limit]
+    heads = ['%s = "%s"' % (item["name"], item["version"]) for item in shown]
+    width = max(len(h) for h in heads)
+    encoding = getattr(sys.stdout, "encoding", None)
+    for head, item in zip(heads, shown):
+        notes = " ".join(n for n in ("(yanked)" if item["yanked"] else "", item["description"])
+                         if n)
+        print(_printable(("%s    # %s" % (head.ljust(width), notes)) if notes else head, encoding))
+    if len(found) > len(shown):
+        print("... and %d package%s more (use --limit N to see more)"
+              % (len(found) - len(shown), "" if len(found) - len(shown) == 1 else "s"))
+
+
+def _limit(text):
+    try:
+        number = int(text)
+    except ValueError:
+        number = 0
+    if not 1 <= number <= MOST_LIMIT:
+        raise argparse.ArgumentTypeError("has to be a number from 1 to %d" % MOST_LIMIT)
+    return number
+
+
 def main():
     ap = argparse.ArgumentParser(prog="cargo rattle", description=__doc__.split("\n")[0])
     ap.add_argument("--version", action="version", version="cargo rattle " + VERSION)
@@ -2310,6 +2784,44 @@ def main():
     p.add_argument("--no-run", action="store_true",
                    help="build the tests (which proves them if the crate is proved), do not run")
     p.set_defaults(fn=cmd_test)
+
+    p = sub.add_parser(
+        "update", help="take newer versions of the packages, within their bounds",
+        description="Move the packages in the `packages` of Rattle.json to the newest "
+                    "version of the index that is compatible with the one in the entry "
+                    "(the same first number, or the same first two while it is 0), that "
+                    "is not yanked, and that meets every `requires`; then write "
+                    "Rattle.lock.json. With NAME, only those packages move, and others "
+                    "move only as far as they must. Reads what a version requires from "
+                    "the index, and downloads no archive.")
+    p.add_argument("package", nargs="*", metavar="NAME", help="update only these packages "
+                   "(default: all)")
+    p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read "
+                   "(default: ./Rattle.json)")
+    p.add_argument("--precise", metavar="VERSION", help="with one NAME, set the package to "
+                   "this version (it may be older, or yanked)")
+    p.add_argument("--recursive", action="store_true", help="with NAME, update the packages "
+                   "that NAME needs too")
+    p.add_argument("--dry-run", action="store_true", help="say what would change, and "
+                   "write nothing")
+    p.add_argument("--index", default=INDEX, help="the index: a folder (a checkout of "
+                   "openrattleorg/crates-index) or an https:// address (default: %(default)s)")
+    p.set_defaults(fn=lambda a: run_refusals(cmd_update, a))
+
+    p = sub.add_parser(
+        "search", help="search the package index by name and description",
+        description="List the packages of the index whose name or description has every "
+                    "word of QUERY (ignoring case), the best match first, as `name = "
+                    "\"version\"    # description`. An index at an address is searched "
+                    "through the search.json of its site; a folder, through its package "
+                    "files.")
+    p.add_argument("query", nargs="*", help="words to look for (default: every package)")
+    p.add_argument("--limit", type=_limit, default=LIMIT, metavar="N",
+                   help="show at most N packages, from 1 to %d (default: %%(default)s)"
+                        % MOST_LIMIT)
+    p.add_argument("--index", default=SEARCH_INDEX, help="the index: a folder (a checkout of "
+                   "openrattleorg/crates-index) or an https:// address (default: %(default)s)")
+    p.set_defaults(fn=lambda a: run_refusals(cmd_search, a))
 
     argv = sys.argv[1:]
     # Cargo runs `cargo-rattle rattle ARGS` for `cargo rattle ARGS`; run by

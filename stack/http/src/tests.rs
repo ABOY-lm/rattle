@@ -474,7 +474,7 @@ fn a_streamed_response_of_known_length_has_that_length_and_no_chunks() {
     assert!(Response::streaming_sized(200, 3, pieces()).header("Content-Length", "9").is_err());
     assert_eq!(Response::streaming(200, pieces()).promised_length(), None);
     // The new codes have their phrases.
-    for (status, phrase) in [(206, "Partial Content"), (412, "Precondition Failed"), (416, "Range Not Satisfiable")] {
+    for (status, phrase) in [(206, "Partial Content"), (412, "Precondition Failed"), (416, "Range Not Satisfiable"), (429, "Too Many Requests")] {
         assert_eq!(reason(status), phrase);
     }
 }

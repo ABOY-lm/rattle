@@ -31,7 +31,7 @@ All code here is pure (no sockets, no clocks, no threads, no `unsafe`, standard 
 |---|---|
 | `conn` | One server connection, bytes in and bytes out. Checks the client preface and that SETTINGS comes first, answers SETTINGS and PING, joins HEADERS with their CONTINUATIONs (nothing may interleave, and a block that never ends is cut off), decodes them even for a refused stream so the HPACK tables stay in step, gives padding back at once, and turns each error into RST_STREAM or GOAWAY. Responses are split to the client's frame size and sent within its windows; END_STREAM waits for the last byte |
 
-Hooking `conn` to the `server` crate's sockets and TLS follows in a later PR.
+The `server` crate runs `conn` on its sockets, with prior knowledge on the port of HTTP/1.1 ([server](../server/README.md#http2)). HTTP/2 over TLS follows with the TLS transport.
 
 ## Tests
 

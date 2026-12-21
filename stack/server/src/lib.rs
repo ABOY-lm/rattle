@@ -47,6 +47,11 @@
 //! `ACCEPT_FAILURES` failed accepts in a row, a minute, end `serve`, with the
 //! last error.
 //!
+//! The same port speaks HTTP/2 with prior knowledge (RFC 9113 section 3.3),
+//! chosen by the first 24 bytes (`h2.rs` has the rules and the tests in
+//! `tests/h2.rs`): the client preface means HTTP/2, anything else is
+//! HTTP/1.1 as above. A handler is the same for both.
+//!
 //! `Server` adds a clean stop (issue #279). `Stopper::stop(deadline)`, from
 //! any thread, refuses new connections from then on (the listener is
 //! closed), closes a connection that is waiting for a request within
@@ -69,6 +74,10 @@
 //!
 //! One case is lost on purpose: a request still in transit at the very
 //! moment of the stop may be dropped, as if it had come a moment later.
+
+mod h2;
+
+pub use h2::MAX_STREAMS;
 
 use http::chunked::{self, Decoder};
 use http::request::{parse, Framing, Parsed, Refused, Request};
@@ -508,6 +517,7 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
         timeout: TIMEOUT,
         peer: socket.peer_addr().ok(),
         can_switch: T::RAW,
+        prior_knowledge: T::RAW,
         reserve: Some(&reserve),
     };
     if let Ok(Some((then, early))) = run(&mut stream, router, &life) {
@@ -645,6 +655,9 @@ struct Life<'a> {
     peer: Option<SocketAddr>,
     /// The connection is a socket that a `101` can hand over.
     can_switch: bool,
+    /// The first bytes may be the preface of HTTP/2 (RFC 9113 section 3.3): a cleartext
+    /// transport. A transport that knows by other means (ALPN `h2`) calls `h2::serve` itself.
+    prior_knowledge: bool,
     /// Asked before a `101` is written: whether there is a place for one more
     /// switched connection, which this call then holds. None: no limit.
     reserve: Option<&'a dyn Fn() -> bool>,
@@ -704,7 +717,7 @@ fn put(stream: &mut impl Write, life: &Life, mut bytes: &[u8]) -> io::Result<()>
 /// closes the connection or the client stops.
 pub fn handle(stream: &mut (impl Read + Write), router: &Router<Handler>) -> io::Result<()> {
     let never = AtomicBool::new(false);
-    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: TIMEOUT, peer: None, can_switch: false, reserve: None };
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: TIMEOUT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
     run(stream, router, &life).map(drop)
 }
 
@@ -715,6 +728,15 @@ type Switch = (Takeover, Vec<u8>);
 fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) -> io::Result<Option<Switch>> {
     // Bytes read past the end of the last request: the start of the next.
     let mut buffer = Vec::new();
+    // The client preface of HTTP/2 with prior knowledge (RFC 9113 section 3.3),
+    // on the same port: whatever else comes first is HTTP/1.1.
+    if life.prior_knowledge {
+        match h2::sniff(stream, life, &mut buffer)? {
+            h2::Sniff::Http2 => return h2::serve(stream, router, life, buffer).map(|()| None),
+            h2::Sniff::Idle => return Ok(None),
+            h2::Sniff::Http1 => {}
+        }
+    }
     for served in 1..=MAX_REQUESTS {
         let Some(answer) = answer(stream, router, &mut buffer, life)? else { return Ok(None) };
         // A stop closes the connection after the request in hand; pipelined

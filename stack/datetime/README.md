@@ -19,6 +19,17 @@ A rule may put daylight time across the new year (the southern hemisphere), give
 
 `parse_rfc3339` takes only the strict form: `T` (or `t`) between date and time, `Z` or `±hh:mm`, and at most nanoseconds (more digits are cut, not rounded). A leap second (`:60`) and `+24:00` are refused; `-00:00` reads as UTC. `rfc3339` writes the fraction without trailing zeros.
 
+RFC 3339 numeric offsets have minute precision. For offsets with seconds, `rfc3339` drops the offset seconds without adjusting the local clock time, so parsing its output yields a different instant. Convert to UTC first to preserve the instant. This returns `None` if the UTC date is outside years 0000–9999.
+
+```rust
+use datetime::{zone::Offset, DateTime};
+
+fn utc_text(value: &DateTime) -> Option<String> {
+    DateTime::from_unix(value.unix(), value.nanos(), Offset::UTC)
+        .map(|utc| utc.rfc3339())
+}
+```
+
 ## What it does not do
 
 - **Leap seconds.** A zone file that lists them is refused, as with Unix time.

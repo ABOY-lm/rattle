@@ -99,15 +99,15 @@ fn errors_of_files() -> u8 {
     // `ERROR_NEGATIVE_SEEK`, `ERROR_INVALID_PARAMETER`, `ERROR_INVALID_FUNCTION`, `ERROR_FILENAME_EXCED_RANGE`,
     // `ERROR_WRITE_PROTECT`, `ERROR_NOT_READY`, `ERROR_LOCK_VIOLATION`, `ERROR_NOT_ENOUGH_MEMORY`,
     // `ERROR_FILE_TOO_LARGE`, `ERROR_SEEK_ON_DEVICE`, `ERROR_CANT_ACCESS_FILE`, `ERROR_STOPPED_ON_SYMLINK`,
-    // `ERROR_NOT_SUPPORTED`, and two that have no row (they are `EIO`): `ERROR_NO_SYSTEM_RESOURCES` (1450) and
-    // `ERROR_HANDLE_EOF` (38), which a caller answers itself.
+    // `ERROR_NOT_SUPPORTED`, `ERROR_NO_SYSTEM_RESOURCES` (1450, which a process that has all its handles meets, `EMFILE`),
+    // and one that has no row (it is `EIO`): `ERROR_HANDLE_EOF` (38), which a caller answers itself.
     let rows: [(u32, u16); 29] = [
         (2, error::ENOENT), (3, error::ENOENT), (5, error::EACCES), (32, error::EBUSY), (80, error::EEXIST),
         (183, error::EEXIST), (6, error::EBADF), (112, error::ENOSPC), (39, error::ENOSPC), (4, error::EMFILE),
         (267, error::ENOTDIR), (123, error::EINVAL), (109, error::EPIPE), (232, error::EPIPE), (131, error::EINVAL),
         (87, error::EINVAL), (1, error::EINVAL), (206, error::ENAMETOOLONG), (19, error::EROFS), (21, error::ENODEV),
         (33, error::EAGAIN), (8, error::ENOMEM), (223, error::EFBIG), (132, error::ESPIPE), (1920, error::EACCES),
-        (681, error::ELOOP), (50, error::EOPNOTSUPP), (1450, error::EIO), (38, error::EIO),
+        (681, error::ELOOP), (50, error::EOPNOTSUPP), (1450, error::EMFILE), (38, error::EIO),
     ];
     let mut at = 0;
     while at < rows.len() {
