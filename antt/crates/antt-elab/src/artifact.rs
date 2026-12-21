@@ -422,9 +422,9 @@ const SOURCE_STAMP: &str = env!("ANTT_SOURCE_STAMP");
 const SOURCE_STAMP: &str = antt_source_stamp::SOURCE_STAMP;
 
 /// The crates whose sources [`SOURCE_STAMP`] covers.
-#[cfg(all(test, not(bazel_build)))]
+#[cfg(all(test, not(bazel_build), any(target_os = "linux", target_os = "macos")))]
 const SOURCE_STAMP_CRATES: &str = env!("ANTT_SOURCE_STAMP_CRATES");
-#[cfg(all(test, bazel_build))]
+#[cfg(all(test, bazel_build, any(target_os = "linux", target_os = "macos")))]
 const SOURCE_STAMP_CRATES: &str = antt_source_stamp::SOURCE_STAMP_CRATES;
 
 /// Which build this process is, for the cache, and why it could not be told if it could not: a
