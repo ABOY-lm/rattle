@@ -26,6 +26,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+import trusted_base
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Plain words for each reason, as the bot's comment says them.
@@ -39,6 +41,7 @@ REASONS = {
     "identity": "a commit is authored by someone other than the PR's author, or by an email "
                 "that belongs to no GitHub account (set git config user.email to your GitHub address)",
     "owned": "it touches a path with an owner in .github/CODEOWNERS (the trusted base, CI, tools, site or a root file)",
+    "core-owned": "it touches paths a core maintainer merges by hand: the bot never merges an owned path",
     "mode": "it adds, removes or changes the mode of a symlink, submodule or executable file",
     "build-file": "it changes a build, dependency or toolchain file",
     "size": "it is larger than the auto-merge size limits",
@@ -61,7 +64,8 @@ REASONS = {
 }
 
 # Reasons that clear up on their own: the bot does not comment about them.
-TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved"}
+# (`core-owned` gets its own comment, once nothing else is left: READY in the bot.)
+TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved", "core-owned"}
 
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
 PASSING = {"success", "skipped", "neutral"}
@@ -100,6 +104,12 @@ SORRY = re.compile(r"\bsorry\b")
 PROOF_FILE = re.compile(r"\.(lean|agda|antt|rt|rs|json|bazel|sh)$|(^|/)(lakefile\.[a-z]+|Cargo\.toml|BUILD)$")
 MAX_LINE = 500
 
+# Where a mistake proves something false or breaks a cipher while every check
+# stays green. The bot tells a core maintainer to merge their own PR anywhere
+# else the team owns; here it stays `owned`, so a second person looks first.
+SOUNDNESS = ("antt/kernels/", "antt/crates/antt-core/", "rattle/logic/", "rattle/bootstrap/",
+             "x86-model/", "stack/crypto/", "stack/tls/", "stack/controls.py")
+
 
 # ---------- policy and CODEOWNERS ----------
 
@@ -123,7 +133,7 @@ def load_policy(text):
         else:
             raise ValueError(f"automerge.yaml line {n}: {val!r} is not an int, bool or [ints]")
     need = {"enabled", "blocked_ids", "fixup_author_ids", "max_files", "max_changed_lines",
-            "max_commits", "max_file_bytes", "min_age_minutes", "author_merges_per_day",
+            "core_max_files", "core_max_changed_lines", "max_commits", "max_file_bytes", "min_age_minutes", "author_merges_per_day",
             "repo_merges_per_day", "merges_per_run", "first_time_ci_per_author_per_day",
             "first_time_ci_per_day"}
     missing = need - out.keys()
@@ -164,6 +174,24 @@ def owned(path, rules):
         if _matches(path, pat):
             has = owner
     return has
+
+
+def is_core(login, ctx):
+    """True for a login on MAINTAINERS' core line, as main has it."""
+    return bool(login) and login.lower() in ctx.get("core", ())
+
+
+def limits(policy, core):
+    """The size limits for this author: a core maintainer may merge without the bot, so gets larger ones."""
+    if not core:
+        return policy
+    return dict(policy, max_files=policy["core_max_files"], max_changed_lines=policy["core_max_changed_lines"])
+
+
+def core_owned(path, ctx):
+    """True when CODEOWNERS lets the core team merge path and no wrong proof or cipher can hide there."""
+    return (trusted_base.CORE_TEAM in trusted_base.owners(path, ctx["codeowners"])
+            and not path.startswith(SOUNDNESS))
 
 
 # ---------- reading a PR from git ----------
@@ -405,15 +433,17 @@ def _foreign_letter(line):
 def file_reasons(f, ctx):
     """Reasons that one file holds the PR. Pure."""
     rules, policy = ctx["owners"], ctx["policy"]
+    core = ctx.get("core_author", False)
     path = f["path"]
     out = set()
     if owned(path, rules):
-        out.add("owned")
+        out.add("core-owned" if core and core_owned(path, ctx) else "owned")
     if _bad_path(path, ctx["tree_lower"] if f["status"] == "A" else {}):
         out.add("path")
     modes = {f["old_mode"], f["new_mode"]} - {"000000"}
     kept_executable = f["status"] == "M" and f["old_mode"] == f["new_mode"] == "100755"
-    if modes != {"100644"} and not kept_executable:
+    core_script = core and path.endswith((".sh", ".py")) and modes <= {"100644", "100755"}
+    if modes != {"100644"} and not kept_executable and not core_script:
         out.add("mode")
     if _is_build_file(path):
         out.add("build-file")
@@ -440,7 +470,7 @@ def file_reasons(f, ctx):
             out.add("invisible")
         if not is_md and _foreign_letter(line):
             out.add("non-ascii")
-        if path not in GENERATED and ((not is_md and len(line) > MAX_LINE) or OPAQUE.search(line)):
+        if path not in GENERATED and ((not is_md and not core and len(line) > MAX_LINE) or OPAQUE.search(line)):
             out.add("opaque")
         for m in LINK.finditer(line):
             if m.group(1).lower().rstrip(".") not in ctx["known_hosts"]:
@@ -502,8 +532,15 @@ def is_reconcile(pr):
 
 
 def judge(pr, files, checks, ctx):
-    """("auto", []) or ("hold", sorted reason codes). Pure: no I/O."""
-    policy = ctx["policy"]
+    """("auto", []), ("ready", ["core-owned"]) or ("hold", sorted reason codes). Pure: no I/O.
+
+    `ready`: nothing is left to hold a core maintainer's own PR except that
+    it touches paths the core team owns. The bot never merges those; the
+    author may, with no second review (MAINTAINERS).
+    """
+    core = is_core(pr.get("author_login"), ctx) and pr.get("author_type") == "User"
+    policy = limits(ctx["policy"], core)
+    ctx = dict(ctx, policy=policy, core_author=core)
     reasons = set()
     if not policy["enabled"] or ctx.get("switch") != "on":
         reasons.add("off")
@@ -542,8 +579,11 @@ def judge(pr, files, checks, ctx):
     if pr.get("author_id") in policy["blocked_ids"] or pr.get("author_type") != "User":
         reasons.add("author")
     allowed = {pr.get("author_id")} | set(policy["fixup_author_ids"])
-    for cid in pr.get("commit_author_ids", []):
-        if cid not in allowed:  # None: no GitHub account behind the commit
+    ids = pr.get("commit_author_ids", [])
+    logins = pr.get("commit_author_logins") or [None] * len(ids)
+    for cid, login in zip(ids, logins, strict=True):
+        # None: no GitHub account behind the commit
+        if cid not in allowed and not (core and is_core(login, ctx)):
             reasons.add("identity")
     if len(files) > policy["max_files"] or pr.get("commits", 0) > policy["max_commits"]:
         reasons.add("size")
@@ -563,6 +603,8 @@ def judge(pr, files, checks, ctx):
     if ctx.get("author_merges_today", 0) >= policy["author_merges_per_day"] \
             or ctx.get("repo_merges_today", 0) >= policy["repo_merges_per_day"]:
         reasons.add("rate")
+    if reasons - {"rate"} == {"core-owned"}:  # the daily limit is on the bot's own merges
+        return "ready", ["core-owned"]
     return ("hold", sorted(reasons)) if reasons else ("auto", [])
 
 

@@ -24,7 +24,9 @@ CODEOWNERS = """\
 /antt/crates/
 /rattle/examples/
 /REDTEST-CHECKLIST.yaml
-/antt/crates/antt-core/ @o
+/antt/crates/antt-core/ @o @openrattleorg/core-maintainers
+/antt/crates/antt-elab/ @o @openrattleorg/core-maintainers
+/skills/ @o @openrattleorg/core-maintainers
 /.github/ @o
 /tools/ @o
 """
@@ -97,7 +99,8 @@ class Repo:
 
     def ctx(self, **over):
         lower, hosts = G.tree_context("main", cwd=self.dir)
-        c = {"policy": POLICY, "owners": G.owner_rules(CODEOWNERS), "tree_lower": lower,
+        c = {"policy": POLICY, "owners": G.owner_rules(CODEOWNERS), "codeowners": CODEOWNERS,
+             "core": {"grace", "linus"}, "tree_lower": lower,
              "known_hosts": hosts, "switch": "on", "main_red": False}
         c.update(over)
         return c
@@ -151,6 +154,54 @@ class Gate(unittest.TestCase):
     def test_a_maintainer_fixup_commit_is_fine(self):
         self.assertEqual(self.judge({"docs/a.md": "a\n"}, pr={"commit_author_ids": [7, 261244723]}),
                          ("auto", []))
+
+    # ----- a core maintainer's own PR (MAINTAINERS: they merge with no second review) -----
+
+    CORE = {"author_login": "Grace", "commit_author_logins": ["Grace", "Linus"], "commit_author_ids": [7, 8]}
+
+    def test_a_core_author_on_a_core_path_is_not_owned(self):
+        edits = {"antt/crates/antt-elab/src/a.rs": "pub fn a() {}\n", "skills/x.md": "x\n"}
+        self.assertEqual(self.judge(edits, pr=self.CORE, checks=LANDED_CHECKS), ("ready", ["core-owned"]))
+        # The bot's own daily limit says nothing about a merge by hand.
+        self.assertEqual(self.judge(edits, pr=self.CORE, checks=LANDED_CHECKS, repo_merges_today=99),
+                         ("ready", ["core-owned"]))
+        self.held("owned", edits=edits, checks=LANDED_CHECKS)
+
+    def test_a_core_author_waits_for_the_checks_like_anyone(self):
+        verdict, reasons = self.judge({"skills/x.md": "x\n"}, pr=self.CORE, checks=[])
+        self.assertEqual((verdict, reasons), ("hold", ["ci", "core-owned"]))
+        self.assertIn("core-owned", G.TRANSIENT)
+
+    def test_a_core_author_on_a_soundness_path_is_owned(self):
+        self.held("owned", edits={"antt/crates/antt-core/src/lib.rs": "pub fn c() {}\n"}, pr=self.CORE,
+                  checks=LANDED_CHECKS)
+
+    def test_a_core_author_on_github_dir_is_owned(self):
+        self.held("owned", edits={".github/workflows/ci.yml": "name: x\n"}, pr=self.CORE)
+
+    def test_a_core_author_may_send_a_large_pr(self):
+        big = {"docs/big.md": "line\n" * (POLICY["max_changed_lines"] + 1)}
+        self.assertEqual(self.judge(big, pr=self.CORE), ("auto", []))
+        self.held("size", edits=big)
+        self.held("size", edits={"docs/big.md": "l\n" * (POLICY["core_max_changed_lines"] + 1)}, pr=self.CORE)
+
+    def test_a_core_author_may_add_a_script_and_a_long_line(self):
+        edits = {"rattle/examples/new.sh": lambda r: r.write("rattle/examples/new.sh", "echo hi\n", mode=0o755),
+                 "rattle/examples/long.py": "a = [" + "1, " * 200 + "]\n"}
+        self.assertEqual(self.judge(edits, pr=self.CORE), ("auto", []))
+        self.assertEqual(self.judge(edits), ("hold", ["mode", "opaque"]))
+
+    def test_a_core_authors_commit_by_a_stranger_or_nobody_is_held(self):
+        for login, uid in (("mallory", 9), (None, None)):
+            self.held("identity", edits={"docs/a.md": "a\n"},
+                      pr=dict(self.CORE, commit_author_logins=["Grace", login], commit_author_ids=[7, uid]))
+
+    def test_every_soundness_path_is_on_mains_list(self):
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True).stdout.split("\0")
+        if tracked == [""]:
+            self.skipTest("not a git checkout (ci_controls.py's copy)")
+        for path in G.SOUNDNESS:
+            self.assertTrue(any(f.startswith(path) for f in tracked), path)
 
     # ----- one rule each -----
 

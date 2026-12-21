@@ -2,6 +2,10 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  gate-stricter-than-policy:
+  - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_a_core_path_is_not_owned
+  - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_a_soundness_path_is_owned
+  - test:.github/scripts/test_automerge_gate.py::test_a_core_author_on_github_dir_is_owned
   setting-assumed-not-checked:
   - test:.github/scripts/test_automerge_merge.py::test_a_refused_reconcile_fails_the_run_after_merging
   green-alone-red-together:
@@ -230,6 +234,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  gate-stricter-than-policy:
+    cause: 'MAINTAINERS lets a core maintainer merge their own PR with no second review, but the merge bot judged it like a stranger''s and told them to wait for a maintainer (Mythos F-13, 21 Dec 2026)'
+    prevention: 'The gate reads the core team from MAINTAINERS and the owners from CODEOWNERS, and tells a core author when their PR is ready for them to merge'
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/automerge_bot.py, .github/scripts/test_automerge_gate.py]
   setting-assumed-not-checked:
     cause: 'The merge bot opens its checklist PR only if a repository setting lets Actions open pull requests. The setting was off, the refusal was logged as a plain line and the run ended green, so nobody saw it (Mythos F-23, 21 Dec 2026)'
     prevention: 'A refused step finishes the other work first, then ends the run red with the setting named in the error'

@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 import automerge_gate as G
+from trusted_base import core_maintainers
 
 ROOT = G.ROOT
 REPO = os.environ.get("GH_REPO", "")
@@ -81,10 +82,10 @@ def parse_time(s):
 
 def base_context():
     policy = G.load_policy((ROOT / ".github/automerge.yaml").read_text())
-    owners = G.owner_rules((ROOT / ".github/CODEOWNERS").read_text())
+    codeowners = (ROOT / ".github/CODEOWNERS").read_text()
     tree_lower, hosts = G.tree_context("origin/main")
-    return {"policy": policy, "owners": owners, "tree_lower": tree_lower, "known_hosts": hosts,
-            "switch": os.environ.get("AUTOMERGE", "")}
+    return {"policy": policy, "owners": G.owner_rules(codeowners), "codeowners": codeowners,
+            "core": core_maintainers((ROOT / "MAINTAINERS").read_text()), "tree_lower": tree_lower, "known_hosts": hosts, "switch": os.environ.get("AUTOMERGE", "")}
 
 
 def open_prs():
@@ -134,6 +135,7 @@ def pr_facts(raw):
         "changes_requested": "CHANGES_REQUESTED" in latest.values(),
         "author_id": user["id"], "author_login": user["login"], "author_type": user["type"],
         "commit_author_ids": [(c.get("author") or {}).get("id") for c in commits],
+        "commit_author_logins": [(c.get("author") or {}).get("login") for c in commits],
         "commits": full.get("commits", len(commits)),
         "head_sha": head["sha"], "head_ref": head["ref"],
         "same_repo": (head.get("repo") or {}).get("full_name") == REPO,
@@ -228,6 +230,11 @@ def hold_text(reasons):
             + G.explain(reasons)
             + "\n\nNothing is wrong with sending it. A maintainer will look at it and land it, "
               "usually within a day, and you keep the credit. You don't need to do anything.")
+
+
+READY = ("Every check passed and the gate found nothing to hold. This PR touches paths the core team owns, "
+         "which the bot never merges. You are a core maintainer, so you can merge it yourself: no second "
+         "review is needed.")
 
 
 # ---------- approve-ci ----------
@@ -456,7 +463,8 @@ def merge():
         if reconcile_case:
             facts["based_on_main"] = git("merge-base", "--is-ancestor", "origin/main",
                                          fetch_head(number), check=False).returncode == 0
-        files = read_files(number, policy, facts["head_sha"])
+        core = G.is_core(facts["author_login"], ctx)
+        files = read_files(number, G.limits(policy, core), facts["head_sha"])
         if files is None and git("rev-parse", f"refs/pr/{number}", check=False).stdout.strip() \
                 not in ("", facts["head_sha"]):
             facts["moved"] = True
@@ -464,6 +472,9 @@ def merge():
         ctx["repo_merges_today"] = total
         verdict, reasons = G.judge(facts, files, head_checks(facts["head_sha"]), ctx)
         rows.append((number, verdict, reasons))
+        if verdict == "ready":
+            say(number, READY)
+            continue
         if verdict != "auto":
             durable = [r for r in reasons if r not in G.TRANSIENT]
             if durable and not reconcile_case:

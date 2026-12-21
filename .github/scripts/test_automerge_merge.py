@@ -122,3 +122,8 @@ class MergeRun(unittest.TestCase):
 
     def test_a_reconcile_that_works_passes_the_run(self):
         self.assertEqual(self.run_merge(stale=True), 0)
+
+    def test_a_ready_pr_is_told_and_not_merged(self):
+        self.assertEqual(self.run_merge(verdict=("ready", ["core-owned"])), 0)
+        self.assertEqual(self.merged, [])
+        self.assertEqual(self.said, [B.READY])

@@ -22,6 +22,9 @@ fixup_author_ids: [261244723]
 # Size limits. Past any of them the PR waits for a maintainer.
 max_files: 50
 max_changed_lines: 2000
+# The same two limits for a PR by a core maintainer (the line in MAINTAINERS).
+core_max_files: 150
+core_max_changed_lines: 10000
 max_commits: 30
 max_file_bytes: 262144
 

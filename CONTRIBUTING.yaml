@@ -35,7 +35,8 @@ body:
       --explain` to see the reasons.'
     - '**A maintainer lands the rest.** A PR that touches an owned path (the trusted base, `.github/`, `tools/`, the site,
       root files) is reviewed and merged by a maintainer, who may fix it up first; you stay the author either way. Answer
-      review comments by changing the code or by explaining why not.'
+      review comments by changing the code or by explaining why not. A core maintainer merges their own: the bot tells them
+      when nothing else holds the PR.'
   - Nobody pushes to `main` directly, maintainers included.
   finding-and-claiming-work:
   - 'Labels follow Rust''s scheme, so you can filter for what suits you:'

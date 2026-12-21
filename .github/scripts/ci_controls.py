@@ -37,6 +37,15 @@ W = "scripts/workflow_limits.py"
 J = "scripts/job_times.py"
 
 CONTROLS = [
+    # A core maintainer's PR on a proof kernel or a cipher is called ready like any other.
+    (G, "            and not path.startswith(SOUNDNESS))", "            and True)",
+     "test_automerge_gate", "test_a_core_author_on_a_soundness_path_is_owned"),
+    # Any owner counts as the core team, so .github/ and tools/ look mergeable to it.
+    (G, "trusted_base.CORE_TEAM in trusted_base.owners(path, ctx[\"codeowners\"])", "trusted_base.owners(path, ctx[\"codeowners\"])",
+     "test_automerge_gate", "test_a_core_author_on_github_dir_is_owned"),
+    # A ready PR falls through to the merge, though its paths have an owner.
+    (B, "            say(number, READY)\n            continue\n", "            say(number, READY)\n            verdict = \"auto\"\n",
+     "test_automerge_merge", "test_a_ready_pr_is_told_and_not_merged"),
     # A refused checklist PR is only logged, so a wrong repo setting stays unseen for days.
     (B, '        git("checkout", "--quiet", "--detach", "origin/main", check=False)\n        return 1\n',
      '        git("checkout", "--quiet", "--detach", "origin/main", check=False)\n        return 0\n',
