@@ -179,13 +179,13 @@ def says_something(run, repo):
     """
     return (run.get("event") in ("push", "workflow_dispatch") and run.get("head_branch") == "main"
             and (run.get("head_repository") or {}).get("full_name") == repo
-            and run.get("conclusion") != "cancelled")
+            and run.get("conclusion") not in ("cancelled", "skipped"))
 
 
 def main_runs(page_of, repo, pages=5):
-    """Finished runs of main, newest first, read until one says something.
+    """Runs of main, newest first, read until a finished one says something.
 
-    page_of(n) is page n of the finished runs. Pushes to main share one
+    page_of(n) is page n of the runs. Pushes to main share one
     group, so a push that is still waiting when the next one comes ends
     cancelled; on a busy day one page can hold nothing else, and stopping
     there would call main red though a finished run lies on the next page.
@@ -194,21 +194,24 @@ def main_runs(page_of, repo, pages=5):
     for n in range(1, pages + 1):
         got = page_of(n)
         runs += got
-        if not got or any(says_something(r, repo) for r in got):
+        if not got or any(says_something(r, repo) and r.get("status", "completed") == "completed" for r in got):
             break
     return runs
 
 
-def main_red(runs, repo, jobs_of):
-    """True unless the newest run of main in this repo with a verdict passed ci-ok.
+def main_verdict(runs, repo, jobs_of):
+    """(run, passed) of the newest run of main in this repo with a verdict, or (None, False).
+
+    The one answer to "did main pass": the merge bot pauses on it (main_red)
+    and a push to main is judged from the commit it names (ci_queue.passed_base).
 
     runs: workflow runs newest first, any state; jobs_of(run_id) lists a
     run's jobs. The verdict is the ci-ok job's own, read as soon as that job
     finishes: a run's overall state can lag its gating job by hours while
     advisory jobs still run. A run whose ci-ok has not finished, and that has
     not finished itself, says nothing yet and the run before it decides.
-    Cancelled runs say nothing. With no run that says anything, main counts
-    as red: the bot pauses rather than guess, and ensure_main_run starts one.
+    Cancelled and skipped runs say nothing. A finished run with no ci-ok
+    job passed nothing.
     """
     for run in runs:
         if not says_something(run, repo):
@@ -216,10 +219,19 @@ def main_red(runs, repo, jobs_of):
         jobs = jobs_of(run["id"])
         gate = [j for j in jobs if j.get("name") == "ci-ok"]
         if gate and gate[0].get("status", "completed") == "completed":
-            return gate[0].get("conclusion") != "success"
+            return run, gate[0].get("conclusion") == "success"
         if run.get("status", "completed") == "completed":
-            return run.get("conclusion") != "success"
-    return True
+            return run, False
+    return None, False
+
+
+def main_red(runs, repo, jobs_of):
+    """True unless main's verdict is a pass.
+
+    With no run that says anything, main counts as red: the bot pauses
+    rather than guess, and ensure_main_run starts one.
+    """
+    return not main_verdict(runs, repo, jobs_of)[1]
 
 
 def needs_main_run(tip_runs):

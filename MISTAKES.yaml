@@ -2,6 +2,9 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  same-question-two-answers:
+  - test:.github/scripts/test_ci_queue.py::test_passed_base_and_main_red_agree
+  - test:.github/scripts/test_ci_queue.py::test_the_sweep_needs_no_other_script
   landed-before-ci-finished:
   - test:.github/scripts/test_land_pr.py::test_a_red_commit_is_never_merged
   - test:.github/scripts/test_land_pr.py::test_a_green_commit_is_merged_at_that_commit
@@ -218,6 +221,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  same-question-two-answers:
+    cause: 'The merge bot and the collector each wrote their own test for "main passed" (ci_queue.on_main and automerge_gate.says_something), so a push could be judged against a commit the bot did not call green (Mythos F-22)'
+    prevention: 'One function, automerge_gate.main_verdict, answers it for both; a table test runs the two callers over the same runs'
+    guards: [.github/scripts/automerge_gate.py, .github/scripts/test_ci_queue.py]
   env-signal-across-forkserver:
     cause: Self-tests set os.environ in the parent to steer stand-in programs run by pool workers; from Python 3.14 Linux defaults to forkserver, whose workers keep the server's start-time environment, so CI on ubuntu-latest (26.04) failed
     prevention: Signal stand-ins through marker files beside them, never through a mid-run environment change

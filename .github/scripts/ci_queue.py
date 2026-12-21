@@ -22,8 +22,8 @@ still waits to start.
                and deletes the Actions caches of pull requests that are no
                longer open. GC.yaml lists these rules and sets the limits.
   passed-base WORKFLOW
-               print the commit of the newest finished run of WORKFLOW
-               on main if its ci-ok passed, or exit 1. A push to main is
+               print the commit of the newest run of WORKFLOW on main
+               whose ci-ok has a verdict if it passed, or exit 1. A push to main is
                judged by what it changes from that commit, so a push that
                leaves antt/ and stack/ alone starts none of their jobs.
 
@@ -165,27 +165,17 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
     return out
 
 
-def on_main(run, repo):
-    """A run of main in this repo that a push or the merge bot started."""
-    return (run.get("head_branch") == "main" and run.get("event") in ("push", "workflow_dispatch")
-            and (run.get("head_repository") or {}).get("full_name") == repo)
-
-
 def passed_base(runs, repo, jobs_of):
-    """The head of the newest finished run of main, if its ci-ok passed; else None.
+    """The head of main's newest run with a verdict, if its ci-ok passed; else None.
 
-    runs: finished runs newest first; jobs_of(run_id) lists a run's jobs.
-    A cancelled run tested nothing and is passed over. The newest run that
-    says anything decides, as it does for the merge bot: after a red run the
-    next push runs every job again. ci-ok decides, not the run's own result,
-    because the landing gate is not yet part of ci-ok (#1194).
+    The verdict is the merge bot's own (automerge_gate.main_verdict), so the
+    two never disagree about whether main is green: after a red run the next
+    push runs every job again.
     """
-    for run in runs:
-        if not on_main(run, repo) or run.get("conclusion") in ("cancelled", "skipped"):
-            continue
-        ok = any(j.get("name") == "ci-ok" and j.get("conclusion") == "success" for j in jobs_of(run["id"]))
-        return run["head_sha"] if ok else None
-    return None
+    # Imported here: a maintainer's desktop fetches this file alone to sweep (tools/gc/gc.py).
+    from automerge_gate import main_verdict
+    run, passed = main_verdict(runs, repo, jobs_of)
+    return run["head_sha"] if passed else None
 
 
 # ---------- the API ----------
@@ -291,16 +281,12 @@ def main(argv):
         own = os.environ.get("GITHUB_RUN_ID", "")
         return sweep(repo, os.environ.get("DRY_RUN") == "true", int(own) if own.isdigit() else None)
     if len(argv) == 3 and argv[1] == "passed-base":
-        # Most finished runs of main are ones a newer push replaced while
-        # they waited; read on until a run that says something.
-        runs = []
-        for page in range(1, 6):
-            got = (gh(f"repos/{repo}/actions/workflows/{argv[2]}/runs?branch=main&status=completed"
-                      f"&per_page=100&page={page}", check=False) or {}).get("workflow_runs", [])
-            runs += got
-            if not got or any(on_main(r, repo) and r.get("conclusion") not in ("cancelled", "skipped")
-                              for r in got):
-                break
+        # Most runs of main are ones a newer push replaced while they
+        # waited; main_runs reads on until a run that says something.
+        from automerge_gate import main_runs
+        runs = main_runs(lambda page: (gh(
+            f"repos/{repo}/actions/workflows/{argv[2]}/runs?branch=main&per_page=100&page={page}",
+            check=False) or {}).get("workflow_runs", []), repo)
         sha = passed_base(runs, repo, lambda run_id: (gh(
             f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", check=False) or {}).get("jobs", []))
         if not sha:

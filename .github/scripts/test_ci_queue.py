@@ -9,12 +9,15 @@ is spelled.
 import datetime as dt
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import automerge_gate as G
 import ci_queue as Q
 
 HERE = Path(__file__).resolve().parent
@@ -435,6 +438,39 @@ class PassedBase(unittest.TestCase):
         for other in (main_run(1, branch="topic"), main_run(1, repo="fork/r"), main_run(1, event="pull_request")):
             self.assertIsNone(self.base([other, main_run(2)]), other)
         self.assertEqual(self.base([main_run(1, event="workflow_dispatch")]), "sha1")
+
+    def test_passed_base_and_main_red_agree(self):
+        # The bot must never call main green while a push is judged as if it
+        # were red, or the other way round (Mythos F-22).
+        waiting = dict(main_run(9, None), status="in_progress")
+        table = {
+            "none": [], "green": [main_run(1)], "red": [main_run(2)],
+            "cancelled first": [main_run(9, "cancelled"), main_run(1)],
+            "skipped first": [main_run(9, "skipped"), main_run(1)],
+            "dispatched green": [main_run(1, event="workflow_dispatch"), main_run(2)],
+            "dispatched red": [main_run(2, event="workflow_dispatch"), main_run(1)],
+            "still running, green before it": [waiting, main_run(1)],
+            "ci-ok done, run still going": [dict(main_run(1, None), status="in_progress"), main_run(2)],
+            "finished with no ci-ok": [main_run(9, "success"), main_run(1)],
+            "another branch": [main_run(1, branch="topic"), main_run(2)],
+        }
+        green = {"green", "cancelled first", "skipped first", "dispatched green",
+                 "still running, green before it", "ci-ok done, run still going"}
+        for name, runs in table.items():
+            red = G.main_red(runs, REPO, lambda i: self.JOBS.get(i, []))
+            self.assertEqual((self.base(runs) is None, red), (name not in green,) * 2, name)
+
+    def test_the_sweep_needs_no_other_script(self):
+        # A maintainer's desktop fetches ci_queue.py and GC.yaml alone (tools/gc/gc.py).
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = Path(tmp) / ".github/scripts"
+            scripts.mkdir(parents=True)
+            shutil.copy2(Q.__file__, scripts)
+            shutil.copy2(Q.GC_YAML, tmp)
+            env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
+            done = subprocess.run([sys.executable, "-I", "-B", str(scripts / "ci_queue.py"), "sweep"],
+                                  env=env, capture_output=True, text=True)
+        self.assertEqual(done.stderr.strip(), "GH_REPO is not set")
 
 
 def step_script(workflow, step_id):

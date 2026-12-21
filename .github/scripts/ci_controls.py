@@ -89,10 +89,14 @@ CONTROLS = [
     (Q, "if run[\"head_branch\"] not in branches and now - made > BRANCH_GRACE:",
         "if run[\"head_branch\"] not in branches:",
      "test_ci_queue", "test_a_branch_without_an_open_pull_request_runs_nothing"),
-    # A cancelled run of main counts as the newest verdict.
-    (Q, 'if not on_main(run, repo) or run.get("conclusion") in ("cancelled", "skipped"):',
-        'if not on_main(run, repo):',
-     "test_ci_queue", "test_cancelled_runs_tested_nothing"),
+    # The collector answers "did main pass" on its own terms again: it takes
+    # any run of main for a green one (Mythos F-22).
+    (Q, '    return run["head_sha"] if passed else None\n', '    return run["head_sha"] if run else None\n',
+     "test_ci_queue", ("test_the_newest_finished_run_decides", "test_only_runs_of_main_in_this_repo_count",
+                       "test_passed_base_and_main_red_agree")),
+    # The sweep imports a script a maintainer's desktop does not fetch.
+    (Q, "import datetime as dt\n", "import datetime as dt\n\nimport automerge_gate\n",
+     "test_ci_queue", "test_the_sweep_needs_no_other_script"),
     # The sweep force-cancels every run it cancelled, runs of main included.
     (Q, "forced = {run_id for run_id, _, force in todo if force is True}",
         "forced = {run_id for run_id, _, _ in todo}",
