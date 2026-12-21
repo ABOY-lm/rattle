@@ -56,7 +56,7 @@ RUNNERS = [
     (r"stack/ui-web/(test_stream\.py|tests/(check\.js|stream\.rs))", "antt.yml", "stack/ui-web/test_stream.py"),
     (r"stack/app/test\.py", "antt.yml", "stack/app/test.py"),
     (r"stack/cloud/smoke\.sh", "stack-cloud.yml", "smoke.sh"),
-    (r"antt/crates/.+\.rs", "antt.yml", "devloop.sh --landing"),
+    (r"antt/crates/.+\.rs", "landing.yml", "devloop.sh --landing"),
 ]
 # Rows whose test needs the Rattle compiler, which no CI job has yet (#640).
 # Never add a row here: leave a new one "No" until a job runs its test.
