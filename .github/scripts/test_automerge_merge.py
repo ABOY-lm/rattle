@@ -75,10 +75,11 @@ class MergeResult(unittest.TestCase):
 class MergeRun(unittest.TestCase):
     """One run of merge() with GitHub and git faked: one PR the gate passes."""
 
-    def run_merge(self, breaks=None, stale=False, refuse=False, verdict=("auto", [])):
-        pr = {"number": 5, "head_sha": "h", "author_id": 7, "author_login": "ada", "head_ref": "x"}
+    def run_merge(self, breaks=None, stale=False, refuse=False, verdict=("auto", []), queue=False):
+        pr = {"number": 5, "head_sha": "h", "author_id": 7, "author_login": "ada", "head_ref": "x",
+              "in_queue": False, "node_id": "n"}
         ok = subprocess.CompletedProcess([], 0, "", "")
-        self.said, self.ran = [], []
+        self.said, self.ran, self.queued = [], [], []
 
         def spawn(cmd, **kw):
             self.ran.append(cmd)
@@ -91,11 +92,13 @@ class MergeRun(unittest.TestCase):
         fakes = {
             "log": lambda msg: None, "git": lambda *a, **k: ok, "gh": lambda *a, **k: {},
             "base_context": lambda: {"policy": {"merges_per_run": 5, "max_files": 50}},
+            "queue_on": lambda: queue, "queue_tries": lambda n, sha: 0,
+            "enqueue": lambda facts: self.queued.append(facts["head_sha"]) or "",
             "main_red": lambda: False, "merges_today": lambda: ({}, 0),
             "checklist_stale": lambda: (stale, b""), "open_prs": lambda: [{"number": 5}],
             "pr_facts": lambda raw: dict(pr), "read_files": lambda *a: [], "head_checks": lambda sha: [],
             "merge_breaks": lambda head: breaks, "acting": lambda: True, "clear": lambda n: None,
-            "say": lambda n, body: self.said.append(body), "reconcile": reconcile,
+            "say": lambda n, body, **kw: self.said.append(body), "reconcile": reconcile,
             "dispatch_main_gates": lambda paths: None,
         }
         with contextlib.ExitStack() as stack:
@@ -115,6 +118,10 @@ class MergeRun(unittest.TestCase):
         self.assertEqual(self.run_merge(breaks="md_links.py: broken"), 0)
         self.assertEqual(self.merged, [])
         self.assertIn("stale-base", self.said[0])
+
+    def test_the_merge_queue_does_its_own_check_of_the_merged_tree(self):
+        self.assertEqual(self.run_merge(breaks="md_links.py: broken", queue=True), 0)
+        self.assertEqual((self.queued, self.merged), (["h"], []))
 
     def test_a_refused_reconcile_fails_the_run_after_merging(self):
         self.assertEqual(self.run_merge(stale=True, refuse=True), 1)

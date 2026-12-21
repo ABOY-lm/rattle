@@ -29,7 +29,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 Q = "scripts/ci_queue.py"
 G = "scripts/automerge_gate.py"
-B = "scripts/automerge_bot.py"
 ANTT = "workflows/antt.yml"
 CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
@@ -59,7 +58,7 @@ CONTROLS = [
      '        git("checkout", "--quiet", "--detach", "origin/main", check=False)\n        return 0\n',
      "test_automerge_merge", "test_a_refused_reconcile_fails_the_run_after_merging"),
     # The merged tree is not checked, so two changes that pass alone turn main red together.
-    (B, 'broken = None if reconcile_case else merge_breaks(facts["head_sha"])', "broken = None",
+    (B, 'broken = None if reconcile_case or queued else merge_breaks(facts["head_sha"])', "broken = None",
      "test_automerge_merge", "test_a_pr_that_breaks_main_once_merged_is_not_merged"),
     # The PR's head is checked instead of what merging it makes.
     (B, '"-u", G.merge_result(base, head, cwd)]', '"-u", head]',
@@ -163,7 +162,7 @@ CONTROLS = [
     (G, '            or pr.get("mergeable") is False:\n', '            or pr.get("mergeable") is not True:\n',
      "test_automerge_gate", "test_an_unknown_mergeable_flag_is_not_a_hold"),
     # A commit with no account passes as the author's (Mythos F-15).
-    (G, '        if cid not in allowed:', '        if cid is not None and cid not in allowed:',
+    (G, '        if cid not in allowed and not (', '        if cid is not None and cid not in allowed and not (',
      "test_automerge_gate", "test_a_commit_with_no_account_is_held"),
     # The sorry rule runs on every file type (Mythos F-16).
     (G, 'or (path.endswith(".lean") and SORRY.search(line))):\n', 'or SORRY.search(line)):\n',
