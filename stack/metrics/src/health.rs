@@ -91,17 +91,24 @@ impl Check {
     }
 }
 
-fn wait(run: &Run, deadline: Instant) -> Outcome {
+fn wait(run: &Run, deadline: Option<Instant>) -> Outcome {
     let mut outcome = lock(&run.outcome);
     loop {
         if let Some(done) = outcome.as_ref() {
             return done.clone();
         }
-        let now = Instant::now();
-        if now >= deadline {
-            return Err("timed out".to_string());
+        match deadline {
+            Some(deadline) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err("timed out".to_string());
+                }
+                outcome = run.done.wait_timeout(outcome, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
+            }
+            None => {
+                outcome = run.done.wait(outcome).unwrap_or_else(|p| p.into_inner());
+            }
         }
-        outcome = run.done.wait_timeout(outcome, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
     }
 }
 
@@ -151,6 +158,8 @@ impl Health {
         Health { live: Vec::new(), ready: Vec::new(), shutdown: Shutdown::default(), timeout: TIMEOUT }
     }
 
+    /// Sets the maximum wait for checks. If the deadline cannot be represented,
+    /// checks wait without a deadline instead of panicking.
     pub fn timeout(mut self, timeout: Duration) -> Health {
         self.timeout = timeout;
         self
@@ -178,7 +187,7 @@ impl Health {
     }
 
     fn run(&self, checks: &[Check]) -> Report {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now().checked_add(self.timeout);
         let runs: Vec<Arc<Run>> = checks.iter().map(Check::start).collect();
         let results: Vec<(String, Outcome)> =
             checks.iter().zip(&runs).map(|(c, run)| (c.name.clone(), wait(run, deadline))).collect();

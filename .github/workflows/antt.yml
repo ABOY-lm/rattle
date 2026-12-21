@@ -194,7 +194,9 @@ jobs:
         env:
           # Empty means every crate; crate folder names never hold a space.
           CRATES: ${{ needs.changes.outputs.stack_crates }}
-        run: python3 -B stack/controls.py --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" $CRATES
+        run: |
+          # shellcheck disable=SC2086 # CRATES is split into words on purpose
+          python3 -B stack/controls.py --shard "$(( ${{ strategy.job-index }} + 1 ))/${{ strategy.job-total }}" $CRATES
 
   repo:
     name: repo checks (workflows, Windows paths, fork changes)

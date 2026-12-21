@@ -34,6 +34,10 @@ CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
 
 CONTROLS = [
+    # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
+    ("scripts/tracked_binaries.py", "if what and size > EXECUTABLE:", "if what and size > LARGEST:",
+     "test_tracked_binaries", ("test_a_large_executable_is_refused", "test_a_staged_build_output_fails_and_is_named",
+                                "test_one_git_process_reads_every_large_file")),
     # Only direct dependents count, so a change two crates down skips controls it can break.
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),

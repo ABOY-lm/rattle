@@ -53,4 +53,16 @@ The traces hold no paths, names or addresses of the machine: texts are written a
 
 The recorder looks at 64 bytes behind each buffer, so it does not see a write further away. `finish_writes` is about the replies that the model allows, not about what Windows did outside those bytes.
 
-A test shows that the model is not wrong in those runs. It does not show that it is right in others: other releases of Windows, other arguments and other errors are not tested. The calls are those of the recorder, in Python. No Rattle program has been recorded yet, so nothing has checked that each call of `std` has a row that covers it.
+A test shows that the model is not wrong in those runs. It does not show that it is right in others: other releases of Windows, other arguments and other errors are not tested. Those calls are the recorder's own, in Python.
+
+### Rattle programs
+
+`trace/record_program.py` records a Rattle program as it is, by being its debugger. On the same machine and day it recorded 84: the 4 programs of `trace/programs/`, 26 of `rattle/tests/first_programs` and 54 tests of `rattle/library/std/tests`. `std` and `link_windows` were those of `main` at 85e78f538. The compiler that built them was the unofficial preview `compiler-windows-preview-1`, which is a day older.
+
+- The model allows 83 of them. The other one is the test of signals, which stops at `TlsAlloc`, a function that has no row.
+- They call 73 of the 88 functions. These were not called: `CompareStringOrdinal`, `DeviceIoControl`, `GetAdaptersAddresses`, `GetFileSizeEx`, `GetHandleInformation`, `GetNetworkParams`, `MoveFileExW`, `ReadConsoleW`, `ReOpenFile`, `SetFileAttributesW`, `SetLastError`, `Sleep`, `WakeByAddressSingle`, `WSACleanup` and `WSAIoctl`. So nothing has checked that their rows cover what `std` passes.
+- The test of links stopped early, since Windows lets only some users make a symbolic link.
+- Two tests that use up all threads or all handles were followed for their first 20,000 events only.
+- `trace/programs/wrong.rt` makes five mistakes, and `win-trace` stops at each.
+
+The recorder takes the size of a buffer from the row, so it can't show that a row gives a buffer the wrong size. It does not see a write past the end of one either.

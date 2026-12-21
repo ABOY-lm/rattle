@@ -280,7 +280,10 @@ def cmd_proof_status(args):
     with open(rt, "rb") as f:
         t = tomllib.load(f)
     pkg = t.get("package", {})
-    rows = [(pkg.get("name", "."), bool(pkg.get("proved")), t.get("proof"))]
+    proved = pkg.get("proved", False)
+    if not isinstance(proved, bool):
+        die("package.proved must be a TOML boolean")
+    rows = [(pkg.get("name", "."), proved, t.get("proof"))]
     if args.json:
         out = [{"package": n, "proved": p, "proof": pr} for n, p, pr in rows]
         print(json.dumps(out, indent=2))

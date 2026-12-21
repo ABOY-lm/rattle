@@ -324,6 +324,30 @@ class AddTests(unittest.TestCase):
 
 
 class ProofStatusTests(unittest.TestCase):
+    def test_proof_status_requires_boolean(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for value in ('"false"', '"true"', '1', '0', '[]', '{}'):
+                for args in ((), ("--json",)):
+                    with self.subTest(value=value, args=args), _cwd(root):
+                        (root / "rattle.toml").write_text(
+                            f"[package]\nproved = {value}\n", encoding="utf-8")
+                        code, out, err = run_cargo_rattle("proof-status", *args)
+                        self.assertEqual(code, 1)
+                        self.assertEqual(out, "")
+                        self.assertIn("package.proved", err)
+
+    def test_proof_status_absent_or_false(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for setting in ("", "proved = false"):
+                with self.subTest(setting=setting), _cwd(root):
+                    (root / "rattle.toml").write_text(
+                        f"[package]\n{setting}\n", encoding="utf-8")
+                    code, out, err = run_cargo_rattle("proof-status", "--json")
+                    self.assertEqual(code, 0, err)
+                    self.assertIs(json.loads(out)[0]["proved"], False)
+
     def test_proof_status_json_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

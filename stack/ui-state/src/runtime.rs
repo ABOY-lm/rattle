@@ -11,8 +11,14 @@
 
 use crate::events::{Control, Event, EventResult};
 use std::collections::VecDeque;
+use std::future::{Future, ready};
+use std::pin::Pin;
 use ui::diff::{Patch, diff};
 use ui::element::Element;
+
+/// The future returned by an asynchronous event handler. It can borrow the
+/// state, event data, control flags and outbox until the handler completes.
+pub type EventHandler<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 /// The most handlers and messages one dispatch runs, follow-ups included.
 pub const MAX_MESSAGES: usize = 10_000;
@@ -57,6 +63,21 @@ pub trait App {
         if let Some(msg) = Self::message(name) {
             Self::update(state, msg, send);
         }
+    }
+
+    /// Handles a named listener as a future. The default runs the ordinary
+    /// synchronous handler; an asynchronous app overrides this method and
+    /// returns a boxed future. The renderer polls it before delivering the
+    /// event to the next ancestor.
+    fn on_event_async<'a>(
+        state: &'a mut Self::State,
+        name: &'a str,
+        event: Event<'a>,
+        control: &'a mut Control,
+        send: &'a mut Outbox<Self::Msg>,
+    ) -> EventHandler<'a> {
+        Self::on_event(state, name, event, control, send);
+        Box::pin(ready(()))
     }
 }
 
@@ -128,6 +149,15 @@ impl<A: App> Runtime<A> {
         EventResult { control, patches }
     }
 
+    /// Delivers an event with asynchronous handlers. The returned future
+    /// completes after every handler and follow-up message has run and the
+    /// patches have been computed. Use `event_at` for synchronous dispatch.
+    pub async fn event_at_async(&mut self, path: &[usize], event: Event<'_>) -> EventResult {
+        let mut control = Control::default();
+        let patches = self.bubble_async(path, event, &mut control).await;
+        EventResult { control, patches }
+    }
+
     fn bubble(
         &mut self,
         path: &[usize],
@@ -151,5 +181,34 @@ impl<A: App> Runtime<A> {
         }
         // Follow-ups share the dispatch budget. One diff covers all writes.
         self.run(outbox.queued.into(), handled)
+    }
+
+    async fn bubble_async(
+        &mut self,
+        path: &[usize],
+        event: Event<'_>,
+        control: &mut Control,
+    ) -> Result<Vec<Patch>, Runaway> {
+        let mut outbox = Outbox { queued: Vec::new() };
+        let mut handled = 0;
+        let mut handlers = event.handlers(&self.shown, path);
+        handlers.reverse();
+        for name in handlers {
+            if handled == MAX_MESSAGES {
+                return Err(Runaway);
+            }
+            handled += 1;
+            A::on_event_async(&mut self.state, name, event, control, &mut outbox).await;
+            let stopped = control.propagation_stopped();
+            if stopped {
+                break;
+            }
+        }
+        if handled == 0 {
+            return Ok(Vec::new());
+        }
+        // As in synchronous dispatch, follow-ups share the budget and one
+        // diff covers all writes after the asynchronous handlers finish.
+        self.run(VecDeque::from(outbox.queued), handled)
     }
 }

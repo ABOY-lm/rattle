@@ -52,7 +52,7 @@ body:
       tracking: '[#5](https://github.com/openrattleorg/rattle/issues/5)'
     - step: Windows host
       goal: AnTT builds and checks its library on Windows x86-64 and ARM64 (A0)
-      tracking: '[#16](https://github.com/openrattleorg/rattle/issues/16), [#33](https://github.com/openrattleorg/rattle/issues/33)'
+      tracking: '[#16](https://github.com/openrattleorg/rattle/issues/16)'
     - step: Try it
       goal: Prebuilt `antt` binaries, so trying a proof takes minutes, not a build
       tracking: '[#10](https://github.com/openrattleorg/rattle/issues/10)'

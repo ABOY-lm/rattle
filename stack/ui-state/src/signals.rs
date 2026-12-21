@@ -37,6 +37,10 @@ struct Slot<T> {
 }
 
 /// Every signal of one value type, with their readers.
+///
+/// This is `Send` when `T: Send` and `Sync` when `T: Sync`. Share a store
+/// between threads with `Arc<Mutex<Signals<T>>>`: the mutex provides the
+/// exclusive access required by writes while preserving borrowed reads.
 pub struct Signals<T> {
     store: u64,
     slots: Vec<Slot<T>>,

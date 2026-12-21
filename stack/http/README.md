@@ -9,6 +9,18 @@ HTTP/1.1 for the Rattle back end, with no I/O: read a request head from bytes, w
 | `chunked` | `Decoder::new(Limits::new(max_body))`, then `feed(bytes)` until `is_done`: a chunked body (RFC 9112 section 7.1) decoded, however the bytes are split. `feed` returns how many bytes it took, so what follows the body is left alone. Trailers are read and dropped |
 | `router` | `Router::new().route("GET", "/users/:id", h)`. `find` returns the handler and its parameters, `NotAllowed` with the methods that path allows, or `NotFound`. `fallback(h)` takes what no route takes, so a layer around the whole router sees a 404 and a 405 (`middleware`) |
 
+## Example
+
+```rust
+let parsed = http::request::parse(b"GET / HTTP/1.1\r\nHost: example\r\n\r\n").unwrap();
+let http::request::Parsed::Done(request, _) = parsed else {
+    panic!("incomplete request");
+};
+assert_eq!(request.path, "/");
+let bytes = http::response::Response::text(200, "hi").to_bytes();
+assert!(bytes.starts_with(b"HTTP/1.1 200 OK\r\n"));
+```
+
 `Request::framing` says where a body ends: `Framing::Length(n)` or `Framing::Chunked`. `Transfer-Encoding` counts only as a single `chunked` in HTTP/1.1 with no `Content-Length`.
 
 `Response::streaming(status, pieces)` is a body in pieces (an iterator of `io::Result<Vec<u8>>`), never held whole: its head has `Transfer-Encoding: chunked` and no length, or neither after `until_close` (HTTP/1.0). `chunk` and `LAST_CHUNK` write the chunks. A caller may not set `Content-Length` or `Transfer-Encoding` itself.

@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 346
   openrattle_state_counts:
-    "Yes": 235
-    "No": 102
+    "Yes": 236
+    "No": 101
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -2778,9 +2778,13 @@ rows:
     area: frontend
     feature: "Signals shared across threads"
     rust: "Rust UI libraries: sync signals"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 885
-    reason: "stack/ui-state signals are single-threaded."
+    origin: fork
+    evidence: [stack/ui-state/src/signals.rs]
+    test_file: stack/ui-state/src/tests.rs
+    test_name: signals_can_be_shared_between_threads
+    achieved_at: 2026-12-21
   - id: ui-terminal-renderer
     area: frontend
     feature: "Render the same components in a terminal"
@@ -2794,7 +2798,7 @@ rows:
     rust: "Rust UI libraries: async event handlers"
     openrattle: "No"
     issue: 887
-    reason: "Handlers are plain closures; async work goes through coroutines."
+    reason: "The async App/Runtime API is partial: no renderer polls Runtime::event_at_async; ui-web and ui-live still call event_at, and there is no end-to-end async renderer test."
   - id: ui-server-only-code
     area: frontend
     feature: "Code marked to run only on the server"

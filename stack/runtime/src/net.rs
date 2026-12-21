@@ -94,6 +94,13 @@ impl TcpListener {
         Ok(TcpListener { inner })
     }
 
+    /// Takes a listener that `std` made (or a clone of one, which shares its
+    /// socket) and makes it non-blocking.
+    pub fn from_std(inner: std::net::TcpListener) -> io::Result<TcpListener> {
+        inner.set_nonblocking(true)?;
+        Ok(TcpListener { inner })
+    }
+
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.inner.local_addr()
     }
@@ -144,6 +151,18 @@ impl TcpStream {
         .await?;
         stream.set_nonblocking(true)?;
         Ok(TcpStream { inner: stream })
+    }
+
+    /// Takes a connection that `std` made and makes it non-blocking.
+    pub fn from_std(inner: std::net::TcpStream) -> io::Result<TcpStream> {
+        inner.set_nonblocking(true)?;
+        Ok(TcpStream { inner })
+    }
+
+    /// Gives the connection back to `std`, blocking again, as `std` makes it.
+    pub fn into_std(self) -> io::Result<std::net::TcpStream> {
+        self.inner.set_nonblocking(false)?;
+        Ok(self.inner)
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {

@@ -31,6 +31,7 @@ import argparse
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -115,6 +116,38 @@ def is_tracked(path: str, files: set[str]) -> bool:
     return path in files or any(f.startswith(path + "/") for f in files)
 
 
+def is_calendar_date(value: object) -> bool:
+    if not isinstance(value, str) or not DATE.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def contains_test(path: Path, test_name: object) -> bool:
+    # Source files can name a function. Other evidence uses a bounded text marker.
+    name = str(test_name) if test_name is not None else ""
+    if not name:
+        return False
+    escaped = re.escape(name)
+    if path.suffix == ".rs":
+        decoration = (
+            r"(?:\s|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/"
+            r"|#\s*\[[^\]]*\])*"
+        )
+        pattern = rf"^[ \t]*#\s*\[\s*test\s*\]{decoration}fn\s+{escaped}\s*\("
+    elif path.suffix in (".js", ".mjs", ".cjs"):
+        pattern = rf"^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+{escaped}\s*\("
+    elif path.suffix == ".py" and name.isidentifier():
+        pattern = rf"^[ \t]*(?:async\s+)?def\s+{escaped}\s*\("
+    else:
+        boundary = r"\w.-" if path.suffix in (".yml", ".yaml") else r"\w"
+        pattern = rf"(?<![{boundary}]){escaped}(?![{boundary}])"
+    return re.search(pattern, path.read_text(encoding="utf-8"), re.MULTILINE) is not None
+
+
 def problems(meta: dict, rows: list[dict], files: set[str]) -> list[str]:
     out: list[str] = []
     allowed = meta["allowed_states"]
@@ -154,8 +187,8 @@ def problems(meta: dict, rows: list[dict], files: set[str]) -> list[str]:
                 for key in ("test_file", "test_name", "achieved_at"):
                     if not row.get(key):
                         out.append(f"{where} a fork row needs {key}")
-        if row.get("achieved_at") and not DATE.match(str(row["achieved_at"])):
-            out.append(f"{where} achieved_at must be YYYY-MM-DD")
+        if "achieved_at" in row and not is_calendar_date(row["achieved_at"]):
+            out.append(f"{where} achieved_at must be a valid YYYY-MM-DD date")
         for path in row.get("evidence") or []:
             if not is_tracked(path, files):
                 out.append(f"{where} evidence {path} is not a tracked file or folder")
@@ -163,7 +196,7 @@ def problems(meta: dict, rows: list[dict], files: set[str]) -> list[str]:
         if test_file:
             if test_file not in files:
                 out.append(f"{where} test_file {test_file} is not tracked")
-            elif str(row.get("test_name", "")) not in (ROOT / test_file).read_text():
+            elif not contains_test(ROOT / test_file, row.get("test_name")):
                 out.append(f"{where} {test_file} does not contain {row.get('test_name')!r}")
     counts = {s: 0 for s in allowed}
     for row in rows:
