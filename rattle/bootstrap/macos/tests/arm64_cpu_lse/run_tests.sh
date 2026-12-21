@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
 RATTLE="${RATTLE:-$REPO_DIR/build/rattle}"
 LIB="$REPO_DIR/rattle/library"
-IMAGE="${DOCKER_IMAGE:-rust:1-slim}"
+IMAGE="${DOCKER_IMAGE:-rust:1-slim@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819}"
 
 if [ ! -x "$RATTLE" ]; then
   echo "error: compiler not found at $RATTLE (set RATTLE=/path/to/rattle)" >&2

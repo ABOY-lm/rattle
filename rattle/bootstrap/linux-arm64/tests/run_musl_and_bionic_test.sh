@@ -17,8 +17,8 @@ REPO_DIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 RATTLE="${RATTLE:-$REPO_DIR/build/rattle}"
 LIB="$REPO_DIR/rattle/library"
 DYN_TESTS="$REPO_DIR/rattle/bootstrap/macos/tests/linux_arm64_dynamic"
-ALPINE_IMAGE="${ALPINE_IMAGE:-alpine:3.21}"
-DEBIAN_IMAGE="${DEBIAN_IMAGE:-rust:1-slim}"
+ALPINE_IMAGE="${ALPINE_IMAGE:-alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab}"
+DEBIAN_IMAGE="${DEBIAN_IMAGE:-rust:1-slim@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819}"
 
 if [ ! -x "$RATTLE" ]; then
   echo "error: compiler not found at $RATTLE (set RATTLE=/path/to/rattle)" >&2

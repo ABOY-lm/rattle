@@ -6,7 +6,7 @@
 Uses `build/rattle` + `build/libantt_facade.dylib` to:
   1. Check and cache the full Rattle AnTT logic (`rattle logic`) once.
   2. Prove standalone Rattle programs (`rattle theorem` + `rattle verdict`)
-     and emit a formally verified native ARM64 Mach-O executable!
+     and write an executable. A proof covers the program's MIR; no theorem covers ARM64 code.
 """
 
 import argparse
@@ -218,7 +218,7 @@ def main() -> None:
     ap.add_argument("--dynamic-linker", default=None, help="ELF PT_INTERP dynamic linker path on aarch64-linux")
     ap.add_argument("--axiom", action="append", default=[], help="Foreign axiom path (e.g. crate::*)")
     ap.add_argument("source", type=Path, help="Standalone .rt file to formally prove and compile")
-    ap.add_argument("output", type=Path, help="Output formally verified executable path")
+    ap.add_argument("output", type=Path, help="Output executable path")
     args = ap.parse_args()
 
     cname = args.crate_name or args.source.stem

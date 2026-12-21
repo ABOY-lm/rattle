@@ -26,6 +26,7 @@ RATTLE_BIN = REPO_DIR / "build" / "rattle"
 ANTT = REPO_DIR / "antt" / "target" / "release" / "antt"
 ANTT_CORE = REPO_DIR / "antt" / "target" / "release" / "antt-core"
 CACHE_DIR = REPO_DIR / "build" / "antt-cache"
+ARM64_NOTE = "the verdict covers this program's MIR, but no theorem covers the ARM64 code made from it"
 
 
 def make_stage0_manifest(main_rt: Path, profile: str, dest: Path) -> None:
@@ -285,18 +286,18 @@ def cmd_selftest(_args: argparse.Namespace) -> None:
     demo_pf = MACOS_DIR / "tests/proved_demo/proofs.antt"
     with tempfile.TemporaryDirectory(prefix="rattle-prove-selftest-") as tmp:
         proved_bin = Path(tmp) / "proved_demo"
-        cmd_prove(argparse.Namespace(
-            input=str(demo_rt),
-            output=str(proved_bin),
-            proof=[f"Lib.antt={demo_pf}"],
-            target="arm64-macos",
-            crate_name="proved_demo",
-            jobs=8,
-        ))
+        proving = subprocess.run(
+            [sys.executable, "-B", __file__, "prove", str(demo_rt), "-o", str(proved_bin),
+             "--proof", f"Lib.antt={demo_pf}", "--crate-name", "proved_demo"],
+            stderr=subprocess.PIPE, text=True)
+        sys.stderr.write(proving.stderr)
+        proving.check_returncode()
+        # An x86-64 verdict covers the bytes it writes. This one doesn't, and must say so.
+        assert ARM64_NOTE in proving.stderr, "`verdict` did not say that no theorem covers the ARM64 code"
         subprocess.run(["codesign", "-v", "-v", str(proved_bin)], check=True)
         res3 = subprocess.run([str(proved_bin)], capture_output=True)
         assert res3.returncode == 42, f"expected 42, got {res3.returncode}"
-        print("  [PASS] formally proved native Mach-O: exit=42")
+        print("  [PASS] proved program (its MIR, not its ARM64 code) runs natively: exit=42")
 
     print("4/4 Verifying Stage 0 RattleMacOS formal proofs in AnTT...")
     # Release tarballs ship only `rattle` and `libantt_facade.dylib`; standalone `antt` needs a Cargo build.
@@ -330,9 +331,9 @@ def main() -> None:
     pb.add_argument("--work", help="Persistent Stage 0 build directory")
     pb.set_defaults(func=cmd_build)
 
-    pp = sub.add_parser("prove", help="Formally prove a standalone Rattle program and emit a verified executable")
+    pp = sub.add_parser("prove", help="Prove a standalone Rattle program and write its executable (ARM64 code is not covered by the proof)")
     pp.add_argument("input", help="Path to standalone .rt program")
-    pp.add_argument("-o", "--output", required=True, help="Output verified executable path")
+    pp.add_argument("-o", "--output", required=True, help="Output executable path")
     pp.add_argument("--proof", action="append", default=[], help="AnTT proof file (e.g. Lib.antt=/path/to/proofs.antt)")
     pp.add_argument("--image", default=None, help="Foreign shared library for conditional verdicts")
     pp.add_argument("--dynamic-linker", default=None, help="ELF PT_INTERP dynamic linker path on aarch64-linux")

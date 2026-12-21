@@ -52,6 +52,7 @@ pub fn write_executable(
             runtime: config,
         };
         let image = arm64_image(os, arguments, program, None, pool)?;
+        note_unproved_code()?;
         return disk::write_executable_bytes(arguments.output, &image);
     }
     let bytes = executable(arguments, verdict, config, pool)?;
@@ -64,6 +65,13 @@ pub fn write_executable(
         &error,
     ));
     disk::end_executable(arguments.output, file, &partial, outcome)
+}
+
+/// A verdict on x86-64 covers the bytes that it writes, so one that doesn't says so.
+#[never_panics]
+#[unconfined]
+pub fn note_unproved_code() -> Result<(), String> {
+    disk::note("the verdict covers this program's MIR, but no theorem covers the ARM64 code made from it")
 }
 
 /// Both builds and verdicts lower the same MIR for ARM64, on macOS and Linux. The verdict

@@ -59,6 +59,7 @@ pub fn write_executable(
 
         let list = axioms::list(verdict.imports(), logic_axioms);
         disk::note(list.trim_end())?;
+        proved::note_unproved_code()?;
         disk::write(&disk::axioms_beside(arguments.output), list.as_bytes())?;
         if let Err(message) = disk::write_executable_bytes(arguments.output, &image) {
             disk::remove_old(&disk::axioms_beside(arguments.output))?;

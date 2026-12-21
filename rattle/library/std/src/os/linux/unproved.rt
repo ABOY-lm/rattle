@@ -87,12 +87,12 @@ pub unsafe fn io_uring_register(fd: u32, opcode: u32, arg: Option<&[u8]>, nr_arg
 #[partial]
 #[unconfined]
 pub unsafe fn mmap_fd(addr: usize, len: usize, prot: u32, flags: u32, fd: u32, offset: usize) -> isize {
-    raw::mmap_fd(addr, len, prot, flags, fd, offset)
+    unsafe { raw::mmap_fd(addr, len, prot, flags, fd, offset) }
 }
 
 /// Unmap a raw address range previously mapped via `mmap_fd`.
 #[partial]
 #[unconfined]
 pub unsafe fn munmap_raw(addr: usize, len: usize) -> isize {
-    raw::munmap_raw(addr, len)
+    unsafe { raw::munmap_raw(addr, len) }
 }
