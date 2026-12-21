@@ -164,7 +164,7 @@ Platforms down, capabilities across. Each cell shows how many of its features wo
 | Docs | Typos, unclear steps, more examples in the guide | No |
 | AnTT tooling | `antt-lsp`, formatter, error messages | No, AnTT builds with Cargo |
 | Mac | AnTT builds and caches on Apple silicon: [how](antt/docs/building-on-macos.md) | No |
-| Proofs and examples | New verified programs under `rattle/examples` | Yes |
+| Proofs and examples | New verified programs among [the examples](rattle/examples) | Yes |
 | Compiler and library | Diagnostics, library functions with contracts | Yes |
 | Research | The [open questions](#open-questions) below | Open an issue first |
 
