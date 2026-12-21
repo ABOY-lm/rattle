@@ -40,6 +40,7 @@ mod styling;
 mod suspense;
 mod testing;
 mod transfer;
+mod window;
 
 use crate::runtime::{App, Outbox, Runaway, Runtime, MAX_MESSAGES};
 use crate::signals::{Dropped, Reader, Signal, Signals};
