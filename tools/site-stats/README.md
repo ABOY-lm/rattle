@@ -7,8 +7,8 @@ The web page shows numbers from GitHub: stars, contributors, commits ahead of up
 | `numbers.json` | The one list of numbers: each one's name, words, format, where GitHub's API has it, and where it shows |
 | `src/stats.js` | All the logic: which GitHub calls to make, how to check the answers, what the file looks like |
 | `src/main.mjs` | One run: reads the last `stats.json`, asks GitHub, writes the new file only if the run succeeded |
-| `src/card.js` | Draws `card.svg` from the file: the picture of our numbers and the fork table that the README shows |
-| `publish.sh` | One run and its commit: `src/main.mjs`, then `stats.json` and `card.svg` are committed and pushed if they changed |
+| `src/readme.js` | Writes `README.md` of `openrattleorg/stats` from the file: our numbers and the fork table as a text table, which rattle's README links to |
+| `publish.sh` | One run and its commit: `src/main.mjs`, then `stats.json` and `README.md` are committed and pushed if they changed |
 | `stats.yml` | The workflow of the public repo [`openrattleorg/stats`](https://github.com/openrattleorg/stats): about every six minutes it runs `publish.sh` from this repo's `main`, then starts its own next run |
 | [`site/live-stats.js`](../../site/live-stats.js) | The page's side: reads `https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json`, and asks GitHub's public API itself when that file is more than 15 minutes old |
 
@@ -25,7 +25,7 @@ The web page shows numbers from GitHub: stars, contributors, commits ahead of up
 | To | Change |
 |---|---|
 | Show an existing number somewhere else on the page | Put `data-stat="KEY"` on an element that holds only text. The build fills it and the script keeps it current |
-| Show it on the page's stats block or the README card | Add `page` or `card` to its `shown` in `numbers.json` |
+| Show it on the page's stats block or in the stats repository's README | Add `page` or `readme` to its `shown` in `numbers.json` |
 | Change how it is written | Its `format` in `numbers.json`: `plain` (1436) or `grouped` (1,436) |
 | Add a new number | One line in `numbers.json`; the value in `repo` of the file (`src/stats.js`) and in `values` of `.github/scripts/fork_table.py`; and, if GitHub's API gives it to a browser in one call, one line in `LIVE` of `site/live-stats.js` |
 
@@ -34,7 +34,7 @@ The tests fail when the list, the file, the page and the script disagree.
 ## Rules it keeps
 
 - **A page view costs nothing.** Visitors read a static file from GitHub's raw file CDN. No Cloudflare Worker, bucket or KV is involved, so nothing here spends Cloudflare quota.
-- **The data has its own repo.** A commit every few minutes would bloat every clone of rattle, so `stats.json` lives in `openrattleorg/stats`, which holds only the workflow and that file. Only its admins and its own Actions token can push there.
+- **The data has its own repo.** A commit every few minutes would bloat every clone of rattle, so `stats.json` lives in `openrattleorg/stats`, which holds only the workflow, that file and a `README.md` the job writes from it. Only its admins and its own Actions token can push there.
 - **No secret in GitHub.** The workflow uses GitHub's built-in token, which reads public data (1,000 calls an hour) and pushes to its own repo. One round makes at most 39 calls. A run is one round, so an hour of twelve runs stays under 470; until every fork has been looked at once, a run is up to four rounds.
 - **One chain of runs.** One run goes at a time and at most one waits, so the chain never doubles. Nobody force-pushes.
 - **Nobody's computer.** All of it runs on GitHub, and no maintainer keeps a machine on or a token for it.
@@ -85,7 +85,7 @@ Both need `node`. They run the real code against a made-up GitHub and a made-up 
 3. Run the workflow once by hand (Actions → stats → Run workflow); after that each run starts the next.
 4. Protect its `main` branch so only admins and its Actions can push.
 
-When `stats.yml` changes here, copy it to `openrattleorg/stats` too.
+When `stats.yml` changes here, copy it to `openrattleorg/stats` too. The job overwrites that repository's `README.md` on every run, so change its words in `src/readme.js`, never there.
 
 ### Turning it off
 

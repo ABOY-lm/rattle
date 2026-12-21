@@ -1,6 +1,7 @@
 """tools/site-stats builds stats.json from GitHub and never writes a bad one.
 
-It also draws card.svg, the README's picture of the same numbers, and the
+It also writes README.md of openrattleorg/stats, the same numbers as a text
+table (never a picture), and the
 workflow of openrattleorg/stats runs it through one script, publish.sh.
 
 The job's logic (src/stats.js) is run in node against a made-up GitHub:
@@ -320,12 +321,13 @@ class Collect(unittest.TestCase):
 class Files(unittest.TestCase):
     def test_the_job_writes_only_after_a_good_run_and_never_prints_the_token(self):
         text = (JOB / "src/main.mjs").read_text(encoding="utf-8")
-        self.assertEqual(text.count("writeFile("), 2)  # the file, then its picture: both after the check
+        self.assertEqual(text.count("writeFile("), 2)  # the file, then its text table: both after the check
         self.assertLess(text.index("if (!got.ok)"), text.index("writeFile("))
-        self.assertLess(text.index("writeFile(file,"), text.index('"card.svg"'))
+        self.assertLess(text.index("writeFile(file,"), text.index('"README.md"'))
         self.assertIn("process.env.GITHUB_TOKEN", text)
-        self.assertEqual(re.findall(r"https?://[^\s\"'`]+", (JOB / "src/card.js").read_text(encoding="utf-8")), ["http://www.w3.org/2000/svg"])
-        for name in ("src/main.mjs", "src/stats.js", "src/card.js", "publish.sh"):
+        self.assertFalse((JOB / "src/card.js").exists())  # no picture is drawn
+        self.assertNotRegex((JOB / "src/readme.js").read_text(encoding="utf-8"), r"fetch\(|<svg|<img|!\[")
+        for name in ("src/main.mjs", "src/stats.js", "src/readme.js", "publish.sh"):
             code = (JOB / name).read_text(encoding="utf-8")
             self.assertNotRegex(code, r"console\.(log|error)\([^)]*token", name)
             self.assertNotRegex(code, r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_", name)
@@ -359,7 +361,7 @@ class Files(unittest.TestCase):
         self.assertTrue(os.access(JOB / "publish.sh", os.X_OK))
         self.assertIn("set -euo pipefail", text)
         self.assertIn('node "$here/src/main.mjs" "$data/stats.json"', text)
-        self.assertIn("for file in stats.json card.svg; do", text)  # the two files and nothing else
+        self.assertIn("for file in stats.json README.md; do", text)  # the two files and nothing else
         self.assertNotRegex(text, r"git add (-A|\.|--all)|--force|push -f|set -x")
         self.assertIn("if git push -q; then exit 0; fi", text)
 
@@ -445,61 +447,73 @@ class Files(unittest.TestCase):
 
 # Skipped only on a machine without node; CI has it and must run these.
 @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "node is not installed")
-class Card(unittest.TestCase):
+class Readme(unittest.TestCase):
     NUMBERS = json.loads((JOB / "numbers.json").read_text(encoding="utf-8"))["numbers"]
 
-    def draw(self, doc, numbers=None):
+    def write(self, doc, numbers=None):
         code = ("import(process.argv.at(-1)).then((m) => { const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
-                " console.log(JSON.stringify({ svg: m.card(j.doc, j.numbers) })); })")
-        out = subprocess.run(["node", "-e", code, str(JOB / "src/card.js")], capture_output=True, text=True, timeout=60,
+                " console.log(JSON.stringify({ md: m.readme(j.doc, j.numbers) })); })")
+        out = subprocess.run(["node", "-e", code, str(JOB / "src/readme.js")], capture_output=True, text=True, timeout=60,
                              input=json.dumps({"doc": doc, "numbers": numbers or self.NUMBERS}))
         self.assertEqual(out.returncode, 0, out.stderr)
-        return json.loads(out.stdout)["svg"]
+        return json.loads(out.stdout)["md"]
 
-    def texts(self, svg):
-        return [t for t in re.findall(r"<text[^>]*>([^<]*)</text>", svg)]
+    def rows(self, md):
+        """Every table row of the page as its list of cells, header and rule rows included."""
+        return [[c.strip() for c in line.strip("|").split("|")] for line in md.splitlines() if line.startswith("|")]
 
     def test_the_file_holds_every_number_in_the_list_and_no_other(self):
         doc = play(world(SMALL), runs=12, token="tok")["stored"]
         self.assertEqual(set(doc["repo"]) - {"name"}, {n["key"] for n in self.NUMBERS})
 
-    def test_the_card_shows_the_files_numbers_its_date_and_the_whole_table(self):
+    def test_the_readme_is_text_with_the_files_numbers_its_date_and_the_whole_table(self):
         doc = play(world(SMALL), runs=12, token="tok")["stored"]
         self.assertTrue(doc["forks"]["complete"])
-        svg = self.draw(doc)
-        got = self.texts(svg)
-        shown = [n for n in self.NUMBERS if "card" in n["shown"]]
-        self.assertEqual(got[:2 * len(shown)], [t for n in shown for t in (str(doc["repo"][n["key"]]), n["short"])])
-        self.assertEqual(got[-1], "Counted 20 December 2026, " + doc["as_of"][11:16] + " UTC")
+        md = self.write(doc)
+        rows = self.rows(md)
+        shown = [n for n in self.NUMBERS if "readme" in n["shown"]]
+        self.assertTrue(shown)
+        self.assertEqual(rows[2:2 + len(shown)], [[n["label"], str(doc["repo"][n["key"]])] for n in shown])
+        self.assertIn("Counted 20 December 2026, " + doc["as_of"][11:16] + " UTC.", md)
         for i, r in enumerate(doc["forks"]["rows"], 1):
-            at = got.index(f"{i}. {r['name']}")
-            self.assertEqual(got[at + 1:at + 4], [str(r["ahead"]), str(r["contributors"]), str(r["stars"])])
-        import xml.dom.minidom
-        xml.dom.minidom.parseString(svg)  # well-formed
-        self.assertNotRegex(svg, r"<script|<a |href|<image|<foreignObject|url\(|@import")  # a picture, nothing that loads or runs
+            link = f"[{r['name']}](https://github.com/{r['name']})"
+            name = f"{i}. **{link}**" if r["name"] == "openrattleorg/rattle" else f"{i}. {link}"
+            work = [f"{n}&nbsp;{one if n == 1 else many}" for n, one, many in (
+                (r["ahead"], "commit", "commits"), (r["contributors"], "person", "people"), (r["stars"], "star", "stars"))]
+            self.assertIn([name, " · ".join(work)], rows)
+        # Text and nothing else: no picture, no raw HTML, nothing that loads or runs.
+        self.assertNotRegex(md, r"!\[|<[a-zA-Z/!]|\.svg|\.png|javascript:")
+        # Two columns: three number columns beside a fork's name scroll sideways on GitHub's phone page (324px).
+        self.assertEqual({len(r) for r in rows}, {2})
+        self.assertRegex(md, r"\| \d+&nbsp;commits? · \d+&nbsp;(person|people) · \d+&nbsp;stars? \|")
+        self.assertTrue(md.endswith("\n") and not md.endswith("\n\n"))
 
-    def test_the_card_has_no_table_until_every_fork_was_looked_at(self):
+    def test_the_readme_has_no_fork_table_until_every_fork_was_looked_at(self):
         doc = play(world(SMALL), runs=12, token="tok")["stored"]
         doc["forks"]["complete"] = False  # as the file is while the job is still going through the forks
-        got = self.texts(self.draw(doc))
-        self.assertEqual(len(got), 2 * 4 + 1)
-        self.assertIsNone(self.draw({**doc, "repo": None}))
-        self.assertIsNone(self.draw(None))
+        md = self.write(doc)
+        self.assertEqual(len(self.rows(md)), 2 + 4)
+        self.assertNotIn("ranked", md)
+        self.assertIsNone(self.write({**doc, "repo": None}))
+        self.assertIsNone(self.write(None))
 
     def test_a_new_number_is_one_line_in_the_list(self):
         doc = play(world(SMALL), runs=12, token="tok")["stored"]
-        numbers = [{**n, "shown": ["card"], "format": "grouped", "short": "Forks & more"} if n["key"] == "forks" else n for n in self.NUMBERS]
+        numbers = [{**n, "shown": ["readme"], "format": "grouped", "label": "Forks & |more|"} if n["key"] == "forks" else n for n in self.NUMBERS]
         doc["repo"]["forks"] = 12345
-        svg = self.draw(doc, numbers)
-        self.assertIn(">12,345</text>", svg)
-        self.assertIn(">Forks &#38; more</text>", svg)
+        self.assertIn("| Forks &#38; &#124;more&#124; | 12,345 |", self.write(doc, numbers))
 
     def test_a_forks_name_is_written_as_text_whatever_it_holds(self):
         doc = play(world(SMALL), runs=12, token="tok")["stored"]
+        for bad in ("<script>alert(1)</script>/" + "x" * 60, "a/b](https://evil.example) [c", "a|b/c\n# Title", "@someone/`x`", "a/b/c"):
+            doc["forks"]["rows"][1]["name"] = bad
+            md = self.write(doc)
+            line = next(l for l in md.splitlines() if l.startswith("| 2. "))
+            self.assertEqual(line.count("|"), 3, line)        # still one row of two cells
+            self.assertNotRegex(re.sub(r"&#\d+;", "", line), r"[<>\[\]()`@#*_~]|&(?!nbsp;)", line)  # nothing Markdown or HTML reads as markup, no mention
+            self.assertEqual(len(md.splitlines()), len(self.write({**doc, "forks": {"complete": True, "rows": doc["forks"]["rows"][:1] + [dict(doc["forks"]["rows"][1], name="a/b")] + doc["forks"]["rows"][2:]}}).splitlines()))
         doc["forks"]["rows"][1]["name"] = "<script>alert(1)</script>/" + "x" * 60
-        svg = self.draw(doc)
-        self.assertNotIn("<script", svg)
-        self.assertIn(">2. &#60;script&#62;alert(1)&#60;/script&#62;/" + "x" * 7 + "…</text>", svg)
+        self.assertIn("| 2. &#60;script&#62;alert&#40;1&#41;&#60;/script&#62;/" + "x" * 33 + "&#8230; | ", self.write(doc))
 
 
 if __name__ == "__main__":

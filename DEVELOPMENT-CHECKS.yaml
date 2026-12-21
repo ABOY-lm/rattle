@@ -23,12 +23,15 @@ scripts:
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   indexnow.py: Tells search engines which site pages changed.
   job_times.py: Fails when a gating job's slowest green run nears its limit (daily).
+  main_watch.py: Opens the main is red issue, starts the failed jobs once more, records flaky jobs, and starts main's gate or the merge queue's when GitHub did not (with the merge bot).
   md_links.py: Fails a link, in a Markdown file or a root YAML document, to a repo file or heading that is not there.
+  merge_audit.py: Fails and opens an issue when a commit reached main outside the merge queue, an owner path landed without the owner's approval, or the rule on main was weakened (hourly).
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.
   naming.py: Enforces NAMING.yaml (Rust or plain names only).
   no_secrets.py: Refuses a change that adds a key, token or key file.
   platform_lanes.py: Decides whether a pull request builds the Linux arm64 and Windows lanes (main always does).
+  pr_box.py: Holds a pull request, and every long CI job, until its description has the line tools/check.py prints.
   project_yaml.py: Keeps the project YAML templates, their samples and antt's copy in step.
   redtest_checklist.py: Writes or checks REDTEST-CHECKLIST.yaml.
   site_assets.py: Versions stylesheet and script links by content hash.

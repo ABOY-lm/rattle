@@ -55,12 +55,32 @@ class Verdict(unittest.TestCase):
 
     def test_it_waits_for_the_verdict_and_gives_up_in_the_end(self):
         answers = [[], [check(None, "in_progress")], [check("success")]]
-        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda _: answers.pop(0), lambda _: None), 0)
+        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda *_: answers.pop(0), lambda _: None), 0)
         ticks = iter(range(0, 10 ** 6, 3600))
-        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda _: [], lambda _: None, lambda: next(ticks)), 2)
+        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda *_: [], lambda _: None, lambda: next(ticks)), 2)
+
+    def test_another_check_is_asked_by_its_name(self):
+        asked = []
+        both = [check("success"), check("failure", number=2, name="trusted-base")]
+        self.assertEqual(ci_ok.main(["a" * 40, "--check", "trusted-base"], lambda *a: asked.append(a) or both), 1)
+        self.assertEqual(asked, [("a" * 40, "trusted-base")])
+
+    def test_a_failed_check_is_started_once_more_and_only_its_new_run_counts(self):
+        """trusted-base fails on the owner's paths until the approval is on the commit."""
+        red = check("failure", number=5, name="trusted-base")
+        for end, code in (("success", 0), ("failure", 1)):
+            answers = [[red], [red], [red, check(None, "queued", 6, name="trusted-base")],
+                       [red, check(end, number=6, name="trusted-base")]]
+            again = []
+            got = ci_ok.main(["a" * 40, "--check", "trusted-base", "--rerun", "--wait"],
+                             lambda *_: answers.pop(0), lambda _: None, rerun=again.append)
+            self.assertEqual((got, again), (code, [red]), end)
+        # Without --rerun nothing is started, and the failure stands.
+        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda *_: [check("failure")], rerun=again.append), 1)
+        self.assertEqual(len(again), 1)
 
     def test_an_answer_github_did_not_give_is_no_pass(self):
-        def down(_):
+        def down(*_):
             raise OSError("no network")
         self.assertEqual(ci_ok.main(["a" * 40], down), 2)
 
@@ -70,9 +90,16 @@ echo "$*" >> "$GH_LOG"
 case "$*" in
   *headRefName*) echo "OPEN openrattleorg rattle topic" ;;
   *mergeCommit*) git rev-parse origin/main ;;
-  api*) sha=${2#*commits/}; sha=${sha%%/*}
+  "pr view"*"--json id"*) echo PR_node ;;
+  *rules/branches/main*) echo "${QUEUE:-false}" ;;
+  *enqueuePullRequest*) [ "${QUEUE:-false}" = true ] ;;
+  *isInMergeQueue*) echo "${QUEUED:-MERGED false}" ;;
+  *actions/jobs/*/rerun*) : > "$GH_LOG.again" ;;
+  *check-runs*) sha=${2#*commits/}; sha=${sha%%/*}; name=${2#*check_name=}; name=${name%%&*}
     case "$GREEN" in *"$sha"*|all) end=success ;; *) end=failure ;; esac
-    echo '{"check_runs": [{"id": 1, "name": "ci-ok", "status": "completed", "conclusion": "'$end'", "app": {"id": 15368}}]}' ;;
+    [ "$name" = trusted-base ] && end=${TRUSTED:-success}
+    id=1; [ -f "$GH_LOG.again" ] && id=2
+    echo '{"check_runs": [{"id": '$id',  "name": "'$name'", "status": "completed", "conclusion": "'$end'", "app": {"id": 15368}}]}' ;;
 esac
 """
 
@@ -131,10 +158,14 @@ class Landing(unittest.TestCase):
         self.commit("main moved")
         self.git("push", "-q", "origin", "main")
 
-    def land(self, green):
+    def land(self, green, **more):
         out = subprocess.run(["bash", "tools/maintainer/land-pr.sh", "7", "--reviewed", self.reviewed], cwd=self.work,
-                             env=dict(self.env, GREEN=green), capture_output=True, text=True, timeout=120)
-        merges = [line for line in self.log.read_text().splitlines() if line.startswith("pr merge")]
+                             env=dict(self.env, GREEN=green, LAND_PR_POLL="0", CI_OK_EVERY="0", **more),
+                             capture_output=True, text=True, timeout=120)
+        calls = self.log.read_text().splitlines()
+        self.calls = calls
+        # Every way a pull request can be merged or queued, so a new way cannot slip past the tests.
+        merges = [c for c in calls if re.search(r"\bpr merge\b|/merge\b|enqueuePullRequest|mergePullRequest", c)]
         return out, merges
 
     def test_a_red_commit_is_never_merged(self):
@@ -149,13 +180,13 @@ class Landing(unittest.TestCase):
         out, merges = self.land(green="all")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(len(merges), 1)
-        self.assertIn(f"--match-head-commit {self.reviewed}", merges[0])
+        self.assertIn(f"pulls/7/merge -f sha={self.reviewed}", merges[0])
 
     def test_a_green_reviewed_commit_lands_without_a_new_push(self):
         self.move_main()
         out, merges = self.land(green=self.reviewed)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn(f"--match-head-commit {self.reviewed}", merges[0])
+        self.assertIn(f"pulls/7/merge -f sha={self.reviewed}", merges[0])
         self.assertEqual(self.git("ls-remote", "origin", "topic").split()[0], self.reviewed)
 
     def test_a_new_merge_with_main_waits_for_its_own_verdict(self):
@@ -163,6 +194,37 @@ class Landing(unittest.TestCase):
         out, merges = self.land(green="none")
         self.assertEqual(merges, [], out.stderr)
         self.assertNotEqual(self.git("ls-remote", "origin", "topic").split()[0], self.reviewed)
+
+    def test_no_landing_merges_with_administrator_rights(self):
+        """22 of 60 merges passed a red or missing ci-ok this way (MISTAKES: admin-merge-skips-every-check)."""
+        self.assertNotIn("--admin", re.sub(r"(?m)^\s*#.*$", "", LAND.read_text()))
+        out, merges = self.land(green="all")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse([c for c in self.calls if "--admin" in c or c.startswith("pr merge")], self.calls)
+
+    def test_the_owners_approval_is_recorded_on_the_exact_commit_before_the_merge(self):
+        out, merges = self.land(green="all")
+        said = [n for n, c in enumerate(self.calls) if f"statuses/{self.reviewed}" in c and "context=owner-approved" in c]
+        self.assertEqual(len(said), 1, self.calls)
+        self.assertLess(said[0], self.calls.index(merges[0]))
+
+    def test_a_red_trusted_base_is_started_once_more_and_never_merged(self):
+        out, merges = self.land(green="all", TRUSTED="failure")
+        self.assertEqual((merges, out.returncode), ([], 1), out.stderr)
+        self.assertEqual(len([c for c in self.calls if "actions/jobs/1/rerun" in c]), 1, self.calls)
+
+    def test_with_a_merge_queue_on_main_the_pull_request_joins_it(self):
+        out, merges = self.land(green="all", QUEUE="true")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(len(merges), 1, merges)
+        self.assertIn("enqueuePullRequest", merges[0])
+        self.assertIn(f"head={self.reviewed}", merges[0])
+
+    def test_a_pull_request_the_queue_puts_out_is_reported_as_not_merged(self):
+        out, merges = self.land(green="all", QUEUE="true", QUEUED="OPEN false")
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("the merge queue put it out", out.stderr)
+        self.assertEqual(self.git("branch", "--list", "land-*"), "")
 
 
 if __name__ == "__main__":

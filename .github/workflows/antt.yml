@@ -8,6 +8,11 @@ on:
   # Every pull request runs this workflow, so the required checks always
   # report; the jobs below skip themselves when antt/ is untouched.
   pull_request:
+  # The merge queue tests each pull request once more, merged with main and
+  # with the pull requests ahead of it, and only that tested commit becomes
+  # main. Without this trigger ci-ok would never report there and nothing
+  # could merge.
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -27,6 +32,9 @@ concurrency:
   group: antt-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main-push' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# On a pull request the long jobs wait for `changes`, then `repo`, a few
+# minutes together, so a change that a quick check refuses costs no more than
+# that. On main they do not wait: there each job's own answer is wanted.
 jobs:
   changes:
     name: does this touch antt
@@ -35,6 +43,7 @@ jobs:
     permissions:
       contents: read
       actions: read   # a run on main asks which commit of main last passed
+      pull-requests: read   # the description, for pr_box.py
     outputs:
       antt: ${{ steps.diff.outputs.antt }}
       stack: ${{ steps.diff.outputs.stack }}
@@ -46,10 +55,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # A pull request nobody ran the checks on stops here, before any long job.
+      - name: Its author ran tools/check.py (the line in the description)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 -B .github/scripts/pr_box.py "$PR"
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
@@ -76,7 +93,7 @@ jobs:
             # checklist PR, upstream-sync) is judged by what it changes from main.
             if [ "$EVENT" = workflow_dispatch ]; then
               BASE=origin/main; HEAD=HEAD
-            elif [ "$EVENT" != pull_request ]; then
+            elif [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
               everything
             fi
             # Judge what the merge itself changes: a three-dot diff reads from one
@@ -97,8 +114,8 @@ jobs:
     # free runner. The macOS build is a lane of platforms.yml (MISTAKES:
     # required-check-on-scarce-runner).
     name: release build (Linux x86-64)
-    needs: changes
-    if: needs.changes.outputs.antt == 'true'
+    needs: [changes, repo]
+    if: ${{ !cancelled() && needs.changes.outputs.antt == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -132,8 +149,8 @@ jobs:
 
   stack:
     name: stack library tests (part ${{ matrix.part }})
-    needs: changes
-    if: needs.changes.outputs.stack == 'true'
+    needs: [changes, repo]
+    if: ${{ !cancelled() && needs.changes.outputs.stack == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success') }}
     runs-on: ubuntu-latest
     # Twice the slowest green part of the last week (13.5 min), never the
     # usual time (MISTAKES: time-limit-at-observed-time).
@@ -175,8 +192,8 @@ jobs:
   # and those that drive a real browser (Chrome is on the runner).
   stack-tools:
     name: stack tools (cargo rattle, browser tests)
-    needs: changes
-    if: needs.changes.outputs.stack == 'true'
+    needs: [changes, repo]
+    if: ${{ !cancelled() && needs.changes.outputs.stack == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -196,6 +213,9 @@ jobs:
 
   repo:
     name: repo checks (workflows, Windows paths, fork changes)
+    # Nothing at all starts on a pull request that `changes` sent back.
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -215,6 +235,11 @@ jobs:
           echo "$SHA256  $f" | sha256sum -c -
           tar xzf "$f" actionlint
           ./actionlint -color
+      - name: AnTT is formatted
+        working-directory: antt
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all --check
       - name: Every tracked path can be checked out on Windows
         run: python3 .github/scripts/windows_paths.py
       - name: No test picks a port by dropping its listener (MISTAKES.yaml test-port-picked-then-dropped)
@@ -237,7 +262,7 @@ jobs:
         run: python3 .github/scripts/skill_models.py
       - name: FUNCTIONALITY-CHECKLIST.yaml rows are honest and append-only
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             python3 -B .github/scripts/functionality_checklist.py --check --base "$BASE"
@@ -258,7 +283,7 @@ jobs:
         run: python3 -B .github/scripts/floor_docs.py
       - name: Every MISTAKES.yaml lesson has a guard that exists
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             python3 -B .github/scripts/mistakes.py --commits "$BASE..HEAD"

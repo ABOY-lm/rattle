@@ -34,12 +34,22 @@ jobs:
     if: github.event.action != 'labeled' || github.event.label.name == 'platforms'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read   # the description, for pr_box.py
     outputs:
       build: ${{ steps.decide.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Its author ran tools/check.py (the line in the description)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 -B .github/scripts/pr_box.py "$PR"
       - id: decide
         env:
           EVENT: ${{ github.event_name }}

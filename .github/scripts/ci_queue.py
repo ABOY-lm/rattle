@@ -19,6 +19,9 @@ still waits to start.
                   request;
                4. runs of code scanning's default setup, which is off
                   (force-cancelled at once);
+               5. the other runs of an open pull request's head once its
+                  ci-ok run (antt.yml) has failed: it cannot merge, and the
+                  fix is a new push that starts them again;
                and deletes the Actions caches of pull requests that are no
                longer open. GC.yaml lists these rules and sets the limits.
   passed-base WORKFLOW
@@ -75,6 +78,9 @@ def when(stamp: str) -> dt.datetime:
     return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
+MERGE_QUEUE = "gh-readonly-queue/"
+
+
 def kind(run: dict, repo: str) -> str | None:
     """`pull`, `main`, `branch`, or None for a run the sweep leaves alone.
 
@@ -95,6 +101,10 @@ def kind(run: dict, repo: str) -> str | None:
         return None
     if (run.get("head_repository") or {}).get("full_name") != repo or not branch:
         return None
+    if branch.startswith(MERGE_QUEUE):
+        # The merge queue's own branch: its run is what lets the pull request
+        # merge, and the queue removes the branch itself.
+        return None
     if branch == "main":
         # A dispatched run on main is the merge bot's own gate run.
         return None if event == "workflow_dispatch" else "main"
@@ -111,13 +121,25 @@ def started(jobs: list[dict]) -> bool:
     return False
 
 
-def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
+def failed_heads(gate_runs):
+    """The commits whose newest antt.yml run ended red. gate_runs: newest first."""
+    newest = {}
+    for run in gate_runs:
+        newest.setdefault(run["head_sha"], run)
+    return {sha for sha, run in newest.items()
+            if run.get("status") == "completed" and run.get("conclusion") == "failure"}
+
+
+def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None, failed=(), past_gate=lambda run: False):
     """The runs to cancel, oldest first: a list of (run id, reason, force).
 
     runs: active workflow runs; open_prs: every open pull request;
     closed_prs: the pull requests closed most recently; has_started(run) says
     whether any job of a run has started; own: the id of the run doing the
-    sweep. `force` marks a run that may be force-cancelled if it still waits
+    sweep; failed: the commits whose required run ended red; past_gate(run)
+    says whether a job of it has passed. A run pr_box.py stopped, or is about
+    to, has none and is left alone: it ends by itself in a minute, and the
+    merge bot starts it again only if it ended as failed. `force` marks a run that may be force-cancelled if it still waits
     after a plain cancel (only runs no open pull request needs); `now`
     marks one a plain cancel does nothing to.
     """
@@ -147,6 +169,8 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
         elif what == "pull":
             sha = run.get("head_sha")
             if sha in heads:
+                if sha in failed and past_gate(run):
+                    out.append((run["id"], "ci-ok failed on this commit, so it cannot merge", False))
                 continue
             # A run made after the pull request closed belongs to another
             # one with the same commit, perhaps opened a moment ago.
@@ -238,19 +262,29 @@ def sweep(repo, dry_run, own=None, now=None, api=gh, pages=gh_pages, sleep=time.
     runs = active_runs(repo, pages)
     open_prs = pages(f"repos/{repo}/pulls?state=open&per_page=100")
     closed_prs = api(f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100") or []
+    gate = api(f"repos/{repo}/actions/workflows/antt.yml/runs?event=pull_request&per_page=100", check=False) or {}
     reads = 0
 
-    def has_started(run):
+    def jobs_of(run):
+        """The run's jobs, or None when they are not known."""
         nonlocal reads
-        if run.get("status") == "pending":   # held by its concurrency group
-            return False
         if reads >= MAX_JOB_READS:
-            return True   # not known, so not cancelled
+            return None
         reads += 1
         jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100", check=False)
-        return True if jobs is None else started(jobs.get("jobs", []))
+        return None if jobs is None else jobs.get("jobs", [])
 
-    todo = plan(runs, open_prs, closed_prs, repo, now or dt.datetime.now(dt.timezone.utc), has_started, own)
+    def has_started(run):
+        if run.get("status") == "pending":   # held by its concurrency group
+            return False
+        jobs = jobs_of(run)
+        return True if jobs is None else started(jobs)   # not known, so not cancelled
+
+    def past_gate(run):
+        return any(job.get("conclusion") == "success" for job in jobs_of(run) or [])
+
+    todo = plan(runs, open_prs, closed_prs, repo, now or dt.datetime.now(dt.timezone.utc), has_started, own,
+                failed_heads(gate.get("workflow_runs", [])), past_gate)
     by_id = {r["id"]: r for r in runs}
     log(f"sweep: {len(runs)} run(s) waiting or running, {len(todo)} nobody waits for"
         + (f"; cancelling the first {MAX_CANCELS}" if len(todo) > MAX_CANCELS else ""))

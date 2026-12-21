@@ -13,7 +13,7 @@ if [ -f "$top/.github/scripts/mistakes.py" ]; then
 fi
 # What this push changes, compared with main.
 base=$(git -C "$top" merge-base HEAD origin/main 2>/dev/null) || base=
-changed=$(git -C "$top" diff --name-only ${base:-HEAD~1} HEAD)
+changed=$(git -C "$top" diff --name-only "${base:-HEAD~1}" HEAD)
 # fmt-checked-one-crate: a format check on one crate misses the others, and
 # devloop's fmt step then turns main red. Check the whole AnTT workspace.
 if grep -q '^antt/.*\.rs$' <<< "$changed"; then

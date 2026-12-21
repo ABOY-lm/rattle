@@ -50,4 +50,4 @@ body:
     PERFORMANCE.yaml: Measurements and budgets, unmeasured where nothing was taken.
     REDTEST-RESUME.yaml: Where negative-control work picks up next.
     reviews/: Full Mythos review reports that OPTIMIZE.yaml and TODO.yaml cite.
-    tools/: Local guards for MISTAKES.yaml; tools/hooks/ is the git hooks folder (git config core.hooksPath tools/hooks).
+    tools/: check.py, what a contributor runs before a pull request; local guards for MISTAKES.yaml; tools/hooks/ is the git hooks folder (git config core.hooksPath tools/hooks).

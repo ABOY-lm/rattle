@@ -35,6 +35,11 @@ CLOSED = "workflows/pr-closed.yml"
 SWEEP = "workflows/ci-sweep.yml"
 W = "scripts/workflow_limits.py"
 J = "scripts/job_times.py"
+T = "scripts/trusted_base.py"
+B = "scripts/automerge_bot.py"
+M = "scripts/main_watch.py"
+A = "scripts/merge_audit.py"
+LAND = "../tools/maintainer/land-pr.sh"
 
 CONTROLS = [
     # Executables pass up to the huge-file limit, so a 56 MB build output slips in.
@@ -69,9 +74,11 @@ CONTROLS = [
      "test_support_matrix", "test_a_not_planned_cell_says_so_and_counts_nothing"),
     # A run whose commit is an open pull request's head is cancelled anyway
     # when that commit also headed a pull request that closed.
-    (Q, "            if sha in heads:\n                continue\n",
-        "            if sha in heads and sha not in closed:\n                continue\n",
+    (Q, "            if sha in heads:\n", "            if sha in heads and sha not in closed:\n",
      "test_ci_queue", "test_an_open_pull_requests_head_is_never_cancelled"),
+    # The hours-long runs of a pull request that already failed keep their runners.
+    (Q, "if sha in failed and past_gate(run):", "if False:",
+     "test_ci_queue", "test_a_failed_pull_requests_other_runs_are_cancelled"),
     # A closed pull request's run is cancelled even when it was made after the close.
     (Q, "if sha in closed and made <= closed[sha]:", "if sha in closed:",
      "test_ci_queue", "test_a_run_made_after_the_close_is_not_taken_for_the_closed_one"),
@@ -130,14 +137,33 @@ CONTROLS = [
     (G, "        if not is_md and (AXIOM.search(line)",
         '        if not path.endswith((".md", ".py", ".ps1")) and (AXIOM.search(line)',
      "test_automerge_gate", "test_an_unproved_switch_in_any_script_is_held"),
-    # One answer of 503 ends the bot's run (run 50904669029).
-    (B, '            if n == len(WAITS) or not SERVER_ERROR.search(e.stderr or ""):\n',
-        '            if True:\n',
-     "test_automerge_bot", ("test_a_read_is_tried_again_after_a_server_error", "test_a_read_gives_up_in_the_end")),
-    # Pushes to main cancel the run in progress.
+    # Any commit will do, so one line can be copied from pull request to pull request.
+    ("scripts/pr_box.py", "if len(commits) < LISTED and not any(", "if not commits and not any(",
+     "test_pr_box", "test_a_commit_of_another_pull_request_is_sent_back"),
+    # The box alone counts, so a tick with no run behind it starts CI.
+    ("scripts/pr_box.py", "return LINE.findall(shown(body))", 'return LINE.findall(shown(body)) or ["0123456789ab"] * ("passed at `COMMIT`" in shown(body))',
+     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back", "test_the_template_asks_for_the_line_and_does_not_pass_as_it_stands")),
+    # An author who answers red is let through like one who answers green.
+    ("scripts/pr_box.py", r"(?![^\n]*\b(?:red|not|failed|fails)\b)", "",
+     "test_pr_box", "test_who_says_the_checks_are_red_is_told_to_make_them_green_first"),
+    # Anyone's /ci starts the CI of a pull request that changes protected files.
+    ("scripts/pr_box.py", '*pr["started_by"]]} & may:', '*pr["started_by"]]} & may or pr["started_by"]:',
+     "test_pr_box", "test_a_word_from_anyone_else_starts_nothing"),
+    # A workflow's long job starts on a pull request nobody ran the checks on.
+    ("workflows/windows-tests.yml", "    needs: ready\n", "",
+     "test_pr_box", "test_no_job_of_a_pull_request_starts_before_the_box"),
+    # A long job starts though a quick check already failed.
+    (ANTT, "needs.changes.outputs.antt == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success')",
+     "needs.changes.outputs.antt == 'true'",
+     "test_pr_box", "test_the_long_jobs_of_a_pull_request_wait_for_the_quick_checks"),
+    # The bot starts any failed run again, whatever failed in it.
+    (B, 's["name"] == BOX_STEP and s["conclusion"] == "failure"', 's["name"] == BOX_STEP',
+     "test_automerge_bot", "test_a_run_that_failed_for_another_reason_is_left_alone"),
+    # Pushes to main cancel the run in progress, and so do the merge queue's runs.
     (ANTT, "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n",
         "  cancel-in-progress: true\n",
-     "test_ci_queue", "test_main_pushes_share_one_group_and_are_never_cancelled"),
+     "test_ci_queue", ("test_main_pushes_share_one_group_and_are_never_cancelled",
+                       "test_the_required_checks_report_in_the_merge_queue")),
     # The closed event's group is named by the ref, which is the base branch
     # on a merge, so it never reaches the pull request's run.
     (CLOSED, "  group: antt-pr-${{ github.event.pull_request.number }}\n",
@@ -171,6 +197,55 @@ CONTROLS = [
     # job-times counts GitHub's bookkeeping after the last step.
     (J, 'max(s["completed_at"] for s in steps)', 'job["completed_at"]',
      "test_job_times", "test_bookkeeping_after_the_last_step_is_not_counted"),
+    # Anybody's `owner-approved` status passes the owner's paths, a workflow's token included.
+    (T, "if s.get(\"context\") == APPROVAL and (s.get(\"creator\") or {}).get(\"id\") == owner:",
+        "if s.get(\"context\") == APPROVAL:",
+     "test_trusted_base", ("test_an_approval_by_anyone_but_the_owner_counts_for_nothing",
+                           "test_the_owner_takes_an_approval_back_with_a_newer_status")),
+    # The owner's paths pass with no approval at all.
+    (T, "if not approved(statuses(head)):", "if False:",
+     "test_trusted_base", ("test_the_owners_paths_fail_whoever_wrote_the_pr",
+                           "test_an_approval_by_anyone_but_the_owner_counts_for_nothing",
+                           "test_the_owner_takes_an_approval_back_with_a_newer_status")),
+    # land-pr.sh merges with administrator rights again, which pass over every required check.
+    (LAND, 'gh api -X PUT "repos/$repo/pulls/$pr/merge" -f sha="$head" -f merge_method=merge >/dev/null',
+           'gh pr merge "$pr" -R "$repo" --merge --admin --match-head-commit "$head"',
+     "test_land_pr", ("test_no_landing_merges_with_administrator_rights", "test_a_green_commit_is_merged_at_that_commit",
+                      "test_a_green_reviewed_commit_lands_without_a_new_push")),
+    # land-pr.sh no longer waits for trusted-base.
+    (LAND, ' || ! python3 -B "$ci_ok" "$head" --check trusted-base --rerun --wait; then', '; then',
+     "test_land_pr", "test_a_red_trusted_base_is_started_once_more_and_never_merged"),
+    # The bot sends a write again after a 5xx, though GitHub may have done it.
+    (B, 'retry=("-X" not in args) if retry is None else retry', "retry=True",
+     "test_automerge_bot", "test_a_write_is_never_sent_twice"),
+    # A 5xx ends the bot's run again.
+    (B, 'PASSING_TROUBLE = re.compile(r"HTTP 5\\d\\d|HTTP 429|', 'PASSING_TROUBLE = re.compile(r"HTTP 429|',
+     "test_automerge_bot", ("test_a_503_on_a_read_is_asked_again", "test_it_gives_up_after_three_more_tries")),
+    # An older green run closes the alarm while the failed run is being rechecked.
+    (M, '            if run.get("run_attempt", 1) > 1:\n                return "again", run\n', "",
+     "test_main_watch", ("test_a_failed_run_started_once_more_is_not_judged_until_it_ends",
+                         "test_nothing_is_decided_while_a_failure_is_rechecked")),
+    # A cancelled run of main reads as a red one.
+    (M, '        if run.get("conclusion") in ("cancelled", "skipped"):\n            continue\n        return (',
+        "        return (",
+     "test_main_watch", "test_cancelled_and_waiting_runs_say_nothing"),
+    # The audit lets a commit pass that the queue never tested.
+    (A, "        if sha not in tested:\n", "        if False:\n",
+     "test_merge_audit", ("test_a_commit_merged_past_the_queue_is_found",
+                          "test_the_queue_switched_off_is_found_with_what_landed_meanwhile",
+                          "test_an_excused_commit_is_passed_over_and_no_other")),
+    # Any passed dispatched run counts as the queue's, so a run on main excuses a direct push.
+    (A, ' and (r.get("head_branch") or "").startswith(QUEUE_BRANCH)', "",
+     "test_merge_audit", "test_only_a_passed_run_on_the_queues_own_branch_counts"),
+    # The sweep cancels the merge queue's runs: their branch has no open pull request.
+    (Q, "    if branch.startswith(MERGE_QUEUE):", "    if False:",
+     "test_ci_queue", "test_the_merge_queues_runs_are_never_swept"),
+    # ci-ok never reports in the merge queue, so nothing can merge.
+    (ANTT, "  merge_group:\n  workflow_dispatch:\n", "  workflow_dispatch:\n",
+     "test_ci_queue", "test_the_required_checks_report_in_the_merge_queue"),
+    # Every queued pull request shares one trusted-base group and cancels the one ahead.
+    ("workflows/trusted-base.yml", "github.event_name == 'merge_group' && github.ref || inputs.pr", "inputs.pr",
+     "test_ci_queue", "test_the_required_checks_report_in_the_merge_queue"),
 ]
 
 
@@ -192,6 +267,10 @@ def run(control):
         shutil.copytree(ROOT / ".github", base / ".github",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "GC.yaml", base / "GC.yaml")  # ci_queue.py reads its limits there
+        shutil.copy2(ROOT / "MAINTAINERS", base / "MAINTAINERS")  # trusted_base.py reads the core list there
+        # test_land_pr.py runs land-pr.sh and ci_ok.py from here.
+        shutil.copytree(ROOT / "tools" / "maintainer", base / "tools" / "maintainer",
+                        ignore=shutil.ignore_patterns("__pycache__"))
         (base / "stack").mkdir()
         for name in ("test.sh", "controls.py"):  # stack_scope.py reads both
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
