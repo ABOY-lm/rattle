@@ -12,6 +12,7 @@ enforcement:
   - test:.github/scripts/test_platform_lanes.py::test_a_plain_change_skips_the_lanes
   - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
   - test:.github/scripts/test_platform_lanes.py::test_the_lanes_wait_for_the_gate
+  - test:.github/scripts/test_platform_lanes.py::test_the_macos_job_waits_for_the_gate
   - gate:.github/scripts/platform_lanes.py
   sweep-waits-in-the-queue-it-sweeps:
   - test:.github/scripts/test_ci_queue.py::test_every_rule_names_a_test_that_exists
