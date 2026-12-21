@@ -925,7 +925,20 @@ impl Worded for Finding {
                 if let SidesThatWaited::Values { .. } = pair.sides {
                     to.words("; the two sides as the solver recorded them");
                 }
-                to.words(")").clause(&waited.shown).clause(&waited.holed);
+                to.words(")");
+                // (a side recorded only as not written out says nothing about the comparison;
+                // name that, and the usual way out, instead of quoting the placeholder)
+                let unwritten = |side: &ShownTerm| {
+                    matches!(side, ShownTerm::NotWritten(super::NotWritten::TooManySteps))
+                };
+                if let SidesThatWaited::Values { left, right } = &pair.sides
+                    && (unwritten(left) || unwritten(right))
+                {
+                    to.words(
+                        " — a side could not be written out within the step limit, so the sides cannot be compared from what is shown; moving a repeated part into a top-level definition may make it small enough",
+                    );
+                }
+                to.clause(&waited.shown).clause(&waited.holed);
             }
             Finding::ConstructorBuildsAnotherType {
                 constructor,

@@ -1341,6 +1341,56 @@ fn analyze_in(
                 message: worded(e),
                 related: places(&e.related),
             });
+            // (a step that is no hole still stands at a goal: the type it was checked against.
+            // Answer there with just that, as a hole's goal does without its context, so asking
+            // at a failing step — a tactic call, a script step — shows what it had to prove.
+            // Only the first such refusal at a span: later ones at the same place are its fallout.)
+            if matches!(
+                e.kind,
+                crate::elab::error::ElabErrorKind::TypeMismatch
+                    | crate::elab::error::ElabErrorKind::ExpectedRecord
+                    | crate::elab::error::ElabErrorKind::ExpectedType
+                    | crate::elab::error::ElabErrorKind::ExpectedFunctionType
+            ) && !(resolutions.iter()).any(|r| r.occurrence.start == e.span.start)
+            {
+                use crate::message::Part;
+                let part_text = |part: &Part| match part {
+                    Part::Term(t) | Part::Clipped(t, _) => {
+                        Some(antt_text::show::layout(t, None, None))
+                    }
+                    Part::Words(w) => Some(w.to_string()),
+                    _ => None,
+                };
+                // (the sides, where the refusal recorded them; else the term the message
+                // itself calls the expected type)
+                let text = e
+                    .sides
+                    .as_ref()
+                    .and_then(|sides| sides.expected.as_ref())
+                    .and_then(part_text)
+                    .or_else(|| {
+                        let parts: Vec<&Part> = e.message.found().iter().collect();
+                        parts.windows(2).find_map(|pair| match pair[0] {
+                            Part::Words(w)
+                                if w.contains("expected") || w.contains("checked against") =>
+                            {
+                                part_text(pair[1])
+                            }
+                            _ => None,
+                        })
+                    });
+                if let Some(text) = text.filter(|text| !text.is_empty()) {
+                    let at = put_aside(e.span.start, e.span.end).unwrap_or(e.span);
+                    let goals_at = goal_hovers.entry(at).or_default();
+                    if !goals_at.iter().any(|g| g.span == e.span) {
+                        goals_at.push(crate::report::Goal {
+                            span: e.span,
+                            goal: Some(crate::report::Shown::text(text)),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
         }
         for note in &d.noted {
             diagnostics.push(Diagnostic {
