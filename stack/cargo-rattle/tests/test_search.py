@@ -32,8 +32,10 @@ class SearchTests(unittest.TestCase):
     def add(self, name, versions, description="", yanked=()):
         self.index.add(name, versions, yanked=yanked)
         path = self.index.folder / "packages" / name[:2] / (name + ".json")
-        path.write_text(path.read_text().replace('"license"', '"description":%s,"license"'
-                                                  % json.dumps(description)), encoding="utf-8")
+        # newline="": the index is `\n` on every system (read_lines), not `\r\n` on Windows
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            '"license"', '"description":%s,"license"' % json.dumps(description)),
+            encoding="utf-8", newline="")
 
     def run_search(self, *argv, code=0, index=None):
         with _cwd(self.dir):

@@ -768,6 +768,7 @@ mod shutdown {
 
     /// A server whose `stop` knocks at a port where nobody listens.
     fn start_unreachable() -> (SocketAddr, Stopper, Served) {
+        // free-port-probe: the wake-up must knock at a port nobody listens on
         let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();

@@ -40,7 +40,9 @@ class BadPattern(ValueError):
 
 
 def patterns(text=None):
-    """The trusted patterns: every CODEOWNERS line with an owner, other than `*`.
+    """The trusted patterns: every CODEOWNERS line with an owner, other than `*`
+    and the prose lines (comment `# prose`), which the core team may merge but
+    which need no `## Soundness` section.
 
     A line with no owner clears ownership (the auto-merge list). It must come
     before every owned line: GitHub takes the last matching line, so an
@@ -67,6 +69,8 @@ def patterns(text=None):
                                  "would clear the owner of trusted paths under it")
             continue
         seen_owned = True
+        if line.split("#", 1)[1:] == [" prose"]:
+            continue
         out.append(pat)
     return out
 

@@ -39,8 +39,10 @@ maintainer's approval is enough for another person's PR, and a core
 maintainer may merge their own core PR once CI is green, with no second
 review. Build files, toolchain pins, vendored code, .github/ and tools/ stay
 the owner's alone: the trusted-base check fails a core maintainer's PR that
-touches them, and the owner lands it.
-Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion
+touches them, and the owner lands it. The prose lines at the end of
+CODEOWNERS (READMEs, CONTRIBUTING, ROADMAP, templates, the site's text) are
+the core team's too, and need no Soundness section.
+Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion @liamlharris @KunjMaheshwari
 
 THE WHOLE TREE (fallback)
 M:	@noler-projects
@@ -51,9 +53,6 @@ PROJECT PROCESS AND DOCS
 M:	@noler-projects
 S:	Maintained
 L:	A-docs
-F:	README.md
-F:	CONTRIBUTING.yaml
-F:	ROADMAP.yaml
 F:	SECURITY.yaml
 F:	MAINTAINERS
 F:	rfcs/
@@ -169,6 +168,21 @@ S:	Maintained
 L:	A-ci
 F:	**/lean-toolchain
 F:	**/third_party/
+
+PROSE (READMES, CONTRIBUTING, ROADMAP, TEMPLATES, SITE TEXT)
+M:	@noler-projects
+M:	@openrattleorg/core-maintainers
+S:	Maintained
+F:	/README.md
+F:	/CONTRIBUTING.yaml
+F:	/ROADMAP.yaml
+F:	/antt/README.md
+F:	/rattle/README.md
+F:	/arm64-model/README.md
+F:	/.github/ISSUE_TEMPLATE/
+F:	/.github/pull_request_template.md
+F:	/site/index.html
+F:	/site/llms.txt
 
 ARM64 (AARCH64) TARGET
 S:	Planned

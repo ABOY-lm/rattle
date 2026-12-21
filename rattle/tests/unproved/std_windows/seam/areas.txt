@@ -69,7 +69,9 @@ socket net
 socketpair net
 bind net
 listen net
+accept net
 accept4 net
+accept4_no_address net
 connect net
 shutdown net
 getsockname net

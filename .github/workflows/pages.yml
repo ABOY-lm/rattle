@@ -56,14 +56,10 @@ jobs:
           .github/wrangler/node_modules/.bin/wrangler pages deploy "$RUNNER_TEMP/site" --project-name=openrattle \
             --branch=main --commit-hash="$GITHUB_SHA"
       - name: Tell search engines the page changed (IndexNow)
-        # Bing, and the AI answers built on it, learn of each change at once. The
-        # key is public by design: site/58f95b5365f1c266f480793292ad9e16.txt proves the site is ours.
+        # The same ping deploy-site.sh sends after a publish from the Mac.
         if: github.event_name == 'push'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0  # not published, so nothing to announce
-          urls=$(grep -o '<loc>[^<]*' "$RUNNER_TEMP/site/sitemap.xml" | sed 's/<loc>//' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
-          body=$(printf '{"host":"openrattle.org","key":"58f95b5365f1c266f480793292ad9e16","keyLocation":"https://openrattle.org/58f95b5365f1c266f480793292ad9e16.txt","urlList":%s}' "$urls")
-          curl -sS -m 30 -o /dev/null -w 'IndexNow: HTTP %{http_code}\n' -H 'Content-Type: application/json; charset=utf-8' \
-            -d "$body" https://api.indexnow.org/indexnow || echo "::warning::IndexNow ping failed"
+          python3 -B .github/scripts/indexnow.py "$RUNNER_TEMP/site"

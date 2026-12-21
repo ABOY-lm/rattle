@@ -53,7 +53,7 @@ CRATES=(
   "postgres:postgres:crypto"
   "db:db:"
   "auth:auth:http,json,crypto,session"
-  "notes:notes:ui,http,json,server,crypto,session,db,auth"
+  "notes:notes:ui,http,json,server,crypto,session,db,auth,middleware"
   "rpc:rpc:http,json,ws,server,client,session"
   "ui-server:ui_server:ui,ui_state,http,server,client"
   "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"

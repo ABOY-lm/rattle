@@ -14,7 +14,7 @@
 //! A theorem step that isn't given its crate's contracts checks them itself.
 //! `statements::Library` and `goals::Library` list the antt libraries that a crate becomes.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![never_panics]
 #![total(derives)]
 

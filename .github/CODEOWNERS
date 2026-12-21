@@ -60,3 +60,19 @@
 /stack/controls.py             @noler-projects @openrattleorg/core-maintainers
 /.github/                      @noler-projects
 /tools/                        @noler-projects
+
+# Prose the core team may merge: plain-wording docs, issue and PR templates
+# and the site's text. Being owned, these come last so they override `*` and
+# /.github/ above. `# prose` keeps them out of the trusted base (no
+# `## Soundness` needed); the build files, scripts, workflows, AGENTS.md and
+# this file stay the owner's.
+/README.md                     @noler-projects @openrattleorg/core-maintainers # prose
+/CONTRIBUTING.yaml             @noler-projects @openrattleorg/core-maintainers # prose
+/ROADMAP.yaml                  @noler-projects @openrattleorg/core-maintainers # prose
+/antt/README.md                @noler-projects @openrattleorg/core-maintainers # prose
+/rattle/README.md              @noler-projects @openrattleorg/core-maintainers # prose
+/arm64-model/README.md         @noler-projects @openrattleorg/core-maintainers # prose
+/.github/ISSUE_TEMPLATE/       @noler-projects @openrattleorg/core-maintainers # prose
+/.github/pull_request_template.md @noler-projects @openrattleorg/core-maintainers # prose
+/site/index.html               @noler-projects @openrattleorg/core-maintainers # prose
+/site/llms.txt                 @noler-projects @openrattleorg/core-maintainers # prose

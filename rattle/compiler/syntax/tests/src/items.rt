@@ -397,6 +397,49 @@ fn a_hint_is_left_out_and_no_other_attribute_is() {
 }
 
 #[test]
+fn a_hinted_macro_item_may_start_with_any_path_start() {
+    // `path false` reads each of these, and so does rustc: `crate::`, `self::`, `super::`, `Self::`
+    // and a leading `::` all start a macro's path, hinted or not.
+    for path in [
+        "m",
+        "a::m",
+        "crate::m",
+        "self::m",
+        "super::m",
+        "Self::m",
+        "::m",
+        "::a::m",
+        "crate::a::m",
+    ] {
+        for hints in ["", "#[allow(unused)] ", "#[doc = \"a\"] #[warn(b)] "] {
+            let text = format!("{hints}{path}! {{}}");
+            check(&text, &format!("Macro [{path}];"));
+        }
+    }
+    // The same for a macro with parentheses, which needs a `;`.
+    check("#[allow(unused)] crate::m!(a);", "Macro [crate::m];");
+    check("#[allow(unused)] ::m![a];", "Macro [::m];");
+}
+
+#[test]
+fn a_hinted_item_that_is_no_macro_keeps_its_attributes() {
+    // A name that starts no macro path ends the hints' reach: the attributes stay real attributes.
+    for text in [
+        "#[allow(unused)] fn f() {}",
+        "#[allow(unused)] pub struct S;",
+        "#[allow(unused)] macro_rules! m {}",
+        "#[allow(unused)] safe fn f();",
+    ] {
+        let file = syntax::parse_file(text);
+        assert!(file.errors().is_empty(), "{text}");
+        assert_eq!(file.items().len(), 1, "{text}");
+        let item = file.find_item(file.items().get(0).expect("it is there").handle());
+        let item = item.expect("it is there");
+        assert!(!matches!(item.kind(), ItemKind::Macro { .. }), "{text}");
+    }
+}
+
+#[test]
 fn only_a_function_type_names_its_inputs() {
     assert!(
         syntax::parse_file("type F = fn(a: u8, _: u8);")

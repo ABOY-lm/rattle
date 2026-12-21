@@ -6,7 +6,7 @@
 //! A proved build has three steps, of which only the last waits for the program's proofs:
 //! [`compile_piece`], [`link_pieces`] and [`executable_for`]. `specs/Program.antt` says what they ensure.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "x86_64-windows")]
 #![total(derives)]
 
 mod callees;

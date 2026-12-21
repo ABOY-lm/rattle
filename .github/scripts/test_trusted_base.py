@@ -72,6 +72,20 @@ class CoreSelfMerge(unittest.TestCase):
         files = [".github/workflows/a.yml", "tools/x.py", "README.md", "antt/kernels/build.rs", "antt/kernels/b.rs"]
         self.assertEqual(T.owner_only(files, self.CO), files[:4])
 
+    def test_prose_lines_are_the_core_teams_and_not_trusted(self):
+        co = self.CO + "/README.md @o @openrattleorg/core-maintainers # prose\n/.github/a.md @o @openrattleorg/core-maintainers # prose\n"
+        self.assertEqual(T.owner_only(["README.md", ".github/a.md", ".github/workflows/a.yml"], co),
+                         [".github/workflows/a.yml"])
+        pats = T.patterns(co)
+        self.assertNotIn("/README.md", pats)
+        self.assertFalse(T.trusted("README.md", pats))
+        self.assertIn("/antt/kernels/", pats)
+
+    def test_the_real_prose_lines_leave_agents_and_workflows_the_owners(self):
+        self.assertEqual(T.owner_only(["README.md", "site/index.html", "AGENTS.md", ".github/workflows/a.yml",
+                                       ".github/CODEOWNERS", "site/_headers"]),
+                         ["AGENTS.md", ".github/workflows/a.yml", ".github/CODEOWNERS", "site/_headers"])
+
     def test_the_core_list_is_read_from_maintainers(self):
         self.assertEqual(T.core_maintainers("x\nCore maintainers: @AlxcBTW @Bo\ny\n"), {"alxcbtw", "bo"})
         self.assertEqual(T.core_maintainers("nothing\n"), set())

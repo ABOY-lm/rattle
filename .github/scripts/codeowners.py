@@ -76,7 +76,7 @@ def render(human_text, enforced_text):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        path, *handles = stripped.split()
+        path, *handles = stripped.split("#", 1)[0].split()
         path = selector(path)
         if path in rules:
             raise ValueError(f"duplicate CODEOWNERS selector: {path}")
@@ -104,8 +104,10 @@ def render(human_text, enforced_text):
             continue
         body = lines[index].rstrip("\r\n")
         ending = lines[index][len(body):]
+        body, hash_, comment = body.partition("#")
+        comment = hash_ + comment
         prefix, _, suffix = OWNER_COLUMNS.fullmatch(body).groups()
-        lines[index] = prefix + " ".join(desired) + suffix + ending
+        lines[index] = prefix + " ".join(desired) + suffix + comment + ending
     return "".join(lines)
 
 

@@ -6234,11 +6234,11 @@ mod raw {
     }
 
     pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
-        -38
+        unsafe { crate::os::windows::net::accept(number_1, buffer_2, buffer_3) }
     }
 
     pub unsafe fn accept4_no_address(number_1: u32, number_2: usize, number_3: usize, number_4: u32) -> isize {
-        -38
+        unsafe { crate::os::windows::net::accept4_no_address(number_1, number_2, number_3, number_4) }
     }
 
     pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32) -> isize {

@@ -52,7 +52,7 @@ that a difference on Windows is not a mistake of this harness.
 On the Linux build machine and the Windows test machine (Windows Server 2025), on `main` 54f640de4 (with #1007 and #1015), with the compiler and `link_windows` binaries of the tree of #1007:
 
     423 of 423 programs as they should be, 0 known to fail, 0 not as they should be, 18 skipped        (Linux, build.py --linux)
-    415 of 423 programs as they should be, 8 known to fail, 0 not as they should be, 18 skipped       (Windows)
+    416 of 423 programs as they should be, 7 known to fail, 0 not as they should be, 18 skipped       (Windows)
 
 ## What differs on Windows
 
@@ -66,7 +66,6 @@ network of the machine first.)
 |---|---|---|
 | `programs/linux/options`, `tcp` | by design | raw `setsockopt` of options that Windows has no counterpart of: `ENOPROTOOPT` (documented in `os/windows/net/options.rt`) |
 | `library/io/vectored` | by design | `read_vectored` of a pipe stops after the first buffer that gave bytes (documented in `os/windows/files/vectored.rt`) |
-| `programs/linux/sockets` | missing | raw `accept`, `accept4_no_address`: ENOSYS |
 | `library/io/failed_writes` | missing | `dup2` onto descriptors 1 and 2: ENOSYS |
 | `library/net/sockets` | missing | `TcpStream::try_clone`: `fcntl_dupfd` answers ENOSYS |
 | `library/net/threads` | missing | `UnixStream::pair`: `socketpair` answers ENOSYS |

@@ -19,6 +19,7 @@ scripts:
   floor_docs.py: Fails a floor document that is missing or a rule with no check.
   fork_changes.py: Checks FORK-CHANGES.yaml against the real diff from upstream.
   fork_table.py: Rebuilds the site's fork comparison table.
+  free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   md_links.py: Fails a Markdown link to a repo file that is not there.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.

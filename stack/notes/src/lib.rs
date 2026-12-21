@@ -18,6 +18,29 @@
 //!   the database holds, so sign out ends the session for good, a forged or
 //!   expired cookie counts as no cookie, and a new sign in makes a new
 //!   session;
+//! - at most `MAX_HASHING` passwords are hashed at once, by sign in and sign up
+//!   together: another one gets 503 and `Retry-After` at once, before any
+//!   hashing, whatever the client's address. A request that is turned down by
+//!   its checks before any hashing (a bad name, a short password) takes no
+//!   place, and a place is given back when the hash is done, whatever it says;
+//! - `POST /login`, `/signup`, `/api/login` and `/api/signup` share one rate
+//!   limit for each client (`middleware::limit`, `ATTEMPTS` in `ATTEMPTS_PER`):
+//!   a client over it gets 429 and `Retry-After` before its body is read and
+//!   without any hashing, and no other route is counted. The client is the
+//!   peer's address; no header is believed unless `Config::client_header` names
+//!   one that only the proxy in front sets. Without that, a request from a
+//!   loopback address (a proxy on the same machine) is not counted at all, since
+//!   it would put every client in one bucket; the other limits still apply. A request from another site is
+//!   refused (403) before it is counted, so a page cannot use up someone's
+//!   attempts;
+//! - a name whose password was wrong more than `FREE_FAILURES` times in a row
+//!   is slowed down: sign in for that name waits 1 s, 2 s, 4 s and so on up to
+//!   `MAX_DELAY` after each further failure, and answers 429 and `Retry-After`
+//!   without hashing until then. An unknown name is slowed down the same way, so
+//!   the answers say nothing about which names exist. It ends by itself, never
+//!   locks a name, and a right password starts the count again;
+//! - the form routes show a 429 or 503 the way they show any refusal, as the
+//!   page again with the reason, and keep `Retry-After`;
 //! - every read and write of a note names its owner, so another account's
 //!   note answers 404, the same as a note that is not there;
 //! - without a session every route that changes anything, and every read of
@@ -34,17 +57,22 @@
 //!   unwrapped or indexed, and a database that fails gives 500.
 
 use crypto::random;
+use guard::{Gate, Permit, Throttle};
 use http::request::Request;
 use http::response::Response;
 use http::router::{percent_decode, Router};
 use json::Value;
+use middleware::limit::{self, Limit};
+use middleware::Layer;
 use server::{Call, Handler};
 use session::cookie::{Cookies, SetCookie};
 use session::signed::{self, Keys, Policy};
 use session::base64url;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub mod guard;
 pub mod store;
 mod view;
 
@@ -61,6 +89,22 @@ pub const MAX_NAME: usize = 32;
 pub const MIN_PASSWORD: usize = 8;
 /// A session lasts a week from the sign in.
 pub const SESSION_SECONDS: u64 = 7 * 24 * 60 * 60;
+/// The most passwords hashed at once. A hash takes a third of a second of one
+/// core, so this many keep this many cores busy and no more; the rest of the
+/// machine stays free for everyone who is not signing in. A constant and not the
+/// number of cores, so that the app answers the same everywhere; set
+/// `Config::max_hashing` for a machine with one or two cores.
+pub const MAX_HASHING: usize = 4;
+/// How many sign in and sign up requests one client may make in `ATTEMPTS_PER`
+/// (at once, and then one back every `ATTEMPTS_PER / ATTEMPTS`). A person who
+/// mistypes a few times is never near it; a guesser gets 1 try a minute.
+pub const ATTEMPTS: u32 = 10;
+pub const ATTEMPTS_PER: Duration = Duration::from_secs(10 * 60);
+/// What `Retry-After` says to a request that found the hashing places taken, in seconds:
+/// a hash takes less than that.
+const BUSY_RETRY: u64 = 1;
+/// The longest a header that names the client may be; a longer one counts as none.
+const MAX_CLIENT_NAME: usize = 64;
 /// The most iterations of an account's stored hash that `sign_in` will run.
 const MAX_ITERATIONS: u32 = 1_000_000;
 
@@ -76,11 +120,28 @@ pub struct Config {
     pub iterations: u32,
     /// Seconds since 1970. A field so that a test can move time.
     pub clock: fn() -> u64,
+    /// How many passwords may be hashed at once (`MAX_HASHING`).
+    pub max_hashing: usize,
+    /// Sign in and sign up requests one client may make in `attempts_per` (`ATTEMPTS`, `ATTEMPTS_PER`).
+    pub attempts: u32,
+    pub attempts_per: Duration,
+    /// The header that names the client, for an app behind a proxy: `None` (the default) counts by the
+    /// peer's address, which behind a proxy is the proxy's. A proxy on the same machine (a loopback peer)
+    /// is then not counted at all; one on another machine puts all clients in one bucket. Name a
+    /// header here only if the proxy always sets it, replacing what the client sent (`X-Real-IP`), and
+    /// the app can be reached only through the proxy. Never `X-Forwarded-For`: the client can write it.
+    pub client_header: Option<String>,
 }
 
 impl Config {
     pub fn new(keys: Keys, secure: bool) -> Config {
-        Config { keys, secure, iterations: auth::password::RECOMMENDED_ITERATIONS, clock: system_time }
+        Config { keys, secure, iterations: auth::password::RECOMMENDED_ITERATIONS,
+            clock: system_time,
+            max_hashing: MAX_HASHING,
+            attempts: ATTEMPTS,
+            attempts_per: ATTEMPTS_PER,
+            client_header: None,
+        }
     }
 }
 
@@ -98,18 +159,34 @@ struct Ctx {
     /// A hash that no password matches, checked when the name is unknown so
     /// that an unknown name takes as long as a wrong password.
     decoy: String,
+    /// The places for hashing a password.
+    gate: Gate,
+    /// The wrong passwords of each name.
+    throttle: Throttle,
 }
 
 /// Why a request was turned down: a status and a short reason for the person.
-struct Refusal(u16, String);
+struct Refusal(u16, String, Option<u64>);
 
 impl Refusal {
     fn new(status: u16, why: &str) -> Refusal {
-        Refusal(status, why.to_string())
+        Refusal(status, why.to_string(), None)
+    }
+
+    /// A refusal that says when to come back, in seconds (at least 1).
+    fn later(status: u16, why: &str, seconds: u64) -> Refusal {
+        Refusal(status, why.to_string(), Some(seconds.max(1)))
     }
 
     fn response(&self) -> Response {
-        Response::text(self.0, &self.1)
+        self.with_retry(Response::text(self.0, &self.1))
+    }
+
+    fn with_retry(&self, response: Response) -> Response {
+        match self.2 {
+            Some(seconds) => set(response, "Retry-After", &seconds.to_string()),
+            None => response,
+        }
     }
 }
 
@@ -128,28 +205,39 @@ struct Who {
 
 /// The app's routes, over the database in `store`.
 pub fn app(config: Config, store: Store) -> Result<Router<Handler>, String> {
+    assemble(config, store).map(|(router, _)| router)
+}
+
+/// `app`, and what its routes share, for the tests to reach.
+fn assemble(config: Config, store: Store) -> Result<(Router<Handler>, Arc<Ctx>), String> {
+    if config.max_hashing == 0 {
+        return Err("max_hashing is 0, so no one could sign in".to_string());
+    }
+    let limit = attempts_limit(&config)?;
+    let (gate, throttle) = (Gate::new(config.max_hashing), Throttle::new());
     let salt = random::array::<16>().map_err(|e| e.to_string())?;
     // Hashing a random text no one is told makes a hash that no sign-in can match.
     let secret = random::array::<16>().map_err(|e| e.to_string())?;
     let decoy = auth::password::hash(&secret, &salt, config.iterations).map_err(|e| format!("{e:?}"))?;
     let cookie = if config.secure { "__Host-sid" } else { "sid" };
-    let ctx = Arc::new(Ctx { config, store, cookie, decoy });
-    Ok(Router::new()
+    let ctx = Arc::new(Ctx { config, store, cookie, decoy, gate, throttle });
+    let router = Router::new()
         .route("GET", "/", on(&ctx, page))
-        .route("POST", "/signup", on(&ctx, form_sign_up))
-        .route("POST", "/login", on(&ctx, form_sign_in))
+        .route("POST", "/signup", on_attempt(&ctx, &limit, form_sign_up, true))
+        .route("POST", "/login", on_attempt(&ctx, &limit, form_sign_in, true))
         .route("POST", "/logout", on(&ctx, form_sign_out))
         .route("POST", "/notes", on(&ctx, form_add))
         .route("POST", "/notes/:id/delete", on(&ctx, form_delete))
-        .route("POST", "/api/signup", on(&ctx, api_sign_up))
-        .route("POST", "/api/login", on(&ctx, api_sign_in))
+        .route("POST", "/api/signup", on_attempt(&ctx, &limit, api_sign_up, false))
+        .route("POST", "/api/login", on_attempt(&ctx, &limit, api_sign_in, false))
         .route("POST", "/api/logout", on(&ctx, api_sign_out))
         .route("GET", "/api/notes", on(&ctx, api_list))
         .route("POST", "/api/notes", on(&ctx, api_add))
         .route("GET", "/api/notes/:id", on(&ctx, api_get))
         .route("PUT", "/api/notes/:id", on(&ctx, api_edit))
         .route("DELETE", "/api/notes/:id", on(&ctx, api_delete))
-        .route("GET", "/health", Box::new(|_: &Call| Response::text(200, "ok")) as Handler))
+        .route("GET", "/health", Box::new(|_: &Call| Response::text(200, "ok")) as Handler);
+    Ok((router, ctx))
 }
 
 /// A route: refuses a cross-site change, runs `handler`, and adds the headers
@@ -162,6 +250,62 @@ fn on(ctx: &Arc<Ctx>, handler: fn(&Ctx, &Call) -> Response) -> Handler {
             Refusal::new(403, "a request from another site is refused").response()
         } else {
             handler(&ctx, call)
+        };
+        harden(response)
+    })
+}
+
+/// The rate limit of sign in and sign up, over the clock of the app.
+fn attempts_limit(config: &Config) -> Result<Limit, String> {
+    let clock = config.clock;
+    let mut limit = limit::Config::new(config.attempts, config.attempts_per).clock(move || Duration::from_secs(clock()));
+    if let Some(header) = config.client_header.clone() {
+        // A long value would fill the table with long names; it counts as no client, like a missing one.
+        limit = limit.key(move |call| {
+            let value = call.request.header(&header)?.trim();
+            (!value.is_empty() && value.len() <= MAX_CLIENT_NAME).then(|| value.to_string())
+        });
+    }
+    limit.build().map_err(|e| format!("attempts: {e:?}"))
+}
+
+/// Whether the request comes from this machine and the app was not told which header names the
+/// client. Then the peer is a proxy on the same machine, whose address says nothing about the
+/// client, so the per-client limit does not count the request (the delay for a name and the
+/// cap on hashing still apply). A request with no peer is not this case.
+fn behind_local_proxy(ctx: &Ctx, call: &Call) -> bool {
+    ctx.config.client_header.is_none() && call.peer.is_some_and(|peer| peer.ip().to_canonical().is_loopback())
+}
+
+/// A route that signs in or up: like `on`, and the client's rate limit comes after the
+/// check of the site, so that another site's page cannot use up a person's attempts. A
+/// refusal by the limit is shown like any other: the page again, for a form.
+fn on_attempt(ctx: &Arc<Ctx>, limit: &Limit, handler: fn(&Ctx, &Call) -> Response, form: bool) -> Handler {
+    let (ctx, limit) = (ctx.clone(), limit.clone());
+    Box::new(move |call: &Call| {
+        let response = if !same_origin(call.request) {
+            Refusal::new(403, "a request from another site is refused").response()
+        } else if behind_local_proxy(&ctx, call) {
+            // Every client has the proxy's address: one bucket would let one client turn sign in off for all.
+            handler(&ctx, call)
+        } else {
+            // Whether the handler ran says whether the limit let the request in.
+            let ran = Arc::new(AtomicBool::new(false));
+            let inner: Handler = {
+                let (ctx, ran) = (ctx.clone(), ran.clone());
+                Box::new(move |call: &Call| {
+                    ran.store(true, Ordering::SeqCst);
+                    handler(&ctx, call)
+                })
+            };
+            let answer = limit.wrap(inner)(call);
+            if ran.load(Ordering::SeqCst) {
+                answer
+            } else {
+                let seconds = answer.headers().iter().find(|(name, _)| name.eq_ignore_ascii_case("Retry-After")).and_then(|(_, value)| value.parse().ok()).unwrap_or(1);
+                let refusal = Refusal::later(429, &format!("too many tries from your address: try again in {seconds} seconds"), seconds);
+                if form { again(&ctx, call, refusal) } else { refusal.response() }
+            }
         };
         harden(response)
     })
@@ -352,11 +496,19 @@ impl Ctx {
         Ok(cookie.secure(self.config.secure))
     }
 
+    /// A place for hashing a password, or the 503 for a request that finds them all taken.
+    fn place(&self) -> Result<Permit<'_>, Refusal> {
+        self.gate.enter().ok_or_else(|| Refusal::later(503, "busy hashing other passwords: try again in a moment", BUSY_RETRY))
+    }
+
     fn sign_up(&self, name: &str, password: &str) -> Result<SetCookie, Refusal> {
         check_name(name)?;
         check_password(password)?;
         let salt = random::array::<16>().map_err(|_| Refusal::new(500, "internal error"))?;
-        let hash = auth::password::hash(password.as_bytes(), &salt, self.config.iterations).map_err(|_| Refusal::new(500, "internal error"))?;
+        let hash = {
+            let _place = self.place()?;
+            auth::password::hash(password.as_bytes(), &salt, self.config.iterations).map_err(|_| Refusal::new(500, "internal error"))?
+        };
         match self.store.add_user(name, &hash)? {
             Added::Id(id) => self.start(id),
             Added::Taken => Err(Refusal::new(409, "that name is taken")),
@@ -365,13 +517,32 @@ impl Ctx {
     }
 
     fn sign_in(&self, name: &str, password: &str) -> Result<SetCookie, Refusal> {
-        let found = if check_name(name).is_ok() { self.store.user_by_name(name)? } else { None };
-        // An unknown name is checked against the decoy: the same work, the same answer.
-        let stored = found.as_ref().map_or(self.decoy.as_str(), |(_, hash)| hash.as_str());
-        let matches = auth::password::verify(password.as_bytes(), stored, MAX_ITERATIONS).unwrap_or(false);
+        // A name that no account can have is never tracked: nothing to guess there.
+        let tracked = check_name(name).is_ok();
+        let now = self.now();
+        let slowed = if tracked { self.throttle.wait(name, now) } else { None };
+        if let Some(wait) = slowed {
+            return Err(Refusal::later(429, &format!("too many wrong passwords for this name: try again in {wait} seconds"), wait));
+        }
+        let (found, matches) = {
+            let _place = self.place()?;
+            let found = if tracked { self.store.user_by_name(name)? } else { None };
+            // An unknown name is checked against the decoy: the same work, the same answer.
+            let stored = found.as_ref().map_or(self.decoy.as_str(), |(_, hash)| hash.as_str());
+            let matches = auth::password::verify(password.as_bytes(), stored, MAX_ITERATIONS).unwrap_or(false);
+            (found, matches)
+        };
         match found {
-            Some((id, _)) if matches => self.start(id),
-            _ => Err(Refusal::new(401, "wrong name or password")),
+            Some((id, _)) if matches => {
+                self.throttle.succeeded(name);
+                self.start(id)
+            }
+            _ => {
+                if tracked {
+                    self.throttle.failed(name, now);
+                }
+                Err(Refusal::new(401, "wrong name or password"))
+            }
         }
     }
 
@@ -412,7 +583,7 @@ fn page(ctx: &Ctx, call: &Call) -> Response {
 
 /// What a form route does with a refusal: the page again, with the reason.
 fn again(ctx: &Ctx, call: &Call, refusal: Refusal) -> Response {
-    render(ctx, call.request, refusal.0, Some(&refusal.1))
+    refusal.with_retry(render(ctx, call.request, refusal.0, Some(&refusal.1)))
 }
 
 fn form_sign_up(ctx: &Ctx, call: &Call) -> Response {
