@@ -65,6 +65,7 @@ LIMITS = gc_limits(GC_YAML.read_text(encoding="utf-8"))
 PULL_GRACE = dt.timedelta(minutes=LIMITS["pull_grace_minutes"])
 BRANCH_GRACE = dt.timedelta(minutes=LIMITS["branch_grace_minutes"])
 GHOST_AFTER = dt.timedelta(hours=LIMITS["ghost_after_hours"])
+STUCK_AFTER = dt.timedelta(hours=LIMITS["stuck_after_hours"])
 MAX_CANCELS = LIMITS["max_cancels"]
 MAX_JOB_READS = LIMITS["max_job_reads"]
 MAX_CACHE_DELETES = LIMITS["max_cache_deletes"]
@@ -112,7 +113,11 @@ def started(jobs: list[dict]) -> bool:
 
 
 def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
-    """The runs to cancel, oldest first: a list of (run id, reason, force).
+    """The runs to cancel: a list of (run id, reason, force).
+
+    Oldest first, but a run that has waited past STUCK_AFTER comes after all
+    the others: many sweeps have cancelled it and it is still there, and a
+    capped sweep that began with those would never reach the rest.
 
     runs: active workflow runs; open_prs: every open pull request;
     closed_prs: the pull requests closed most recently; has_started(run) says
@@ -162,7 +167,8 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
                 continue
             if not has_started(run):
                 out.append((run["id"], "a newer run of this workflow waits on main", False))
-    return out
+    made_at = {r["id"]: when(r["created_at"]) for r in live}
+    return sorted(out, key=lambda item: now - made_at[item[0]] > STUCK_AFTER)   # stable: oldest first in each half
 
 
 def passed_base(runs, repo, jobs_of):

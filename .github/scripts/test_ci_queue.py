@@ -343,6 +343,16 @@ class Sweep(unittest.TestCase):
         # Six sweeps an hour, each cancel, job read and cache delete one call, the token has 1000.
         self.assertLessEqual(6 * (2 * Q.MAX_CANCELS + Q.MAX_JOB_READS + Q.MAX_CACHE_DELETES), 1500)
 
+    def test_stuck_runs_do_not_use_up_the_cancel_budget(self):
+        # 100 runs no cancel ever removed are older than the one real stale
+        # run; oldest first, every sweep would spend itself on them (Mythos F-08).
+        stuck = [a_run(i, sha="gone", minutes=60 * 12) for i in range(1, Q.MAX_CANCELS + 1)]
+        fresh = [a_run(900, sha="gone", minutes=60), a_run(901, sha="gone", minutes=30)]
+        calls, fake = self.fake(stuck + fresh)
+        Q.sweep(REPO, False, **fake)
+        self.assertEqual(calls[:3], [["900", "cancel"], ["901", "cancel"], ["1", "cancel"]])
+        self.assertEqual(len(calls), Q.MAX_CANCELS)
+
     def test_default_setup_code_scanning_runs_are_force_cancelled(self):
         scan = dict(a_run(1, "dynamic", "refs/pull/7/head", minutes=30), path="dynamic/github-code-scanning/codeql")
         main = dict(a_run(2, "dynamic", "main", minutes=5), path="dynamic/github-code-scanning/codeql")

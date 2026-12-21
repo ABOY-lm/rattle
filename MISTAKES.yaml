@@ -2,6 +2,8 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  fixed-budget-oldest-first:
+  - test:.github/scripts/test_ci_queue.py::test_stuck_runs_do_not_use_up_the_cancel_budget
   same-question-two-answers:
   - test:.github/scripts/test_ci_queue.py::test_passed_base_and_main_red_agree
   - test:.github/scripts/test_ci_queue.py::test_the_sweep_needs_no_other_script
@@ -221,6 +223,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  fixed-budget-oldest-first:
+    cause: 'The sweep cancels at most 100 runs, oldest first, and the oldest were runs GitHub never lets go: one sweep spent all 100 on them and touched none of the 143 real stale runs behind them (Mythos F-08, 21 Dec 2026)'
+    prevention: 'A capped clean-up puts what it has already failed on at the back; ci_queue.plan() orders runs past stuck_after_hours last'
+    guards: [.github/scripts/ci_queue.py, .github/scripts/test_ci_queue.py, GC.yaml]
   same-question-two-answers:
     cause: 'The merge bot and the collector each wrote their own test for "main passed" (ci_queue.on_main and automerge_gate.says_something), so a push could be judged against a commit the bot did not call green (Mythos F-22)'
     prevention: 'One function, automerge_gate.main_verdict, answers it for both; a table test runs the two callers over the same runs'

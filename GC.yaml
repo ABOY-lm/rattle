@@ -37,6 +37,9 @@ limits:
   # A default-setup scan run older than this is one GitHub never queued: it
   # cannot be cancelled, holds no runner, and is passed over.
   ghost_after_hours: 24
+  # A run still waiting after this long has ignored every sweep so far, so it is
+  # cancelled last: max_cancels goes to runs a cancel can still remove.
+  stuck_after_hours: 6
 rules:
   - id: closed-pr-runs
     removes: runs of a pull request that is closed
