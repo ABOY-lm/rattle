@@ -63,8 +63,8 @@ TRANSIENT = {"off", "main-red", "ci", "too-new", "rate", "state", "moved"}
 REQUIRED_CHECKS = ("ci-ok", "trusted-base")
 PASSING = {"success", "skipped", "neutral"}
 # Checks that report but do not gate, exactly as ci-ok treats them: the
-# Windows lanes are known red until #16/#17, and the landing gate joins ci-ok
-# once it has passed three times in a row (#5). Move a name out of here when
+# Windows lanes are known red until #16, and the landing gate joins ci-ok
+# once it has passed three times in a row (#1194). Move a name out of here when
 # it joins ci-ok.
 ADVISORY = {"release build (Windows x86-64)", "release build (Windows arm64)",
             "devloop --landing (Linux x86-64)"}
@@ -432,7 +432,7 @@ def untested(files, checks):
     """True when a change to antt code lacks a passed landing gate.
 
     ci-ok only builds antt on macOS; the tests run in the landing gate, which
-    is advisory (#5). So the bot merges antt code only after that gate passed.
+    is advisory (#1194). So the bot merges antt code only after that gate passed.
     """
     code = any(f["path"].startswith("antt/") and not f["path"].startswith("antt/docs/")
                and not f["path"].endswith(".md") for f in files)

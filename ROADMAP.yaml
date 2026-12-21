@@ -33,9 +33,9 @@ body:
   - table:
     - tier: '1'
       promise: Every PR runs the full gate on it; a red result blocks the merge
-      today: None yet. Linux x86-64 becomes Tier 1 when its gate is green three runs in a row ([#5](https://github.com/openrattleorg/rattle/issues/5))
+      today: None yet. Linux x86-64 becomes Tier 1 when its gate is green three runs in a row ([#1194](https://github.com/openrattleorg/rattle/issues/1194))
     - tier: '2'
-      promise: Every PR builds it; tests may lag
+      promise: Main builds it on every push, and a PR that could break it builds it first; tests may lag
       today: macOS arm64 (AnTT release build), Linux ARM64 (AnTT build)
     - tier: '3'
       promise: Someone is working on it; CI may not build it
@@ -49,7 +49,7 @@ body:
       tracking: '[#10](https://github.com/openrattleorg/rattle/issues/10), [#1](https://github.com/openrattleorg/rattle/issues/1)'
     - step: Gate
       goal: Make the Linux landing gate green on a free runner, then required
-      tracking: '[#5](https://github.com/openrattleorg/rattle/issues/5)'
+      tracking: '[#1194](https://github.com/openrattleorg/rattle/issues/1194)'
     - step: Windows host
       goal: AnTT builds and checks its library on Windows x86-64 and ARM64 (A0)
       tracking: '[#16](https://github.com/openrattleorg/rattle/issues/16)'

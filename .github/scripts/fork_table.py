@@ -1,12 +1,12 @@
 """Rebuild the site's fork comparison table from the GitHub API.
 
-The page says Open Rattle is the most actively maintained fork of Rattle.
-This script keeps that sentence honest: it ranks every fork of
+The page ranks the forks of Rattle and reads Open Rattle's own numbers from
+the first row. This script keeps that table honest: it ranks every fork of
 anthropics/rattle by commits on its default branch that upstream lacks
 (and, for another fork, that we lack too: ours need not be in that fork list),
 writes the top rows between the forks markers in the page, and fails
 when openrattleorg/rattle is not first, so the deploy stops instead of
-publishing a false claim. It also writes our own numbers (commits ahead,
+publishing another fork's numbers as ours. It also writes our own numbers (commits ahead,
 contributors, merged pull requests, stars) and the time of the build
 between the stats markers, and into every other element of the page that
 carries data-stat="KEY".
@@ -192,7 +192,7 @@ def splice(page, block, start=START, end=END):
 def problems(rows):
     if not rows or rows[0]["name"] != OURS:
         lead = rows[0]["name"] if rows else "nobody"
-        return [f"{OURS} is not the most active fork ({lead} leads): fix the claim on the page"]
+        return [f"{OURS} is not the first row ({lead} leads): the page would show the first row's numbers as ours"]
     return []
 
 

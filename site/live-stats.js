@@ -163,8 +163,8 @@
       const cls = r.name === OURS ? "ours" : "";
       if (tr.className !== cls) tr.className = cls;
     });
-    // The page says we are the most active fork. If the rows say otherwise,
-    // each such sentence falls back to the wording it carries for that case.
+    // A sentence that holds only while we are the first row carries, in
+    // data-unless-first, the wording to fall back to when the rows say otherwise.
     for (const node of doc.querySelectorAll("[data-unless-first]")) {
       if (rows[0].name !== OURS) put(node, node.getAttribute("data-unless-first"));
     }

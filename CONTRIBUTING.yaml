@@ -96,6 +96,7 @@ body:
     - '`area` is the part of the tree: `antt`, `antt/elab`, `rattle/compiler`, `x86-model`, `docs`, `ci` and so on. `git log
       --oneline -- <path>` shows what others used.'
     - Say *why*. The diff already says *what*.
+    - 'If the project renames something while your PR is open, we do not close your PR for it: a maintainer fixes the name.'
     - '`Fixes #N` closes the issue when the PR merges. Use `Reported-by:`, `Tested-by:` and `Reviewed-by:` to credit others.'
   license-of-contributions-inbound-outbound:
   - Like Rust, we take contributions under the project's own license, with no sign-off and no CLA. By sending a change you
@@ -133,10 +134,10 @@ body:
   - 'Two checks must pass before a PR can merge, by the bot or by a maintainer: `ci-ok` and `trusted-base` (below). `ci-ok`
     passes when the macOS build, the stack tests and the repository checks for the paths you changed passed. The Linux landing
     gate, the platform builds, the cloud stack tests, the x86 run and the slow kernel run report separately and are advisory
-    until each has passed three times in a row (#5), so a green `ci-ok` does not mean they passed.'
+    until each has passed three times in a row (#1194), so a green `ci-ok` does not mean they passed.'
   - table:
     - change: AnTT
-      run: '`cd antt && ./devloop.sh --landing` (what CI runs, not yet a required check: #5); plain `./devloop.sh` for the
+      run: '`cd antt && ./devloop.sh --landing` (what CI runs, not yet a required check: #1194); plain `./devloop.sh` for the
         full gate'
     - change: AnTT proofs or the standard library
       run: '`antt check` on the library you changed'

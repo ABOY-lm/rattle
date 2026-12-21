@@ -217,7 +217,7 @@ rulings:
         enforced_by: "judgement: specialist keep/reject verdict"
         revisit_when: "layout or CI structure changes"
       - id: OPT-OR-048
-        ruling: "keep (tracked #5)"
+        ruling: "keep (tracked #1194)"
         status: kept
         summary: "Unmet goal: no required check runs a test suite. The Linux landing gate is advisory; the required macOS job only builds and checks `lib`. `ROADMAP.yaml` says so honestly ('Tier 1: none yet')"
         enforced_by: "judgement: specialist keep/reject verdict"

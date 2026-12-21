@@ -30,6 +30,6 @@ if grep -q 'git:' "$out/sitemap.xml"; then
   exit 1
 fi
 
-# Ranks every fork of upstream and fails if we are not first, so the
-# "most actively maintained fork" line is never published untrue.
+# Ranks every fork of upstream and fails if we are not first: the page's
+# own numbers are the first row's (fork_table.py).
 python3 -B .github/scripts/fork_table.py "$out/index.html"

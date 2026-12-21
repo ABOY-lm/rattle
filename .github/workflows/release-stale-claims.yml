@@ -1,7 +1,7 @@
 # Weekly, releases claims nobody has touched for 30 days: finds open issues
 # labelled `claimed` whose last update is over 30 days old, removes the assignee
-# and the label, and leaves a friendly comment. CONTRIBUTING says a claim lapses
-# after a while without news; this enforces it.
+# and the label, and leaves a friendly comment. CONTRIBUTING.yaml says a claim
+# with no activity for 30 days is released each Monday; this enforces it.
 name: release-stale-claims
 
 on:

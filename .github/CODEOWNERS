@@ -31,9 +31,9 @@
 # The trusted base. The core-maintainers team, which only the owner can
 # change, is a second code owner on the core and on everything `*` covers:
 # either approval lets another person's PR merge. What could take the repo
-# over stays the owner's alone: CI, tools, this file, MAINTAINERS, the agent
-# rules, the site, the license, build files and toolchain pins. trusted_base.py
-# fails any PR touching those, whoever wrote it (MAINTAINERS, "Core maintainers").
+# over stays the owner's alone: .github/ (CI and this file), tools/ and
+# MAINTAINERS. trusted_base.py fails any PR touching those, whoever wrote it
+# (MAINTAINERS, "Core maintainers").
 /antt/kernels/                 @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-core/        @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-elab/        @noler-projects @openrattleorg/core-maintainers
@@ -74,8 +74,8 @@
 # Prose the core team may merge: plain-wording docs, issue and PR templates
 # and the site's text. Being owned, these come last so they override `*` and
 # /.github/ above. `# prose` keeps them out of the trusted base (no
-# `## Soundness` needed); the build files, scripts, workflows, AGENTS.md and
-# this file stay the owner's.
+# `## Soundness` needed); the scripts, workflows and this file stay the
+# owner's.
 /README.md                     @noler-projects @openrattleorg/core-maintainers # prose
 /CONTRIBUTING.yaml             @noler-projects @openrattleorg/core-maintainers # prose
 /ROADMAP.yaml                  @noler-projects @openrattleorg/core-maintainers # prose

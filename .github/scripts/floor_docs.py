@@ -6,8 +6,9 @@ and OPERATIONS.yaml each hold `enforcement:` (rule key -> refs) and `body:`
 ref that does not resolve (same forms as MISTAKES.yaml: test:PATH::NAME,
 gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id) fails. So do UPSTREAM.yaml,
 OWNERSHIP.yaml and UI-DESIGN.yaml. Each document in REQUIRED must exist and
-name itself in a `document:` line, and DEVELOPMENT-CHECKS.yaml must list every
-check script in .github/scripts, and only those.
+name itself in a `document:` line, DEVELOPMENT-CHECKS.yaml must list every
+check script in .github/scripts, and only those, and DOCUMENTATION.yaml must
+list every *.yaml and *.md file at the root, once each, and nothing that is gone.
 
     python3 .github/scripts/floor_docs.py
 """
@@ -55,6 +56,25 @@ def script_problems(root):
             + [f"DEVELOPMENT-CHECKS.yaml: {n} is listed but is not in .github/scripts" for n in sorted(listed - real)])
 
 
+def document_problems(root):
+    """DOCUMENTATION.yaml lists every root document once, and nothing that is gone."""
+    path = root / "DOCUMENTATION.yaml"
+    if not path.is_file():
+        return []
+    listed, inside = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if re.match(r"^  \S", line) or re.match(r"^\S", line):
+            inside = line.startswith("  ownership:")
+            continue
+        m = re.match(r"^    ([^\s:#][^:]*):", line)
+        if inside and m:
+            listed.append(m.group(1).strip("'\""))
+    real = {f.name for f in root.iterdir() if f.is_file() and f.suffix in (".yaml", ".md")}
+    return ([f"DOCUMENTATION.yaml: {n} is listed twice" for n in sorted({n for n in listed if listed.count(n) > 1})]
+            + [f"DOCUMENTATION.yaml: the root document {n} is not listed" for n in sorted(real - set(listed))]
+            + [f"DOCUMENTATION.yaml: {n} is listed but does not exist" for n in sorted(set(listed)) if not (root / n).exists()])
+
+
 def parse(text):
     """Return (enforcement, body): key -> refs, and the set of body keys."""
     enforcement, body, section, key = {}, set(), None, None
@@ -88,6 +108,7 @@ def check(root, required=REQUIRED):
         elif not re.search(rf"^document: {re.escape(name)}$", path.read_text(encoding="utf-8"), re.M):
             problems.append(f"{name}.yaml: has no 'document: {name}' line")
     problems += script_problems(root)
+    problems += document_problems(root)
     for name in DOCS:
         path = root / name
         if not path.is_file():
