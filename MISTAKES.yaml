@@ -2,6 +2,8 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH, RT-/OPT- id)
 enforcement:
+  waiting-state-left-out:
+  - test:.github/scripts/test_ci_queue.py::test_an_approval_wait_for_a_stale_head_is_swept
   fixed-budget-oldest-first:
   - test:.github/scripts/test_ci_queue.py::test_stuck_runs_do_not_use_up_the_cancel_budget
   same-question-two-answers:
@@ -223,6 +225,10 @@ enforcement:
   - test:.github/scripts/test_workflow_limits.py::test_a_limit_over_an_hour_needs_the_allow_list
   - test:.github/scripts/test_workflow_limits.py::test_a_listed_job_over_its_listed_limit_is_refused
 lessons:
+  waiting-state-left-out:
+    cause: 'The sweep listed five waiting states and missed the sixth: 31 runs waited for an approval (action_required, which GitHub lists as completed) on commits no open pull request had any more, and the merge bot read them all every ten minutes (Mythos F-21, 21 Dec 2026)'
+    prevention: 'The sweep reads the approval state too and deletes such a run once its commit heads no open pull request'
+    guards: [.github/scripts/ci_queue.py, .github/scripts/test_ci_queue.py, GC.yaml]
   fixed-budget-oldest-first:
     cause: 'The sweep cancels at most 100 runs, oldest first, and the oldest were runs GitHub never lets go: one sweep spent all 100 on them and touched none of the 143 real stale runs behind them (Mythos F-08, 21 Dec 2026)'
     prevention: 'A capped clean-up puts what it has already failed on at the back; ci_queue.plan() orders runs past stuck_after_hours last'

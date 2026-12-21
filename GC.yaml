@@ -49,6 +49,10 @@ rules:
     removes: runs whose commit is no longer the head of an open pull request, past pull_grace_minutes
     action: cancel, then force-cancel if it still waits
     test: test_a_commit_no_pull_request_has_waits_out_the_grace_period
+  - id: stale-approval-waits
+    removes: runs that wait for a maintainer's approval (action_required) though their commit is no longer the head of an open pull request, past pull_grace_minutes
+    action: delete; such a run never started, has no log, and GitHub counts it as completed, so it cannot be cancelled
+    test: test_an_approval_wait_for_a_stale_head_is_swept
   - id: main-superseded
     removes: a run on main that has not started while a newer run of the same workflow waits
     action: cancel

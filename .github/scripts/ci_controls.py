@@ -94,6 +94,9 @@ CONTROLS = [
     (Q, '    return run["head_sha"] if passed else None\n', '    return run["head_sha"] if run else None\n',
      "test_ci_queue", ("test_the_newest_finished_run_decides", "test_only_runs_of_main_in_this_repo_count",
                        "test_passed_base_and_main_red_agree")),
+    # The sweep reads every waiting state but the one that asks for an approval (Mythos F-21).
+    (Q, "    for status in (*ACTIVE, APPROVAL):\n", "    for status in ACTIVE:\n",
+     "test_ci_queue", "test_an_approval_wait_for_a_stale_head_is_swept"),
     # The sweep starts with the runs no cancel removes, and its cap ends there (Mythos F-08).
     (Q, "key=lambda item: now - made_at[item[0]] > STUCK_AFTER)", "key=lambda item: 0)",
      "test_ci_queue", "test_stuck_runs_do_not_use_up_the_cancel_budget"),

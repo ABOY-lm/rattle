@@ -302,11 +302,13 @@ class Sweep(unittest.TestCase):
             if "/caches?" in path:
                 return list(caches)
             status = re.search(r"status=(\w+)", path)[1]
-            return [r for r in state["runs"] if r["status"] == status]
+            return [r for r in state["runs"] if status in (r["status"], r.get("conclusion"))]
 
         def api(path, *args, check=True):
             if "-X" in args:
-                calls.append(path.rsplit("/", 2)[-2:] if "/runs/" in path else ["cache", path.rsplit("/", 1)[-1]])
+                verb = path.rsplit("/", 2)[-2:]
+                calls.append(["cache", verb[1]] if "/caches/" in path
+                             else [verb[1], "delete"] if "DELETE" in args else verb)
                 return {}
             if path.endswith("/jobs?per_page=100"):
                 return {"jobs": []}
@@ -342,6 +344,21 @@ class Sweep(unittest.TestCase):
         self.assertEqual(len(calls), Q.MAX_CANCELS + Q.MAX_CACHE_DELETES)
         # Six sweeps an hour, each cancel, job read and cache delete one call, the token has 1000.
         self.assertLessEqual(6 * (2 * Q.MAX_CANCELS + Q.MAX_JOB_READS + Q.MAX_CACHE_DELETES), 1500)
+
+    def test_an_approval_wait_for_a_stale_head_is_swept(self):
+        # GitHub lists such a run as completed, so a sweep of the running and
+        # waiting states never saw it (Mythos F-21).
+        def waits(id, sha, minutes=60, event="pull_request", branch="topic"):
+            return dict(a_run(id, event, branch, sha, minutes, "completed"), conclusion="action_required")
+        runs = [waits(1, "gone"), waits(2, "s1"), waits(3, "gone", minutes=5),
+                waits(4, "gone", event="push", branch="main"),
+                dict(a_run(5, sha="gone", status="completed"), conclusion="success")]
+        calls, fake = self.fake(runs, open_prs=[a_pr(7)])
+        Q.sweep(REPO, False, **fake)
+        # The open pull request's run still waits for its maintainer, a young
+        # run may belong to a pull request not listed yet, and a run that
+        # finished is history.
+        self.assertEqual(calls, [["1", "delete"]])
 
     def test_stuck_runs_do_not_use_up_the_cancel_budget(self):
         # 100 runs no cancel ever removed are older than the one real stale

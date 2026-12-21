@@ -19,6 +19,9 @@ still waits to start.
                   request;
                4. runs of code scanning's default setup, which is off
                   (force-cancelled at once);
+               5. runs that wait for a maintainer's approval though their
+                  commit is no longer the head of an open pull request
+                  (deleted: they never started and cannot be cancelled);
                and deletes the Actions caches of pull requests that are no
                longer open. GC.yaml lists these rules and sets the limits.
   passed-base WORKFLOW
@@ -49,6 +52,9 @@ from pathlib import Path
 # started": a run goes back to queued each time its next job waits for a
 # runner, so only its jobs tell (see started()).
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
+# A first-time contributor's run waits for a maintainer's approval in this
+# state. GitHub lists it as completed, with this as its conclusion.
+APPROVAL = "action_required"
 PULL_REF = re.compile(r"^refs/pull/\d+/(head|merge)$")
 GC_YAML = Path(__file__).resolve().parents[2] / "GC.yaml"
 
@@ -102,6 +108,11 @@ def kind(run: dict, repo: str) -> str | None:
     return "branch"
 
 
+def approval(run: dict) -> bool:
+    """True for a run that never started: it asks a maintainer for approval."""
+    return run.get("conclusion") == APPROVAL
+
+
 def started(jobs: list[dict]) -> bool:
     """True once any job of a run got a runner (or finished with a verdict)."""
     for job in jobs:
@@ -124,7 +135,8 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
     whether any job of a run has started; own: the id of the run doing the
     sweep. `force` marks a run that may be force-cancelled if it still waits
     after a plain cancel (only runs no open pull request needs); `now`
-    marks one a plain cancel does nothing to.
+    marks one a plain cancel does nothing to, `delete` one that is over in
+    GitHub's eyes though it still asks for an approval.
     """
     heads = {p["head"]["sha"] for p in open_prs}
     branches = {p["head"]["ref"] for p in open_prs
@@ -134,7 +146,7 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
         if p.get("closed_at"):
             sha, at = p["head"]["sha"], when(p["closed_at"])
             closed[sha] = max(at, closed.get(sha, at))
-    live = [r for r in runs if r.get("status") != "completed" and r["id"] != own]
+    live = [r for r in runs if (r.get("status") != "completed" or approval(r)) and r["id"] != own]
     live.sort(key=lambda r: (r["created_at"], r["id"]))
     newest: dict[object, dict] = {}
     for run in live:
@@ -144,6 +156,8 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
     for run in live:
         what = kind(run, repo)
         made = when(run["created_at"])
+        if approval(run) and what != "pull":
+            continue
         if what == "scan":
             # Default setup is off; code scanning is codeql.yml. An old one
             # is a run GitHub never queued and will not cancel.
@@ -153,12 +167,13 @@ def plan(runs, open_prs, closed_prs, repo, now, has_started, own=None):
             sha = run.get("head_sha")
             if sha in heads:
                 continue
+            force = "delete" if approval(run) else True
             # A run made after the pull request closed belongs to another
             # one with the same commit, perhaps opened a moment ago.
             if sha in closed and made <= closed[sha]:
-                out.append((run["id"], "its pull request is closed", True))
+                out.append((run["id"], "its pull request is closed", force))
             elif now - made > PULL_GRACE:
-                out.append((run["id"], "no open pull request has this commit as its head", True))
+                out.append((run["id"], "no open pull request has this commit as its head", force))
         elif what == "branch":
             if run["head_branch"] not in branches and now - made > BRANCH_GRACE:
                 out.append((run["id"], "its branch has no open pull request", False))
@@ -214,7 +229,7 @@ def log(msg):
 
 def active_runs(repo, pages=gh_pages):
     runs = {}
-    for status in ACTIVE:
+    for status in (*ACTIVE, APPROVAL):
         for run in pages(f"repos/{repo}/actions/runs?status={status}&per_page=100"):
             runs[run["id"]] = run
     return list(runs.values())
@@ -256,7 +271,11 @@ def sweep(repo, dry_run, own=None, now=None, api=gh, pages=gh_pages, sleep=time.
     for run_id, why, force in todo:
         run = by_id[run_id]
         log(f"| {run_id} | {run.get('name')} | {run.get('head_branch')} | {why} |")
-        if not dry_run:
+        if dry_run:
+            continue
+        if force == "delete":
+            api(f"repos/{repo}/actions/runs/{run_id}", "-X", "DELETE", check=False)
+        else:
             how = "force-cancel" if force == "now" else "cancel"
             api(f"repos/{repo}/actions/runs/{run_id}/{how}", "-X", "POST", check=False)
     caches = stale_caches(pages(f"repos/{repo}/actions/caches?per_page=100"), open_prs)[:MAX_CACHE_DELETES]
