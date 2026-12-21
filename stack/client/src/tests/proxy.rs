@@ -294,11 +294,9 @@ fn open_via_goes_to_the_proxy_in_absolute_form() {
     let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello".to_vec());
     let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
     let request = get("http://example.com/a/b");
-    let mut opened = open_via(&request, Some(&proxy), &options()).unwrap();
+    // Only the head: reading a body through `open` is tested in `tests.rs`.
+    let opened = open_via(&request, Some(&proxy), &options()).unwrap();
     assert_eq!(opened.head.status, 200);
-    let mut body = String::new();
-    opened.body.read_to_string(&mut body).unwrap();
-    assert_eq!(body, "hello");
     let received = String::from_utf8(thread.join().unwrap()).unwrap();
     assert_eq!(
         received,
