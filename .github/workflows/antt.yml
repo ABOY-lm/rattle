@@ -27,7 +27,7 @@ concurrency:
   group: antt-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main-push' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# On a pull request the long jobs wait for `changes` and `repo`, a few
+# On a pull request the long jobs wait for `changes`, then `repo`, a few
 # minutes together, so a change that a quick check refuses costs no more than
 # that. On main they do not wait: there each job's own answer is wanted.
 jobs:
@@ -208,6 +208,9 @@ jobs:
 
   repo:
     name: repo checks (workflows, Windows paths, fork changes)
+    # Nothing at all starts on a pull request that `changes` sent back.
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -229,7 +229,7 @@ def main(argv):
         print(f"check: the quick checks passed at {head}; run it without --quick before you tick the box")
         return 0
     print(f"check: passed at {head}\n\nPut this line under Checklist in the pull request's description:\n")
-    print(f"- [x] `tools/check.py` passed at `{head}`")
+    print(f"- [x] My checks are green: `tools/check.py` passed at `{head}`")
     if skipped:
         print(f"\nand this under What I could not check:\n\nNot run here: {', '.join(skipped)}")
     return 0

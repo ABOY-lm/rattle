@@ -228,6 +228,22 @@ class Sweep(unittest.TestCase):
         # branch and the contributor's branch can share one).
         self.assertEqual(planned(runs, open_prs=[a_pr(7)], closed_prs=[a_pr(8, closed=1)]), {})
 
+    def test_a_failed_pull_requests_other_runs_are_cancelled(self):
+        # Landing takes hours; once ci-ok is red the commit cannot merge, so nobody waits for it.
+        def swept(jobs, *gate, sha="s1"):
+            runs = [a_run(1, status="in_progress", workflow=2)]
+            calls, fake = self.fake(runs, open_prs=[a_pr(7)], jobs=jobs, gate=[
+                {"head_sha": sha, "status": s, "conclusion": c} for s, c in gate])
+            Q.sweep(REPO, False, **fake)
+            return calls
+        passed, red = [{"status": "completed", "conclusion": "success"}], ("completed", "failure")
+        self.assertEqual(swept(passed, red), [["1", "cancel"]])
+        # Green, still running, run again since, another commit: they stay.
+        self.assertEqual([swept(passed, ("completed", "success")), swept(passed, ("in_progress", None)),
+                          swept(passed, ("queued", None), red), swept(passed, red, sha="s2")], [[]] * 4)
+        # No job has passed: pr_box.py stops it, and the bot looks for a failed run to start again.
+        self.assertEqual(swept([{"status": "in_progress", "conclusion": None}], red), [])
+
     def test_a_commit_no_pull_request_has_waits_out_the_grace_period(self):
         # Superseded, or closed too long ago to be in the list: only age
         # tells, and a pull request opened a moment ago may not be listed yet.
@@ -286,7 +302,7 @@ class Sweep(unittest.TestCase):
         runs = [a_run(1, sha="gone"), a_run(2, sha="gone", status="completed")]
         self.assertEqual(planned(runs, own=1), {})
 
-    def fake(self, runs, still=(), open_prs=(), closed_prs=(), caches=()):
+    def fake(self, runs, still=(), open_prs=(), closed_prs=(), caches=(), gate=(), jobs=()):
         """An API with `runs` active; after the cancels only `still` are."""
         calls, state = [], {"runs": runs}
         quiet = mock.patch.object(Q, "log", lambda msg: None)   # not into the job's summary
@@ -306,7 +322,9 @@ class Sweep(unittest.TestCase):
                 calls.append(path.rsplit("/", 2)[-2:] if "/runs/" in path else ["cache", path.rsplit("/", 1)[-1]])
                 return {}
             if path.endswith("/jobs?per_page=100"):
-                return {"jobs": []}
+                return {"jobs": list(jobs)}
+            if "/workflows/antt.yml/runs?" in path:
+                return {"workflow_runs": list(gate)}
             return list(closed_prs)
 
         def sleep(seconds):
@@ -631,7 +649,9 @@ class Workflows(unittest.TestCase):
     def test_the_repo_checks_job_runs_these_tests(self):
         repo = jobs(self.texts["antt.yml"])["repo"]
         self.assertIn("python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'", repo)
-        self.assertNotIn("\n    if:", repo)
+        # It runs on everything but a pull request that `changes` sent back, where ci-ok is red already.
+        self.assertEqual(re.findall(r"(?m)^    if: (.+)$", repo), [
+            "${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}"])
 
     def test_a_run_on_main_asks_which_commit_passed(self):
         changes = jobs(self.texts["antt.yml"])["changes"]

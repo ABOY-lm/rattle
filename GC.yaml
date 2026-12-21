@@ -46,6 +46,10 @@ rules:
     removes: runs whose commit is no longer the head of an open pull request, past pull_grace_minutes
     action: cancel, then force-cancel if it still waits
     test: test_a_commit_no_pull_request_has_waits_out_the_grace_period
+  - id: failed-head-runs
+    removes: the other runs of an open pull request's head commit once its ci-ok run (antt.yml) has failed, if a job of them has passed
+    action: cancel (the fix is a new push, which starts them again)
+    test: test_a_failed_pull_requests_other_runs_are_cancelled
   - id: main-superseded
     removes: a run on main that has not started while a newer run of the same workflow waits
     action: cancel
@@ -63,7 +67,7 @@ rules:
     action: delete
     test: test_caches_of_closed_pull_requests_are_deleted
 never:
-  - a run of an open pull request's head commit
+  - a run of an open pull request's head commit whose ci-ok run has not failed
   - a run on main that has started (the merge bot needs finished runs of main)
   - the newest run of each workflow on main, and a dispatched run on main
   - scheduled runs, runs started by another run, and runs for issues and comments

@@ -84,7 +84,7 @@ jobs:
         run: |
           # The base's copy judges the PR; before the gate itself has landed there is none.
           [ -f .github/scripts/pr_box.py ] || { echo "::notice::pr_box.py is not on the base yet"; exit 0; }
-          python3 -B .github/scripts/pr_box.py "$PR"
+          python3 -B .github/scripts/pr_box.py --line "$PR"
       - name: An AI disclosure names the harness and the exact model
         if: ${{ !cancelled() }}
         env:

@@ -323,8 +323,9 @@ def held_by_the_box(run):
 
 
 def boxes():
-    """Send back each PR whose description lacks the tools/check.py line, and
-    start again the runs that stopped for it once the line is there.
+    """Send back each PR whose description lacks the tools/check.py line, tell one
+    that changes protected files that it waits for a maintainer, and start
+    again the runs that stopped for either once the reason is gone.
 
     It only comments and re-runs a run that pr_box.py itself stopped, and that
     run judges the description again, so nothing starts that the gate refuses.
@@ -335,21 +336,23 @@ def boxes():
                         f"&created=%3E{since(72)}&per_page=100") if prs else []:
         raw = prs.get(run["head_sha"])
         # Editing the description starts trusted-base by itself.
-        if raw is None or run["name"] == "trusted-base" or run.get("run_attempt", 1) > 5 or not held_by_the_box(run):
+        if raw is None or run["name"] == "trusted-base" or run.get("run_attempt", 1) > 5:
             continue
         number = raw["number"]
+        if why.get(number) or not held_by_the_box(run):
+            continue  # one held run is enough to say why
         if number not in why:
-            commits = [c["sha"] for c in gh_pages(f"repos/{REPO}/pulls/{number}/commits?per_page=100")]
-            why[number] = pr_box.problem(raw, commits)
+            now = pr_box.read(REPO, number)
+            why[number] = pr_box.problem(now) or pr_box.waits(now)
             if why[number]:
-                log(f"boxes: #{number} sent back")
+                log(f"boxes: #{number} waits")
                 say(number, "Thanks for this PR! CI has not started and the PR can't merge yet.\n\n" + why[number],
                     mark=BOX_MARK)
         if why[number] is None:
             log(f"boxes: #{number} run {run['id']} ({run['name']}) started again")
             if acting():
                 gh(f"repos/{REPO}/actions/runs/{run['id']}/rerun-failed-jobs", "-X", "POST")
-    log(f"boxes: {len(why)} PR(s) were held for the tools/check.py line")
+    log(f"boxes: {len(why)} PR(s) had runs that waited")
     return 0
 
 

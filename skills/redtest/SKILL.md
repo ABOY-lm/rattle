@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # redtest
 
-This is the testing method the Open Rattle maintainers use, published so your agent can use it too. **You do not need it to contribute.** A plain change written with Claude Opus or a GPT model is welcome; the maintainers audit and fix every pull request before merging. Use this skill when you want to go further: add tests, find gaps, or make sure a bug never returns.
+This is the testing method the Open Rattle maintainers use, published so your agent can use it too. **You do not need it to contribute.** A plain change written with Claude Opus or a GPT model is welcome once `python3 tools/check.py` passes on it; nothing merges until every check passes, and you fix what fails. Use this skill when you want to go further: add tests, find gaps, or make sure a bug never returns.
 
 A test runner executes the assertions someone wrote. Red testing shows that a specific failure is *detectable*. Neither proves that no bugs are left, and this skill never claims so.
 

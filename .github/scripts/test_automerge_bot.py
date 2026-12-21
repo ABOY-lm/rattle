@@ -56,10 +56,11 @@ class Calls(unittest.TestCase):
 class Boxes(unittest.TestCase):
     """boxes(): a PR without the tools/check.py line is sent back; one that has it now gets its runs."""
 
-    def go(self, body, step="failure", minutes=5, **run):
+    def go(self, body, step="failure", minutes=5, files=(), started_by=(), **run):
         sha = "0123456789ab" + "c" * 28
         pr = {"number": 7, "head": {"sha": sha}, "body": body, "created_at": "2026-12-24T00:00:00Z",
-              "user": {"type": "User"}}
+              "user": {"type": "User", "login": "someone"}, "commits": [sha], "files": list(files),
+              "started_by": list(started_by)}
         run = {"id": 1, "name": "antt", "head_sha": sha, "run_attempt": 1, "run_started_at": "2026-12-24T00:00:00Z",
                "updated_at": f"2026-12-24T{minutes // 60:02}:{minutes % 60:02}:00Z", **run}
         posts, said = [], []
@@ -70,7 +71,8 @@ class Boxes(unittest.TestCase):
             return {"jobs": [{"steps": [{"name": bot.BOX_STEP, "conclusion": step}]}, {"steps": None}]}
         with mock.patch.object(bot, "gh", gh), mock.patch.object(bot, "acting", lambda: True), \
                 mock.patch.object(bot, "open_prs", lambda: [pr]), mock.patch.object(bot, "log"), \
-                mock.patch.object(bot, "gh_pages", lambda path: [run] if "/runs?" in path else [{"sha": sha}]), \
+                mock.patch.object(bot, "gh_pages", lambda path: [run]), \
+                mock.patch.object(bot.pr_box, "read", lambda repo, number: pr), \
                 mock.patch.object(bot, "say", lambda number, text, mark: said.append(text)):
             bot.boxes()
         return posts, said
@@ -84,6 +86,14 @@ class Boxes(unittest.TestCase):
         posts, said = self.go(bot.pr_box.receipt("0123456789ab"))
         self.assertEqual([p.rsplit("/", 1)[1] for p in posts], ["rerun-failed-jobs"])
         self.assertEqual(said, [])
+
+    def test_protected_files_wait_until_a_core_maintainer_starts_them(self):
+        line, files = bot.pr_box.receipt("0123456789ab"), ["tools/x.sh"]
+        posts, said = self.go(line, files=files)
+        self.assertEqual(posts, [])
+        self.assertIn("/ci", said[0])
+        posts, said = self.go(line, files=files, started_by=["DavidNiessen"])
+        self.assertEqual((len(posts), said), (1, []))
 
     def test_a_run_that_failed_for_another_reason_is_left_alone(self):
         for change in ({"step": "success"}, {"minutes": 200}, {"run_attempt": 9}, {"name": "trusted-base"}):

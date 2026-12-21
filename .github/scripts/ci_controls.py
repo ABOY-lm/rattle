@@ -69,9 +69,11 @@ CONTROLS = [
      "test_support_matrix", "test_a_not_planned_cell_says_so_and_counts_nothing"),
     # A run whose commit is an open pull request's head is cancelled anyway
     # when that commit also headed a pull request that closed.
-    (Q, "            if sha in heads:\n                continue\n",
-        "            if sha in heads and sha not in closed:\n                continue\n",
+    (Q, "            if sha in heads:\n", "            if sha in heads and sha not in closed:\n",
      "test_ci_queue", "test_an_open_pull_requests_head_is_never_cancelled"),
+    # The hours-long runs of a pull request that already failed keep their runners.
+    (Q, "if sha in failed and past_gate(run):", "if False:",
+     "test_ci_queue", "test_a_failed_pull_requests_other_runs_are_cancelled"),
     # A closed pull request's run is cancelled even when it was made after the close.
     (Q, "if sha in closed and made <= closed[sha]:", "if sha in closed:",
      "test_ci_queue", "test_a_run_made_after_the_close_is_not_taken_for_the_closed_one"),
@@ -134,8 +136,17 @@ CONTROLS = [
     ("scripts/pr_box.py", "if len(commits) < LISTED and not any(", "if not commits and not any(",
      "test_pr_box", "test_a_commit_of_another_pull_request_is_sent_back"),
     # The box alone counts, so a tick with no run behind it starts CI.
-    ("scripts/pr_box.py", 'r"[^\\n]*?\\bpassed at `?([0-9a-f]{12,40})\\b"', 'r"[^\\n]*?(`|$)"',
-     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back",)),
+    ("scripts/pr_box.py", "return LINE.findall(shown(body))", 'return LINE.findall(shown(body)) or ["0123456789ab"] * ("passed at `COMMIT`" in shown(body))',
+     "test_pr_box", ("test_a_tick_without_a_commit_is_sent_back", "test_the_template_asks_for_the_line_and_does_not_pass_as_it_stands")),
+    # An author who answers red is let through like one who answers green.
+    ("scripts/pr_box.py", r"(?![^\n]*\b(?:red|not|failed|fails)\b)", "",
+     "test_pr_box", "test_who_says_the_checks_are_red_is_told_to_make_them_green_first"),
+    # Anyone's /ci starts the CI of a pull request that changes protected files.
+    ("scripts/pr_box.py", '*pr["started_by"]]} & may:', '*pr["started_by"]]} & may or pr["started_by"]:',
+     "test_pr_box", "test_a_word_from_anyone_else_starts_nothing"),
+    # A workflow's long job starts on a pull request nobody ran the checks on.
+    ("workflows/windows-tests.yml", "    needs: ready\n", "",
+     "test_pr_box", "test_no_job_of_a_pull_request_starts_before_the_box"),
     # A long job starts though a quick check already failed.
     (ANTT, "needs.changes.outputs.antt == 'true' && (github.event_name != 'pull_request' || needs.repo.result == 'success')",
      "needs.changes.outputs.antt == 'true'",
@@ -204,7 +215,8 @@ def run(control):
         base = pathlib.Path(tmp)
         shutil.copytree(ROOT / ".github", base / ".github",
                         ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy2(ROOT / "GC.yaml", base / "GC.yaml")  # ci_queue.py reads its limits there
+        for name in ("GC.yaml", "MAINTAINERS"):  # ci_queue.py's limits; who pr_box.py lets start CI
+            shutil.copy2(ROOT / name, base / name)
         (base / "stack").mkdir()
         for name in ("test.sh", "controls.py"):  # stack_scope.py reads both
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)

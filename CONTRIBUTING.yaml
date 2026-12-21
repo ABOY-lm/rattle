@@ -137,6 +137,9 @@ body:
   - 'Until the description has that line, with a commit of the PR in it, no long CI job starts, `trusted-base` fails, the PR can
     not merge, and the merge bot asks you to run the checks first. Adding the line starts CI within about ten minutes; you
     need not push again, and later commits need no new line. PRs opened before 23 December 2026, 12:00 UTC, are exempt.'
+  - 'A PR that changes protected files (the trusted base, `.github/`, `tools/`) also waits for a person: CI on it starts after the
+    owner or a core maintainer comments `/ci` or approves it. The PRs of core maintainers start at once.'
+  - '`main` takes no red commit from anyone: a ruleset without exceptions requires `ci-ok`, for the owner and the bot too.'
   - 'Whatever it prints as not run (no Chrome, no bash on Windows) goes under "What I could not check". To run the offline guards at
     each commit and push too: `git config core.hooksPath tools/hooks`.'
   - 'You can have five PRs open at once, drafts included; GitHub refuses a sixth until one is merged or closed. People with write
