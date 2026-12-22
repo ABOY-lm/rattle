@@ -7,11 +7,11 @@ use crate::azure::{format_custom_metric, AzureClient, AzureConfig};
 use crate::error::Error;
 use crate::gcp::{format_log_line, GcpClient, GcpConfig};
 use crate::point::{
-    build_endpoint_url, LogEntry, MetricPoint, Severity, MAX_BATCH, MAX_MESSAGE, MAX_NAME,
+    build_endpoint_url, LogEntry, MetricPoint, Severity, MAX_BATCH, MAX_BODY, MAX_MESSAGE, MAX_NAME,
 };
 use datetime::zone::Offset;
 use datetime::DateTime;
-use object_store::sigv4::{Credentials, Date};
+use object_store::sigv4::{self, Credentials, Date, Header};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::thread::JoinHandle;
@@ -330,6 +330,85 @@ fn aws_put_log_events_refuses_unsorted_and_over_24h_batches() {
         aws.put_log_events("/rattle/app", "stream-1", &[start, too_late], &sample_date()),
         Err(Error::BadInput(_))
     ));
+
+    // The span is counted from the first event, not from the one before.
+    let every_13h = [0, 13, 26].map(|hours| LogEntry { timestamp: time_at(1_700_000_000 + hours * 3600), ..sample_log() });
+    assert!(matches!(
+        aws.put_log_events("/rattle/app", "stream-1", &every_13h, &sample_date()),
+        Err(Error::BadInput(_))
+    ));
+}
+
+#[test]
+fn aws_put_log_events_takes_events_of_the_same_moment() {
+    let (addr, thread) = fake_server(ok_response());
+    let aws = AwsClient::new(AwsConfig {
+        endpoint: http_endpoint(addr),
+        region: "us-east-1".to_string(),
+        namespace: "Rattle/App".to_string(),
+        credentials: Credentials::new("AKID-not-a-secret", "secret-not-a-secret"),
+    });
+    let sent = aws.put_log_events("/rattle/app", "stream-1", &[sample_log(), sample_log()], &sample_date());
+    assert_eq!(sent, Ok(()));
+    thread.join().unwrap();
+}
+
+/// Signs again what the server received, as AWS does, and compares: a header that was
+/// signed and not sent, or a target or body that is not the signed one, gives another
+/// `Authorization`.
+fn assert_signed_as_sent(raw: &str, credentials: &Credentials, service: &str) {
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+    let fields: Vec<(String, &str)> = head
+        .split("\r\n")
+        .skip(1)
+        .map(|line| line.split_once(':').unwrap())
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.trim()))
+        .collect();
+    let field = |name: &str| fields.iter().find(|(n, _)| n == name).map(|(_, value)| *value);
+    assert_eq!(field("x-amz-security-token"), credentials.session_token.as_deref(), "{raw}");
+    let extra: Vec<Header> = ["content-type", "x-amz-target"]
+        .into_iter()
+        .filter_map(|name| field(name).map(|value| Header::new(name, value)))
+        .collect();
+    let again = sigv4::sign(
+        credentials,
+        "POST",
+        "/",
+        "",
+        &extra,
+        body.as_bytes(),
+        &sample_date(),
+        "us-east-1",
+        service,
+        field("host").unwrap(),
+    );
+    assert_eq!(field("authorization"), Some(again.authorization.as_str()), "{raw}");
+    assert_eq!(field("x-amz-date"), Some(again.amz_date.as_str()), "{raw}");
+    assert_eq!(field("x-amz-content-sha256"), Some(again.content_sha256.as_str()), "{raw}");
+}
+
+#[test]
+fn aws_requests_carry_every_header_that_is_signed() {
+    let long_lived = Credentials::new("AKID-not-a-secret", "secret-not-a-secret");
+    let temporary = long_lived.clone().with_session_token("sts-token-not-a-secret");
+    for credentials in [long_lived, temporary] {
+        for service in ["monitoring", "logs"] {
+            let (addr, thread) = fake_server(ok_response());
+            let aws = AwsClient::new(AwsConfig {
+                endpoint: http_endpoint(addr),
+                region: "us-east-1".to_string(),
+                namespace: "Rattle/App".to_string(),
+                credentials: credentials.clone(),
+            });
+            let sent = if service == "logs" {
+                aws.put_log_events("/rattle/app", "stream-1", &[sample_log()], &sample_date())
+            } else {
+                aws.put_metric_data(&[sample_point()], &sample_date())
+            };
+            assert_eq!(sent, Ok(()));
+            assert_signed_as_sent(&String::from_utf8(thread.join().unwrap()).unwrap(), &credentials, service);
+        }
+    }
 }
 
 #[test]
@@ -514,9 +593,10 @@ fn invalid_names_and_values_are_refused_before_sending() {
     let gcp_ok = GcpClient::new(GcpConfig::new("http://127.0.0.1:1", "ok-project", "tok-not-a-secret"));
     assert!(matches!(gcp_ok.write_time_series(&[]), Err(Error::BadInput(_))));
 
-    let mut nan_point = sample_point();
-    nan_point.value = f64::NAN;
-    assert!(matches!(gcp_ok.write_time_series(&[nan_point]), Err(Error::BadInput(_))));
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let point = MetricPoint { value, ..sample_point() };
+        assert!(matches!(gcp_ok.write_time_series(&[point]), Err(Error::BadInput(_))), "{value}");
+    }
 
     let mut bad_name = sample_point();
     bad_name.name = "a/../b".to_string();
@@ -544,13 +624,35 @@ fn invalid_names_and_values_are_refused_before_sending() {
 }
 
 #[test]
+fn a_log_batch_over_a_limit_is_refused_before_sending() {
+    let endpoint = "http://127.0.0.1:1";
+    let aws = AwsClient::new(AwsConfig {
+        endpoint: endpoint.to_string(),
+        region: "us-east-1".to_string(),
+        namespace: "Rattle/App".to_string(),
+        credentials: Credentials::new("AKID-not-a-secret", "secret-not-a-secret"),
+    });
+    let azure = AzureClient::new(AzureConfig::new(endpoint, "dcr-1", "Custom-Logs_CL", "tok-not-a-secret"));
+
+    let too_many = vec![sample_log(); MAX_BATCH + 1];
+    // Each message is within its own limit; together they are more than a body may be.
+    let too_long = vec![LogEntry { message: "m".repeat(MAX_MESSAGE), ..sample_log() }; MAX_BODY / MAX_MESSAGE];
+    for (batch, limit) in [(too_many, "log batch"), (too_long, "request body")] {
+        let refused = Err(Error::TooLarge(limit));
+        assert_eq!(aws.put_log_events("/rattle/app", "stream-1", &batch, &sample_date()), refused);
+        assert_eq!(azure.ingest_logs(&batch), refused);
+    }
+}
+
+#[test]
 fn debug_output_redacts_all_secrets_and_tokens() {
     let gcp = GcpConfig::new("https://monitoring.googleapis.com", "proj", "gcp-secret-not-a-secret");
     let aws = AwsConfig {
         endpoint: "https://monitoring.us-east-1.amazonaws.com".to_string(),
         region: "us-east-1".to_string(),
         namespace: "Rattle".to_string(),
-        credentials: Credentials::new("AKID-not-a-secret", "aws-secret-not-a-secret"),
+        credentials: Credentials::new("AKID-not-a-secret", "aws-secret-not-a-secret")
+            .with_session_token("aws-token-not-a-secret"),
     };
     let azure = AzureConfig::new(
         "https://dce.eastus-1.ingest.monitor.azure.com",
@@ -562,6 +664,7 @@ fn debug_output_redacts_all_secrets_and_tokens() {
     for (dbg, secret) in [
         (format!("{gcp:?}"), "gcp-secret-not-a-secret"),
         (format!("{aws:?}"), "aws-secret-not-a-secret"),
+        (format!("{aws:?}"), "aws-token-not-a-secret"),
         (format!("{azure:?}"), "azure-secret-not-a-secret"),
     ] {
         assert!(!dbg.contains(secret), "secret leaked in Debug: {dbg}");

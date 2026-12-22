@@ -8,7 +8,10 @@ and Azure Monitor, built on `crypto`, `datetime`, `json`, `client` and
 
 This is plain Rust, **tested and not proved**, and it has had **no outside
 review**. All three cloud clients are tested over loopback sockets against
-scripted fake servers; none were run against live cloud endpoints.
+scripted fake servers. Against a live account: on 2026-12-22 `aws-live
+cloudwatch` sent a metric point and a log event to CloudWatch in `eu-north-1`,
+and both were read back with the AWS CLI. The Google and Azure clients have not
+been run against live endpoints.
 
 Endpoints must use `https://`; plain `http://` is refused unless the host is a
 loopback address (`localhost`, `127.0.0.1`, or `[::1]`) for local testing.
@@ -32,8 +35,9 @@ separately once RSA signing is available.
 - **AWS CloudWatch Logs (`put_log_events`)**: the target log group and log
   stream must already exist before calling `put_log_events`. Events must be in
   non-decreasing chronological order and span at most 24 hours (`86_400_000`
-  ms). Temporary STS credentials require `x-amz-security-token` support in
-  `object_store::sigv4` (tracked in #62).
+  ms).
+- **Temporary AWS credentials (STS)**: both calls send the session token as
+  `X-Amz-Security-Token` and sign it.
 - **Azure Monitor (`ingest_logs` / `send_custom_metric`)**: for `ingest_logs`,
   the Data Collection Rule (DCR) stream declaration or KQL transformation must
   declare the `TimeGenerated`, `Severity`, and `Message` columns. For
