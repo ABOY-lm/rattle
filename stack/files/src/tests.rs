@@ -644,7 +644,9 @@ fn symlink(target: &str, link: &std::path::Path) -> bool {
 fn a_link_that_leads_out_of_the_folder_is_not_followed_and_one_that_stays_in_is() {
     let dir = Dir::new();
     dir.write("outside/secret.txt", b"secret");
+    dir.write("outside/index.html", b"<p>outside</p>");
     dir.write("site/inside/real.txt", b"real");
+    dir.write("site/inside/index.html", b"<p>inside</p>");
     let links = [
         (dir.0.join("outside").to_str().unwrap().to_string(), "site/out"),
         ("../outside/secret.txt".to_string(), "site/relative.txt"),
@@ -663,12 +665,23 @@ fn a_link_that_leads_out_of_the_folder_is_not_followed_and_one_that_stays_in_is(
     }
     assert_eq!(body(&get(&files, "/in.txt")), b"real");
     assert_eq!(body(&get(&files, "/folder/real.txt")), b"real");
+    // The redirect from /folder to /folder/ obeys the same rule: a link that
+    // leads out is 404 even when the folder outside holds an `index.html`, and
+    // a link that stays inside redirects like any folder with an index.
+    let redirected = dir.site().redirect(true);
+    for path in ["/out", "/out/"] {
+        let response = get(&redirected, path);
+        assert_eq!((response.status, field_of(&response, "Location")), (404, None), "{path}");
+    }
+    let response = get(&redirected, "/folder");
+    assert_eq!((response.status, field_of(&response, "Location")), (301, Some("/folder/")));
 }
 
 #[test]
 fn a_link_inside_the_folder_cannot_reach_a_hidden_file() {
     let dir = Dir::new();
     dir.write("site/.git/config", b"token");
+    dir.write("site/.git/index.html", b"<p>hidden index</p>");
     dir.write("site/.well-known/ok.txt", b"ok");
     if !symlink(".git/config", &dir.0.join("site/config.txt")) || !symlink(".git", &dir.0.join("site/repo")) {
         return; // Windows without the privilege to make links
@@ -679,6 +692,17 @@ fn a_link_inside_the_folder_cannot_reach_a_hidden_file() {
     // Where dotfiles are served, they are served through links too.
     assert_eq!(body(&dir.site().serve_dotfiles(true).respond(&request("GET", "/config.txt", &[]))), b"token");
     assert_eq!(body(&get(&files, "/.well-known/ok.txt")), b"ok");
+    // The redirect from /folder to /folder/ obeys the same rule: with dotfiles
+    // off, a link to a hidden folder that holds an `index.html` is 404, never
+    // a 301 to it; with dotfiles served, the redirect fires like for any folder.
+    let redirected = dir.site().redirect(true);
+    for path in ["/repo", "/repo/"] {
+        let response = get(&redirected, path);
+        assert_eq!((response.status, field_of(&response, "Location")), (404, None), "{path}");
+    }
+    let served = dir.site().serve_dotfiles(true).redirect(true);
+    let response = get(&served, "/repo");
+    assert_eq!((response.status, field_of(&response, "Location")), (301, Some("/repo/")));
 }
 
 /// A junction is the Windows link that needs no privilege (`mklink /J`, a folder only), so this one
@@ -855,7 +879,117 @@ fn an_immutable_folder_says_so_on_each_answer_with_the_file_and_only_there() {
     assert_eq!((failed.status, field_of(&failed, "Cache-Control")), (412, None));
 }
 
+// ---- the redirect from /folder to /folder/ ---------------------------
+
+#[test]
+fn a_folder_with_an_index_redirects_to_its_slash_form_when_redirect_is_on() {
+    let dir = Dir::new();
+    dir.write("site/d/index.html", b"<p>d</p>");
+    dir.write("site/index.html", b"<p>root</p>");
+    let plain = dir.site();
+    // Without the option, the slash-less form is 404, as before.
+    assert_eq!(get(&plain, "/d").status, 404);
+    let files = dir.site().redirect(true);
+    // The folder with an index redirects.
+    let response = get(&files, "/d");
+    assert_eq!(response.status, 301);
+    assert_eq!(field_of(&response, "Location"), Some("/d/"));
+    // The slash form still serves the index.
+    assert_eq!(body(&get(&files, "/d/")), b"<p>d</p>");
+    // The root folder: `/` already ends in a slash, so no redirect.
+    assert_eq!(body(&get(&files, "/")), b"<p>root</p>");
+    // A folder without an index is still 404.
+    fs::create_dir_all(dir.0.join("site/empty")).unwrap();
+    assert_eq!(get(&files, "/empty").status, 404);
+    // A file is not a folder: no redirect.
+    dir.write("site/a.txt", b"a");
+    assert_eq!(get(&files, "/a.txt").status, 200);
+    // HEAD redirects too.
+    let head = files.respond(&request("HEAD", "/d", &[]));
+    assert_eq!((head.status, field_of(&head, "Location")), (301, Some("/d/")));
+}
+
+#[test]
+fn the_redirect_keeps_the_query_and_never_points_outside_the_site() {
+    let dir = Dir::new();
+    dir.write("site/d/index.html", b"<p>d</p>");
+    let files = dir.site().redirect(true);
+    // A query is kept.
+    let request = Request {
+        method: "GET".to_string(),
+        path: "/d".to_string(),
+        query: Some("a=1&b=2".to_string()),
+        version: (1, 1),
+        headers: Vec::new(),
+    };
+    let response = files.respond(&request);
+    assert_eq!(response.status, 301);
+    assert_eq!(field_of(&response, "Location"), Some("/d/?a=1&b=2"));
+    // The location is the same path with a slash added: it always starts
+    // with a single slash, never `//host`.
+    assert!(field_of(&response, "Location").unwrap().starts_with('/'));
+    assert!(!field_of(&response, "Location").unwrap().starts_with("//"));
+}
+
+#[test]
+fn the_redirect_works_under_a_prefix() {
+    let dir = Dir::new();
+    dir.write("site/sub/index.html", b"<p>sub</p>");
+    let files = Files::new(dir.0.join("site"), "/static").unwrap().redirect(true);
+    let response = get(&files, "/static/sub");
+    assert_eq!(response.status, 301);
+    assert_eq!(field_of(&response, "Location"), Some("/static/sub/"));
+    // A path outside the prefix is not routed here.
+    assert_eq!(get(&files, "/sub").status, 404);
+}
+
+#[test]
+fn redirect_does_not_reveal_a_hidden_folder() {
+    let dir = Dir::new();
+    dir.write("site/.hidden/index.html", b"<p>secret</p>");
+    let files = dir.site().redirect(true);
+    // A hidden folder is 404, not a redirect: the answer must not say whether
+    // it exists, and with `redirect(true)` it must not redirect to it either.
+    // `path::resolve` refuses a hidden first name before the redirect branch is
+    // reached, so this test covers that refusal; the branch's own rule for a
+    // hidden folder reached through a link is covered by
+    // `a_link_inside_the_folder_cannot_reach_a_hidden_file`.
+    let response = get(&files, "/.hidden");
+    assert_eq!(response.status, 404);
+    assert_eq!(field_of(&response, "Location"), None);
+    // The slash form is 404 too.
+    assert_eq!(get(&files, "/.hidden/").status, 404);
+}
+
+// Unix only: a symbolic link needs no privilege there, and the rule is the
+// same on every system, so the Unix run covers it.
+#[test]
+#[cfg(unix)]
+fn redirect_does_not_follow_a_link_that_leads_out() {
+    let dir = Dir::new();
+    // `site/` must exist before the link is made. The folder outside holds no
+    // `index.html`: a build that followed links out of the folder would still
+    // answer 404 for both forms (no index to redirect to, none to serve), so
+    // this test passes there too. The branch's own rule — a link out is 404
+    // even when the folder outside holds an `index.html` — is covered by
+    // `a_link_that_leads_out_of_the_folder_is_not_followed_and_one_that_stays_in_is`.
+    fs::create_dir_all(dir.0.join("site")).unwrap();
+    fs::create_dir_all(dir.0.join("outside")).unwrap();
+    std::os::unix::fs::symlink(dir.0.join("outside"), dir.0.join("site/out")).unwrap();
+    let files = dir.site().redirect(true);
+    // A link that leads out of the served folder is 404, not a redirect: the
+    // redirect must not point at a folder outside the site.
+    let response = get(&files, "/out");
+    assert_eq!(response.status, 404);
+    assert_eq!(field_of(&response, "Location"), None);
+    // The slash form is 404 too.
+    assert_eq!(get(&files, "/out/").status, 404);
+}
+
 /// The value of the field `name` of `response`.
 fn field_of<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
     response.headers().iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
+
+mod location;
+mod redirect;

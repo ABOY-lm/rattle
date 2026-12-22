@@ -36,7 +36,7 @@ let back: Pin = json::from_str(&text)?;
 | Rule | Why |
 |---|---|
 | A key the type does not have is refused | A typo in a field name fails loudly instead of being dropped |
-| A missing key reads as `null`, so only an `Option` field may be left out | Optional fields stay optional, required ones stay required |
+| A missing key is refused unless the field is an `Option<T>`; an explicit `null` is read normally | Optional fields stay optional, required ones stay required |
 | An integer must be whole and fit its type, within ±2^53 | A number is never silently rounded or wrapped |
 | An enum is its variant's name, spelled exactly | `"park"` is not `Park` |
 

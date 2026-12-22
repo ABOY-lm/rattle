@@ -1,0 +1,42 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program whose functions `lines.sh` looks up in its line table: a free function, a method, a generic
+//! function in a module and `main`.
+
+use core::hint::black_box;
+
+#[derive(Drop)]
+struct Counter {
+    total: u64,
+}
+
+impl Counter {
+    fn bump(&mut self, by: u64) {
+        self.total = self.total.wrapping_add(by);
+    }
+}
+
+fn square(x: u64) -> u64 {
+    black_box(x).wrapping_mul(x)
+}
+
+mod inner {
+    pub fn first<T: Copy>(pair: (T, T)) -> T {
+        pair.0
+    }
+}
+
+fn main() -> u8 {
+    let mut counter = Counter { total: 0 };
+    let mut i = 0;
+    while i < black_box(10) {
+        counter.bump(square(i));
+        i += 1;
+    }
+    if inner::first((counter.total, i)) == 285 {
+        0
+    } else {
+        1
+    }
+}

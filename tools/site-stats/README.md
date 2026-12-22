@@ -1,24 +1,49 @@
 # The stats job for openrattle.org
 
-The web page shows numbers from GitHub: stars, contributors, commits ahead of upstream, merged pull requests, and the fork table. This job keeps them current, for free, on GitHub alone.
+The web page shows numbers from GitHub: stars, contributors, commits ahead of upstream, merged pull requests, and the fork table. This job keeps them current, for free. No count is typed by hand anywhere: not on the page, not in the README.
 
 | Part | What it does |
 |---|---|
+| `numbers.json` | The one list of numbers: each one's name, words, format, where GitHub's API has it, and where it shows |
 | `src/stats.js` | All the logic: which GitHub calls to make, how to check the answers, what the file looks like |
 | `src/main.mjs` | One run: reads the last `stats.json`, asks GitHub, writes the new file only if the run succeeded |
-| `stats.yml` | The workflow of the public repo [`openrattleorg/stats`](https://github.com/openrattleorg/stats): every five minutes it runs `src/main.mjs` from this repo's `main` and commits `stats.json` there when it changed |
-| [`site/live-stats.js`](../../site/live-stats.js) | The page's side: reads `https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json` and writes the numbers into the page |
+| `src/readme.js` | Writes `README.md` of `openrattleorg/stats` from the file: our numbers and the fork table as a text table, which rattle's README links to |
+| `publish.sh` | One run and its commit: `src/main.mjs`, then `stats.json` and `README.md` are committed and pushed if they changed |
+| `stats.yml` | The workflow of the public repo [`openrattleorg/stats`](https://github.com/openrattleorg/stats): about every six minutes it runs `publish.sh` from this repo's `main`, then starts its own next run |
+| [`site/live-stats.js`](../../site/live-stats.js) | The page's side: reads `https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json`, and asks GitHub's public API itself when that file is more than 15 minutes old |
+
+## Three layers, so no one of them has to work
+
+| Layer | Gives | When it fails |
+|---|---|---|
+| The page's own build | Every number, as of the last deploy | Never: it is the page |
+| `stats.json` (the workflow) | Every number and the fork table, minutes old | The page uses the next layer; after 12 hours the `welcome` workflow opens an issue |
+| GitHub's API, from the visitor's browser | Stars, forks, commits ahead, merged pull requests, as of now | The visitor's address has used its 60 calls an hour: the page keeps what it has and shows no error |
+
+## Adding a number, or a place to show one
+
+| To | Change |
+|---|---|
+| Show an existing number somewhere else on the page | Put `data-stat="KEY"` on an element that holds only text. The build fills it and the script keeps it current |
+| Show it on the page's stats block or in the stats repository's README | Add `page` or `readme` to its `shown` in `numbers.json` |
+| Change how it is written | Its `format` in `numbers.json`: `plain` (1436) or `grouped` (1,436) |
+| Add a new number | One line in `numbers.json`; the value in `repo` of the file (`src/stats.js`) and in `values` of `.github/scripts/fork_table.py`; and, if GitHub's API gives it to a browser in one call, one line in `LIVE` of `site/live-stats.js` |
+
+The tests fail when the list, the file, the page and the script disagree.
 
 ## Rules it keeps
 
 - **A page view costs nothing.** Visitors read a static file from GitHub's raw file CDN. No Cloudflare Worker, bucket or KV is involved, so nothing here spends Cloudflare quota.
-- **The data has its own repo.** A commit every few minutes would bloat every clone of rattle, so `stats.json` lives in `openrattleorg/stats`, which holds only the workflow and that file. Only its admins and its own Actions token can push there.
-- **No secret.** The workflow uses GitHub's built-in token, which reads public data (1,000 calls an hour) and pushes to its own repo. Each run makes at most 39 calls, so an hour of runs stays under 500.
+- **The data has its own repo.** A commit every few minutes would bloat every clone of rattle, so `stats.json` lives in `openrattleorg/stats`, which holds only the workflow, that file and a `README.md` the job writes from it. Only its admins and its own Actions token can push there.
+- **No secret in GitHub.** The workflow uses GitHub's built-in token, which reads public data (1,000 calls an hour) and pushes to its own repo. One round makes at most 39 calls. A run is one round, so an hour of twelve runs stays under 470; until every fork has been looked at once, a run is up to four rounds.
+- **One chain of runs.** One run goes at a time and at most one waits, so the chain never doubles. Nobody force-pushes.
+- **Nobody's computer.** All of it runs on GitHub, and no maintainer keeps a machine on or a token for it.
+- **A visitor sends GitHub nothing of their own.** The page's requests carry no cookie, no referrer and no header of ours, read public data only, and are made only when the file is old.
 - **A GitHub failure writes nothing.** No answer, a rate limit, a 5xx or an answer in another shape stops the run, and the last good file stays. Its `as_of` date then gets older, and the page says so ("updated 40 min ago").
 - **The code is reviewed here.** The workflow runs `tools/site-stats` from rattle's `main`, so a change to the job goes through a rattle pull request. The rattle checkout gets no token.
 - **No email address is kept.** People without a GitHub account are counted, never stored.
 
-GitHub runs five-minute schedules late when it is busy, and its raw CDN keeps a file up to five minutes, so the page's numbers can be 10 to 30 minutes old. For stars and commit counts that is fine.
+GitHub starts a timed workflow late, and in December 2026 ran this one every three to nine hours instead of every five minutes. So the workflow keeps its own time: each run waits five minutes in the environment `every-five-minutes` (GitHub's wait timer, which holds no runner), does the job, and starts the next run. The schedule only starts the chain again if it ever broke. The file is then normally about ten minutes old at most, plus the time GitHub takes to find a free runner; when that is long, the page asks GitHub itself for stars, forks, commits ahead and merged pull requests, and the contributor count and the fork table wait for the next run.
 
 ## The file
 
@@ -56,12 +81,12 @@ Both need `node`. They run the real code against a made-up GitHub and a made-up 
 ## Setting it up (maintainers, once)
 
 1. Create the public repo `openrattleorg/stats` with this `stats.yml` as `.github/workflows/stats.yml`, under the same licence.
-2. In its Settings → Actions → General, give the workflow read and write permission.
-3. Run the workflow once by hand (Actions → stats → Run workflow); after that the timer takes over.
+2. In its Settings → Environments, create `every-five-minutes` with a wait timer of 5 minutes and nothing else.
+3. Run the workflow once by hand (Actions → stats → Run workflow); after that each run starts the next.
 4. Protect its `main` branch so only admins and its Actions can push.
 
-When `stats.yml` changes here, copy it to `openrattleorg/stats` too.
+When `stats.yml` changes here, copy it to `openrattleorg/stats` too. The job overwrites that repository's `README.md` on every run, so change its words in `src/readme.js`, never there.
 
 ### Turning it off
 
-Disable the workflow in `openrattleorg/stats`. The last file stays, and the page shows it with its true age; once the file is older than the page's last build, the page shows its built numbers.
+Disable the workflow in `openrattleorg/stats`. The last file stays, and the page shows it with its true age, topping up from GitHub's API what it can.

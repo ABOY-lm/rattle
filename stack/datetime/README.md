@@ -5,6 +5,7 @@ Calendar dates, UTC offsets, time zones, RFC 3339 and HTTP dates in plain Rust, 
 | Module | What | Notes |
 |---|---|---|
 | `calendar` | `Date`, `Weekday`, `is_leap`, `days_in_month`, `days_from_civil`, `civil_from_days` | The proleptic Gregorian calendar; `Date::new` refuses days that do not exist; `nth_weekday` finds "the second Sunday of March" (5 means the last) |
+| `duration` | `Duration` | ISO 8601 durations `PnYnMnDTnHnMnS` (and `PnW` alone): parse and format, seconds only without years and months, added to a date with the month's end clamped |
 | `zone` | `Offset`, `Zone`, `Local`, `ZoneError` | `Zone::tzif` reads a compiled zone file (version 1 to 4); `Zone::posix` reads a rule such as `EST5EDT,M3.2.0,M11.1.0`; `Zone::fixed` is one offset |
 | `http` | `format`, `parse` | HTTP dates (RFC 9110 section 5.6.7), all three formats read, one written. Moved here from `files`, which re-exports it |
 | `pattern` | `format`, `parse` | A `DateTime` written by a pattern of strftime-like fields; unknown fields, out-of-range values and trailing text are refused |
@@ -76,6 +77,25 @@ offset with seconds is written in whole minutes, its seconds dropped, as
 `rfc3339` does; convert to UTC first to keep the instant, and the round
 trip `parse(format(t)) == t` then holds for whole-minute offsets.
 
+## Durations
+
+`duration` reads and writes ISO 8601 durations: `PnYnMnDTnHnMnS`, or `PnW`
+alone, with an optional fraction on the seconds (`.` or `,` when reading,
+cut past nine digits) and an optional leading `-`. The designators are upper
+case, the fields come in order and each at most once, `T` needs a time field
+after it, and a number too large for a `u64` is refused, so `P`, `PT` and a
+bare `T` are refused too. A zero duration is never negative and is written
+`PT0S`.
+
+The years, months, weeks, days and time of day stay in separate fields,
+because a year or a month has no fixed length: `Duration::to_seconds` is
+`None` when years or months are present, and `Duration::add_to_date` applies
+the years and months to a `Date` first, clamping the day to the end of the
+month when it does not exist there (31 January plus `P1M` is the last day of
+February), then adds the weeks and days. A duration with a time of day cannot
+be added to a date, nor can years or months whose day total does not fit
+in an `i64`.
+
 ## What it does not do
 
 - **Leap seconds.** A zone file that lists them is refused, as with Unix time.
@@ -85,4 +105,4 @@ trip `parse(format(t)) == t` then holds for whole-minute offsets.
 
 ## Tests
 
-`stack/test.sh datetime`. They check every day from 0000-01-01 to 9999-12-31 against a count and the weekday, RFC 3339 against fixed instants, malformed text, and a round trip across the calendar and offsets, a hand-built zone file to the second around each change and under its rule, northern and southern rules, half-hour and quoted offsets, the system's New York file when there is one, and that zone files that are wrong anywhere (magic, length, indices, order, offsets, leap seconds, footer) are refused. The patterns are checked in `pattern/tests.rs` against the RFC 3339 examples, the field limits, malformed patterns and text, and a round trip over the calendar.
+`stack/test.sh datetime`. They check every day from 0000-01-01 to 9999-12-31 against a count and the weekday, RFC 3339 against fixed instants, malformed text, and a round trip across the calendar and offsets, a hand-built zone file to the second around each change and under its rule, northern and southern rules, half-hour and quoted offsets, the system's New York file when there is one, and that zone files that are wrong anywhere (magic, length, indices, order, offsets, leap seconds, footer) are refused. The patterns are checked in `pattern/tests.rs` against the RFC 3339 examples, the field limits, malformed patterns and text, and a round trip over the calendar. The duration tests check the standard's examples, malformed text and the overflow limit, round trips, and adding to a date with the month's end clamped and huge year and month counts refused.

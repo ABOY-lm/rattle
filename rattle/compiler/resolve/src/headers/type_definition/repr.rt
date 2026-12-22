@@ -126,9 +126,12 @@ pub(super) fn tag_of(entry: &Declared<'_>) -> Outcome<Option<IntTy>> {
 /// fields under `repr(C)` is a tagged union, which is not supported yet.
 fn is_fieldless(it: syntax::Enum<'_>) -> bool {
     let variants = it.variants();
+    for index in 0..variants.len() {
+        if !matches!(variants.element(index).fields(), syntax::Fields::Unit) {
+            return false;
+        }
+    }
     !variants.is_empty()
-        && (0..variants.len())
-            .all(|index| matches!(variants.element(index).fields(), syntax::Fields::Unit))
 }
 
 fn is_c(repr: syntax::Path<'_>) -> bool {

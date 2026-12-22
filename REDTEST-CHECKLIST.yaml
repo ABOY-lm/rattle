@@ -10,12 +10,12 @@ generator:
   check: "python3 -B .github/scripts/redtest_checklist.py --check"
 inventory:
   discovery: git ls-files
-  tracked_files: 60774
+  tracked_files: 60899
   classes:
-    production: 26967
-    test: 19440
-    vendored: 12981
-    tooling: 1206
+    production: 26996
+    test: 19520
+    vendored: 12979
+    tooling: 1224
     docs: 180
   exclusions:
     vendored:
@@ -25,18 +25,18 @@ test_inventory:
   note: Counts are files per harness, discovered from paths; test identities are listed by each runner, not here.
   harnesses:
     - harness: "antt fixtures (.antt)"
-      files: 9505
+      files: 9509
     - harness: "data and expected outputs"
-      files: 5454
+      files: 5493
     - harness: "javascript (bun test)"
       files: 5
     - harness: "python (unittest and self-tests)"
-      files: 74
+      files: 79
     - harness: "rattle system tests (.rt with expected .txt)"
-      files: 3307
+      files: 3328
     - harness: "rust (cargo test / rustc --test)"
-      files: 1095
-  rust_test_functions_in_production_files: 915
+      files: 1106
+  rust_test_functions_in_production_files: 995
   gaps:
     - Test identities are not enumerated per runner yet (cargo test -- --list, bun test, rattle system tests).
 modules:
@@ -120,7 +120,7 @@ modules:
     production_files: 7
     check_ids: [ci-queue]
   - id: patched-vendored
-    production_files: 16
+    production_files: 18
     check_ids: [antt-landing-gate]
   - id: rattle-antt
     production_files: 3
@@ -131,7 +131,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-compiler
-    production_files: 17746
+    production_files: 17749
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-examples
@@ -139,7 +139,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: rattle-library
-    production_files: 2764
+    production_files: 2771
     check_ids: [antt-release-macos]
   - id: rattle-logic
     production_files: 1392
@@ -150,7 +150,7 @@ modules:
     check_ids: []
     gaps: [no check covers this module yet]
   - id: stack
-    production_files: 397
+    production_files: 414
     check_ids: [stack-cloud, ui-library]
   - id: x86-model
     production_files: 1247

@@ -20,6 +20,7 @@ println!("{} {}", answer.status, String::from_utf8_lossy(&answer.body));
 | `Request` | `new(method, url)` takes `GET`, `HEAD`, `POST` or any other token. `header` and `body` add your own fields and body. `Host`, `Content-Length`, `Transfer-Encoding` and `Connection` are written by the client and refused if you set them; a method, name or value that could split the request is refused when you give it |
 | `send` | One request for each connection, always `Connection: close`. Skips up to 8 `1xx` answers and returns the final one. A 4xx or 5xx is an answer, not an error, also when it comes before the server has read the whole body |
 | `open` | Like `send`, but gives the head once it is read and a `Body` to read as it arrives (a stream of events). Connecting, writing and the head share the timeout; then each read waits at most the timeout, so a stream lasts while data keeps coming. A body with a length ends there, and a close before it is an `UnexpectedEof` error; a chunked answer is refused |
+| `pool::Pool` | A pool of idle connections. `send` takes `&self`, so any number of threads can share one pool; it takes an idle connection to the host when it has one and puts it back when the answer was read whole, is HTTP/1.1 (an HTTP/1.0 answer is never kept), neither side said `close`, no byte came after the end of the answer, and the body did not end at the connection close (RFC 9112 section 9.3); a write that failed, or a request that carried a body with an error answer, is not pooled, because the server may not have read the whole request. An idle connection is peeked before reuse without blocking: any byte waiting or an end of file means it is dropped and a fresh one is taken. Limits: `per_host` idle connections to one host (compared case-insensitively, an IPv6 address in any text form; a host at its limit gives up its longest-idle connection and keeps the new one), `total` in all (when full, the connection that has been idle longest is dropped and the new one is kept), and an `idle` time after which an idle connection is dropped, counted from when it was returned and measured against a clock that is passed in. A request that fails because a reused connection died before any byte of the answer is retried once on a fresh connection, only for an idempotent method (RFC 9110 section 9.2.2) |
 | `websocket::connect` | Opens a WebSocket to a `ws://` (or `http://`) URL; `wss://` is refused. The handshake shares the timeout; an answer that is not the server's `101` for our own key is `Malformed`. Gives a `ws::blocking::Socket` and the subprotocol chosen. The key and each frame's mask come from a `RandomState` keyed by the system, new for each connection. Messages are limited to `max_body` |
 | `Error` | `BadUrl`, `BadRequest`, `Connect` (no host or no connection), `Timeout`, `Io` (the connection failed later), `Malformed` (not an answer, or cut short) and `TooLarge` |
 
@@ -29,7 +30,16 @@ The body ends where RFC 9112 section 6.3 says: none for HEAD, 204 and 304; chunk
 
 Redirects are not followed: the 3xx answer is returned, because a client that follows blindly can be sent to a place (another host, an internal address) the caller never named.
 
-Not here yet: TLS (so no `wss://`), a pool of connections, a request body that streams, `Expect: 100-continue`, proxies. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+```rust
+use client::pool::{Limits, Pool};
+use client::{request::Request, Options};
+
+let pool = Pool::new(Limits::default());
+let request = Request::new("GET", "http://10.0.0.5:8080/notes")?;
+let answer = pool.send(&request, &Options::default())?;
+```
+
+Not here yet: TLS (so no `wss://`), a request body that streams, `Expect: 100-continue`, proxies. Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
 
 ```sh
 stack/test.sh client

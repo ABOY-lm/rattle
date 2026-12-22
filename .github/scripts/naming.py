@@ -61,18 +61,24 @@ def check(root, files):
             if re.sub(r"\d+$", "", word) not in words:
                 errors.append(f"{what}: the word {word!r} is not in NAMING.yaml's words list. Use Rust's word or a plain "
                               f"English one, never an invented name; if it is one, add an entry for it there")
-    for entry in entries(text, "retired"):
-        name, instead, kept = entry["name"], entry["instead"], set(entry["kept_only_in"])
-        pattern = re.compile(re.escape(name), re.IGNORECASE)
-        for path in files:
-            if path == "NAMING.yaml" or path in kept:
-                continue
-            try:
-                body = (root / path).read_text(encoding="utf-8")
-            except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
-                body = ""
-            if pattern.search(path) or pattern.search(body):
-                errors.append(f"{path}: uses the retired name {name!r}; use {instead} (NAMING.yaml)")
+    retired = entries(text, "retired")
+    rules = [(re.compile(re.escape(entry["name"]), re.IGNORECASE), set(entry["kept_only_in"]))
+             for entry in retired]
+    matches = [[] for _ in rules]
+    for path in files:
+        if path == "NAMING.yaml" or all(path in kept for _, kept in rules):
+            continue
+        try:
+            body = (root / path).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
+            body = ""
+        for (pattern, kept), found in zip(rules, matches):
+            if path not in kept and (pattern.search(path) or pattern.search(body)):
+                found.append(path)
+    # Report in the order of the retired names, then the order of the files.
+    for entry, found in zip(retired, matches):
+        name, instead = entry["name"], entry["instead"]
+        errors.extend(f"{path}: uses the retired name {name!r}; use {instead} (NAMING.yaml)" for path in found)
     return errors
 
 

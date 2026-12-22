@@ -6230,7 +6230,7 @@ mod raw {
     }
 
     pub unsafe fn socketpair(number_1: u32, number_2: u32, number_3: u32, buffer_4: *mut u8) -> isize {
-        -38
+        unsafe { crate::os::windows::net::socketpair(number_1, number_2, number_3, buffer_4) }
     }
 
     pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {

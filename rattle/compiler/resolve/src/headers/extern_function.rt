@@ -19,6 +19,7 @@ pub(super) fn with_abi<'s>(
     entry: &Declared<'s>,
     written: Function<'s>,
     is_plain: bool,
+    is_windows: bool,
 ) -> Outcome<Signature>
     ensures { IfOk result (λ it. it.ty ≡ signature.ty) }
 {
@@ -38,11 +39,14 @@ pub(super) fn with_abi<'s>(
             if matches!(entry.foreign(), Some(Foreign::Function { is_win64: true, .. })) {
                 signature.make_win64();
             }
+            if matches!(entry.foreign(), Some(Foreign::Function { is_variadic: true, .. })) {
+                signature.make_variadic();
+            }
         }
         return Ok(signature);
     };
 
-    let is_win64 = function_abi(abi)?;
+    let is_win64 = function_abi(abi)?.is_win64(is_windows);
     if !is_plain || signature.is_async() {
         return Err((name.span(), Error::Foreign(ForeignError::MisplacedExtern)));
     }
@@ -64,11 +68,33 @@ pub(super) fn with_abi<'s>(
     Ok(signature)
 }
 
-/// The ABI of an `extern fn` item or of a pointer's type: whether it is `"win64"`, and not `"C"`.
-pub(crate) fn function_abi(abi: LiteralToken<'_>) -> Outcome<bool> {
+/// The ABI that an `extern fn` item or a pointer's type writes.
+#[derive(Clone, Copy)]
+pub(crate) enum Convention {
+    C,
+    Win64,
+    /// The platform's own, as in Rust.
+    System,
+}
+
+impl Convention {
+    /// Whether it is `"win64"`, and not `"C"`. `"system"` is Microsoft's convention for a Windows build and C's for
+    /// any other, so no later pass sees `"system"`.
+    pub(crate) fn is_win64(self, is_windows: bool) -> bool {
+        match self {
+            Convention::C => false,
+            Convention::Win64 => true,
+            Convention::System => is_windows,
+        }
+    }
+}
+
+/// The ABI of an `extern fn` item or of a pointer's type.
+pub(crate) fn function_abi(abi: LiteralToken<'_>) -> Outcome<Convention> {
     match abi.value() {
-        Ok(Literal::String("C")) => Ok(false),
-        Ok(Literal::String("win64")) => Ok(true),
+        Ok(Literal::String("C")) => Ok(Convention::C),
+        Ok(Literal::String("win64")) => Ok(Convention::Win64),
+        Ok(Literal::String("system")) => Ok(Convention::System),
         _ => Err((abi.span(), Error::Unsupported(Feature::FunctionAbi))),
     }
 }

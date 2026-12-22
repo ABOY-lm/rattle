@@ -18,6 +18,14 @@ pub struct Mismatch(pub &'static str);
 pub trait Wire: Sized {
     fn to_value(&self) -> Value;
     fn from_value(value: &Value) -> Result<Self, Mismatch>;
+
+    /// Reads a field whose key is absent from an object.
+    ///
+    /// The default refuses the missing key. `Option<T>` overrides this to
+    /// return `None`; an explicit `null` still goes through `from_value`.
+    fn from_missing() -> Result<Self, Mismatch> {
+        Err(Mismatch("missing field"))
+    }
 }
 
 impl Wire for Value {
@@ -111,6 +119,9 @@ impl<T: Wire> Wire for Option<T> {
             v => T::from_value(v).map(Some),
         }
     }
+    fn from_missing() -> Result<Self, Mismatch> {
+        Ok(None)
+    }
 }
 
 impl<T: Wire> Wire for Vec<T> {
@@ -146,7 +157,8 @@ tuple!(4; A 0, B 1, C 2, D 3);
 
 /// Implements [`Wire`] for a struct with named fields, as an object with
 /// one key per field. Reading refuses a key the struct does not have; a
-/// missing key reads as `null`, so only an `Option` field may be left out.
+/// missing key is refused unless the field is an `Option`. An explicit
+/// `null` is still read by the field's `from_value` implementation.
 ///
 /// ```ignore
 /// struct Point { x: f64, y: f64 }
@@ -167,7 +179,10 @@ macro_rules! wire_struct {
                 if entries.iter().any(|(key, _)| !FIELDS.contains(&key.as_str())) {
                     return Err($crate::Mismatch(concat!("a key that ", stringify!($ty), " does not have")));
                 }
-                Ok($ty { $($field: $crate::Wire::from_value(value.get(stringify!($field)).unwrap_or(&$crate::Value::Null))?),* })
+                Ok($ty { $($field: match value.get(stringify!($field)) {
+                    Some(present) => $crate::Wire::from_value(present)?,
+                    None => $crate::Wire::from_missing()?,
+                },)* })
             }
         }
     };

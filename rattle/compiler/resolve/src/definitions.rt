@@ -54,6 +54,8 @@ use types::{
 pub struct Definitions {
     pub(crate) krate: Name,
     pub(crate) targets: Vec<BuildTarget>,
+    /// Whether the crate is built for `x86_64-windows`, which is what `extern "system"` depends on.
+    pub(crate) is_windows: bool,
     pub(crate) settings: CrateSettings,
     pub(crate) main: Main,
     pub(crate) loaded: Vec<Interface>,
@@ -114,6 +116,11 @@ impl Definitions {
 
     pub fn targets(&self) -> &[BuildTarget] {
         &self.targets
+    }
+
+    /// Whether the build is for `x86_64-windows`, and not for `x86_64-linux`.
+    pub fn is_windows(&self) -> bool {
+        self.is_windows
     }
 
     pub fn items(&self) -> &Items
@@ -184,6 +191,7 @@ impl Definitions {
         Definitions {
             krate: Name::new(krate),
             targets: Vec::new(),
+            is_windows: false,
             settings: CrateSettings::new(Edition::Year2026),
             main: Main::Absent,
             loaded: Vec::new(),

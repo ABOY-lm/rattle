@@ -7,8 +7,9 @@
 //! or a field value with a control byte (CR, LF, NUL, ...), is refused when
 //! it is given, and `Host`, `Content-Length`, `Transfer-Encoding` and
 //! `Connection` are written by this module and never taken from the caller;
-//! `Content-Length` is the body's real length; every request says
-//! `Connection: close`.
+//! `Content-Length` is the body's real length; `to_bytes` says
+//! `Connection: close`, while `to_bytes_keep_alive` leaves the connection
+//! open (HTTP/1.1 defaults to persistent, RFC 9112 section 9.3).
 
 use crate::url::Url;
 use crate::Error;
@@ -52,11 +53,27 @@ impl Request {
         &self.method
     }
 
+    /// Whether the request carries a body.
+    pub fn has_body(&self) -> bool {
+        !self.body.is_empty()
+    }
+
     pub fn url(&self) -> &Url {
         &self.url
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.write(true)
+    }
+
+    /// The request bytes for a connection the pool keeps open: the same
+    /// request, but without `Connection: close` (RFC 9112 section 9.3:
+    /// HTTP/1.1 defaults to a persistent connection).
+    pub fn to_bytes_keep_alive(&self) -> Vec<u8> {
+        self.write(false)
+    }
+
+    fn write(&self, close: bool) -> Vec<u8> {
         let mut out = format!("{} {} HTTP/1.1\r\nHost: {}\r\n", self.method, self.url.target, self.url.authority());
         for (name, value) in &self.headers {
             out.push_str(&format!("{name}: {value}\r\n"));
@@ -65,7 +82,10 @@ impl Request {
         if !self.body.is_empty() || self.method == "POST" || self.method == "PUT" {
             out.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
         }
-        out.push_str("Connection: close\r\n\r\n");
+        if close {
+            out.push_str("Connection: close\r\n");
+        }
+        out.push_str("\r\n");
         let mut bytes = out.into_bytes();
         bytes.extend_from_slice(&self.body);
         bytes

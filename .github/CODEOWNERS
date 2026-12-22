@@ -10,7 +10,7 @@
 # before the trusted base below: GitHub takes the last matching line, so a
 # trusted path inside one of them (antt/crates/antt-core/) stays owned.
 # trusted_base.py refuses an ownerless line after an owned one.
-/rfcs/
+# rfcs/ is not here: a design note asks for a decision, so a person merges it.
 /docs/
 /antt/docs/
 /antt/crates/
@@ -63,7 +63,7 @@
 /.github/                      @noler-projects
 /tools/                        @noler-projects
 /skills/                       @noler-projects @openrattleorg/core-maintainers
-/site/                         @noler-projects @openrattleorg/core-maintainers
+/site/                         @noler-projects
 /MAINTAINERS                   @noler-projects
 /AGENTS.md                     @noler-projects @openrattleorg/core-maintainers
 /CLAUDE.md                     @noler-projects @openrattleorg/core-maintainers
@@ -71,12 +71,12 @@
 /LICENSE                       @noler-projects @openrattleorg/core-maintainers
 /NOTICE                        @noler-projects @openrattleorg/core-maintainers
 
-# Prose the core team may merge: plain-wording docs, issue and PR templates
-# and the site's text. Being owned, these come last so they override `*` and
-# /.github/ above. `# prose` keeps them out of the trusted base (no
-# `## Soundness` needed); the build files, scripts, workflows, AGENTS.md and
-# this file stay the owner's.
-/README.md                     @noler-projects @openrattleorg/core-maintainers # prose
+# Prose: plain-wording docs, issue and PR templates and the site's text.
+# Being owned, these come last so they override `*` and /.github/ above.
+# `# prose` keeps them out of the trusted base (no `## Soundness` needed).
+# The core team may merge them, except the project's two front pages, README.md
+# and the site: only the owner changes how Open Rattle presents itself.
+/README.md                     @noler-projects # prose
 /CONTRIBUTING.yaml             @noler-projects @openrattleorg/core-maintainers # prose
 /ROADMAP.yaml                  @noler-projects @openrattleorg/core-maintainers # prose
 /antt/README.md                @noler-projects @openrattleorg/core-maintainers # prose
@@ -84,5 +84,5 @@
 /arm64-model/README.md         @noler-projects @openrattleorg/core-maintainers # prose
 /.github/ISSUE_TEMPLATE/       @noler-projects @openrattleorg/core-maintainers # prose
 /.github/pull_request_template.md @noler-projects @openrattleorg/core-maintainers # prose
-/site/index.html               @noler-projects @openrattleorg/core-maintainers # prose
-/site/llms.txt                 @noler-projects @openrattleorg/core-maintainers # prose
+/site/index.html               @noler-projects # prose
+/site/llms.txt                 @noler-projects # prose

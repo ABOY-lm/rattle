@@ -1,0 +1,43 @@
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:15:5
+   |
+15 |     needs_drop::<T>()
+   |     ^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:19:5
+   |
+19 |     needs_drop::<Boxed<T>>()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:23:5
+   |
+23 |     needs_drop::<Marked<T>>()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:27:5
+   |
+27 |     needs_drop::<(u8, Box<T>)>()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:31:5
+   |
+31 |     needs_drop::<[Box<T>; 2]>()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:35:5
+   |
+35 |     needs_drop::<Option<Box<T>>>()
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the address, the size and the type's name of a `?Sized` value aren't supported yet
+  --> unsized_needs_drop.rs:40:9
+   |
+40 |         needs_drop::<T>()
+   |         ^^^^^^^^^^^^^^^^^
+
+found 7 errors

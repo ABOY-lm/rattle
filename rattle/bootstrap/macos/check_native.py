@@ -148,11 +148,27 @@ def check_casts(compiler, folder, args):
         print(f'casts {source} {args[0]} OK', flush=True)
 
 
+def check_debug_info(compiler, folder):
+    """The ARM64 backend writes no line tables, so `-g` has to fail and not be ignored."""
+    source = folder / 'debug_info.rt'
+    source.write_text('fn main() {}\n')
+    for target in ('arm64-macos', 'aarch64-linux'):
+        for args in ([], ['--baseline'], ['-O3'], ['--incremental']):
+            binary = folder / 'debug_info'
+            run = sp.run([compiler, 'build', '--unproved', '-g', '--target', target, *args, '--crate-name', 'app',
+                          '--output', binary, f'app={source}'], cwd=folder, capture_output=True, text=True,
+                         stdin=sp.DEVNULL, timeout=30)
+            if run.returncode == 0 or 'the ARM64 backend writes no line tables' not in run.stderr or binary.exists():
+                raise SystemExit(f'-g {target} {args}: exit={run.returncode}, {run.stderr!r}')
+        print(f'-g {target} refused OK', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('compiler', type=Path)
     compiler = parser.parse_args().compiler.resolve()
     with tempfile.TemporaryDirectory() as temp:
+        check_debug_info(compiler, Path(temp))
         for args in (['--baseline'], ['-O3', '--whole-program', '--no-fallback']):
             check(compiler, Path(temp), 'smoke', args, 55, b'Hello from native Rattle ARM64 on macOS!\n')
             check(compiler, Path(temp), 'features', args, 0, b'ALL 7 SUITES PASSED OK!\n')

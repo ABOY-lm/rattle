@@ -24,7 +24,7 @@ The check of this list is tested, and no spec states it.
 
 Rattle masks a `bool` that comes from foreign code, but not an enum. If the other side leaves stray high bits in one, the import's or callback's result is invalid, and an import's axiom is false. For two values, use a `bool`, or `repr(u32)`, on both sides.
 
-A slice parameter is two of C's: its address and its length. The other side has to declare two as well, since a struct of both can be passed differently. C may pass null for an empty one, but not for a slice in a field. To call a variadic function, declare it once for each list of arguments, with a `link_name` and with the types that C promotes them to.
+A slice parameter is two of C's: its address and its length. The other side has to declare two as well, since a struct of both can be passed differently. C may pass null for an empty one, but not for a slice in a field. An import ends its parameters with `...` when C's function is variadic, as in Rust: `unsafe extern "C" { fn printf(format: *const c_char, ...) -> c_int; }`. It needs a parameter before the `...`, and can't be `safe`, since a call may pass what the callee won't read. A call passes the fixed arguments and then any number of others, typed as a call of any function is, so that an integer literal is a `c_int` and a float literal a `c_double`. The others are what C's default argument promotions leave: a call refuses an `f32`, a `bool`, a `char`, an integer that is narrower than 32 bits, an `i128` or `u128`, and `()` (cast it to `c_int`, `c_uint` or `c_double` first), as Rust does, and one with fewer arguments than the fixed parameters. The elaborator makes an import of its own for each such call, with the symbol of the declared one and the types of this call's arguments, so that the adapter that it gets passes each as C does; the stub of every import sets `al` to 8, which System V takes as an upper bound of the vector registers that the call uses, and the adapter of `"win64"` puts a float in the first four positions into the integer register of its position as well. A pointer to a variadic import takes only its fixed parameters. No verdict covers a variadic import: the prover refuses a program that declares one, and says so, as it does for an import that has no contract.
 
 ## Callbacks and exports
 
@@ -60,12 +60,26 @@ pub extern "win64" fn thread_start(parameter: usize) -> u32 { .. }
 
 `extern "win64" fn(..) -> ..` is a pointer type of its own, which is never null and is not the type of an `extern "C" fn` with the same parameters. A name of a `"win64"` import or export, used as a value, is such a pointer, which Windows can be handed as a callback.
 
-An import can't be variadic, as for `"C"`. A block of `"win64"` must be `unsafe`. No other convention of Windows (`"win32"`, `"stdcall"`, `"fastcall"`) is accepted. The tests that follow Microsoft's rules run on Linux, with a C compiler's `ms_abi`: [`tests/ffi/win64`](../../../../tests/ffi/win64) and [`tests/errors/foreign`](../../../../tests/errors/foreign).
+An import can end its parameters with `...` as for `"C"`. A block of `"win64"` must be `unsafe`. No other convention of Windows (`"win32"`, `"stdcall"`, `"fastcall"`) is accepted. The tests that follow Microsoft's rules run on Linux, with a C compiler's `ms_abi`: [`tests/ffi/win64`](../../../../tests/ffi/win64) and [`tests/errors/foreign`](../../../../tests/errors/foreign).
+
+### `"system"`
+
+```rattle
+unsafe extern "system" {
+    safe fn GetCurrentProcessId() -> u32;
+}
+
+extern "system" fn callback(parameter: usize) -> u32 { .. }
+```
+
+`"system"` is the platform's own convention, with Rust's meaning: `"win64"` in a build for `x86_64-windows` and `"C"` in any other. It is a spelling and no more. The compiler reads it where it reads any ABI (a block, an `extern fn` item, a pointer's type) and puts `"win64"` or `"C"` in its place, so the types, the adapters, the linker and the prover never see it. A block of `"system"` must be `unsafe` and can't be variadic, as one of the convention that it stands for, and the type `extern "system" fn(..) -> ..` is the type of `extern "win64" fn(..) -> ..` in a build for Windows and the type of `extern "C" fn(..) -> ..` in a build for Linux, and never the other one. In Rust, [`"system"` is `"C"`](https://doc.rust-lang.org/reference/items/external-blocks.html#abi) except on 32-bit Windows, where it is `"stdcall"`, and Rust's `"C"` on 64-bit Windows is Microsoft's convention. Rattle's `"C"` is always System V's, so `"system"` is what stands for the platform's own, and it is `"win64"` on the one Windows that Rattle builds for.
+
+The build's target decides, one build at a time. A crate that lists both targets in `#![targets(..)]` is compiled twice, as for a `NAME.windows.rt` file, and means the platform of each build. So compile a crate that writes `"system"` for Windows with `--target x86_64-windows`: without it, the crate is built for Linux, and `"system"` there is C's. A program that mixes the two can't run by mistake: the link for Windows refuses an `extern "C"` import without an `--image`, and a pointer to an `extern "C"` function that Windows is to call. The tests are the ones of `"win64"` and [`tests/ffi/system`](../../../../tests/ffi/system) (Linux, where it is C's), [`tests/errors/foreign/system.rt`](../../../../tests/errors/foreign/system.rt), and, for Windows, `tests/windows/imports` and `tests/windows/callbacks` (`system.rt` in each).
 
 What this does not do:
 
 - Rattle's own code, which an export calls, and the runtime that it enters through, still use the red zone, and no adapter has unwind data. A program for Windows needs both before it runs there.
-- No verdict covers a program that has a `"win64"` import or export: the prover refuses it.
+- No verdict covers a program that has a `"win64"` import or export: the prover refuses it. A `"system"` one is the same in a build for Windows, which no step that proves takes, and is C's in a build for Linux.
 - The `xmm6` to `xmm15` of an export are kept by instructions that the adapters write as bytes, since the assembler can name no `xmm8` to `xmm14`. No proof covers those bytes.
 
 ## Rust

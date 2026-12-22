@@ -390,6 +390,7 @@ parameter_of (ParameterView.Pattern left ty) =
     Ast.pattern_parameter (pattern_of left) (to_maybe (map type_of ty))
 parameter_of (ParameterView.Receiver lifetime access name) =
     Ast.receiver (map ident_of lifetime) (access_of access) (ident_of name)
+parameter_of ParameterView.Variadic = Ast.pattern_parameter Ast.rest_pattern Ast.none
 
 abbrev pub clause_of : ClauseView → Ast Sort.clause
 clause_of it =

@@ -75,8 +75,7 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
         at = end;
         if tag == "script" || tag == "style" {
             // Raw text: nothing in it is a tag until its own end tag.
-            let closing = format!("</{tag}");
-            at = find_ignoring_case(html, at, &closing).unwrap_or(html.len());
+            at = find_raw_text_end(html, at, &tag).unwrap_or(html.len());
         }
     }
     out.push_str(&html[copied..]);
@@ -156,8 +155,17 @@ fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> 
     }
 }
 
-fn find_ignoring_case(html: &str, from: usize, needle: &str) -> Option<usize> {
+/// Finds the end tag for raw text, requiring a delimiter after its name.
+/// A prefix such as `</scripture>` is text, not an end tag.
+fn find_raw_text_end(html: &str, from: usize, tag: &str) -> Option<usize> {
+    let closing = format!("</{tag}");
     let haystack = html.as_bytes();
-    let needle = needle.as_bytes();
-    (from..haystack.len().saturating_sub(needle.len() - 1)).find(|&i| haystack[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    let needle = closing.as_bytes();
+    let last = haystack.len().checked_sub(needle.len())?;
+    (from..=last).find(|&i| {
+        haystack[i..i + needle.len()].eq_ignore_ascii_case(needle)
+            && haystack.get(i + needle.len()).is_some_and(|byte| {
+                byte.is_ascii_whitespace() || matches!(*byte, b'/' | b'>')
+            })
+    })
 }

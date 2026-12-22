@@ -37,12 +37,13 @@ Core maintainers are the GitHub team @openrattleorg/core-maintainers, which
 only the owner changes. A core maintainer may merge any PR once CI is green,
 their own or another person's, with no second review: everything outside the
 owner's paths, vendored code and new top-level folders included. The owner's
-paths are only what could take the repo or the org over: .github/ (bar the
+paths are what could take the repo or the org over: .github/ (bar the
 templates), where workflows hold the secrets and CODEOWNERS sets these
 rules; tools/, which runs on the owner's machine with the owner's login; and
-MAINTAINERS. The trusted-base check fails every PR that touches them,
+MAINTAINERS. The project's two front pages, README.md and site/, are the
+owner's too: only the owner changes how Open Rattle presents itself. The trusted-base check fails every PR that touches them,
 whoever wrote it, and the owner lands it. Everything else, AGENTS.md,
-CLAUDE.md, skills, the site, SECURITY.yaml, LICENSE, NOTICE, build files and
+CLAUDE.md, skills, SECURITY.yaml, LICENSE, NOTICE, build files and
 toolchain pins included, is the core team's; outside the prose lines at the
 end of CODEOWNERS a change there still needs a Soundness section.
 Core maintainers: @AlxcBTW @THEMANnt @ethaenall @DavidNiessen @PrivacyOnion @liamlharris @KunjMaheshwari
@@ -64,6 +65,10 @@ M:	@noler-projects
 S:	Maintained
 L:	A-docs
 F:	/MAINTAINERS
+F:	/README.md
+F:	/site/
+F:	/site/index.html
+F:	/site/llms.txt
 
 AGENT RULES, SITE AND LICENSE
 M:	@noler-projects
@@ -75,7 +80,6 @@ F:	/CLAUDE.md
 F:	/SECURITY.yaml
 F:	/LICENSE
 F:	/NOTICE
-F:	/site/
 
 STACK: UI, SERVER AND CLOUD LIBRARIES
 M:	@noler-projects
@@ -202,11 +206,10 @@ M:	@openrattleorg/core-maintainers
 S:	Maintained
 F:	**/third_party/
 
-PROSE (READMES, CONTRIBUTING, ROADMAP, TEMPLATES, SITE TEXT)
+PROSE (OTHER READMES, CONTRIBUTING, ROADMAP, TEMPLATES)
 M:	@noler-projects
 M:	@openrattleorg/core-maintainers
 S:	Maintained
-F:	/README.md
 F:	/CONTRIBUTING.yaml
 F:	/ROADMAP.yaml
 F:	/antt/README.md
@@ -214,8 +217,6 @@ F:	/rattle/README.md
 F:	/arm64-model/README.md
 F:	/.github/ISSUE_TEMPLATE/
 F:	/.github/pull_request_template.md
-F:	/site/index.html
-F:	/site/llms.txt
 
 ARM64 (AARCH64) TARGET
 S:	Planned
