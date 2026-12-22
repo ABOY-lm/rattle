@@ -372,3 +372,70 @@ fn a_header_of_includes_alone_asks_for_the_files_that_declare() {
     assert!(run::generate(&options).is_err());
     fs::remove_dir_all(&folder).unwrap();
 }
+
+/// Runs `work` and fails the test if it takes more than ten seconds, as a loop would.
+fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver.recv_timeout(std::time::Duration::from_secs(10)).expect("it went on for ten seconds")
+}
+
+#[test]
+fn a_typedef_written_again_for_the_type_it_is_does_not_loop() {
+    // C11 allows each of these, and each is what `resolve` and `layout` once went round for ever on.
+    for header in [
+        "typedef int A; typedef A A; void f(A x);",
+        "typedef int A; typedef A B; typedef B A; struct s { A x; }; void f(struct s *p, B b);",
+    ] {
+        let text = within(move || rattle(header));
+        assert!(text.contains("pub type A = c_int;"), "{text}");
+    }
+    has("typedef int A; typedef A B; typedef B A; struct s { A x; }; void f(struct s *p, B b);", "pub fn f(p: *mut s, b: B);");
+}
+
+#[test]
+fn a_struct_that_holds_itself_is_opaque() {
+    // The preprocessor does not check this, so the layout used to recurse until the stack was gone.
+    // The tags are looked at first, as no layout is needed to see it.
+    for (header, held) in [
+        ("struct a { struct a x; }; void f(struct a *p);", 0),
+        ("struct a { struct a x[2]; }; void f(struct a *p);", 0),
+        ("struct a { struct b x; }; struct b { struct a y; }; void f(struct a *p);", 1),
+    ] {
+        let parsed = parse::read(&lex::read(&format!("# 1 \"a.h\"\n{header}\n")));
+        assert!(matches!(parsed.tags[held].body, parse::Body::Refused(_)), "{header}: {:?}", parsed.tags[held].body);
+        let text = within(move || rattle(header));
+        assert!(text.contains("_private: [u8; 0]"), "{text}");
+        assert!(text.contains("pub fn f(p: *mut a);"), "{text}");
+    }
+}
+
+#[test]
+fn structs_inside_structs_without_end_are_refused_not_walked() {
+    // A chain of 100000 structs, each holding the one before, is valid C. It is walked by recursion.
+    let mut header = "struct s0 { int x; };\n".to_string();
+    for at in 1..100_000 {
+        header.push_str(&format!("struct s{at} {{ struct s{} x; }};\n", at - 1));
+    }
+    header.push_str("void f(struct s99999 *p);\n");
+    let text = within(move || rattle(&header));
+    assert!(text.contains("pub fn f(p: *mut s99999);"), "{text}");
+}
+
+#[test]
+fn a_type_of_a_million_pointers_is_refused_not_walked() {
+    // The first of each is the smallest that is refused; the others are what a stack could not hold.
+    for header in [
+        format!("void f(char {}p);", "*".repeat(101)),
+        format!("void f(char (*p){});", "[1]".repeat(101)),
+        format!("struct s {{ char x{}; }}; void g(struct s *p);", "[1]".repeat(101)),
+        format!("void f(char {}p);", "*".repeat(300_000)),
+        format!("void f(char (*p){});", "[1]".repeat(300_000)),
+        format!("struct s {{ char x{}; }}; void g(struct s *p);", "[1]".repeat(300_000)),
+    ] {
+        let written = within(move || module(&header));
+        assert!(written.left_out.iter().any(|(_, reason)| reason.contains("more")), "{:?}", written.left_out);
+    }
+}
