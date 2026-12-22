@@ -1,0 +1,37 @@
+error: a value is dropped while it is borrowed
+  --> generic_futures.rs:32:1
+   |
+32 | }
+   | ^
+note: the borrow is at generic_futures.rs:23:47
+   |
+23 |     let mut kept: &'static (Option<_>, u64) = &(None, 42);
+   |                                               ^^^^^^^^^^^
+
+error: a value is dropped while it is borrowed
+  --> generic_futures.rs:44:1
+   |
+44 | }
+   | ^
+note: the borrow is at generic_futures.rs:39:47
+   |
+39 |     let mut kept: &'static (Option<_>, u64) = &(None, 42);
+   |                                               ^^^^^^^^^^^
+
+error: a constant can't depend on a generic parameter, except to forward a bound's constant, or its impl's const parameter (a `usize` in a trait's impl)
+  --> generic_futures.rs:51:30
+   |
+51 |     let mut rooms = [const { room_for() }; 2];
+   |                              ^^^^^^^^^^
+
+error: a borrowed value doesn't live long enough
+  --> generic_futures.rs:66:1
+   |
+66 | }
+   | ^
+note: the borrow is at generic_futures.rs:57:54
+   |
+57 |     let mut kept: &'static (usize, PhantomData<_>) = &const { measured() };
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^
+
+found 4 errors
