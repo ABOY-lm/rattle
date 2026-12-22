@@ -102,10 +102,16 @@ impl<T: Copy> AppendVec<T> {
     /// let made = antt_appendvec::AppendVec::<Wide>::with_capacity(4);
     /// ```
     pub fn with_capacity(cap: usize) -> Result<(Arc<AppendVec<T>>, Writer<T>), ReserveError> {
-        assert!(
-            std::mem::size_of::<T>() > 0,
-            "AppendVec of a zero-sized type"
-        );
+        const {
+            assert!(
+                std::mem::size_of::<T>() > 0,
+                "AppendVec of a zero-sized type"
+            );
+            assert!(
+                std::mem::align_of::<T>() <= reserve::SMALLEST_PAGE,
+                "AppendVec of a type aligned to more than the smallest page"
+            );
+        }
         let bytes = cap
             .checked_mul(std::mem::size_of::<T>())
             .ok_or(ReserveError::TooLarge)?;
