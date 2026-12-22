@@ -260,7 +260,7 @@ docker exec guide-pg psql -U postgres guide -c 'select id, text from notes' -c '
 
 The password is not in the table, only its hash: the text `$pbkdf2-sha256$i=600000$SALT$HASH` names the method, the number of rounds, a random salt and the result.
 
-There is no TLS in the stack yet. The password and the data cross the network to PostgreSQL in the clear, so keep the database on the same machine or on a private network, as the [`postgres`](postgres/README.md) README says. When you are done: `docker rm -f guide-pg`.
+The stack has TLS 1.3 ([`tls`](tls/README.md), used by [`https`](https/README.md), [`client`](client/README.md) and [`postgres`](postgres/README.md)), but it is on only when you ask for it, and this guide does not: here the password proof and the data cross the network to PostgreSQL readable, so keep the database on the same machine or on a private network. For a database across a network, give `Config::tls` the roots that you trust, as the [`postgres`](postgres/README.md#tls) README says. When you are done: `docker rm -f guide-pg`.
 
 ## 5. How the app works
 
