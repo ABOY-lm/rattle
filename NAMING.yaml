@@ -98,6 +98,7 @@ words:
   - {"word": "session", "meaning": "User sessions and cookies"}
   - {"word": "site", "meaning": "A website, as a folder of files"}
   - {"word": "src", "meaning": "Source"}
+  - {"word": "stablehlo", "meaning": "StableHLO, the MLIR dialect accepted by XLA (TPU) and AWS Neuron (Trainium)"}
   - {"word": "state", "meaning": "App state"}
   - {"word": "telemetry", "meaning": "Logs, spans and metrics sent to a monitoring service"}
   - {"word": "terminal", "meaning": "A text terminal"}

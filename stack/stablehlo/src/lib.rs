@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Zero-dependency StableHLO v1.0 IR, static verifier, MLIR text emitter,
+//! CPU reference evaluator, and order-independent floating-point error bounds.
+
+pub mod bounds;
+pub mod emit;
+pub mod eval;
+pub mod ir;
+
+pub use emit::emit_module;
+pub use eval::{TensorData, TensorValue, eval_module};
+pub use ir::{
+    Builder, CompareDir, CompareType, ConstantValue, DotDims, ElemType, Error, Module, Op,
+    Precision, ReduceOp, TensorType, ValueId, validate_module,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f32_ty(shape: &[usize]) -> TensorType {
+        TensorType::new(shape.to_vec(), ElemType::F32)
+    }
+
+    #[test]
+    fn emits_and_evaluates_matmul() {
+        let mut b = Builder::new("matmul_mod", "main");
+        let a = b.param(f32_ty(&[2, 3]));
+        let c = b.param(f32_ty(&[3, 2]));
+        let out = b.matmul(a, c);
+        let module = b.build(out).unwrap();
+
+        let mlir = emit_module(&module).unwrap();
+        let expected = "\
+module @matmul_mod {
+  func.func public @main(%arg0: tensor<2x3xf32>, %arg1: tensor<3x2xf32>) -> tensor<2x2xf32> {
+    %0 = stablehlo.dot_general %arg0, %arg1, contracting_dims = [1] x [0], precision = [HIGHEST, HIGHEST] : (tensor<2x3xf32>, tensor<3x2xf32>) -> tensor<2x2xf32>
+    return %0 : tensor<2x2xf32>
+  }
+}
+";
+        assert_eq!(mlir, expected);
+
+        let av = TensorValue::f32(vec![2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        let cv = TensorValue::f32(vec![3, 2], vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();
+        let y = eval_module(&module, &[av, cv]).unwrap();
+        assert_eq!(y.ty, f32_ty(&[2, 2]));
+        assert_eq!(y.as_floats().unwrap(), &[58.0, 64.0, 139.0, 154.0]);
+    }
+
+    #[test]
+    fn emits_and_evaluates_linear_squared_relu() {
+        let mut b = Builder::new("layer", "forward");
+        let x = b.param(f32_ty(&[2, 2]));
+        let w = b.param(f32_ty(&[2, 2]));
+        let bias = b.constant_dense_f32(vec![1.0, -5.0, 0.0, 2.0], vec![2, 2]);
+        let zero = b.constant_splat_f32(0.0, vec![2, 2]);
+        let mm = b.matmul(x, w);
+        let biased = b.add(mm, bias);
+        let relu = b.maximum(biased, zero);
+        let sq = b.multiply(relu, relu);
+        let module = b.build(sq).unwrap();
+
+        let mlir = emit_module(&module).unwrap();
+        assert!(mlir.contains("dense<[[1.0, -5.0], [0.0, 2.0]]> : tensor<2x2xf32>"));
+        assert!(mlir.contains("stablehlo.constant dense<0.0> : tensor<2x2xf32>"));
+        assert!(mlir.contains("stablehlo.maximum"));
+        assert!(mlir.contains("stablehlo.multiply"));
+
+        let xv = TensorValue::f32(vec![2, 2], vec![1.0, 2.0, -1.0, 0.0]).unwrap();
+        let wv = TensorValue::f32(vec![2, 2], vec![2.0, 0.0, 0.0, 1.0]).unwrap();
+        let y = eval_module(&module, &[xv, wv]).unwrap();
+        // mm = [[2, 2], [-2, 0]], biased = [[3, -3], [-2, 2]], relu^2 = [[9, 0], [0, 4]]
+        assert_eq!(y.as_floats().unwrap(), &[9.0, 0.0, 0.0, 4.0]);
+    }
+
+    #[test]
+    fn emits_and_evaluates_softmax() {
+        let mut b = Builder::new("softmax_mod", "softmax");
+        let x = b.param(f32_ty(&[2, 3]));
+        let neg_max = b.constant(
+            ConstantValue::SplatF64(-(f32::MAX as f64)),
+            TensorType::scalar(ElemType::F32),
+        );
+        let zero = b.constant(
+            ConstantValue::SplatF64(0.0),
+            TensorType::scalar(ElemType::F32),
+        );
+        let row_max = b.reduce(x, neg_max, vec![1], ReduceOp::Maximum);
+        let max_bcast = b.broadcast_in_dim(row_max, vec![2, 3], vec![0]);
+        let shifted = b.subtract(x, max_bcast);
+        let exps = b.exponential(shifted);
+        let row_sum = b.reduce(exps, zero, vec![1], ReduceOp::Add);
+        let sum_bcast = b.broadcast_in_dim(row_sum, vec![2, 3], vec![0]);
+        let probs = b.divide(exps, sum_bcast);
+        let module = b.build(probs).unwrap();
+
+        let mlir = emit_module(&module).unwrap();
+        assert!(mlir.contains("stablehlo.reduce(%arg0 init: %0) applies stablehlo.maximum across dimensions = [1]"));
+        assert!(mlir.contains("stablehlo.broadcast_in_dim %2, dims = [0] : (tensor<2xf32>) -> tensor<2x3xf32>"));
+        assert!(mlir.contains("stablehlo.exponential"));
+        assert!(mlir.contains("stablehlo.reduce(%5 init: %1) applies stablehlo.add across dimensions = [1]"));
+        assert!(mlir.contains("stablehlo.divide"));
+
+        let xv = TensorValue::f32(vec![2, 3], vec![1.0, 2.0, 3.0, 100.0, 100.0, 100.0]).unwrap();
+        let y = eval_module(&module, &[xv]).unwrap();
+        let out = y.as_floats().unwrap();
+        let row0_sum = out[0] + out[1] + out[2];
+        let row1_sum = out[3] + out[4] + out[5];
+        assert!((row0_sum - 1.0).abs() < 1e-12);
+        assert!((row1_sum - 1.0).abs() < 1e-12);
+        assert!((out[3] - 1.0 / 3.0).abs() < 1e-12);
+        assert!(out[2] > out[1] && out[1] > out[0]);
+
+        let mut b_nf = Builder::new("nonfinite", "main");
+        let nf = b_nf.constant(
+            ConstantValue::SplatF64(f64::NEG_INFINITY),
+            TensorType::scalar(ElemType::F32),
+        );
+        let m_nf = b_nf.build(nf).unwrap();
+        assert!(emit_module(&m_nf).is_err());
+    }
+
+    #[test]
+    fn emits_and_evaluates_shape_and_logic_ops() {
+        let mut b = Builder::new("shape_ops", "main");
+        let x = b.param(f32_ty(&[2, 4]));
+        let s1 = b.slice(x, vec![0, 0], vec![2, 2], vec![1, 1]);
+        let s2 = b.slice(x, vec![0, 2], vec![2, 4], vec![1, 1]);
+        let cat = b.concatenate(vec![s2, s1], 1);
+        let tr = b.transpose(cat, vec![1, 0]);
+        let rs = b.reshape(tr, vec![2, 4]);
+        let neg = b.negate(rs);
+        let t_out = b.tanh(rs);
+        let zero = b.constant_splat_f32(0.0, vec![2, 4]);
+        let one = b.constant_splat_f32(1.0, vec![2, 4]);
+        let l_in = b.maximum(rs, one);
+        let l_out = b.log(l_in);
+        let min_out = b.minimum(t_out, l_out);
+        let pred = b.compare(rs, zero, CompareDir::Gt, CompareType::Float);
+        let sel = b.select(pred, min_out, neg);
+        let conv = b.convert(sel, ElemType::F64);
+        let module = b.build(conv).unwrap();
+
+        let mlir = emit_module(&module).unwrap();
+        assert!(mlir.contains("stablehlo.slice %arg0 [0:2:1, 0:2:1]"));
+        assert!(mlir.contains("stablehlo.concatenate %1, %0, dim = 1"));
+        assert!(mlir.contains("stablehlo.transpose %2, dims = [1, 0]"));
+        assert!(mlir.contains("stablehlo.reshape %3"));
+        assert!(mlir.contains("stablehlo.compare GT"));
+        assert!(mlir.contains("stablehlo.select"));
+        assert!(mlir.contains("stablehlo.convert"));
+        assert!(mlir.contains("-> tensor<2x4xf64>"));
+
+        let xv = TensorValue::f32(
+            vec![2, 4],
+            vec![-1.0, 0.0, 2.0, 3.0, 4.0, 5.0, -6.0, -7.0],
+        )
+        .unwrap();
+        let y = eval_module(&module, &[xv]).unwrap();
+        assert_eq!(y.ty, TensorType::new(vec![2, 4], ElemType::F64));
+        assert_eq!(y.as_floats().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn evaluates_batched_dot_general() {
+        let mut b = Builder::new("bmm", "main");
+        let a = b.param(f32_ty(&[2, 1, 2]));
+        let c = b.param(f32_ty(&[2, 2, 1]));
+        let out = b.dot_general(
+            a,
+            c,
+            DotDims {
+                lhs_batching: vec![0],
+                rhs_batching: vec![0],
+                lhs_contracting: vec![2],
+                rhs_contracting: vec![1],
+            },
+            [Precision::Default, Precision::High],
+        );
+        let module = b.build(out).unwrap();
+        let mlir = emit_module(&module).unwrap();
+        assert!(mlir.contains("batching_dims = [0] x [0], contracting_dims = [2] x [1], precision = [DEFAULT, HIGH]"));
+
+        let av = TensorValue::f32(vec![2, 1, 2], vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let cv = TensorValue::f32(vec![2, 2, 1], vec![5.0, 6.0, 7.0, 8.0]).unwrap();
+        let y = eval_module(&module, &[av, cv]).unwrap();
+        assert_eq!(y.ty, f32_ty(&[2, 1, 1]));
+        assert_eq!(y.as_floats().unwrap(), &[17.0, 53.0]);
+    }
+
+    #[test]
+    fn order_independent_error_bounds() {
+        let a: Vec<f32> = vec![1e6, 1.0, -1e6, 0.5, 1e-3, -0.25, 3.0, -2.5];
+        let b: Vec<f32> = vec![1.0, 2.0, 1.0, 4.0, 100.0, 8.0, 1.5, 2.0];
+
+        let mut fwd: f32 = 0.0;
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            fwd += x * y;
+        }
+        let mut rev: f32 = 0.0;
+        for (&x, &y) in a.iter().zip(b.iter()).rev() {
+            rev += x * y;
+        }
+        let exact: f64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(&x, &y)| (x as f64) * (y as f64))
+            .sum();
+        let sum_abs: f64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(&x, &y)| ((x as f64) * (y as f64)).abs())
+            .sum();
+
+        let u = bounds::unit_roundoff(ElemType::F32).unwrap();
+        let bound = bounds::dot_error_bound(a.len(), u, sum_abs).unwrap();
+        assert!(bounds::within_bound(fwd as f64, exact, bound));
+        assert!(bounds::within_bound(rev as f64, exact, bound));
+        assert!(bounds::gamma(usize::MAX, u).is_none());
+        assert!(bounds::gamma(1 << 24, u).is_none());
+        assert!(bounds::unit_roundoff(ElemType::I32).is_none());
+    }
+
+    #[test]
+    fn rejects_invalid_modules() {
+        let bad_name = Builder::new("bad-name", "main").build(ValueId(0));
+        assert!(bad_name.is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let c = b.param(f32_ty(&[2, 2]));
+        let bad_add = b.add(a, c);
+        assert!(b.build(bad_add).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let c = b.param(TensorType::new(vec![2, 3], ElemType::F64));
+        let bad_dtype = b.multiply(a, c);
+        assert!(b.build(bad_dtype).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let bad_reshape = b.reshape(a, vec![2, 4]);
+        assert!(b.build(bad_reshape).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let bad_tr = b.transpose(a, vec![0, 0]);
+        assert!(b.build(bad_tr).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let bad_bc = b.broadcast_in_dim(a, vec![2, 3, 4], vec![2, 1]);
+        assert!(b.build(bad_bc).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let bad_slice = b.slice(a, vec![0, 0], vec![2, 4], vec![1, 1]);
+        assert!(b.build(bad_slice).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let bad_stride = b.slice(a, vec![0, 0], vec![2, 2], vec![1, 0]);
+        assert!(b.build(bad_stride).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let c = b.param(f32_ty(&[4, 3]));
+        let bad_cat = b.concatenate(vec![a, c], 1);
+        assert!(b.build(bad_cat).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let c = b.param(f32_ty(&[4, 2]));
+        let bad_dot = b.matmul(a, c);
+        assert!(b.build(bad_dot).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let a = b.param(f32_ty(&[2, 3]));
+        let z = b.constant(ConstantValue::SplatF64(0.0), TensorType::scalar(ElemType::F32));
+        let bad_red = b.reduce(a, z, vec![1, 1], ReduceOp::Add);
+        assert!(b.build(bad_red).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let p = b.param(f32_ty(&[2]));
+        let x = b.param(f32_ty(&[2]));
+        let y = b.param(f32_ty(&[2]));
+        let bad_sel = b.select(p, x, y);
+        assert!(b.build(bad_sel).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let _x = b.param(f32_ty(&[2]));
+        assert!(b.build(ValueId(99)).is_err());
+    }
+}

@@ -1,0 +1,926 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use core::fmt;
+
+/// Error returned while building, validating, emitting, or evaluating a StableHLO module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    pub message: String,
+}
+
+impl Error {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Element types in the starting StableHLO subset (`rfcs/0000-ml-accelerators.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElemType {
+    F32,
+    F64,
+    F16,
+    BF16,
+    I32,
+    I64,
+    I1,
+}
+
+impl ElemType {
+    pub fn mlir_name(self) -> &'static str {
+        match self {
+            ElemType::F32 => "f32",
+            ElemType::F64 => "f64",
+            ElemType::F16 => "f16",
+            ElemType::BF16 => "bf16",
+            ElemType::I32 => "i32",
+            ElemType::I64 => "i64",
+            ElemType::I1 => "i1",
+        }
+    }
+
+    pub fn is_float(self) -> bool {
+        matches!(self, ElemType::F32 | ElemType::F64 | ElemType::F16 | ElemType::BF16)
+    }
+
+    pub fn is_integer(self) -> bool {
+        matches!(self, ElemType::I32 | ElemType::I64)
+    }
+}
+
+/// Static ranked tensor type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TensorType {
+    pub shape: Vec<usize>,
+    pub elem: ElemType,
+}
+
+impl TensorType {
+    pub fn new(shape: Vec<usize>, elem: ElemType) -> Self {
+        Self { shape, elem }
+    }
+
+    pub fn scalar(elem: ElemType) -> Self {
+        Self {
+            shape: Vec::new(),
+            elem,
+        }
+    }
+
+    pub fn rank(&self) -> usize {
+        self.shape.len()
+    }
+
+    pub fn numel(&self) -> Result<usize, Error> {
+        let mut n: usize = 1;
+        for &d in &self.shape {
+            n = n
+                .checked_mul(d)
+                .ok_or_else(|| Error::new("tensor element count overflows usize"))?;
+        }
+        Ok(n)
+    }
+
+    pub fn mlir_type(&self) -> String {
+        if self.shape.is_empty() {
+            return format!("tensor<{}>", self.elem.mlir_name());
+        }
+        let mut s = String::from("tensor<");
+        for d in &self.shape {
+            s.push_str(&d.to_string());
+            s.push('x');
+        }
+        s.push_str(self.elem.mlir_name());
+        s.push('>');
+        s
+    }
+}
+
+/// SSA value index: `0..params.len()` are function arguments, followed by op outputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ValueId(pub usize);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precision {
+    Default,
+    High,
+    Highest,
+}
+
+impl Precision {
+    pub fn mlir_name(self) -> &'static str {
+        match self {
+            Precision::Default => "DEFAULT",
+            Precision::High => "HIGH",
+            Precision::Highest => "HIGHEST",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareDir {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl CompareDir {
+    pub fn mlir_name(self) -> &'static str {
+        match self {
+            CompareDir::Eq => "EQ",
+            CompareDir::Ne => "NE",
+            CompareDir::Lt => "LT",
+            CompareDir::Le => "LE",
+            CompareDir::Gt => "GT",
+            CompareDir::Ge => "GE",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareType {
+    Float,
+    Signed,
+    TotalOrder,
+}
+
+impl CompareType {
+    pub fn mlir_name(self) -> &'static str {
+        match self {
+            CompareType::Float => "FLOAT",
+            CompareType::Signed => "SIGNED",
+            CompareType::TotalOrder => "TOTALORDER",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReduceOp {
+    Add,
+    Maximum,
+}
+
+impl ReduceOp {
+    pub fn mlir_name(self) -> &'static str {
+        match self {
+            ReduceOp::Add => "stablehlo.add",
+            ReduceOp::Maximum => "stablehlo.maximum",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DotDims {
+    pub lhs_batching: Vec<usize>,
+    pub rhs_batching: Vec<usize>,
+    pub lhs_contracting: Vec<usize>,
+    pub rhs_contracting: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConstantValue {
+    SplatF64(f64),
+    DenseF64(Vec<f64>),
+    SplatI64(i64),
+    SplatBool(bool),
+}
+
+/// Operations from the closed starting set in `rfcs/0000-ml-accelerators.md`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    Constant {
+        value: ConstantValue,
+        ty: TensorType,
+    },
+    Add {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Subtract {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Multiply {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Divide {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Maximum {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Minimum {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    Negate {
+        input: ValueId,
+    },
+    Exponential {
+        input: ValueId,
+    },
+    Log {
+        input: ValueId,
+    },
+    Tanh {
+        input: ValueId,
+    },
+    Compare {
+        lhs: ValueId,
+        rhs: ValueId,
+        dir: CompareDir,
+        kind: CompareType,
+    },
+    Select {
+        pred: ValueId,
+        on_true: ValueId,
+        on_false: ValueId,
+    },
+    Reshape {
+        input: ValueId,
+        target_shape: Vec<usize>,
+    },
+    Transpose {
+        input: ValueId,
+        permutation: Vec<usize>,
+    },
+    BroadcastInDim {
+        input: ValueId,
+        target_shape: Vec<usize>,
+        broadcast_dims: Vec<usize>,
+    },
+    Slice {
+        input: ValueId,
+        starts: Vec<usize>,
+        limits: Vec<usize>,
+        strides: Vec<usize>,
+    },
+    Concatenate {
+        inputs: Vec<ValueId>,
+        dim: usize,
+    },
+    DotGeneral {
+        lhs: ValueId,
+        rhs: ValueId,
+        dims: DotDims,
+        precision: [Precision; 2],
+    },
+    Reduce {
+        input: ValueId,
+        init: ValueId,
+        dims: Vec<usize>,
+        op: ReduceOp,
+    },
+    Convert {
+        input: ValueId,
+        target_elem: ElemType,
+    },
+}
+
+/// Single-function static StableHLO module with no control flow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    pub name: String,
+    pub fn_name: String,
+    pub params: Vec<TensorType>,
+    pub ops: Vec<Op>,
+    pub result: ValueId,
+}
+
+/// Ergonomic builder for constructing a `Module`.
+pub struct Builder {
+    name: String,
+    fn_name: String,
+    params: Vec<TensorType>,
+    ops: Vec<Op>,
+}
+
+impl Builder {
+    pub fn new(name: impl Into<String>, fn_name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            fn_name: fn_name.into(),
+            params: Vec::new(),
+            ops: Vec::new(),
+        }
+    }
+
+    pub fn param(&mut self, ty: TensorType) -> ValueId {
+        assert!(self.ops.is_empty(), "parameters must be added before ops");
+        let id = ValueId(self.params.len());
+        self.params.push(ty);
+        id
+    }
+
+    fn push(&mut self, op: Op) -> ValueId {
+        let id = ValueId(self.params.len() + self.ops.len());
+        self.ops.push(op);
+        id
+    }
+
+    pub fn constant(&mut self, value: ConstantValue, ty: TensorType) -> ValueId {
+        self.push(Op::Constant { value, ty })
+    }
+
+    pub fn constant_splat_f32(&mut self, value: f32, shape: Vec<usize>) -> ValueId {
+        self.constant(
+            ConstantValue::SplatF64(value as f64),
+            TensorType::new(shape, ElemType::F32),
+        )
+    }
+
+    pub fn constant_dense_f32(&mut self, values: Vec<f32>, shape: Vec<usize>) -> ValueId {
+        self.constant(
+            ConstantValue::DenseF64(values.into_iter().map(|v| v as f64).collect()),
+            TensorType::new(shape, ElemType::F32),
+        )
+    }
+
+    pub fn add(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Add { lhs, rhs })
+    }
+
+    pub fn subtract(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Subtract { lhs, rhs })
+    }
+
+    pub fn multiply(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Multiply { lhs, rhs })
+    }
+
+    pub fn divide(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Divide { lhs, rhs })
+    }
+
+    pub fn maximum(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Maximum { lhs, rhs })
+    }
+
+    pub fn minimum(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.push(Op::Minimum { lhs, rhs })
+    }
+
+    pub fn negate(&mut self, input: ValueId) -> ValueId {
+        self.push(Op::Negate { input })
+    }
+
+    pub fn exponential(&mut self, input: ValueId) -> ValueId {
+        self.push(Op::Exponential { input })
+    }
+
+    pub fn log(&mut self, input: ValueId) -> ValueId {
+        self.push(Op::Log { input })
+    }
+
+    pub fn tanh(&mut self, input: ValueId) -> ValueId {
+        self.push(Op::Tanh { input })
+    }
+
+    pub fn compare(
+        &mut self,
+        lhs: ValueId,
+        rhs: ValueId,
+        dir: CompareDir,
+        kind: CompareType,
+    ) -> ValueId {
+        self.push(Op::Compare {
+            lhs,
+            rhs,
+            dir,
+            kind,
+        })
+    }
+
+    pub fn select(&mut self, pred: ValueId, on_true: ValueId, on_false: ValueId) -> ValueId {
+        self.push(Op::Select {
+            pred,
+            on_true,
+            on_false,
+        })
+    }
+
+    pub fn reshape(&mut self, input: ValueId, target_shape: Vec<usize>) -> ValueId {
+        self.push(Op::Reshape {
+            input,
+            target_shape,
+        })
+    }
+
+    pub fn transpose(&mut self, input: ValueId, permutation: Vec<usize>) -> ValueId {
+        self.push(Op::Transpose { input, permutation })
+    }
+
+    pub fn broadcast_in_dim(
+        &mut self,
+        input: ValueId,
+        target_shape: Vec<usize>,
+        broadcast_dims: Vec<usize>,
+    ) -> ValueId {
+        self.push(Op::BroadcastInDim {
+            input,
+            target_shape,
+            broadcast_dims,
+        })
+    }
+
+    pub fn slice(
+        &mut self,
+        input: ValueId,
+        starts: Vec<usize>,
+        limits: Vec<usize>,
+        strides: Vec<usize>,
+    ) -> ValueId {
+        self.push(Op::Slice {
+            input,
+            starts,
+            limits,
+            strides,
+        })
+    }
+
+    pub fn concatenate(&mut self, inputs: Vec<ValueId>, dim: usize) -> ValueId {
+        self.push(Op::Concatenate { inputs, dim })
+    }
+
+    pub fn dot_general(
+        &mut self,
+        lhs: ValueId,
+        rhs: ValueId,
+        dims: DotDims,
+        precision: [Precision; 2],
+    ) -> ValueId {
+        self.push(Op::DotGeneral {
+            lhs,
+            rhs,
+            dims,
+            precision,
+        })
+    }
+
+    pub fn matmul(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.dot_general(
+            lhs,
+            rhs,
+            DotDims {
+                lhs_batching: Vec::new(),
+                rhs_batching: Vec::new(),
+                lhs_contracting: vec![1],
+                rhs_contracting: vec![0],
+            },
+            [Precision::Highest, Precision::Highest],
+        )
+    }
+
+    pub fn reduce(
+        &mut self,
+        input: ValueId,
+        init: ValueId,
+        dims: Vec<usize>,
+        op: ReduceOp,
+    ) -> ValueId {
+        self.push(Op::Reduce {
+            input,
+            init,
+            dims,
+            op,
+        })
+    }
+
+    pub fn convert(&mut self, input: ValueId, target_elem: ElemType) -> ValueId {
+        self.push(Op::Convert { input, target_elem })
+    }
+
+    pub fn build(self, result: ValueId) -> Result<Module, Error> {
+        let module = Module {
+            name: self.name,
+            fn_name: self.fn_name,
+            params: self.params,
+            ops: self.ops,
+            result,
+        };
+        let _ = validate_module(&module)?;
+        Ok(module)
+    }
+}
+
+fn is_valid_ident(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn lookup_type(types: &[TensorType], id: ValueId) -> Result<&TensorType, Error> {
+    types
+        .get(id.0)
+        .ok_or_else(|| Error::new(format!("value %{}: out of scope", id.0)))
+}
+
+fn check_same_type<'a>(
+    types: &'a [TensorType],
+    lhs: ValueId,
+    rhs: ValueId,
+    op_name: &str,
+) -> Result<&'a TensorType, Error> {
+    let lt = lookup_type(types, lhs)?;
+    let rt = lookup_type(types, rhs)?;
+    if lt != rt {
+        return Err(Error::new(format!(
+            "{op_name}: operand type mismatch ({} vs {})",
+            lt.mlir_type(),
+            rt.mlir_type()
+        )));
+    }
+    Ok(lt)
+}
+
+fn check_unique_axes(axes: &[usize], rank: usize, label: &str) -> Result<Vec<bool>, Error> {
+    let mut seen = vec![false; rank];
+    for &axis in axes {
+        if axis >= rank {
+            return Err(Error::new(format!(
+                "{label}: axis {axis} out of range for rank {rank}"
+            )));
+        }
+        if seen[axis] {
+            return Err(Error::new(format!("{label}: duplicate axis {axis}")));
+        }
+        seen[axis] = true;
+    }
+    Ok(seen)
+}
+
+/// Validate a `Module` and return the inferred `TensorType` for every value (params + ops).
+pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
+    if !is_valid_ident(&module.name) {
+        return Err(Error::new(format!("invalid module name: {:?}", module.name)));
+    }
+    if !is_valid_ident(&module.fn_name) {
+        return Err(Error::new(format!(
+            "invalid function name: {:?}",
+            module.fn_name
+        )));
+    }
+
+    let mut types: Vec<TensorType> = Vec::with_capacity(module.params.len() + module.ops.len());
+    for param in &module.params {
+        let _ = param.numel()?;
+        types.push(param.clone());
+    }
+
+    for op in &module.ops {
+        let out_ty = match op {
+            Op::Constant { value, ty } => {
+                let n = ty.numel()?;
+                match value {
+                    ConstantValue::SplatF64(_) => {
+                        if !ty.elem.is_float() {
+                            return Err(Error::new("constant SplatF64 requires a float element type"));
+                        }
+                    }
+                    ConstantValue::DenseF64(vals) => {
+                        if !ty.elem.is_float() {
+                            return Err(Error::new("constant DenseF64 requires a float element type"));
+                        }
+                        if vals.len() != n {
+                            return Err(Error::new(format!(
+                                "constant DenseF64 has {} values, expected {n}",
+                                vals.len()
+                            )));
+                        }
+                    }
+                    ConstantValue::SplatI64(_) => {
+                        if !ty.elem.is_integer() {
+                            return Err(Error::new(
+                                "constant SplatI64 requires an integer element type",
+                            ));
+                        }
+                    }
+                    ConstantValue::SplatBool(_) => {
+                        if ty.elem != ElemType::I1 {
+                            return Err(Error::new("constant SplatBool requires element type i1"));
+                        }
+                    }
+                }
+                ty.clone()
+            }
+            Op::Add { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "add")?.clone(),
+            Op::Subtract { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "subtract")?.clone(),
+            Op::Multiply { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "multiply")?.clone(),
+            Op::Divide { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "divide")?.clone(),
+            Op::Maximum { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "maximum")?.clone(),
+            Op::Minimum { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "minimum")?.clone(),
+            Op::Negate { input } => lookup_type(&types, *input)?.clone(),
+            Op::Exponential { input } => {
+                let t = lookup_type(&types, *input)?;
+                if !t.elem.is_float() {
+                    return Err(Error::new("exponential requires a float tensor"));
+                }
+                t.clone()
+            }
+            Op::Log { input } => {
+                let t = lookup_type(&types, *input)?;
+                if !t.elem.is_float() {
+                    return Err(Error::new("log requires a float tensor"));
+                }
+                t.clone()
+            }
+            Op::Tanh { input } => {
+                let t = lookup_type(&types, *input)?;
+                if !t.elem.is_float() {
+                    return Err(Error::new("tanh requires a float tensor"));
+                }
+                t.clone()
+            }
+            Op::Compare {
+                lhs,
+                rhs,
+                kind,
+                dir: _,
+            } => {
+                let t = check_same_type(&types, *lhs, *rhs, "compare")?;
+                match kind {
+                    CompareType::Float | CompareType::TotalOrder if !t.elem.is_float() => {
+                        return Err(Error::new(
+                            "compare FLOAT/TOTALORDER requires a float tensor",
+                        ));
+                    }
+                    CompareType::Signed if !t.elem.is_integer() => {
+                        return Err(Error::new("compare SIGNED requires an integer tensor"));
+                    }
+                    _ => {}
+                }
+                TensorType::new(t.shape.clone(), ElemType::I1)
+            }
+            Op::Select {
+                pred,
+                on_true,
+                on_false,
+            } => {
+                let pt = lookup_type(&types, *pred)?;
+                let tt = check_same_type(&types, *on_true, *on_false, "select")?;
+                if pt.elem != ElemType::I1 {
+                    return Err(Error::new("select predicate must have element type i1"));
+                }
+                if pt.shape != tt.shape {
+                    return Err(Error::new(format!(
+                        "select predicate shape {:?} does not match branch shape {:?}",
+                        pt.shape, tt.shape
+                    )));
+                }
+                tt.clone()
+            }
+            Op::Reshape {
+                input,
+                target_shape,
+            } => {
+                let t = lookup_type(&types, *input)?;
+                let out = TensorType::new(target_shape.clone(), t.elem);
+                if t.numel()? != out.numel()? {
+                    return Err(Error::new(format!(
+                        "reshape element count mismatch ({} vs {})",
+                        t.numel()?,
+                        out.numel()?
+                    )));
+                }
+                out
+            }
+            Op::Transpose { input, permutation } => {
+                let t = lookup_type(&types, *input)?;
+                if permutation.len() != t.rank() {
+                    return Err(Error::new(format!(
+                        "transpose permutation length {} does not match rank {}",
+                        permutation.len(),
+                        t.rank()
+                    )));
+                }
+                let _ = check_unique_axes(permutation, t.rank(), "transpose")?;
+                let shape = permutation.iter().map(|&axis| t.shape[axis]).collect();
+                TensorType::new(shape, t.elem)
+            }
+            Op::BroadcastInDim {
+                input,
+                target_shape,
+                broadcast_dims,
+            } => {
+                let t = lookup_type(&types, *input)?;
+                if broadcast_dims.len() != t.rank() {
+                    return Err(Error::new(format!(
+                        "broadcast_in_dim dims length {} does not match input rank {}",
+                        broadcast_dims.len(),
+                        t.rank()
+                    )));
+                }
+                let mut prev: Option<usize> = None;
+                for (i, &dst_axis) in broadcast_dims.iter().enumerate() {
+                    if dst_axis >= target_shape.len() {
+                        return Err(Error::new(format!(
+                            "broadcast_in_dim axis {dst_axis} out of range for target rank {}",
+                            target_shape.len()
+                        )));
+                    }
+                    if let Some(p) = prev
+                        && dst_axis <= p
+                    {
+                        return Err(Error::new(
+                            "broadcast_in_dim axes must be strictly increasing",
+                        ));
+                    }
+                    prev = Some(dst_axis);
+                    if t.shape[i] != target_shape[dst_axis] {
+                        return Err(Error::new(format!(
+                            "broadcast_in_dim size mismatch on input dim {i} ({} vs {})",
+                            t.shape[i], target_shape[dst_axis]
+                        )));
+                    }
+                }
+                let out = TensorType::new(target_shape.clone(), t.elem);
+                let _ = out.numel()?;
+                out
+            }
+            Op::Slice {
+                input,
+                starts,
+                limits,
+                strides,
+            } => {
+                let t = lookup_type(&types, *input)?;
+                let rank = t.rank();
+                if starts.len() != rank || limits.len() != rank || strides.len() != rank {
+                    return Err(Error::new(format!(
+                        "slice expects starts/limits/strides of length {rank}"
+                    )));
+                }
+                let mut shape = Vec::with_capacity(rank);
+                for i in 0..rank {
+                    if strides[i] == 0 {
+                        return Err(Error::new(format!("slice stride must be >= 1 at dim {i}")));
+                    }
+                    if starts[i] > limits[i] || limits[i] > t.shape[i] {
+                        return Err(Error::new(format!(
+                            "slice bounds [{}, {}) invalid for dim size {}",
+                            starts[i], limits[i], t.shape[i]
+                        )));
+                    }
+                    let span = limits[i] - starts[i];
+                    shape.push(span.div_ceil(strides[i]));
+                }
+                TensorType::new(shape, t.elem)
+            }
+            Op::Concatenate { inputs, dim } => {
+                if inputs.is_empty() {
+                    return Err(Error::new("concatenate requires at least one input"));
+                }
+                let first = lookup_type(&types, inputs[0])?;
+                let rank = first.rank();
+                if *dim >= rank {
+                    return Err(Error::new(format!(
+                        "concatenate dim {dim} out of range for rank {rank}"
+                    )));
+                }
+                let mut concat_size = first.shape[*dim];
+                for &id in &inputs[1..] {
+                    let t = lookup_type(&types, id)?;
+                    if t.elem != first.elem || t.rank() != rank {
+                        return Err(Error::new("concatenate inputs must share elem type and rank"));
+                    }
+                    for axis in 0..rank {
+                        if axis != *dim && t.shape[axis] != first.shape[axis] {
+                            return Err(Error::new(format!(
+                                "concatenate size mismatch at axis {axis} ({} vs {})",
+                                first.shape[axis], t.shape[axis]
+                            )));
+                        }
+                    }
+                    concat_size = concat_size
+                        .checked_add(t.shape[*dim])
+                        .ok_or_else(|| Error::new("concatenate dimension overflows usize"))?;
+                }
+                let mut shape = first.shape.clone();
+                shape[*dim] = concat_size;
+                let out = TensorType::new(shape, first.elem);
+                let _ = out.numel()?;
+                out
+            }
+            Op::DotGeneral {
+                lhs,
+                rhs,
+                dims,
+                precision: _,
+            } => {
+                let lt = lookup_type(&types, *lhs)?;
+                let rt = lookup_type(&types, *rhs)?;
+                if lt.elem != rt.elem {
+                    return Err(Error::new(format!(
+                        "dot_general element type mismatch ({} vs {})",
+                        lt.elem.mlir_name(),
+                        rt.elem.mlir_name()
+                    )));
+                }
+                if dims.lhs_batching.len() != dims.rhs_batching.len() {
+                    return Err(Error::new("dot_general batching dims length mismatch"));
+                }
+                if dims.lhs_contracting.len() != dims.rhs_contracting.len() {
+                    return Err(Error::new("dot_general contracting dims length mismatch"));
+                }
+                let mut lhs_all = Vec::with_capacity(
+                    dims.lhs_batching.len() + dims.lhs_contracting.len(),
+                );
+                lhs_all.extend_from_slice(&dims.lhs_batching);
+                lhs_all.extend_from_slice(&dims.lhs_contracting);
+                let lhs_used = check_unique_axes(&lhs_all, lt.rank(), "dot_general lhs")?;
+
+                let mut rhs_all = Vec::with_capacity(
+                    dims.rhs_batching.len() + dims.rhs_contracting.len(),
+                );
+                rhs_all.extend_from_slice(&dims.rhs_batching);
+                rhs_all.extend_from_slice(&dims.rhs_contracting);
+                let rhs_used = check_unique_axes(&rhs_all, rt.rank(), "dot_general rhs")?;
+
+                let mut out_shape = Vec::new();
+                for (&lb, &rb) in dims.lhs_batching.iter().zip(dims.rhs_batching.iter()) {
+                    if lt.shape[lb] != rt.shape[rb] {
+                        return Err(Error::new(format!(
+                            "dot_general batch dim mismatch ({} vs {})",
+                            lt.shape[lb], rt.shape[rb]
+                        )));
+                    }
+                    out_shape.push(lt.shape[lb]);
+                }
+                for (&lc, &rc) in dims.lhs_contracting.iter().zip(dims.rhs_contracting.iter()) {
+                    if lt.shape[lc] != rt.shape[rc] {
+                        return Err(Error::new(format!(
+                            "dot_general contracting dim mismatch ({} vs {})",
+                            lt.shape[lc], rt.shape[rc]
+                        )));
+                    }
+                }
+                for (i, &used) in lhs_used.iter().enumerate() {
+                    if !used {
+                        out_shape.push(lt.shape[i]);
+                    }
+                }
+                for (i, &used) in rhs_used.iter().enumerate() {
+                    if !used {
+                        out_shape.push(rt.shape[i]);
+                    }
+                }
+                let out = TensorType::new(out_shape, lt.elem);
+                let _ = out.numel()?;
+                out
+            }
+            Op::Reduce {
+                input,
+                init,
+                dims,
+                op: _,
+            } => {
+                let it = lookup_type(&types, *input)?;
+                let nt = lookup_type(&types, *init)?;
+                if nt.rank() != 0 {
+                    return Err(Error::new("reduce init value must be a rank-0 scalar"));
+                }
+                if nt.elem != it.elem {
+                    return Err(Error::new("reduce init element type must match input"));
+                }
+                let reduced = check_unique_axes(dims, it.rank(), "reduce")?;
+                let shape = it
+                    .shape
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !reduced[*i])
+                    .map(|(_, &d)| d)
+                    .collect();
+                TensorType::new(shape, it.elem)
+            }
+            Op::Convert { input, target_elem } => {
+                let t = lookup_type(&types, *input)?;
+                TensorType::new(t.shape.clone(), *target_elem)
+            }
+        };
+        types.push(out_ty);
+    }
+
+    let _ = lookup_type(&types, module.result)?;
+    Ok(types)
+}
