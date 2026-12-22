@@ -15,14 +15,19 @@ from test import browser  # noqa: E402
 
 # (folder, crate name), each built on the ones before it.
 CRATES = [("ui", "ui"), ("ui-state", "ui_state"), ("json", "json"), ("ui-web", "ui_web"), ("http", "http"),
-          ("ws", "ws"), ("server", "server"), ("client", "client"), ("ui-live", "ui_live")]
+          ("http2", "http2"), ("runtime", "runtime"), ("ws", "ws"), ("server", "server"), ("client", "client"),
+          ("ui-live", "ui_live")]
 
 PAGE = """<!doctype html><meta charset="utf-8"><main></main>
 <script type="module">
 import {connect} from "./live.js";
 // Count the frames, and look at the page after live.js has applied each.
-let frames = 0, after = () => {};
+let frames = 0, after = () => {}, socket;
 window.WebSocket = class extends WebSocket {
+    constructor(url) {
+        super(url);
+        socket = this;
+    }
     set onmessage(receive) {
         super.onmessage = message => {
             receive(message);
@@ -77,6 +82,18 @@ try {
     type("name", "Adam");
     await until(() => shown().includes("name=Adam"), "the last draft reaches the server");
     check(field("name").value === "Adam", "the last draft stays");
+    // A portal's button is outside the form, and still in the app. A new
+    // connection sends the whole view, which replaces the portal's too.
+    const button = () => document.querySelector("body > ui-portal-content > #clicks");
+    check(button() && !host.contains(button()), "the button is at the end of the body");
+    button().click();
+    await until(() => button().textContent === "1", "its click reaches the server");
+    const old = button();
+    socket.close();
+    await until(() => button() && button() !== old, "the view after a new connection");
+    check(document.querySelectorAll("ui-portal-content").length === 1, "the old button is gone");
+    button().click();
+    await until(() => button().textContent === "2", "the new button works, on the same session");
     result = "passed";
 } catch (error) {
     result = error.stack;
@@ -120,7 +137,7 @@ def run(directory):
             process.kill()
     if result != "passed":
         raise SystemExit(result)
-    print("live form: checkboxes, a refused edit and drafts in flight passed")
+    print("live form: checkboxes, a refused edit, drafts in flight and a portal passed")
 
 
 if __name__ == "__main__":

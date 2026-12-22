@@ -54,19 +54,95 @@ function syncAttrs(node, attrs) {
 }
 
 function move(parent, from, to) {
-    const child = parent.childNodes[from];
     // The destination is measured after removing the source.
-    const before = parent.childNodes[to + (from < to ? 1 : 0)] ?? null;
-    if (parent.moveBefore) {
+    shift(parent, parent.childNodes[from], parent.childNodes[to + (from < to ? 1 : 0)] ?? null);
+}
+
+function shift(parent, child, before) {
+    // Only within one document can a node keep its state in another parent.
+    if (parent.moveBefore && (child.parentNode === parent || (child.isConnected && parent.isConnected))) {
         parent.moveBefore(child, before);
     } else {
         // Older browsers blur the active element when reparenting it.
         // In a shadow tree the document only knows the outer host.
-        const focused = parent.getRootNode().activeElement;
+        const focused = child.getRootNode().activeElement;
         const restore = child.contains(focused);
         parent.insertBefore(child, before);
         if (restore) focused.focus({preventScroll: true});
     }
+}
+
+// A portal (`ui::portal`) is a node of the tree whose children are drawn at
+// the end of another element. The node stays in its place, empty, and a
+// wrapper in that element holds the children: `contents` finds the wrapper
+// from the node, `portals` the node from the wrapper. Paths and events
+// follow the tree, so they step from the one to the other.
+const contents = new WeakMap();
+const portals = new WeakMap();
+const listeners = new WeakMap();
+
+// The parent in the app's tree.
+function above(node) {
+    const parent = node.parentNode;
+    return portals.get(parent) ?? parent;
+}
+
+function within(ancestor, node) {
+    while (node && node !== ancestor) node = above(node);
+    return Boolean(node);
+}
+
+function place(host, portal) {
+    const to = portal.getAttribute("to");
+    const target = host.ownerDocument.querySelector(to);
+    if (!target) throw new Error("no element for a portal to " + to);
+    // There the wrapper would be one more child than the app's tree has.
+    if (target !== host && within(host, target)) throw new Error("a portal into its own app: " + to);
+    shift(target, contents.get(portal), null);
+}
+
+// Call after new nodes are in the page, to draw the portals among them.
+function openPortals(host, node) {
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const found = Array.from(node.querySelectorAll("ui-portal"));
+    if (node.localName === "ui-portal") found.unshift(node);
+    for (const portal of found) {
+        if (contents.has(portal)) continue;
+        const wrapper = host.ownerDocument.createElement("ui-portal-content");
+        wrapper.style.display = "contents";
+        contents.set(portal, wrapper);
+        portals.set(wrapper, portal);
+        place(host, portal);
+        while (portal.firstChild) shift(wrapper, portal.firstChild, null);
+        listeners.get(host)?.(wrapper);
+    }
+}
+
+// Listens on the host and on what its portals draw outside it.
+function listener(host, handle) {
+    const roots = new Set([host]);
+    const types = [];
+    function once(event) {
+        // The host can be around one of its portals, which then has the event too.
+        let root = event.target;
+        while (root && !roots.has(root)) root = root.parentNode;
+        if (root === event.currentTarget) handle(event);
+    }
+    listeners.set(host, wrapper => {
+        for (const root of roots) if (root !== host && !portals.has(root)) roots.delete(root);
+        roots.add(wrapper);
+        for (const [type, capture] of types) wrapper.addEventListener(type, once, capture);
+    });
+    return {
+        add(type, capture = false) {
+            types.push([type, capture]);
+            for (const root of roots) root.addEventListener(type, once, capture);
+        },
+        stop() {
+            listeners.delete(host);
+            for (const root of roots) for (const [type, capture] of types) root.removeEventListener(type, once, capture);
+        },
+    };
 }
 
 // During replay a patch can reuse a node for a different field or
@@ -78,7 +154,7 @@ function discardReboundEdits(node, attrs, pending) {
         (node.type === "radio" && changed("value")));
     if (!different && !changed("data-on-input")) return;
     for (const field of pending) {
-        if (!node.contains(field)) continue;
+        if (!within(node, field)) continue;
         pending.delete(field);
         if (field.hasAttribute("data-ui-field")) {
             syncField(field);
@@ -127,15 +203,19 @@ function apply(host, [op, path, a, b], pending, composing) {
         // The outer runtime owns the original children. Restore them if
         // this patch needs to descend into a nested app's host.
         active.get(node)?.();
-        node = node.childNodes[index];
+        node = (contents.get(node) ?? node).childNodes[index];
     }
     if (!node) throw new Error("missing node at " + JSON.stringify(path));
     if (op === "insert" || op === "remove" || op === "move") active.get(node)?.();
+    const parent = contents.get(node) ?? node;
     switch (op) {
-        case "replace":
+        case "replace": {
             release(node);
-            node.replaceWith(build(host.ownerDocument, a, childSpace(node.parentNode)));
+            const fresh = build(host.ownerDocument, a, childSpace(node.parentNode));
+            node.replaceWith(fresh);
+            openPortals(host, fresh);
             break;
+        }
         case "text":
             if (node.nodeType !== Node.TEXT_NODE) throw new Error("expected a text node");
             node.data = a;
@@ -147,24 +227,29 @@ function apply(host, [op, path, a, b], pending, composing) {
             // default. An explicit new value should also reach the live input.
             const updateValue = node.localName === "input" && Object.hasOwn(a, "value") &&
                 node.getAttribute("value") !== a.value && !pending?.has(node);
+            const target = node.getAttribute("to");
             syncAttrs(node, a);
+            if (contents.has(node) && a.to !== target) place(host, node);
             // Check the final type. Avoid resetting the cursor on input echoes.
             if (node.localName === "option") syncField(node.parentElement, pending, composing);
             else if (node.hasAttribute("data-ui-field")) syncField(node, pending, composing);
             else if (updateValue && node.type !== "file" && node.value !== a.value) node.value = a.value;
             break;
         }
-        case "insert":
-            if (a > node.childNodes.length) throw new Error("bad insertion index");
-            node.insertBefore(build(host.ownerDocument, b, childSpace(node)), node.childNodes[a] ?? null);
+        case "insert": {
+            if (a > parent.childNodes.length) throw new Error("bad insertion index");
+            const fresh = build(host.ownerDocument, b, childSpace(parent));
+            parent.insertBefore(fresh, parent.childNodes[a] ?? null);
+            openPortals(host, fresh);
             break;
+        }
         case "remove":
-            release(node.childNodes[a]);
-            node.childNodes[a].remove();
+            release(parent.childNodes[a]);
+            parent.childNodes[a].remove();
             break;
         case "move":
-            if (b >= node.childNodes.length) throw new Error("bad move index");
-            move(node, a, b);
+            if (b >= parent.childNodes.length) throw new Error("bad move index");
+            move(parent, a, b);
             break;
         default:
             throw new Error("unknown patch " + op);
@@ -173,11 +258,21 @@ function apply(host, [op, path, a, b], pending, composing) {
 
 const active = new WeakMap();
 
-// Removing a DOM node alone would leave nested Wasm instances running.
-function release(node) {
+// Removing a DOM node alone would leave nested Wasm instances running, and
+// what its portals drew on the page. With `keep` the portals stay.
+function release(node, keep = false) {
     const stop = active.get(node);
-    if (stop) stop();
-    else for (const child of node.childNodes) release(child);
+    if (stop) {
+        stop();
+        // The nodes that the nested app gave back can hold portals.
+        if (keep) return;
+    }
+    const wrapper = contents.get(node);
+    for (const child of (wrapper ?? node).childNodes) release(child, keep);
+    if (!wrapper || keep) return;
+    contents.delete(node);
+    portals.delete(wrapper);
+    wrapper.remove();
 }
 
 const events = ["click", "input", "submit", "keydown", "compositionstart", "compositionend"];
@@ -257,12 +352,13 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
 
     // A custom event need not bubble, but every event passes its target's
     // ancestors while capturing, so the host still sees it.
+    const listens = listener(host, handle);
     const listening = new Set();
     function listen(names) {
         for (const type of names) {
             if (listening.has(type)) continue;
             listening.add(type);
-            host.addEventListener(type, handle, true);
+            listens.add(type, true);
         }
     }
 
@@ -271,7 +367,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         let handled = false;
         // event.target is retargeted at a shadow boundary. The component's
         // internal nodes have no indices in the app's tree.
-        for (let node = target; node !== host; node = node.parentNode) {
+        for (let node = target; node !== host; node = above(node)) {
             if (!node || active.has(node)) return; // Event inside another mounted app.
             if (node.nodeType !== Node.ELEMENT_NODE) return;
             handled ||= node.hasAttribute("data-on-" + type);
@@ -320,7 +416,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
                     }
                 }
                 // A refused edit can leave the model unchanged with no patches.
-                if (live && kind === 1 && host.contains(target)) syncField(target, pending, composing);
+                if (live && kind === 1 && within(host, target)) syncField(target, pending, composing);
             } finally {
                 applying = false;
             }
@@ -378,8 +474,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         channels.clear();
         active.delete(host);
         active.delete(app);
-        for (const type of events) host.removeEventListener(type, handle);
-        for (const type of listening) host.removeEventListener(type, handle, true);
+        listens.stop();
         listening.clear();
         release(host);
         app.ui_stop();
@@ -389,7 +484,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     try {
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
-        if (!hydrate) release(host);
+        if (!hydrate) release(host, true);
         for (let parent = host.parentNode; parent; parent = parent.parentNode) {
             if (active.has(parent)) {
                 if (hydrate) throw new Error("ui-web: hydration needs an independent host");
@@ -402,12 +497,13 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         active.set(app, unmount);
         active.set(host, unmount);
         if (root) host.replaceChildren(root);
-        for (const type of events) host.addEventListener(type, handle);
+        for (const type of events) listens.add(type);
         drain();
         if (first) listen(customNames(first, new Set()));
         else for (const node of host.querySelectorAll("*")) {
             listen(customNames(Object.fromEntries(node.getAttributeNames().map(n => [n, ""])), new Set()));
         }
+        openPortals(host, host.firstChild);
         // A handler can move or remove another edited field, or suggest a
         // default for it. Keep each draft until its own turn to dispatch.
         if (edits) {
@@ -417,7 +513,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
             const drafts = new Map(Array.from(pending, field => [field, inputValue(field)]));
             for (const field of pending) {
                 pending.delete(field);
-                if (host.contains(field)) deliver("input", field, undefined, pending, drafts.get(field));
+                if (within(host, field)) deliver("input", field, undefined, pending, drafts.get(field));
             }
         }
     } catch (error) {
@@ -447,4 +543,4 @@ function concat(a, b) {
 const AsyncFunction = (async () => {}).constructor;
 
 // For a client that gets its frames from elsewhere, a socket say (`ui-live`).
-export {apply, build, childSpace, inputValue, syncField};
+export {above, apply, build, childSpace, inputValue, listener, openPortals, release, syncField, within};

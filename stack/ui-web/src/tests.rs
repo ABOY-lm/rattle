@@ -415,5 +415,5 @@ fn what_a_component_logs_reaches_the_console_frame_once() {
 #[test]
 fn the_host_script_is_the_text_that_a_server_can_send() {
     assert!(UI.contains("export function mount(host, app,"));
-    assert!(UI.contains("export {apply, build, childSpace, inputValue, syncField};"));
+    assert!(UI.contains("export {above, apply, build, childSpace, inputValue, listener, openPortals, release, syncField, within};"));
 }

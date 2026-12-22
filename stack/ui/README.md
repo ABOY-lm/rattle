@@ -105,6 +105,20 @@ name. Attributes animate as any other: a
 changed `height` is one `SetAttrs` patch on its node. The browser renderer
 builds each node in that namespace (see `stack/ui-web`).
 
+## Portals
+
+`portal::portal("#dialogs", children)` draws its children at the end of another element of the page, found by a CSS selector (`"body"` for the end of the page), so that a dialog or a menu isn't cut off by its parent's `overflow` or covered by a sibling.
+
+| What it keeps | Why |
+|---|---|
+| In the tree the children stay where the portal is | Diffs, keys and state work as for any node; a click in a dialog bubbles to the component that opened it |
+| HTML made on a server has the children in place of the portal | A page without scripts still shows them |
+| Another target moves the same nodes | What the user typed, and the focus, stay |
+| Removing the portal, or stopping the app, removes what it drew | Nothing is left on the page |
+| No element at the target, or one inside the app, stops the app with an error | A lost dialog is never silent |
+
+On the page, a field in a portal is not inside a `<form>` around the portal, and a style that selects by parent doesn't reach the children. Don't put a portal inside an `svg`.
+
 ## The document head
 
 Any component can set the page's title and head entries by drawing a marker where it draws (#320):

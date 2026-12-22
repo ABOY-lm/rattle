@@ -1,5 +1,6 @@
 // A form driven over ui-live, for the browser test (stack/ui-live/test.py).
-// `locked` refuses every edit: the server's view of it never changes.
+// `locked` refuses every edit: the server's view of it never changes. A
+// button that counts its clicks is drawn by a portal, outside the form.
 use std::sync::Arc;
 
 use http::{response::Response, router::Router};
@@ -12,39 +13,45 @@ use ui_state::runtime::{App, Outbox};
 struct Settings;
 
 impl App for Settings {
-    type State = Form<'static>;
+    type State = (Form<'static>, u32);
     type Msg = ();
 
-    fn update(_: &mut Form<'static>, _: (), _: &mut Outbox<()>) {}
+    fn update(_: &mut Self::State, _: (), _: &mut Outbox<()>) {}
 
-    fn view(form: &Form<'static>) -> Element {
+    fn view((form, clicks): &Self::State) -> Element {
         let shown = ["alerts", "name", "locked"].map(|name| match form.get(name) {
             Some(Value::Checked(on)) => format!("{name}={on}"),
             Some(Value::Text(text)) => format!("{name}={text}"),
             None => String::new(),
         });
         let output = Node::new("output").unwrap().child(Element::text(&shown.join(" "))).unwrap();
-        Element::node(form.node().unwrap().child(Element::node(output)).unwrap())
+        let button = Node::new("button").unwrap().attr("id", "clicks").unwrap().attr("data-on-click", "click").unwrap();
+        let button = button.child(Element::text(&clicks.to_string())).unwrap();
+        let outside = ui::portal::portal("body", [Element::node(button)]).unwrap();
+        Element::node(form.node().unwrap().with_children([Element::node(output), Element::node(outside)]).unwrap())
     }
 
     fn message(_: &str) -> Option<()> {
         None
     }
 
-    fn on_event(form: &mut Form<'static>, name: &str, event: Event<'_>, control: &mut Control, _: &mut Outbox<()>) {
-        if name != "settings:locked" {
+    fn on_event(state: &mut Self::State, name: &str, event: Event<'_>, control: &mut Control, _: &mut Outbox<()>) {
+        let (form, clicks) = state;
+        if name == "click" {
+            *clicks += 1;
+        } else if name != "settings:locked" {
             form.handle(name, event, control);
         }
     }
 }
 
-fn start() -> Form<'static> {
+fn start() -> (Form<'static>, u32) {
     let fields = [
         ("alerts", "Send alerts", Input::Checkbox(false)),
         ("name", "Name", Input::Text("")),
         ("locked", "Locked", Input::Checkbox(false)),
     ];
-    Form::new("settings", fields).unwrap()
+    (Form::new("settings", fields).unwrap(), 0)
 }
 
 fn asset(body: Vec<u8>, ty: &'static str) -> Handler {

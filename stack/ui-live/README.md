@@ -40,4 +40,4 @@ stack/test.sh ui-live
 python3 -B stack/ui-live/test.py
 ```
 
-The tests drive a counter over a real socket, drop it, reconnect and check the view. The second command runs `live.js` in headless Chrome (set `CHROME` if needed) against a real server, [examples/form.rs](examples/form.rs): its checkboxes reach the server as checked or not, a refused edit goes back to the server's view, and drafts typed while an event is in flight are kept. CI does not run it yet.
+The tests drive a counter over a real socket, drop it, reconnect and check the view. The second command runs `live.js` in headless Chrome (set `CHROME` if needed) against a real server, [examples/form.rs](examples/form.rs): its checkboxes reach the server as checked or not, a refused edit goes back to the server's view, drafts typed while an event is in flight are kept, and a portal's button works before and after a new connection. CI does not run it yet.

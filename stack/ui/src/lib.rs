@@ -22,6 +22,7 @@ pub mod i18n;
 pub mod lint;
 pub mod page_assets;
 pub mod markup;
+pub mod portal;
 pub mod props;
 pub mod render;
 pub mod registry;

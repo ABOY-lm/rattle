@@ -596,3 +596,110 @@ async function rust_calls_javascript_and_hears_back(wasm) {
     unmount();
     host.remove();
 }
+
+// examples/portal.rs: a dialog in #dialogs, outside the app, and a menu
+// from inside it at the end of the body.
+function portals_draw_elsewhere_and_stay_in_the_tree(wasm, markup) {
+    const outer = document.createElement("div");
+    const host = document.createElement("div");
+    const dialogs = document.createElement("div");
+    dialogs.id = "dialogs";
+    outer.append(host, dialogs);
+    document.body.append(outer);
+    const $ = name => document.getElementById(name);
+    const shown = () => host.querySelector("output").textContent;
+    const start = () => mount(host, new WebAssembly.Instance(wasm).exports);
+    const left = () => document.querySelectorAll("ui-portal-content").length;
+
+    let stop = start();
+    $("toggle").click();
+    const dialog = dialogs.querySelector("dialog");
+    check(dialog && !host.querySelector("dialog"), "the dialog is in its target only");
+    check(host.querySelector("ui-portal").getBoundingClientRect().height === 0, "the portal takes no room");
+    const before = shown();
+    $("name").value = "Ada";
+    $("name").dispatchEvent(new Event("input", {bubbles: true}));
+    check(shown() === before.replace(/^/, "Ada"), "an input in a portal reaches the app: " + shown());
+    dialogs.querySelector("li").click();
+    check(shown() === "Ada 2", "a click bubbles to the portal's parent in the tree: " + shown());
+    $("stay").click();
+    check(shown() === "Ada 2", "and can be stopped on the way");
+
+    // Rows are moved and added inside the wrapper, as anywhere else.
+    const [first, second] = dialogs.querySelectorAll("li");
+    $("swap").click();
+    $("add").click();
+    const rows = dialogs.querySelectorAll("li");
+    check(rows[0] === second && rows[1] === first && rows[2].textContent === "row 2", "moved and added rows");
+
+    // A portal in a portal.
+    $("menu").click();
+    const menu = document.querySelector("menu");
+    check(menu.parentNode.parentNode === document.body, "the menu is at the end of the body");
+    const clicks = Number(shown().split(" ")[1]);
+    menu.click();
+    check(shown() === "Ada " + (clicks + 1), "its click bubbles through both, once: " + shown());
+
+    // Another target moves the same nodes, with the focus and the draft.
+    $("name").focus();
+    $("elsewhere").click();
+    check(dialog.parentNode.parentNode === document.body && dialog.isConnected, "the same dialog in its new target");
+    check(document.activeElement === $("name") && $("name").value === "Ada", "focus and text move with it");
+    $("elsewhere").click();
+    check(dialogs.contains(dialog), "and back");
+
+    $("toggle").click();
+    check(!dialogs.firstChild && !left(), "closing it leaves nothing on the page");
+    $("toggle").click();
+    check(dialogs.querySelector("dialog") && left() === 2, "open again");
+    stop();
+    check(!dialogs.firstChild && !left(), "unmounting removes what the portals drew");
+
+    // Another app over the portal's parent leaves the dialog, until both go.
+    stop = start();
+    $("toggle").click();
+    mount(host.firstChild, new WebAssembly.Instance(wasm).exports);
+    check(dialogs.querySelector("dialog") && left() === 1, "the dialog stays while another app has the page's part");
+    stop();
+    check(!dialogs.firstChild && !left(), "and goes with its own app");
+
+    // The host can be the target, and gets each event once.
+    dialogs.removeAttribute("id");
+    host.id = "dialogs";
+    stop = start();
+    $("toggle").click();
+    check(host.lastChild.localName === "ui-portal-content", "the dialog is after the app in its own host");
+    host.querySelector("li").click();
+    check(shown() === " 2", "one click is one event: " + shown());
+    stop();
+    check(!host.firstChild, "nothing is left in the host");
+
+    // Without a target the app stops, and says why.
+    host.id = "nowhere-near";
+    dialogs.id = "dialogs";
+    stop = start();
+    $("toggle").click();
+    let problem = "";
+    const failed = event => {
+        problem = event.message;
+        event.preventDefault();
+    };
+    addEventListener("error", failed);
+    $("lost").click();
+    removeEventListener("error", failed);
+    check(problem.includes("no element for a portal to #nowhere"), "a lost target: " + problem);
+    check(!host.firstChild && !left(), "the app has stopped");
+
+    // From server HTML: the dialog is shown in place, then moves out as it is.
+    host.innerHTML = markup;
+    const served = host.firstChild;
+    const field = served.querySelector("ui-portal input");
+    field.value = "early";
+    field.focus();
+    stop = mount(served, new WebAssembly.Instance(wasm).exports,
+        {hydrate, report: (_, why) => { throw new Error(why); }});
+    check(dialogs.contains(field) && document.activeElement === field, "the served dialog moves, focus and all");
+    check(shown().startsWith("early "), "what was typed before is in the app: " + shown());
+    stop();
+    outer.remove();
+}

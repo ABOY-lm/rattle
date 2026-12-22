@@ -9,6 +9,7 @@ mod i18n;
 mod lint;
 mod markup;
 mod page_assets;
+mod portal;
 mod props;
 mod registry;
 mod style;

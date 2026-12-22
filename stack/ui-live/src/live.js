@@ -9,7 +9,8 @@
 // on the server. An input sends what ui-web's own would (a Form's checkbox
 // its state), and after its answer the field shows the server's view, as
 // in ui-web, unless a newer edit of it is still to be sent.
-import {apply, build, childSpace, inputValue, syncField} from "./ui.js";
+import {above, apply, build, childSpace, inputValue, listener, openPortals, release, syncField, within}
+    from "./ui.js";
 
 const KINDS = ["click", "input", "submit", "keydown"];
 
@@ -37,10 +38,13 @@ export function connect(host, url, {retry = 1000} = {}) {
     function receive(frame) {
         if (frame.session) session = frame.session;
         seq = frame.seq;
-        if (frame.tree !== undefined) host.replaceChildren(build(host.ownerDocument, frame.tree, childSpace(host)));
-        else for (const change of frame.patches) apply(host, change);
+        if (frame.tree !== undefined) {
+            release(host);
+            host.replaceChildren(build(host.ownerDocument, frame.tree, childSpace(host)));
+            openPortals(host, host.firstChild);
+        } else for (const change of frame.patches) apply(host, change);
         // A refused edit can leave the model unchanged with no patches.
-        if (edited && host.contains(edited) && !queue.some(queued => queued.target === edited)) syncField(edited);
+        if (edited && within(host, edited) && !queue.some(queued => queued.target === edited)) syncField(edited);
         edited = null;
         waiting = false;
         next();
@@ -51,8 +55,8 @@ export function connect(host, url, {retry = 1000} = {}) {
     function path(target, type) {
         const steps = [];
         let handled = false;
-        for (let node = target; node !== host; node = node.parentNode) {
-            if (!node || node.nodeType !== Node.ELEMENT_NODE) return null;
+        for (let node = target; node !== host; node = above(node)) {
+            if (!node?.parentNode || node.nodeType !== Node.ELEMENT_NODE) return null;
             handled ||= node.hasAttribute("data-on-" + type);
             if (node.parentNode !== host) steps.push(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
         }
@@ -95,11 +99,12 @@ export function connect(host, url, {retry = 1000} = {}) {
         next();
     }
 
-    for (const type of KINDS) host.addEventListener(type, handle);
+    const listens = listener(host, handle);
+    for (const type of KINDS) listens.add(type);
     open();
     return function stop() {
         stopped = true;
-        for (const type of KINDS) host.removeEventListener(type, handle);
+        listens.stop();
         socket.close();
     };
 }

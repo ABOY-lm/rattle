@@ -73,6 +73,11 @@ before replacing a draft. Ordinary inputs keep their existing behavior.
   native validation. Use `value=""` to clear a draft. An unchanged or
   omitted value leaves edits alone. File selection stays with the browser.
 
+- A [portal](../ui/README.md#portals) is a `ui-portal` element that stays in
+  its place, empty. Its children are in a `ui-portal-content` at the end of
+  the target. Paths and events step from one to the other, so they follow the
+  tree. The host listens there too.
+
 The browser, Wasm host and DOM calls are trusted. The app controls the tag
 names, attribute names and URL or script contexts. The host creates text nodes
 directly. It does not sanitize arbitrary markup or attributes. These are tests,
