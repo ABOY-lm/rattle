@@ -175,13 +175,21 @@ impl Inputs {
         Ok(())
     }
 
-    /// Call this last, with the path of the file that these are about to be stored in.
+    /// Call this last, with the path of the file that these are about to be stored in. Only its folder is kept,
+    /// so that two files in one folder, written from the same sources, are the same bytes.
     #[never_panics]
     #[unconfined]
     pub fn set_written_at(&mut self, path: &str) -> Result<(), String> {
         self.written_at = IdVec::new();
         if !self.files.as_slice().is_empty() || !self.antt_files.as_slice().is_empty() {
-            self.written_at.push(Name::new(&disk::absolute(path)?));
+            let whole = disk::absolute(path)?;
+            let mut kept = match whole.rsplit_once('/') {
+                Some((folder, _)) => String::from(folder),
+                None => String::new(),
+            };
+            // `copied_roots` takes the last part of what it is given for a file's name.
+            kept.push_str("/.");
+            self.written_at.push(Name::new(&kept));
         }
         Ok(())
     }
