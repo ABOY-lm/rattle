@@ -136,6 +136,8 @@ if let Err(error) = client.quit() {
 
 `Error::Server`, `Error::BadRequest` and `Error::Address` say that the server has not taken the message. After any other error (`Timeout`, `Io`, `Tls`, `Protocol`) nobody can tell: when the connection is cut or the time runs out after the end of the message was sent, the server may have taken it, and only its answer is missing. **Sending again can then deliver the message twice.** Set `Message::message_id` yourself and keep it for the second try, so that the copies can be told to be the same message.
 
+A reply that is cut off, longer than 512 bytes or not a reply makes the `Client` refuse every later `send` (the answers would be out of step), and `AUTH PLAIN` counts as done only on a `235`.
+
 ## What it does not do
 
 - **Client certificates**, and `STARTTLS` "if the server has it": with `Options::tls` it is TLS or an error.

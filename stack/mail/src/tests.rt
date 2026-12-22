@@ -1171,6 +1171,33 @@ fn multiline_replies_are_read_correctly() {
 }
 
 #[test]
+fn a_reply_to_auth_other_than_235_is_not_a_sign_in() {
+    // 334 asks for more, 250 is not an answer to AUTH: neither is "authenticated".
+    for reply in ["334 send more", "250 fine"] {
+        let (addr, _handle) = fake_server("220 ready", vec!["250 hello", reply]);
+        let mut options = Options::default();
+        options.auth = Some(("user".to_string(), "pass".to_string()));
+        let client = Client::connect("127.0.0.1", addr.port(), options);
+        assert!(matches!(client, Err(SmtpError::Protocol(_))), "{reply} was taken for a sign-in");
+    }
+}
+
+#[test]
+fn a_connection_whose_reply_was_not_understood_is_not_used_again() {
+    // The reply to MAIL FROM is a line over 512 bytes: the client stops reading in the middle of it. What is
+    // left of the line would be read as the answer to the next command, so the next send must not go out.
+    let long: &'static str = Box::leak(format!("250 {}", "x".repeat(600)).into_boxed_str());
+    let (addr, handle) = fake_server("220 ready", vec!["250 hello", long]);
+    let mut client = Client::connect("127.0.0.1", addr.port(), Options::default()).unwrap();
+    let to = ["bob@example.com".to_string()];
+    assert!(matches!(client.send("alice@example.com", &to, b"one"), Err(SmtpError::Protocol(_))));
+    assert!(matches!(client.send("alice@example.com", &to, b"two"), Err(SmtpError::Protocol(_))));
+    drop(client);
+    let received = String::from_utf8_lossy(&handle.join().unwrap()).to_string();
+    assert_eq!(received.matches("MAIL FROM").count(), 1, "{received}");
+}
+
+#[test]
 fn bare_reply_codes_are_accepted() {
     // RFC 5321 section 4.2: the client acts on the code alone and must
     // accept a reply with no text after the code.
