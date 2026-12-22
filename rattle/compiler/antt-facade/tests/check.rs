@@ -296,7 +296,9 @@ pub few : Few\nfew = both none (some 7)";
         matching(&format!("specs.both _ (specs.some {name})")).unwrap();
     }
     let constants = ["LIMIT", "«LIMIT»", "MAX_2", "-LIMIT", "u8::MAX", "types::LIMIT", "Color::Red"];
-    let literals = ["1u8", "-1", "-1i8", "2f64", "1e5", "'a'"];
+    let literals = [
+        "1u8", "-1", "-1i8", "2f64", "1e5", "'a'", "-0x80", "-0xFF", "-0b101", "-0o17", "-b'a'", "-1_000",
+    ];
     for name in constants.into_iter().chain(literals) {
         for pattern in [
             format!("specs.some {name}"),
