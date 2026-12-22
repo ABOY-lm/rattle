@@ -94,7 +94,10 @@ impl Checker<'_> {
     {
         let (sources, blocks) = (self.pointer_sources(), self.blocks_with_pointers());
         // As in Rust, a pointer to a constant may be made anywhere in the dialect, even by a callee.
-        let keeps_all = self.cx.settings().checked_operations;
+        let keeps_all = promoting.keeps_all()
+            && self.cx.settings().checked_operations
+            && !self.cx.constants().is_empty()
+            && self.may_hold_pointers();
         let mut index = 0;
         while let Some(&expr) = self.cx.constants().get(index) {
             self.settle_constant(expr);
