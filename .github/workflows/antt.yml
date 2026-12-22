@@ -187,6 +187,12 @@ jobs:
         run: |
           rustc --version
           stack/test.sh
+      # stack/cargo-rattle is Python, not a crate, so test.sh and the controls
+      # leave it out. Tests that need a Rattle compiler skip themselves here.
+      - name: The tests of cargo rattle
+        if: strategy.job-index == 0
+        working-directory: stack/cargo-rattle
+        run: python3 -B -m unittest discover -s tests
       # Each control plants one realistic bug in a copy of stack/ and must
       # make exactly its named test fail, so the tests above can't go blind.
       - name: Negative controls (each planted bug must be caught)

@@ -20,6 +20,10 @@ enforcement:
   - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
   - test:.github/scripts/test_platform_lanes.py::test_the_lanes_wait_for_the_gate
   - gate:.github/scripts/platform_lanes.py
+  tests-that-no-job-runs:
+  - test:.github/scripts/test_stack_scope.py::test_every_folder_of_python_tests_in_stack_has_a_step
+  - test:.github/scripts/test_stack_scope.py::test_antt_yml_feeds_the_stack_job_from_the_scope
+  - workflow:.github/workflows/antt.yml
   sweep-waits-in-the-queue-it-sweeps:
   - test:.github/scripts/test_ci_queue.py::test_every_rule_names_a_test_that_exists
   - test:.github/scripts/test_ci_queue.py::test_every_limit_is_read_by_the_collector
@@ -148,6 +152,10 @@ enforcement:
   - test:.github/scripts/test_free_ports.py::test_the_tree_has_none
   - workflow:.github/workflows/antt.yml
 lessons:
+  tests-that-no-job-runs:
+    cause: stack/cargo-rattle grew to over 500 Python tests while the stack job ran only test.sh, which builds the Rust crates, so a green pull request said nothing about them and stack/ merges with no maintainer (found 22 Dec 2026)
+    prevention: A folder of tests lands with the CI step that runs it; a folder of stack/ with Python tests that has no step in antt.yml fails the repo checks
+    guards: [.github/scripts/test_stack_scope.py in the repo checks job, the cargo rattle step of the stack job in antt.yml]
   env-signal-across-forkserver:
     cause: Self-tests set os.environ in the parent to steer stand-in programs run by pool workers; from Python 3.14 Linux defaults to forkserver, whose workers keep the server's start-time environment, so CI on ubuntu-latest (26.04) failed
     prevention: Signal stand-ins through marker files beside them, never through a mid-run environment change

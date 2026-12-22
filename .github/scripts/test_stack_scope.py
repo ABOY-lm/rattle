@@ -53,6 +53,17 @@ class Scope(unittest.TestCase):
                   ".github/workflows/antt.yml", ".github/scripts/stack_scope.py"):
             self.assertIsNone(S.scope(["stack/log/src/lib.rs", f], GRAPH), f)
 
+    def test_a_folder_that_is_no_crate_reaches_nothing(self):
+        self.assertEqual(S.scope(["stack/cargo-rattle/cargo-rattle"], GRAPH), set())
+        self.assertEqual(S.scope(["stack/cargo-rattle/README.md", "stack/tls/a.rs"], GRAPH), {"tls"})
+        self.assertIsNone(S.scope(["stack/cargo-rattle"], GRAPH), "a file of that name is shared")
+
+    def test_no_crate_or_control_is_called_not_a_crate(self):
+        graph = S.crates((ROOT / "stack/test.sh").read_text(encoding="utf-8"))
+        self.assertFalse(S.NOT_CRATES & set(graph))
+        for control in S.load_controls(ROOT / "stack/controls.py"):
+            self.assertNotIn(control[1].split("/")[0], S.NOT_CRATES, control[:2])
+
     def test_every_real_control_is_in_scope_when_its_planted_file_changes(self):
         # A control may plant its bug in a crate its tests' crate depends on;
         # the dependents rule must still pick it.
@@ -83,6 +94,10 @@ class Plan(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
+    def test_every_folder_of_python_tests_in_stack_has_a_step(self):
+        folders = {p.parent.parent.name for p in (ROOT / "stack").glob("*/tests/test_*.py")}
+        self.assertEqual(folders, S.NOT_CRATES)
+
     def test_main_prints_the_three_outputs(self):
         out = subprocess.run([sys.executable, "-B", str(ROOT / ".github/scripts/stack_scope.py"), "--all"],
                              input="", capture_output=True, text=True, check=True).stdout
@@ -96,6 +111,10 @@ class Workflow(unittest.TestCase):
         self.assertRegex(job, r"if: strategy\.job-index == 0\n\s+run: \|\n\s+rustc --version\n\s+stack/test\.sh")
         self.assertIn("if: needs.changes.outputs.stack_controls == 'true'", job)
         self.assertRegex(job, r'controls\.py --shard "[^"]+" \$CRATES')
+        for folder in sorted(S.NOT_CRATES):
+            # Without this step nothing in CI runs them (MISTAKES.yaml tests-that-no-job-runs).
+            self.assertRegex(job, r"if: strategy\.job-index == 0\n\s+working-directory: stack/" + re.escape(folder)
+                             + r"\n\s+run: python3 -B -m unittest discover -s tests\n")
         changes = text[text.index("\n  changes:\n"):text.index("\n  landing:\n")]
         self.assertEqual(len(re.findall(r"stack_scope\.py", changes)), 3, "outputs comment, everything(), the diff")
 

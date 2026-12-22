@@ -31,6 +31,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PER_PART = 300
 # Files outside stack/ that decide how the controls run: changing one runs them all.
 RUNS_ALL = {".github/workflows/antt.yml", ".github/scripts/stack_scope.py"}
+# Folders of stack/ that are not crates and that no crate reads: a change there can
+# break no control. Their own tests are a step of antt.yml's stack job.
+NOT_CRATES = {"cargo-rattle"}
 
 
 def crates(test_sh):
@@ -67,6 +70,8 @@ def scope(files, graph):
         if not f.startswith("stack/"):
             continue
         parts = f.split("/")
+        if len(parts) > 2 and parts[1] in NOT_CRATES:
+            continue
         if len(parts) < 3 or parts[1] not in graph:
             return None  # test.sh, controls.py or another shared file
         changed.add(parts[1])

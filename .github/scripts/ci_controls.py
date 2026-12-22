@@ -41,6 +41,10 @@ CONTROLS = [
     # Only direct dependents count, so a change two crates down skips controls it can break.
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls")),
+    # The tests of cargo rattle lose their step, so nothing in CI runs them.
+    ("workflows/antt.yml", "        working-directory: stack/cargo-rattle\n        run: python3 -B -m unittest discover -s tests\n",
+     "        run: 'true'\n",
+     "test_stack_scope", "test_antt_yml_feeds_the_stack_job_from_the_scope"),
     # A cfg(windows) change no longer counts, so a pull request that can break Windows skips the lane.
     ("scripts/platform_lanes.py", "(windows|unix|target_os", "(unix|target_os",
      "test_platform_lanes", "test_a_changed_line_that_names_a_platform_builds"),
@@ -138,6 +142,10 @@ def run(control):
         (base / "stack").mkdir()
         for name in ("test.sh", "controls.py"):  # stack_scope.py reads both
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
+        for source in (ROOT / "stack").glob("*/tests/test_*.py"):  # test_stack_scope.py lists them
+            copy = base / source.relative_to(ROOT)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, copy)
         apply(base, rel, old, new)
         out = subprocess.run(
             [sys.executable, "-B", "-m", "unittest", module],
