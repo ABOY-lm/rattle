@@ -37,6 +37,7 @@ const VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET: u32 = 35;
 const VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO: u32 = 39;
 const VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO: u32 = 40;
 const VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO: u32 = 42;
+const VK_STRUCTURE_TYPE_MEMORY_BARRIER: u32 = 46;
 
 const VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: u32 = 2;
 const VK_QUEUE_COMPUTE_BIT: u32 = 0x02;
@@ -51,6 +52,10 @@ const VK_PIPELINE_BIND_POINT_COMPUTE: u32 = 1;
 const VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT: u32 = 0x02;
 const VK_COMMAND_BUFFER_LEVEL_PRIMARY: u32 = 0;
 const VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: u32 = 0x01;
+const VK_ACCESS_SHADER_WRITE_BIT: u32 = 0x40;
+const VK_ACCESS_HOST_READ_BIT: u32 = 0x2000;
+const VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT: u32 = 0x800;
+const VK_PIPELINE_STAGE_HOST_BIT: u32 = 0x4000;
 const VK_WHOLE_SIZE: u64 = u64::MAX;
 
 type VkInstance = *mut c_void;
@@ -381,6 +386,14 @@ struct VkCommandBufferBeginInfo {
 }
 
 #[repr(C)]
+struct VkMemoryBarrier {
+    s_type: u32,
+    p_next: *const c_void,
+    src_access_mask: u32,
+    dst_access_mask: u32,
+}
+
+#[repr(C)]
 struct VkSubmitInfo {
     s_type: u32,
     p_next: *const c_void,
@@ -630,6 +643,18 @@ type FnCmdBindDescriptorSets = unsafe extern "system" fn(
 type FnCmdPushConstants =
     unsafe extern "system" fn(VkCommandBuffer, VkPipelineLayout, u32, u32, u32, *const c_void);
 type FnCmdDispatch = unsafe extern "system" fn(VkCommandBuffer, u32, u32, u32);
+type FnCmdPipelineBarrier = unsafe extern "system" fn(
+    VkCommandBuffer,
+    u32,
+    u32,
+    u32,
+    u32,
+    *const VkMemoryBarrier,
+    u32,
+    *const c_void,
+    u32,
+    *const c_void,
+);
 type FnEndCommandBuffer = unsafe extern "system" fn(VkCommandBuffer) -> i32;
 type FnQueueSubmit = unsafe extern "system" fn(VkQueue, u32, *const VkSubmitInfo, VkFence) -> i32;
 type FnQueueWaitIdle = unsafe extern "system" fn(VkQueue) -> i32;
@@ -681,6 +706,7 @@ pub struct VulkanDevice {
     cmd_bind_descriptor_sets: FnCmdBindDescriptorSets,
     cmd_push_constants: FnCmdPushConstants,
     cmd_dispatch: FnCmdDispatch,
+    cmd_pipeline_barrier: FnCmdPipelineBarrier,
     end_command_buffer: FnEndCommandBuffer,
     queue_submit: FnQueueSubmit,
     queue_wait_idle: FnQueueWaitIdle,
@@ -1103,6 +1129,12 @@ impl VulkanDevice {
         let cmd_push_constants =
             load_dev_fn!(get_dev_proc, device, c"vkCmdPushConstants", FnCmdPushConstants);
         let cmd_dispatch = load_dev_fn!(get_dev_proc, device, c"vkCmdDispatch", FnCmdDispatch);
+        let cmd_pipeline_barrier = load_dev_fn!(
+            get_dev_proc,
+            device,
+            c"vkCmdPipelineBarrier",
+            FnCmdPipelineBarrier
+        );
         let end_command_buffer =
             load_dev_fn!(get_dev_proc, device, c"vkEndCommandBuffer", FnEndCommandBuffer);
         let queue_submit = load_dev_fn!(get_dev_proc, device, c"vkQueueSubmit", FnQueueSubmit);
@@ -1155,6 +1187,7 @@ impl VulkanDevice {
             cmd_bind_descriptor_sets,
             cmd_push_constants,
             cmd_dispatch,
+            cmd_pipeline_barrier,
             end_command_buffer,
             queue_submit,
             queue_wait_idle,
@@ -1470,6 +1503,12 @@ impl VulkanDevice {
                         flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
                         p_inheritance_info: ptr::null(),
                     };
+                    let host_read = VkMemoryBarrier {
+                        s_type: VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                        p_next: ptr::null(),
+                        src_access_mask: VK_ACCESS_SHADER_WRITE_BIT,
+                        dst_access_mask: VK_ACCESS_HOST_READ_BIT,
+                    };
                     check("vkBeginCommandBuffer", unsafe {
                         (self.begin_command_buffer)(cmd, &begin_info)
                     })?;
@@ -1494,6 +1533,19 @@ impl VulkanDevice {
                             push_bytes.as_ptr() as *const c_void,
                         );
                         (self.cmd_dispatch)(cmd, groups, 1, 1);
+                        // Waiting for the queue does not make shader writes visible to the host; this does.
+                        (self.cmd_pipeline_barrier)(
+                            cmd,
+                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            VK_PIPELINE_STAGE_HOST_BIT,
+                            0,
+                            1,
+                            &host_read,
+                            0,
+                            ptr::null(),
+                            0,
+                            ptr::null(),
+                        );
                     }
                     check("vkEndCommandBuffer", unsafe { (self.end_command_buffer)(cmd) })?;
 

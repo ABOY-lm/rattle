@@ -59,15 +59,17 @@ LIVE_SERVER = (
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    # (the names with a "?" also fail where there is a GPU or spirv-val)
     ("vulkan", "vulkan/src/spirv.rs",
      "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 188;", "const OP_F_ORD_LESS_THAN_EQUAL: u16 = 186;",
-     "spirv_instructions_and_decorations_are_valid"),
+     ("spirv_instructions_and_decorations_are_valid", "?executes_compute_kernels_when_vulkan_available")),
     ("vulkan", "vulkan/src/spirv.rs",
      "const OP_U_LESS_THAN: u16 = 176;", "const OP_U_LESS_THAN: u16 = 177;",
      "spirv_instructions_and_decorations_are_valid"),
     ("vulkan", "vulkan/src/spirv.rs",
      "&[pc_struct_ty, 1, DEC_OFFSET, 4],", "&[pc_struct_ty, 1, DEC_OFFSET, 0],",
-     "spirv_instructions_and_decorations_are_valid"),
+     ("spirv_instructions_and_decorations_are_valid", "?spirv_val_accepts_all_shaders_when_installed",
+      "?executes_compute_kernels_when_vulkan_available")),
     ("vulkan", "vulkan/src/runtime.rs",
      "if groups > max_work_groups_x {", "if groups > max_work_groups_x.saturating_add(1) {",
      "dispatch_limits_reject_oversized_inputs"),
