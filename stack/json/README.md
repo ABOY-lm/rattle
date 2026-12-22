@@ -68,6 +68,7 @@ let patched = json::patch::apply(&doc, &patch)?;
 | An error names the operation that failed (`PatchError::at`, counting from zero) | You can tell which operation to fix |
 | `apply` refuses a document over `json::patch::MAX_SIZE` nodes or deeper than `MAX_DEPTH`, before and after every operation | A hostile patch cannot fill memory or drive a recursive walk, encode or drop past the stack |
 | `MAX_SIZE` (1,000,000) counts values; `MAX_BYTES` (16 MiB) counts the UTF-8 bytes of all strings and all object keys; a document, a patch value and the result of every operation must be within both | One value can hold a megabyte: a 1 MB string copied 10,000 times is 10,000 values and 10 GB, so the values alone do not bound memory |
+| `apply` refuses a patch at the operation that passes `json::patch::MAX_WORK` (16,000,000 units: a value measured or copied, 64 bytes of strings, or 16 entries searched or shifted) | The limits on size do not bound time: a copy onto a member that is there leaves the document as large as it was, and a megabyte holds thousands of them |
 | `add`, `replace`, `move` and `copy` check the limits on the value where it lies, and copy it only if the result fits | A value that would not fit is refused without ever being cloned; what an operation removes or replaces is given back, so a patch may move large values around as long as the document stays within the limits |
 | `test` compares objects without regard to key order | RFC 6902 equality |
 
