@@ -1,6 +1,6 @@
 # load
 
-Sends many requests to an HTTP/1.1 server and tells you how it did: requests a second, latency percentiles, how many answers had each status, and what failed, by kind. `load soak` does the same for a long time and fails if the server's memory or open files grow past a bound, or if requests start to fail. Plain `http://` only (no TLS yet), `std` only, and it reads answers with [`client`](../client/README.md). The name is the plain word for the job ([NAMING.yaml](../../NAMING.yaml)); `wrk`, `oha` and `k6` are other people's brands.
+Sends many requests to an HTTP/1.1 server and tells you how it did: requests a second, latency percentiles, how many answers had each status, and what failed, by kind. `load soak` does the same for a long time and fails if the server's memory or open files grow past a bound, or if requests start to fail. Plain `http://` only (no TLS yet), `std` only, and it reads answers with [`client`](../client/README.md). The name is the plain word for the job ([NAMING.yaml](../../docs/project/NAMING.yaml)); `wrk`, `oha` and `k6` are other people's brands.
 
 ```sh
 load http://127.0.0.1:8080/health -c 64 -d 10s                  # 64 kept connections, as fast as they are answered
