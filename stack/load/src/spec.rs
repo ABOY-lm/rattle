@@ -35,6 +35,9 @@ impl Spec {
             return Err("the method is not a token, or is CONNECT".to_string());
         }
         let url = Url::parse(url).map_err(|e| format!("{e:?}"))?;
+        if url.secure {
+            return Err("this tool sends plain http:// only".to_string());
+        }
         Ok(Spec { url, method: method.to_string(), headers: Vec::new(), body: Vec::new() })
     }
 
