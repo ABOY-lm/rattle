@@ -96,6 +96,8 @@ verdict_in "$work/tree"
 cp "$work/tree/src/part.rt" "$work/copy/src/part.rt"
 touch "$work/copy/src/part.rs"
 refused 'copy/src/part.rs is a second file' verdict_in "$work/copy"
+rm "$work/copy/src/part.rs" "$work/copy/src/part.rt"
+refused "copy/src/part.rt can't be read" verdict_in "$work/copy"
 
 # With no sources beside it, a proof still goes by those that it was made from.
 mkdir -p "$work/alone/out"

@@ -200,18 +200,33 @@ impl Inputs {
         };
 
         let (files, antt_files) = (self.files.as_slice(), self.antt_files.as_slice());
+        let (mut has_copy, mut lost) = (false, None);
         for (path, recorded) in files.iter().chain(antt_files) {
-            if let Some(copy) = paths::moved(path.as_str(), old, new)
-                && matches!(std::fs::read(&copy), Ok(bytes) if checksum(&bytes) != *recorded)
-            {
-                return Err(format!(
-                    "error: {proof} is out of date, since it was made from {}, and {copy} beside this copy of it differs",
-                    path.as_str()
-                ));
+            // A relative path can lead to the original too, if this runs in its folder.
+            let whole = disk::absolute(path.as_str())?;
+            let Some(copy) = paths::moved(&whole, old, new) else {
+                continue;
+            };
+            match std::fs::read(&copy) {
+                Ok(bytes) if checksum(&bytes) == *recorded => has_copy = true,
+                Ok(_) => {
+                    return Err(format!(
+                        "error: {proof} is out of date, since it was made from {whole}, and {copy} beside this copy of it differs"
+                    ))
+                }
+                Err(_) => lost = Some(copy),
             }
         }
+        // Without any of its sources, only the proof was copied, and the original's count.
+        if let Some(copy) = lost
+            && has_copy
+        {
+            return Err(format!(
+                "error: {proof} is out of date, since {copy} can't be read, though others of its files are beside this copy of it"
+            ));
+        }
         for path in self.missing.as_slice() {
-            if let Some(copy) = paths::moved(path.as_str(), old, new)
+            if let Some(copy) = paths::moved(&disk::absolute(path.as_str())?, old, new)
                 && std::fs::metadata(&copy).is_ok_and(|it| it.is_file())
             {
                 return Err(format!(
