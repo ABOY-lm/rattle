@@ -1,0 +1,142 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What follows from the model, for any program.
+
+from RattleDisk.Disk use
+    Action, AtEveryPoint, Bytes, Change, Crash, Disk, File, Kept, Name, Names, SomeOf, SomeVersion,
+    Survives, act, all_kept, content, names_of, run, same, settled
+from native.Bool use eqb-eq-true_iff
+from native.List use ext_get_or
+from native.Nat use le_antisymm, le_refl
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+-- ---- Names
+
+pub same_itself : (name : Name) → same name name ≡ true
+same_itself [] = refl
+same_itself (a ∷ s) = rw ((eqb-eq-true_iff a a).1 refl, same_itself s) refl
+
+-- ---- Files
+
+-- What an `fsync` left is all that a crash can leave.
+pub settled_survives : {bytes left : Bytes} → Survives (settled bytes) left → left ≡ bytes
+settled_survives {bytes} {left} it =
+    ext_get_or 0 left bytes (le_antisymm it.no_longer it.no_shorter) it.bytes
+
+some_of_all : (P : Bytes → Type 0) (synced : Bytes) (later : List Bytes)
+    → ((version : Bytes) → P version)
+    → SomeOf P synced later
+some_of_all P synced [] all = all synced
+some_of_all P synced (version ∷ _) all = inl (all version)
+
+-- Any property that a version has, some version has.
+some_of_one : (P : Bytes → Type 0) (synced version : Bytes) (later : List Bytes)
+    → SomeOf (λ other. other ≡ version) synced later
+    → P version
+    → SomeOf P synced later
+some_of_one P synced version [] it p = rw it p
+some_of_one P synced version (_ ∷ older) (inl it) p = inl (rw it p)
+some_of_one P synced version (_ ∷ older) (inr it) p = inr (some_of_one P synced version older it p)
+
+-- A crash may leave any version: as if the last writes were never made.
+pub any_version_survives : (file : File) (version : Bytes)
+    → SomeVersion (λ other. other ≡ version) file
+    → Survives file version
+any_version_survives file version it = record {
+  no_shorter = some_of_one _ file.synced version file.later it (le_refl _);
+  no_longer = some_of_one _ file.synced version file.later it (le_refl _);
+  bytes = λ i _. some_of_one _ file.synced version file.later it refl;
+}
+
+pub is_first_version :
+    (synced : Bytes) (later : List Bytes) → SomeOf (λ other. other ≡ synced) synced later
+is_first_version synced [] = refl
+is_first_version synced (_ ∷ older) = inr (is_first_version synced older)
+
+pub is_last_version : (file : File) → SomeVersion (λ other. other ≡ content file) file
+is_last_version file = go file.synced file.later
+  where
+    go : (synced : Bytes) (later : List Bytes)
+        → SomeOf (λ other. other ≡ content (record { synced = synced; later = later })) synced later
+    go synced [] = refl
+    go synced (_ ∷ _) = inl refl
+
+-- ---- Folders
+
+pub all_is_kept : (synced : Names) (later : List Change) → Kept synced later (all_kept synced later)
+all_is_kept synced [] = refl
+all_is_kept synced (_ ∷ older) = (all_kept synced older, all_is_kept synced older, inl refl)
+
+pub none_is_kept : (synced : Names) (later : List Change) → Kept synced later synced
+none_is_kept synced [] = refl
+none_is_kept synced (_ ∷ older) = (synced, none_is_kept synced older, inr refl)
+
+-- ---- Runs
+
+pub at_the_start :
+    (P : Disk → Type 0) (disk : Disk) (actions : List Action) → AtEveryPoint P disk actions → P disk
+at_the_start P disk [] it = it
+at_the_start P disk (_ ∷ _) it = it.0
+
+-- What holds at every point holds wherever the calls are cut in two.
+pub at_a_point : (P : Disk → Type 0) (disk : Disk) (before after : List Action)
+    → AtEveryPoint P disk (before ++ after)
+    → P (run disk before)
+at_a_point P disk [] after it = at_the_start P disk after it
+at_a_point P disk (action ∷ before) after it = at_a_point P (act disk action) before after it.1
+
+pub one_after_another : (P : Disk → Type 0) (disk : Disk) (first second : List Action)
+    → AtEveryPoint P disk first
+    → AtEveryPoint P (run disk first) second
+    → AtEveryPoint P disk (first ++ second)
+one_after_another P disk [] second _ it = it
+one_after_another P disk (action ∷ first) second now it =
+    (now.0, one_after_another P (act disk action) first second now.1 it)
+
+pub run_both : (disk : Disk) (first second : List Action)
+    → run disk (first ++ second) ≡ run (run disk first) second
+run_both disk [] second = refl
+run_both disk (action ∷ first) second = run_both (act disk action) first second
+
+-- ---- A crash takes no more than was at stake
+
+-- A crash that leaves all, and one that leaves only what was synced.
+unfoldable pub crash_with_all : (disk : Disk) → Disk
+crash_with_all disk = record disk {
+  files = λ n. settled (content (disk.files n));
+  folders = λ n. record { synced = names_of (disk.folders n); later = [] };
+}
+
+pub all_may_stay : (disk : Disk) → Crash disk (crash_with_all disk)
+unfolding crash_with_all
+all_may_stay disk = record {
+  left_of = λ n. content (disk.files n);
+  survives = λ n. any_version_survives (disk.files n) _ (is_last_version (disk.files n));
+  files = λ n. refl;
+  names = λ n. names_of (disk.folders n);
+  kept = λ n. all_is_kept (disk.folders n).synced (disk.folders n).later;
+  folders = λ n. refl;
+  next = refl;
+}
+
+unfoldable pub crash_with_none : (disk : Disk) → Disk
+crash_with_none disk = record disk {
+  files = λ n. settled (disk.files n).synced;
+  folders = λ n. record { synced = (disk.folders n).synced; later = [] };
+}
+
+pub all_may_be_lost : (disk : Disk) → Crash disk (crash_with_none disk)
+unfolding crash_with_none
+all_may_be_lost disk = record {
+  left_of = λ n. (disk.files n).synced;
+  survives = λ n. any_version_survives (disk.files n) _ (is_first_version _ (disk.files n).later);
+  files = λ n. refl;
+  names = λ n. (disk.folders n).synced;
+  kept = λ n. none_is_kept (disk.folders n).synced (disk.folders n).later;
+  folders = λ n. refl;
+  next = refl;
+}
