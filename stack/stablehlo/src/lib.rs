@@ -233,6 +233,58 @@ module @matmul_mod {
         assert!(bounds::gamma(usize::MAX, u).is_none());
         assert!(bounds::gamma(1 << 24, u).is_none());
         assert!(bounds::unit_roundoff(ElemType::I32).is_none());
+
+        // Underflow case: f16 x = y = 2^-14, n = 1 has exact product 2^-28 (~3.725e-9).
+        let f16_prod = 2.0_f64.powi(-28);
+        let uf_bound = bounds::dot_error_bound_with_underflow(1, ElemType::F16, f16_prod).unwrap();
+        assert!(f16_prod <= uf_bound, "underflow bound {uf_bound} must cover {f16_prod}");
+        let f64_eta = bounds::underflow_unit(ElemType::F64).unwrap();
+        assert!(f64_eta > 0.0);
+    }
+
+    #[test]
+    fn total_order_and_signed_zero_maximum() {
+        let mut b = Builder::new("max_zero", "main");
+        let a = b.param(f32_ty(&[2]));
+        let c = b.param(f32_ty(&[2]));
+        let m = b.maximum(a, c);
+        let mod_max = b.build(m).unwrap();
+        let av = TensorValue::f32(vec![2], vec![-0.0, 0.0]).unwrap();
+        let cv = TensorValue::f32(vec![2], vec![0.0, -0.0]).unwrap();
+        let out = eval_module(&mod_max, &[av, cv]).unwrap();
+        let vals = out.as_floats().unwrap();
+        assert!(vals[0].is_sign_positive() && vals[0] == 0.0);
+        assert!(vals[1].is_sign_positive() && vals[1] == 0.0);
+
+        let mut b_min = Builder::new("min_zero", "main");
+        let a = b_min.param(f32_ty(&[2]));
+        let c = b_min.param(f32_ty(&[2]));
+        let m = b_min.minimum(a, c);
+        let mod_min = b_min.build(m).unwrap();
+        let av = TensorValue::f32(vec![2], vec![-0.0, 0.0]).unwrap();
+        let cv = TensorValue::f32(vec![2], vec![0.0, -0.0]).unwrap();
+        let out = eval_module(&mod_min, &[av, cv]).unwrap();
+        let vals = out.as_floats().unwrap();
+        assert!(vals[0].is_sign_negative() && vals[0] == 0.0);
+        assert!(vals[1].is_sign_negative() && vals[1] == 0.0);
+
+        let mut b_eq = Builder::new("tot_eq", "main");
+        let x = b_eq.param(f32_ty(&[2]));
+        let y = b_eq.param(f32_ty(&[2]));
+        let eq = b_eq.compare(x, y, CompareDir::Eq, CompareType::TotalOrder);
+        let mod_eq = b_eq.build(eq).unwrap();
+        let xv = TensorValue::f32(vec![2], vec![f32::NAN, -0.0]).unwrap();
+        let yv = TensorValue::f32(vec![2], vec![f32::NAN, 0.0]).unwrap();
+        assert_eq!(eval_module(&mod_eq, &[xv, yv]).unwrap().as_bools().unwrap(), &[true, false]);
+
+        let mut b_lt = Builder::new("tot_lt", "main");
+        let x = b_lt.param(f32_ty(&[1]));
+        let y = b_lt.param(f32_ty(&[1]));
+        let lt = b_lt.compare(x, y, CompareDir::Lt, CompareType::TotalOrder);
+        let mod_lt = b_lt.build(lt).unwrap();
+        let xv = TensorValue::f32(vec![1], vec![-0.0]).unwrap();
+        let yv = TensorValue::f32(vec![1], vec![0.0]).unwrap();
+        assert_eq!(eval_module(&mod_lt, &[xv, yv]).unwrap().as_bools().unwrap(), &[true]);
     }
 
     #[test]
@@ -330,6 +382,37 @@ module @matmul_mod {
         let init = b.constant(ConstantValue::SplatBool(false), TensorType::scalar(ElemType::I1));
         let bad = b.reduce(p, init, vec![1], ReduceOp::Add);
         assert!(b.build(bad).is_err());
+
+        // Hostile shapes and out-of-range i32 constants must be rejected.
+        let mut b = Builder::new("m", "f");
+        let big_rank = b.constant(
+            ConstantValue::SplatF64(0.0),
+            TensorType::new(vec![1; ir::MAX_RANK + 1], ElemType::F32),
+        );
+        assert!(b.build(big_rank).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let huge = b.constant(
+            ConstantValue::SplatF64(0.0),
+            TensorType::new(vec![ir::MAX_ELEMENTS + 1], ElemType::F32),
+        );
+        assert!(b.build(huge).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let bad_i32 = b.constant(
+            ConstantValue::SplatI64(5_000_000_000),
+            TensorType::scalar(ElemType::I32),
+        );
+        assert!(b.build(bad_i32).is_err());
+
+        // Zero-size high-dimension tensor must not panic with multiplication overflow.
+        let mut b = Builder::new("zero_big", "f");
+        let a = b.param(TensorType::new(vec![0, 1 << 20, 1 << 20], ElemType::F32));
+        let z = b.constant(ConstantValue::SplatF64(0.0), TensorType::scalar(ElemType::F32));
+        let red = b.reduce(a, z, vec![1, 2], ReduceOp::Add);
+        let mod_zb = b.build(red).unwrap();
+        let av = TensorValue::f32(vec![0, 1 << 20, 1 << 20], Vec::new()).unwrap();
+        assert_eq!(eval_module(&mod_zb, &[av]).unwrap().as_floats().unwrap().len(), 0);
     }
 
     #[test]

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
+//! Host evaluator for the StableHLO subset.
+//!
+//! All floating-point operations execute in `f64` and all integer operations
+//! execute in `i64` (without sub-64-bit rounding for `f32`/`f16`/`bf16`/`i32`).
+
 use crate::ir::{
-    CompareDir, ConstantValue, ElemType, Error, Module, Op, ReduceOp, TensorType,
+    CompareDir, CompareType, ConstantValue, ElemType, Error, Module, Op, ReduceOp, TensorType,
     validate_module,
 };
 
@@ -201,6 +206,50 @@ fn cmp_values<T: PartialOrd>(a: T, b: T, dir: CompareDir) -> bool {
     }
 }
 
+fn cmp_total_order(a: f64, b: f64, dir: CompareDir) -> bool {
+    let ord = a.total_cmp(&b);
+    match dir {
+        CompareDir::Eq => ord.is_eq(),
+        CompareDir::Ne => ord.is_ne(),
+        CompareDir::Lt => ord.is_lt(),
+        CompareDir::Le => ord.is_le(),
+        CompareDir::Gt => ord.is_gt(),
+        CompareDir::Ge => ord.is_ge(),
+    }
+}
+
+fn ieee_max(x: f64, y: f64) -> f64 {
+    if x.is_nan() || y.is_nan() {
+        f64::NAN
+    } else if x == 0.0 && y == 0.0 {
+        if x.is_sign_positive() || y.is_sign_positive() {
+            0.0
+        } else {
+            -0.0
+        }
+    } else if x > y {
+        x
+    } else {
+        y
+    }
+}
+
+fn ieee_min(x: f64, y: f64) -> f64 {
+    if x.is_nan() || y.is_nan() {
+        f64::NAN
+    } else if x == 0.0 && y == 0.0 {
+        if x.is_sign_negative() || y.is_sign_negative() {
+            -0.0
+        } else {
+            0.0
+        }
+    } else if x < y {
+        x
+    } else {
+        y
+    }
+}
+
 /// Validate and evaluate `module` on the CPU reference interpreter.
 pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue, Error> {
     let types = validate_module(module)?;
@@ -288,15 +337,7 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
             },
             Op::Maximum { lhs, rhs } => match (&values[lhs.0].data, &values[rhs.0].data) {
                 (TensorData::Float(a), TensorData::Float(b)) => {
-                    eval_binary_float(a, b, |x, y| {
-                        if x.is_nan() || y.is_nan() {
-                            f64::NAN
-                        } else if x >= y {
-                            x
-                        } else {
-                            y
-                        }
-                    })
+                    eval_binary_float(a, b, ieee_max)
                 }
                 (TensorData::Int(a), TensorData::Int(b)) => {
                     eval_binary_int(a, b, |x, y| x.max(y))
@@ -305,15 +346,7 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
             },
             Op::Minimum { lhs, rhs } => match (&values[lhs.0].data, &values[rhs.0].data) {
                 (TensorData::Float(a), TensorData::Float(b)) => {
-                    eval_binary_float(a, b, |x, y| {
-                        if x.is_nan() || y.is_nan() {
-                            f64::NAN
-                        } else if x <= y {
-                            x
-                        } else {
-                            y
-                        }
-                    })
+                    eval_binary_float(a, b, ieee_min)
                 }
                 (TensorData::Int(a), TensorData::Int(b)) => {
                     eval_binary_int(a, b, |x, y| x.min(y))
@@ -339,16 +372,17 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
                 let v = values[input.0].data.as_floats()?;
                 TensorData::Float(v.iter().map(|&x| x.tanh()).collect())
             }
-            Op::Compare {
-                lhs,
-                rhs,
-                dir,
-                kind: _,
-            } => match (&values[lhs.0].data, &values[rhs.0].data) {
+            Op::Compare { lhs, rhs, dir, kind } => match (&values[lhs.0].data, &values[rhs.0].data) {
                 (TensorData::Float(a), TensorData::Float(b)) => TensorData::Bool(
                     a.iter()
                         .zip(b.iter())
-                        .map(|(&x, &y)| cmp_values(x, y, *dir))
+                        .map(|(&x, &y)| {
+                            if *kind == CompareType::TotalOrder {
+                                cmp_total_order(x, y, *dir)
+                            } else {
+                                cmp_values(x, y, *dir)
+                            }
+                        })
                         .collect(),
                 ),
                 (TensorData::Int(a), TensorData::Int(b)) => TensorData::Bool(
@@ -496,8 +530,12 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
                 let contract_shape: Vec<usize> =
                     dims.lhs_contracting.iter().map(|&a| lv.ty.shape[a]).collect();
                 let mut contract_len: usize = 1;
-                for &d in &contract_shape {
-                    contract_len *= d;
+                if n_out > 0 {
+                    for &d in &contract_shape {
+                        contract_len = contract_len.checked_mul(d).ok_or_else(|| {
+                            Error::new("dot_general contracting size overflows usize")
+                        })?;
+                    }
                 }
 
                 // Where each output element's products start in the two operands,
@@ -554,8 +592,12 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
                     .collect();
                 let red_shape: Vec<usize> = dims.iter().map(|&a| src.ty.shape[a]).collect();
                 let mut red_len: usize = 1;
-                for &d in &red_shape {
-                    red_len *= d;
+                if n_out > 0 {
+                    for &d in &red_shape {
+                        red_len = red_len
+                            .checked_mul(d)
+                            .ok_or_else(|| Error::new("reduce dimension size overflows usize"))?;
+                    }
                 }
 
                 let mut starts = along(&src.ty.shape, &kept_axes);
@@ -572,15 +614,7 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
                             let x = src_f[start + step];
                             match reduce_op {
                                 ReduceOp::Add => acc + x,
-                                ReduceOp::Maximum => {
-                                    if acc.is_nan() || x.is_nan() {
-                                        f64::NAN
-                                    } else if acc >= x {
-                                        acc
-                                    } else {
-                                        x
-                                    }
-                                }
+                                ReduceOp::Maximum => ieee_max(acc, x),
                             }
                         })
                     };

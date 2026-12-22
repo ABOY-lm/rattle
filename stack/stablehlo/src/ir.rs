@@ -2,6 +2,11 @@
 
 use core::fmt;
 
+/// Maximum allowed tensor rank to prevent stack overflow during validation/emission.
+pub const MAX_RANK: usize = 64;
+/// Maximum allowed tensor element count to prevent excessive allocations.
+pub const MAX_ELEMENTS: usize = 1 << 24;
+
 /// Error returned while building, validating, emitting, or evaluating a StableHLO module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
@@ -24,7 +29,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Element types in the starting StableHLO subset (`rfcs/0000-ml-accelerators.md`).
+/// Element types in the starting StableHLO subset (`rfcs/0149-ml-accelerators.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElemType {
     F32,
@@ -87,6 +92,22 @@ impl TensorType {
             n = n
                 .checked_mul(d)
                 .ok_or_else(|| Error::new("tensor element count overflows usize"))?;
+        }
+        Ok(n)
+    }
+
+    pub fn validate(&self) -> Result<usize, Error> {
+        if self.shape.len() > MAX_RANK {
+            return Err(Error::new(format!(
+                "tensor rank {} exceeds MAX_RANK ({MAX_RANK})",
+                self.shape.len()
+            )));
+        }
+        let n = self.numel()?;
+        if n > MAX_ELEMENTS {
+            return Err(Error::new(format!(
+                "tensor element count {n} exceeds MAX_ELEMENTS ({MAX_ELEMENTS})"
+            )));
         }
         Ok(n)
     }
@@ -198,7 +219,7 @@ pub enum ConstantValue {
     SplatBool(bool),
 }
 
-/// Operations from the closed starting set in `rfcs/0000-ml-accelerators.md`.
+/// Operations from the closed starting set in `rfcs/0149-ml-accelerators.md`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Constant {
@@ -600,14 +621,14 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
 
     let mut types: Vec<TensorType> = Vec::with_capacity(module.params.len() + module.ops.len());
     for param in &module.params {
-        let _ = param.numel()?;
+        let _ = param.validate()?;
         types.push(param.clone());
     }
 
     for op in &module.ops {
         let out_ty = match op {
             Op::Constant { value, ty } => {
-                let n = ty.numel()?;
+                let n = ty.validate()?;
                 match value {
                     ConstantValue::SplatF64(_) => {
                         if !ty.elem.is_float() {
@@ -625,11 +646,16 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
                             )));
                         }
                     }
-                    ConstantValue::SplatI64(_) => {
+                    ConstantValue::SplatI64(v) => {
                         if !ty.elem.is_integer() {
                             return Err(Error::new(
                                 "constant SplatI64 requires an integer element type",
                             ));
+                        }
+                        if ty.elem == ElemType::I32 && i32::try_from(*v).is_err() {
+                            return Err(Error::new(format!(
+                                "constant SplatI64 value {v} out of range for i32"
+                            )));
                         }
                     }
                     ConstantValue::SplatBool(_) => {
@@ -962,6 +988,7 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
                 TensorType::new(t.shape.clone(), *target_elem)
             }
         };
+        let _ = out_ty.validate()?;
         types.push(out_ty);
     }
 
