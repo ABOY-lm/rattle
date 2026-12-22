@@ -44,9 +44,18 @@ def triggers(text):
 
 
 def concurrency(text):
-    """(group, cancel-in-progress) as written at the top level, or None."""
+    """(group, cancel-in-progress) as written at the top level, or, when
+    every job has the same one, on the jobs; else None."""
     m = re.search(r"^concurrency:\n  group: (.+)\n(?:  #.*\n)*(?:  cancel-in-progress: (.+)\n)?", text, re.M)
-    return (m[1].strip(), (m[2] or "false").strip()) if m else None
+    if m:
+        return (m[1].strip(), (m[2] or "false").strip())
+    found = set()
+    for body in jobs(text).values():
+        j = re.search(r"^    concurrency:\n      group: (.+)\n(?:      cancel-in-progress: (.+)\n)?", body, re.M)
+        if not j:
+            return None
+        found.add((j[1].strip(), (j[2] or "false").strip()))
+    return found.pop() if len(found) == 1 else None
 
 
 def jobs(text):
@@ -622,7 +631,9 @@ class Workflows(unittest.TestCase):
     def test_the_repo_checks_job_runs_these_tests(self):
         repo = jobs(self.texts["antt.yml"])["repo"]
         self.assertIn("python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'", repo)
-        self.assertNotIn("\n    if:", repo)
+        # It runs on everything but a pull request that `changes` sent back, where ci-ok is red already.
+        self.assertEqual(re.findall(r"(?m)^    if: (.+)$", repo), [
+            "${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}"])
 
     def test_a_run_on_main_asks_which_commit_passed(self):
         changes = jobs(self.texts["antt.yml"])["changes"]

@@ -8,7 +8,7 @@ use crate::decl::{Stated, binder_sort};
 use crate::items::{Body, Question};
 use crate::lift::{Closing, Unclosed};
 use crate::wait::{Ending, Ends, Late, Mark, On, Role as Blanks, Site, Speaks, Until, When};
-use crate::{Cx, El, Goal, Named, Out, Res, Sort};
+use crate::{Called, Cx, El, Goal, Named, Out, Res, Sort};
 use antt_tree::finding::parts::ReadAgain;
 use antt_tree::finding::{
     BlankOrigin, CannotInfer, DependsOnUnadmitted, ExpectedType, Matter, NotYetSupported, Scope,
@@ -138,6 +138,8 @@ struct Form {
     text: TmId,
     /// the levels of variables that the constant takes though it does not need them
     parameters: Vec<u32>,
+    /// the levels of the `let`s that the constant takes as variables, since their values hold a recursive call
+    lets: Vec<u32>,
 }
 
 fn takes_nothing_apart(tree: &syntax::Tree, p: syntax::PatId) -> bool {
@@ -1634,6 +1636,7 @@ impl El<'_, '_> {
             bounded,
             text: e,
             parameters: Vec::new(),
+            lets: Vec::new(),
         };
         let open = move |el: &mut El| match el.nothing_open() {
             true => None,
@@ -1781,15 +1784,17 @@ impl El<'_, '_> {
         self.lifts.for_a_form = true;
         let (plain, goal) = (self.without_helpers(tm), self.eval(cx, form.ty));
         let ty = self.computed_reading(cx.k, goal, Val::NONE);
+        let lets = form.lets.clone();
+        let variables = |l| lets.contains(&l);
         let found = ty.and_then(|ty| {
             let mut terms = vec![ty, plain];
-            let c = self.closing_with(cx, &[], &terms, (false, true), &|_| false, &[])?;
+            let c = self.closing_with(cx, &[], &terms, (false, true), &variables, &[])?;
             form.parameters = self.parameters_of_a_field(cx, form, &c);
             if form.parameters.is_empty() {
                 return Ok(c);
             }
             terms.extend((form.parameters.iter()).map(|&l| self.m.out().var(cx.index(l))));
-            let wider = self.closing_with(cx, &[], &terms, (false, true), &|_| false, &[]);
+            let wider = self.closing_with(cx, &[], &terms, (false, true), &variables, &[]);
             // (if the type of one is still open, the seal refuses the form)
             Ok(wider.unwrap_or(c))
         });
@@ -2022,27 +2027,47 @@ impl El<'_, '_> {
     }
 
     fn lift_form(&mut self, cx: Cx, mut form: Form, goal: Val) -> Res<Out> {
-        let (inner, at) = (self.unfolding(cx, &form.psi), self.tree.at(form.text));
-        let owed = self.owed_so_far();
-        let c = match self.closing(inner, &[], &[form.ty, form.tm], false) {
-            Err(Unclosed::Open(on)) => Err(Unclosed::Open(on)),
-            it => self.support([cx, inner], &mut form, (at, it.is_ok()))?,
-        };
-        let mut c = match c {
-            Ok(c) if !self.recursion_around(cx).iter().any(|&l| c.keeps(l)) => c,
-            Err(Unclosed::Open(on))
-                if self.sketch && self.beside_a_hole(on, [form.ty, form.tm]) =>
-            {
-                return Ok(self.blank(cx, goal, at, BlankOrigin::Hole, Blanks::Hole).1);
+        let (at, owed) = (self.tree.at(form.text), self.owed_so_far());
+        // (`within` extends `cx` by a variable for each recursive call's result that the form is lifted over)
+        let (mut within, mut calls, mut tried) = (cx, Vec::new(), false);
+        let mut c = loop {
+            let inner = self.unfolding(within, &form.psi);
+            let c = match self.closing(inner, &[], &[form.ty, form.tm], false) {
+                Err(Unclosed::Open(on)) => Err(Unclosed::Open(on)),
+                it => self.support([within, inner], &mut form, (at, it.is_ok()))?,
+            };
+            match c {
+                Ok(c) if !self.recursion_around(within).iter().any(|&l| c.keeps(l)) => break c,
+                Err(Unclosed::Open(on))
+                    if self.sketch && self.beside_a_hole(on, [form.ty, form.tm]) =>
+                {
+                    return Ok(self.blank(cx, goal, at, BlankOrigin::Hole, Blanks::Hole).1);
+                }
+                Err(Unclosed::Open(on)) => {
+                    let mentions = crate::told::meta(on);
+                    return Err(CannotInfer::UnfoldInMentionsSomethingOpen { mentions }.at(at));
+                }
+                Ok(_)
+                    if !std::mem::replace(&mut tried, true)
+                        && let Some(over) = self.over_recursive_calls(cx, &form) =>
+                {
+                    (within, form, calls) = over;
+                }
+                _ => return Err(NotYetSupported::UnfoldInUsesARecursiveCall.at(at)),
             }
-            Err(Unclosed::Open(on)) => {
-                let mentions = crate::told::meta(on);
-                return Err(CannotInfer::UnfoldInMentionsSomethingOpen { mentions }.at(at));
-            }
-            _ => return Err(NotYetSupported::UnfoldInUsesARecursiveCall.at(at)),
         };
+        let inner = self.unfolding(within, &form.psi);
+        if tried && !self.holds_over_its_calls(inner, &c) {
+            return Err(NotYetSupported::UnfoldInUsesARecursiveCall.at(at));
+        }
+        // (the text names each call whose result the constant takes)
+        form.parameters.extend(cx.depth()..within.depth());
         self.ask_dropped_from(owed)?;
-        let (outside, inside, star) = (self.symbols(cx), self.symbols(inner), self.mk(Node::Star));
+        let (outside, inside, star) = (
+            self.symbols(within),
+            self.symbols(inner),
+            self.mk(Node::Star),
+        );
         let (ty, mut tm) = (self.pi_over(&c, c.terms[0]), c.terms[1]);
         c.stands_in(inner);
         let call = |el: &mut Self, f, stars: usize| {
@@ -2051,7 +2076,8 @@ impl El<'_, '_> {
         };
         let number = self.number_of_form(form.text);
         let whole = Made::Form(number).below(&self.decls.first);
-        let of_a_let = |x| self.m.entry_at(cx.k, cx.depth() - 1 - x) == antt_values::Entry::Let;
+        let of_a_let =
+            |x| self.m.entry_at(within.k, within.depth() - 1 - x) == antt_values::Entry::Let;
         if !self.m.terms.children(tm).is_empty() || self.m.terms.var(tm).is_some_and(of_a_let) {
             let body = self.lam_over(&c, tm);
             let [ty, body] =
@@ -2068,8 +2094,8 @@ impl El<'_, '_> {
             tm = call(self, holder, inside.len());
         }
         // (the kernel has seen what is computed here)
-        if let Some(l) = self.idle_argument(cx, &form, &c) {
-            let variable = self.named_at(cx, l);
+        if let Some(l) = self.idle_argument(within, &form, &c) {
+            let variable = self.named_at(within, l);
             return Err(NotYetSupported::UnfoldInTakesAnIdleVariable { variable }.at(at));
         }
         let tm = self.lam_over(&c, tm);
@@ -2081,12 +2107,104 @@ impl El<'_, '_> {
         let ty = self.mk(Node::Sub(ty, psi, tm));
         let constant = self.put_own(Role::Form, &whole, ty, Body::Sealed, at)?.1;
         self.lifts.forms.constants.push((constant, form.text));
-        let tm = call(self, constant, outside.len());
+        let mut tm = call(self, constant, outside.len());
+        if !calls.is_empty() {
+            // (each call's result is handed in as the call, served beside written, so the check of the clause meets it as a call)
+            let (n, k) = (cx.depth(), within.depth());
+            let given = |_: &mut _, l: u32| Some(calls[(l - n) as usize]);
+            tm = (self.m.moved_by(tm, [k, n, n], &given)).expect("each variable has a term");
+        }
         Ok(Out::term(if form.bounded {
             self.mk(Node::OutS(tm))
         } else {
             tm
         }))
+    }
+
+    /// The form over the results of the recursive calls in it (s4 §4.15): a context that extends `cx` by a variable for each served
+    /// call that its terms hold and that names nothing bound inside them, the form with each such call put as its variable, and the
+    /// calls. A `let` of `cx` whose value holds a call is taken as a variable. None: there is nothing to lift it over.
+    fn over_recursive_calls(&mut self, cx: Cx, form: &Form) -> Option<(Cx, Form, Vec<Tm>)> {
+        let (n, inner) = (cx.depth(), self.unfolding(cx, &form.psi));
+        let recursion = self.recursion_around(cx).to_vec();
+        let [ty, tm] = [form.ty, form.tm].map(|t| self.m.zonk(inner.k, t));
+        if recursion.is_empty() || [ty, tm].iter().any(|&t| self.m.terms.hole(t)) {
+            return None;
+        }
+        let (mut calls, mut seen) = (Vec::new(), Set::default());
+        for t in [ty, tm] {
+            self.served_calls_in(t, [n, 0], &recursion, (&mut calls, &mut seen));
+        }
+        let mut lets = Vec::new();
+        for l in recursion.iter().min().map_or(n, |&l| l)..n {
+            if self.m.entry_at(cx.k, l) == Entry::Let {
+                let (outer, value) = (self.m.outer(cx.k, l), self.m.value_at(cx.k, l));
+                let value = self.m.quote(outer, value);
+                let names = |el: &Self, all: &[u32]| {
+                    (all.iter()).any(|&k| k < l && el.m.terms.mentions(value, l - 1 - k, l - k))
+                };
+                if names(self, &recursion) || names(self, &lets) {
+                    lets.push(l);
+                }
+            }
+        }
+        if calls.is_empty() && lets.is_empty() {
+            return None;
+        }
+        // (a call's type is the kernel's, outside the form: its result is handed in there)
+        let (mut within, result) = (cx, self.m.name("result"));
+        for &call in &calls {
+            let ty = self.m.infer_in(cx.k, call).ok()?;
+            within = self.bind(within, Called::Hint(result), ty).0;
+        }
+        let [ty, tm] = [ty, tm].map(|t| self.over_calls(&calls, t, 0, &mut Map::default()));
+        let form = Form {
+            psi: form.psi.clone(),
+            ty,
+            tm,
+            bounded: form.bounded,
+            text: form.text,
+            parameters: Vec::new(),
+            lets,
+        };
+        Some((within, form, calls))
+    }
+
+    /// Collects the served calls in `t`, under `depth[1]` binders of its own in a context of `depth[0]`, that name a function or
+    /// hypothesis of `recursion` and nothing bound in `t`, as terms of that context, each once.
+    fn served_calls_in(
+        &mut self,
+        t: Tm,
+        [depth, under]: [u32; 2],
+        recursion: &[u32],
+        (all, seen): (&mut Vec<Tm>, &mut Set<(Tm, u32)>),
+    ) {
+        // (as the compiler of matches reads a mask: an index past 63 counts as 63)
+        let bits =
+            (recursion.iter()).fold(0u64, |all, l| all | 1 << (depth + under - 1 - l).min(63));
+        if self.m.terms.mask(t) & bits == 0 || !seen.insert((t, under)) {
+            return;
+        }
+        self.m.deeper();
+        if let Node::Both(..) = self.m.node(t) {
+            let outside = self
+                .m
+                .moved_by(t, [depth + under, depth, depth], &|_, _| None);
+            all.extend(outside.filter(|it| !all.contains(it)));
+            return;
+        }
+        for (kid, k) in Vec::from_iter(self.m.terms.kids(t)) {
+            self.served_calls_in(kid, [depth, under + k], recursion, (&mut *all, &mut *seen));
+        }
+    }
+
+    /// The holder of a form that is lifted over recursive calls is well typed: the form's text may have leaned on what the calls
+    /// or the `let`s that are now variables compute to.
+    fn holds_over_its_calls(&mut self, inner: Cx, c: &Closing) -> bool {
+        let [ty, tm] =
+            [(c.terms[0], false), (c.terms[1], true)].map(|(t, lam)| self.over(c, t, lam));
+        let ty = self.eval(inner, ty);
+        self.m.check_in(inner.k, tm, ty).is_ok()
     }
 
     pub fn is_a_forms_call(&self, t: Tm) -> bool {

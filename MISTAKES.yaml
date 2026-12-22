@@ -90,7 +90,7 @@ enforcement:
   main-red-read-cancelled-runs-as-green:
   - test:.github/scripts/test_automerge_gate.py::test_only_cancelled_or_no_runs_is_red
   - test:.github/scripts/test_automerge_gate.py::test_a_page_of_cancelled_runs_is_read_past
-  - test:.github/scripts/test_automerge_gate.py::test_dispatch_fork_or_other_branch_runs_are_ignored
+  - test:.github/scripts/test_automerge_gate.py::test_fork_or_other_branch_runs_are_ignored
   bot-merged-code-ci-ok-never-tested:
   - test:.github/scripts/test_automerge_gate.py::test_antt_code_waits_for_the_landing_gate
   land-pr-ran-pr-scripts-before-sha-check:
@@ -139,6 +139,45 @@ enforcement:
   - test:.github/scripts/test_ci_queue.py::test_a_branch_without_an_open_pull_request_runs_nothing
   - test:.github/scripts/test_ci_queue.py::test_a_push_of_only_pages_and_docs_starts_no_heavy_job
   - test:.github/scripts/test_ci_queue.py::test_the_required_checks_always_report
+  own-pushes-crowd-out-contributors:
+  - gate:.github/scripts/ci_slots.py
+  - workflow:.github/workflows/ci-sweep.yml
+  - workflow:.github/workflows/antt.yml
+  - test:.github/scripts/test_ci_slots.py::test_one_pusher_starts_no_more_than_their_share
+  - test:.github/scripts/test_ci_slots.py::test_maintainers_leave_a_slot_for_everyone_else
+  - test:.github/scripts/test_ci_slots.py::test_maintainers_never_take_the_last_slot
+  - test:.github/scripts/test_ci_slots.py::test_people_who_are_not_maintainers_go_first
+  - test:.github/scripts/test_ci_slots.py::test_a_pusher_over_their_share_is_cancelled
+  - test:.github/scripts/test_ci_slots.py::test_the_tests_ask_for_a_slot_before_anything_starts
+  - test:.github/scripts/test_ci_slots.py::test_no_job_of_the_tests_starts_beside_the_slot_step
+  - test:.github/scripts/test_ci_slots.py::test_a_workflow_that_is_not_in_the_budget_is_refused
+  - test:.github/scripts/test_ci_slots.py::test_the_budget_fits_the_machines
+  - test:.github/scripts/test_ci_slots.py::test_only_a_passed_gate_run_starts_the_merge_bot
+  missing-machine-turns-main-red:
+  - gate:.github/scripts/automerge_gate.py
+  - test:.github/scripts/test_automerge_gate.py::test_a_job_that_got_no_machine_says_nothing
+  - test:.github/scripts/test_automerge_gate.py::test_a_real_failure_is_red
+  - test:.github/scripts/test_automerge_gate.py::test_a_job_cut_off_by_its_time_limit_is_red
+  - test:.github/scripts/test_automerge_gate.py::test_a_failed_ci_ok_nothing_explains_is_red
+  - test:.github/scripts/test_automerge_gate.py::test_a_dispatched_run_of_main_counts
+  - test:.github/scripts/test_ci_slots.py::test_main_gets_a_run_when_its_newest_commit_has_no_verdict
+  long-job-holds-ci-slots:
+  - gate:.github/scripts/ci_slots.py
+  - workflow:.github/workflows/landing.yml
+  - test:.github/scripts/test_ci_slots.py::test_a_long_job_starts_only_after_the_tests_passed
+  - test:.github/scripts/test_ci_slots.py::test_one_long_job_while_tests_wait
+  - test:.github/scripts/test_ci_slots.py::test_a_long_job_cannot_hide_in_the_tests
+  - test:.github/scripts/test_ci_slots.py::test_a_long_job_is_started_by_the_pump_only
+  - test:.github/scripts/test_ci_slots.py::test_the_landing_gate_is_the_long_job_the_bot_waits_for
+  - test:.github/scripts/test_ci_slots.py::test_a_matrix_takes_two_machines_at_once
+  - test:.github/scripts/test_ci_slots.py::test_the_tree_keeps_to_its_budget
+  stalled-merging-unnoticed:
+  - workflow:.github/workflows/ci-sweep.yml
+  - workflow:.github/workflows/ci-report.yml
+  - test:.github/scripts/test_ci_slots.py::test_green_pull_requests_and_no_merge_is_a_stall
+  - test:.github/scripts/test_ci_slots.py::test_the_alarm_is_one_issue_that_opens_and_closes
+  - test:.github/scripts/test_ci_slots.py::test_the_sweep_pumps_and_watches_from_main
+  - test:.github/scripts/test_ci_slots.py::test_the_report_is_written_daily_from_main
   run-status-queued-read-as-not-started:
   - test:.github/scripts/test_ci_queue.py::test_queued_does_not_mean_not_started
   - test:.github/scripts/test_ci_queue.py::test_past_the_job_read_limit_a_run_counts_as_started
@@ -268,6 +307,22 @@ lessons:
     cause: Every push to main had its own concurrency group and ran every heavy job whatever it changed, code scanning started six jobs for each pull request and push, and pr-closed.yml needed six runners of its own to stop a closed pull request's runs, each of which then still waited for a runner for its always() job; 434 runs stood in the queue and no run of main finished (#793)
     prevention: Stop a closed pull request's runs with no runner (pr-closed.yml only joins the gate's group, ci-sweep.yml cancels the rest through the API and force-cancels a run that still waits), let pushes to main share one group that never cancels a started run, judge a run of main by what main changed since the commit whose ci-ok last passed, and start nothing on a push to any other branch
     guards: [.github/scripts/test_ci_queue.py and test_pr_closed.py in the repo checks job, .github/workflows/ci-sweep.yml every ten minutes and at each close, tools/hooks/pre-push]
+  own-pushes-crowd-out-contributors:
+    cause: Nothing limited how many runs one account could have waiting, and GitHub starts jobs in no order we choose; on 22 Dec 2026 37 pull request test runs waited for about 7 machines, 16 of them from our own agents' pushes, so a contributor's first job waited a median 28 minutes and up to 67, and the merge bot's own run waited 30 and was pushed out of its place 355 times in a day by the run-finished events of every test run
+    prevention: Every pull request test run first asks ci_slots.py (the base branch's copy) for a slot; at most pr_runs run at once, one pusher holds at most author_runs, maintainers and their agents never take the last contributor_runs, and a run that must wait ends in seconds and is restarted by the sweep in fair order, people who are not maintainers first; the sweep cancels what a pusher starts beyond their share, the owner's account included; the merge bot starts only on a passed gate run and holds its place per job
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job, ci_slots.py check in the repo checks job, ci_slots.py pump in .github/workflows/ci-sweep.yml every ten minutes]
+  missing-machine-turns-main-red:
+    cause: A macOS job of main that GitHub cancelled because no machine came (no runner name, no step) failed ci-ok, the merge bot read main as red and stopped every merge; it also ignored the runs it had dispatched itself, so main often had no finished result at all and stayed red for hours
+    prevention: Judge main from the jobs of its runs, a real failure or a time limit is red, a job that never got a machine or a cancelled run says nothing and the bot reads on to the next run that has a verdict; dispatched runs of main count; the sweep starts a run of main when its newest commit has no verdict and none is under way
+    guards: [.github/scripts/test_automerge_gate.py MainRed tests and their planted bugs in ci_controls.py in the repo checks job, ci_slots.py pump in .github/workflows/ci-sweep.yml]
+  long-job-holds-ci-slots:
+    cause: The landing gate (70 minutes median, 98 at most) was a job of the test workflow, so it started on every push that touched antt, before the tests had passed, kept one of about 7 machines each and kept main's run open for over an hour; matrices started every part at once
+    prevention: A job limited above long_minutes lives in a workflow of kind long (landing.yml), which on a pull request is skipped with no machine until the sweep starts it, only after that commit's tests passed and at most long_jobs at a time while tests wait; the merge bot still requires the landing check to have passed for antt code, so a skipped one never merges; every matrix sets max-parallel to matrix_parallel
+    guards: [ci_slots.py check in the repo checks job, .github/scripts/test_ci_slots.py lane and budget tests and their planted bugs in ci_controls.py]
+  stalled-merging-unnoticed:
+    cause: The merge bot stopped merging for hours while green pull requests waited, and nothing said so; the only sign was contributors asking
+    prevention: The sweep opens one issue titled Merging has stalled when a pull request the gate would merge has waited stall_hours with no merge, updates it instead of opening more and closes it at the next merge; ci-report.yml keeps one issue that shows daily who and what used the machines
+    guards: [.github/scripts/test_ci_slots.py alarm and report tests and their planted bugs in ci_controls.py, ci_slots.py watch in .github/workflows/ci-sweep.yml, .github/workflows/ci-report.yml daily]
   run-status-queued-read-as-not-started:
     cause: A workflow run reads queued again each time its next job waits for a runner, so a rule that cancels queued runs of main would have cancelled runs that were half done, and the merge bot needs finished runs of main
     prevention: Decide whether a run started from its jobs, never from the run's status, and when the jobs cannot be read count the run as started

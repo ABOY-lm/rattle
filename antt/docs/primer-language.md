@@ -782,7 +782,7 @@ So whoever uses such a lemma names `plus` on its own line, or hands the lemma on
 A `pub` lemma of this kind needs `plus` to be `unfoldable pub`.
 As a term it needs a type to be checked against (a typed `let` gives one); as a type, what follows `in` must be in some `Type ℓ`.
 A blank in that type is for the text around it to decide, later text too: `(unfold plus in refl) ∙ p` is fine. What follows `in` decides none, but for a level.
-It cannot use the result of a recursive call: hand that to a `where` function that holds the form.
+It can use the result of a recursive call, which it then takes as an argument, but not a call that names a variable bound inside it: hand that result to a `where` function that holds the form.
 It cannot stand in the parameters of a `mod _` block.
 What else is refused for now: `docs/elaborator/s4-bidirectional-rules.md` §4.15, "Not yet".
 `abbrev f : A` is the exception: such an `f` unfolds everywhere, so on a line its name is idle (a note says that it can go).

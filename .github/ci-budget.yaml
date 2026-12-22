@@ -1,0 +1,77 @@
+# How the free GitHub runners are shared, so that no one pusher's runs, our
+# own included, keep everyone else and the merge bot waiting (owner, 22 Dec
+# 2026). One script reads this file: .github/scripts/ci_slots.py. This file
+# is under .github/, so only a maintainer can change it.
+#
+# GitHub starts jobs in the order they were asked for and has no priority, so
+# the only way to let a short job (the merge bot, the sweep, trusted-base)
+# start soon is to keep the line short: few test runs are let in at once, the
+# rest wait without a machine and are started in a fair order.
+
+# Jobs GitHub really runs for us at once (the plan says 20; measured 7).
+slots: 7
+
+# Test runs of pull requests (antt.yml) that may be waiting or running at
+# once. Each holds at most matrix_parallel stack parts and two more jobs.
+pr_runs: 3
+# How many of those are kept for people who are not maintainers: a
+# maintainer's pull requests, our own agents' included, never take them.
+contributor_runs: 1
+# How many of those one pusher may start by pushing. The pump gives a pusher
+# more only when nobody with fewer is waiting.
+author_runs: 2
+# Parts of one matrix that may hold a machine at once.
+matrix_parallel: 2
+
+# Long jobs (over long_minutes) of pull requests at once: one while test runs
+# wait, two when none does. They start only once the tests passed on the head.
+long_jobs: 1
+long_jobs_idle: 2
+long_minutes: 120
+# The longest job a workflow may run on every push of a pull request without
+# asking for a slot.
+light_minutes: 30
+
+# A run is started again at most this many times.
+max_attempts: 5
+# What one pass of the pump may do, and read (GITHUB_TOKEN has 1000 API
+# calls an hour for the whole repository).
+max_starts: 6
+max_job_reads: 12
+# A run that started itself past its pusher's share is cancelled after this.
+enforce_after_minutes: 10
+
+# The alarm: an issue opens when nothing has merged for this long while a
+# pull request has been green for as long.
+stall_hours: 6
+# How many runs the daily usage report reads the jobs of.
+report_job_reads: 300
+
+# Every workflow file and how it takes machines. ci_slots.py check fails a
+# workflow that is not listed, and one that does not keep to its kind:
+#   tests      a pull request's tests: asks for a slot first (ci_slots.py admit)
+#   long       holds a long job: on a pull request only the pump starts it
+#   gated      its long job runs on a pull request only behind its own gate job
+#   own-file   runs on a pull request only when that changes the workflow itself
+#   paths      runs on a pull request only for the paths it names; no long job
+#   light      every job is short (light_minutes)
+#   no-pr      never runs for a pull request
+workflows:
+  antt.yml: tests
+  landing.yml: long
+  slow-kernel.yml: paths
+  platforms.yml: gated
+  windows-tests.yml: own-file
+  stack-cloud.yml: light
+  trusted-base.yml: light
+  x86-run.yml: light
+  pr-closed.yml: light
+  automerge.yml: no-pr
+  ci-report.yml: no-pr
+  ci-sweep.yml: no-pr
+  claim.yml: no-pr
+  codeql.yml: no-pr
+  pages.yml: no-pr
+  release-stale-claims.yml: no-pr
+  upstream-sync.yml: no-pr
+  welcome.yml: no-pr

@@ -23,6 +23,7 @@ jobs:
     name: container (${{ matrix.name }})
     strategy:
       fail-fast: false
+      max-parallel: 2   # .github/ci-budget.yaml matrix_parallel
       matrix:
         include:
           - { name: Linux x86-64, os: ubuntu-latest }
