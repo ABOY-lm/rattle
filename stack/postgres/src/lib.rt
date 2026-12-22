@@ -760,6 +760,13 @@ impl Connection {
         self.notifications.clear();
     }
 
+    /// For the pool: ends everything that the last caller set up in the session (`SET` and `set_config`, a role,
+    /// temporary tables, advisory locks, prepared statements) so that the next caller starts from a clean one.
+    /// Only on a connection that is idle: `DISCARD ALL` cannot run inside a transaction.
+    pub(crate) fn reset(&mut self) -> Result<(), Error> {
+        self.statement("DISCARD ALL", &[]).map(|_| ())
+    }
+
     /// Records that the session listens on `channel`, once.
     fn remember_channel(&mut self, channel: &str) {
         if !self.channels.iter().any(|c| c.as_str() == channel) {
