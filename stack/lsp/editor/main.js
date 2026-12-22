@@ -48,10 +48,18 @@ function activate(context) {
 }
 
 function deactivate() {
+    giveUpWaiting();
     return next(stop);
 }
 
+// A program that has not answered `initialize` yet would hold up each step
+// behind it for good, so a start that waits for it is ended first.
+function giveUpWaiting() {
+    if (!isReady) client?.abort();
+}
+
 function restart() {
+    giveUpWaiting();
     return next(async () => {
         await stop();
         await start();

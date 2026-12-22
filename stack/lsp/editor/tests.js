@@ -250,6 +250,27 @@ async function session(port) {
     await seen.commands["rattle-lsp.restart"]();
     assert.match(seen.errors[1], /must be a text/);
     await extension.deactivate();
+
+    // A program that never answers is not waited for: a new setting takes
+    // effect, and so does closing the editor.
+    fs.writeFileSync("silent", `#!/usr/bin/env node
+        setInterval(() => {}, 1000);`, {mode: 0o700});
+    Object.assign(user, {path: path.resolve("silent"), check: []});
+    const silent = seen.commands["rattle-lsp.restart"]();
+    const pause = () => new Promise((done) => setTimeout(done, 300));
+    await pause();
+    const within = (promise, what) => Promise.race([promise, new Promise((_, no) => setTimeout(no, 5000, new Error(what)).unref())]);
+    user.path = "";
+    await within(seen.commands["rattle-lsp.restart"](), "a restart waited for a program that never answers");
+    await within(silent, "the start of the program that never answers did not end");
+    // The first time it was said was at the start of this session.
+    assert.equal(seen.log.split("rattle-lsp.path is empty").length, 3);
+    Object.assign(user, {path: path.resolve("silent")});
+    const again = seen.commands["rattle-lsp.restart"]();
+    await pause();
+    await within(extension.deactivate(), "closing the editor waited for a program that never answers");
+    await within(again, "the start of the program that never answers did not end");
+    assert.equal(seen.errors.length, 2);
 }
 
 // The scopes that a TextMate grammar gives each part of a text, innermost last.
