@@ -261,8 +261,8 @@ lessons:
     prevention: Keys live only in the owner's environment; every commit of every PR is scanned for key shapes and key files, and GitHub push protection is on
     guards: [.github/scripts/no_secrets.py in trusted-base.yml (a required check), tools/hooks/pre-commit]
   site-grid-turned-into-cards:
-    cause: To keep words whole on phones, the support tables on openrattle.org were turned into stacked cards below 900px (4f1e8b281); the owner wants the row-and-column grid, like a spreadsheet, at every width, with small text on phones being fine
-    prevention: Keep table.support a grid at every width; on narrow screens shrink the text and padding, never change the table's display or hide its header
+    cause: To keep words whole on phones, the support tables on openrattle.org were turned into stacked cards below 900px (4f1e8b281); the owner wants the row-and-column grid, like a spreadsheet, at every width, with small text on phones being fine. Repeated on 22 Dec 2026: each grid was split into two-column tables below 960px and in the README to make the text bigger, which read as bullet lists, and the test was rewritten to demand the split
+    prevention: Keep table.support a grid at every width; on narrow screens shrink the text and padding, never change the table's display, hide its header, or split a grid into several tables; the README gets one table per grid too
     guards: [.github/scripts/test_support_matrix.py test_the_site_table_stays_a_grid_on_a_phone]
   site-grid-cells-without-progress:
     cause: After #806 the phone grid still split headers letter by letter (the generic 14px uppercase th rule overrode the small table font), and cells showed bare words and proof-level codes such as A2 instead of how far each one is

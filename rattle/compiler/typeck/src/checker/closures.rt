@@ -384,6 +384,8 @@ impl<'src> Checker<'src> {
         match source {
             Parameter::Pattern { pattern, .. } => self.bind_after(pattern, ty, first_name),
             Parameter::Receiver { name, .. } => self.bind_name(name, ty),
+            // Only an import has one, and the resolver has read it.
+            Parameter::Variadic => self.unnamed(Span::new(0, 0), ty, false).0,
         }
     }
 
@@ -533,7 +535,7 @@ impl<'src> Checker<'src> {
     {
         let annotated = match parameter {
             Parameter::Pattern { ty: annotation, .. } => self.annotate(annotation, ty),
-            Parameter::Receiver { .. } => None,
+            Parameter::Receiver { .. } | Parameter::Variadic => None,
         };
 
         // `|x: &u8|` takes a reference of any lifetime.

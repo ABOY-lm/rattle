@@ -3,6 +3,7 @@
 
 //! Text. A contract sees a reference to the list of its bytes. They are always UTF-8, which `as_bytes` ensures.
 
+mod bounds;
 mod chars;
 mod edges;
 mod encodings;
@@ -16,6 +17,7 @@ pub(crate) mod parse_float;
 mod parts;
 pub mod pattern;
 pub mod print_float;
+mod renamed;
 mod scanning;
 mod search;
 mod split;
@@ -32,6 +34,7 @@ pub use parts::reverse::{RMatchIndices, RMatches, RSplitTerminator};
 pub use parts::{
     MatchIndices, RSplit, RSplitN, SplitAsciiWhitespace, SplitInclusive, SplitN, SplitTerminator,
 };
+pub use renamed::LinesAny;
 pub use split::{Lines, Matches, Split, SplitWhitespace};
 pub use utf8::{Utf8Error, decode as first_char, from_utf8};
 

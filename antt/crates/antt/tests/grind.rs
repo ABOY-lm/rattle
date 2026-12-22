@@ -10388,6 +10388,28 @@ in-a-hypothesis = cc
     );
 }
 
+/// `cc` looks again, with the steps of its last try, at a pair whose earlier look was broken off. Here the goal's two lines convert in about 23,000
+/// steps: more than the look of the late means is given, and less than the last try's.
+#[test]
+fn cc_looks_again_with_more_steps_at_a_pair_that_was_broken_off() {
+    passes(
+        "looked-at-again",
+        r#"from Prim.Native.Nat use ℕ, zero, suc
+from std.Path use ◌≡◌
+
+abbrev lp : ℕ → ℕ → ℕ
+lp zero acc = acc
+lp (suc n) acc = lp n (suc acc)
+
+H : (𝕀 → ℕ) → ℕ
+H l = zero
+
+lines : (a b : ℕ) (p : a ≡ b) → H (λ j. lp 300000 (lp 8000 (p j))) ≡ H (λ j. lp 300000 (lp 4000 (lp 4000 (p j))))
+lines a b p = cc
+"#,
+    );
+}
+
 /// A record of a term's fields is that term only at the term's own type.
 #[test]
 fn a_record_of_all_fields_at_another_type_is_another_term() {

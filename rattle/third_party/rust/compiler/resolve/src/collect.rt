@@ -99,6 +99,8 @@ pub(crate) struct Collector<'a, 's> {
     is_rs: bool,
     is_rs_root: bool,
     is_expansion: bool,
+    /// Whether the build is for `x86_64-windows`.
+    is_windows: bool,
     input: syntax::Input<'s>,
     /// The names of the files before it, and of the dependencies.
     outer: &'a Names,
@@ -132,6 +134,7 @@ impl<'a, 's> Collector<'a, 's> {
             is_rs: source.extension == Extension::Rs,
             is_rs_root: source.extension == Extension::Rs && source.module == outer.names().root(),
             is_expansion: source.is_expansion,
+            is_windows: outer.is_windows(),
             input: source.file.input(),
             outer: outer.names(),
             writers: &outer.writers,

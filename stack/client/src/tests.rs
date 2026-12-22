@@ -218,6 +218,15 @@ fn framed(method: &str, status: u16, fields: &[(&str, &str)]) -> Result<Framing,
 }
 
 #[test]
+fn a_head_is_built_from_its_status_and_fields() {
+    // `Head` keeps the shape it had before the pool: a downstream literal
+    // with exactly these fields still compiles.
+    let head = Head { status: 200, headers: vec![] };
+    assert_eq!(head.status, 200);
+    assert!(head.headers.is_empty());
+}
+
+#[test]
 fn the_body_ends_where_the_status_method_and_fields_say() {
     let length = [("content-length", "5")];
     let chunked = [("Transfer-Encoding", "Chunked")];
@@ -744,3 +753,4 @@ fn looking_up_a_host_has_the_deadline_too() {
     assert_eq!(refused, Err(Error::Connect(std::io::ErrorKind::NotFound)));
 }
 mod websocket;
+mod pool;

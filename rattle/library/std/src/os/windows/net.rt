@@ -36,6 +36,7 @@
 //! | Linux call | What this does | In |
 //! |---|---|---|
 //! | `socket` | `WSASocketW` (after `WSAStartup`, once) | `sockets` |
+//! | `socketpair` (`AF_UNIX` streams: `UnixStream::pair`) | a listener on a new name in the temporary folder, `connect`, `accept`, then the name is removed | `pair` |
 //! | `bind`, `listen`, `connect`, `shutdown`, `getsockname`, `getpeername` | same name in Winsock | `sockets` |
 //! | `accept4`, `accept`, `accept4_no_address` | `accept`, then the mode and inheritance that its flags ask for (none for `accept`) | `sockets` |
 //! | `ioctl_fionbio` | `ioctlsocket(FIONBIO)` | `sockets` |
@@ -48,6 +49,7 @@
 mod descriptor;
 pub mod names;
 mod options;
+mod pair;
 mod poll;
 mod pure;
 pub mod resolve;
@@ -72,9 +74,10 @@ pub use options::{
     setsockopt_reuseaddr, setsockopt_reuseport, setsockopt_rto_max_ms, setsockopt_rto_min_us, setsockopt_sndbuf,
     setsockopt_sndtimeo, setsockopt_user_timeout,
 };
+pub use pair::socketpair;
 pub use poll::poll;
 pub use sockets::{
-    accept, accept4, accept4_no_address, bind, close_socket, connect, getpeername, getsockname, ioctl_fionbio, listen,
+    accept, accept4, accept4_no_address, bind, close_socket, connect, duplicate_socket, getpeername, getsockname, ioctl_fionbio, listen,
     shutdown, socket,
 };
 pub use stream::{read_socket, recvfrom, recvfrom_no_address, sendto, write_socket};

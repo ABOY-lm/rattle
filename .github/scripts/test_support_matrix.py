@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import re
 import unittest
 
@@ -13,15 +14,68 @@ def data(cells):
 
 
 class SupportMatrix(unittest.TestCase):
-    def test_the_page_links_every_cell_and_the_readme_shows_the_image_unfolded(self):
+    def test_the_page_and_the_readme_both_get_text_tables(self):
         d = data([["yes", "native", 15, "4 of 8 features"], ["plan", "", 0, "0 of 8 features"]])
         md, page = sm.render(d, "md"), sm.render(d, "html")
-        # The README shows the grid as an image that fits the page: no table
-        # that scrolls sideways, and nothing folded away behind a click.
-        self.assertIn('<img src="site/support-g.svg" alt="T" width="100%">', md)
-        self.assertNotIn("<details", md)
-        self.assertNotIn("| **Runs** |", md)
-        self.assertIn('<td class="s-yes" data-label="A"><a href="https://github.com/openrattleorg/rattle/issues/15">Y 4 of 8 features, native</a></td><td class="s-plan" data-label="B">P 0 of 8 features</td>', page)
+        # The count is full size and the unit, the note and the issue small after it.
+        self.assertIn("| | A | B |\n|---|---|---|\n"
+                      "| **Runs** | Y 4&nbsp;of&nbsp;8 <sub>features · native · [#15]</sub> | P 0&nbsp;of&nbsp;8 <sub>features</sub> |", md)
+        self.assertIn("\n[#15]: https://github.com/openrattleorg/rattle/issues/15\n", md)
+        self.assertNotIn("<details", md)  # nothing folded away behind a click
+        wide = ('<td class="s-yes" data-label="A"><a href="https://github.com/openrattleorg/rattle/issues/15">'
+                'Y 4 of 8 features, native</a></td><td class="s-plan" data-label="B">P 0 of 8 features</td>')
+        self.assertIn(wide, page)
+
+    def test_no_table_is_a_picture(self):
+        # The owner (22 Dec 2026): "why are you using screenshot on the
+        # website and github page, instead of text, for the table?" A grid
+        # drawn as an SVG cannot be selected, searched or read aloud, and on
+        # a phone GitHub shrank it to a quarter of its size.
+        d = data([["yes", "native", 15, "4 of 8 features"], ["plan", "", 0, "0 of 8 features"]])
+        for fmt in ("md", "html"):
+            out = sm.render(d, fmt)
+            for mark in ("<img", "<svg", ".svg", ".png", "<picture", "<canvas"):
+                self.assertNotIn(mark, out, fmt)
+        self.assertFalse(hasattr(sm, "render_svg"))
+        root = Path(__file__).resolve().parents[2]
+        if not (root / "site" / "index.html").is_file():
+            self.skipTest("a copy of .github alone (ci_controls); the checkout's CI runs this")
+        self.assertEqual(sorted(p.name for p in (root / "site").glob("support*")), ["support.json"])
+        for rel in ("README.md", "site/index.html"):
+            text = (root / rel).read_text(encoding="utf-8")
+            block = text[text.index(sm.START):text.index(sm.END)]
+            self.assertNotRegex(block, r"<img|<svg|\.svg|<picture|<canvas", rel)
+            self.assertIn("|---|" if rel == "README.md" else "<table", block)
+
+    def test_each_grid_is_one_table_like_a_spreadsheet(self):
+        # The owner, 22 Dec 2026: "why our website the table become bullet
+        # point again, i want the excel like table". A grid had been split
+        # into two-column tables for phones, which read as lists.
+        d = data([["yes", "", 0, "1 of 2 features"], ["plan", "", 0, "0 of 2 checks"]])
+        grid = d["grids"][0]
+        grid["rows"] += [{"capability": f"Cap {n}", "cells": grid["rows"][0]["cells"]} for n in "234"]
+        page = sm.render(d, "html")
+        self.assertEqual(page.count("<table"), 1)
+        self.assertEqual(page.count("<td"), 8)
+        self.assertNotIn("narrow", page)
+        md = sm.render(d, "md")
+        self.assertEqual([x for x in md.splitlines() if x.startswith("| | ")], ["| | A | B |"])
+        # more columns than GitHub's page holds: the same one table on its side
+        grid["columns"] = ["Web (WebAssembly)"] + [f"P{n}" for n in range(sm.README_COLUMNS)]
+        for row in grid["rows"]:
+            row["cells"] = [["yes", "", 0, "1 of 2 features"]] * len(grid["columns"])
+        md = sm.render(d, "md")
+        self.assertEqual([x for x in md.splitlines() if x.startswith("| | ")], ["| | Runs | Cap 2 | Cap 3 | Cap 4 |"])
+        self.assertIn("| **Web**<br><sub>(WebAssembly)</sub> | Y 1&nbsp;of&nbsp;2 <sub>features</sub> |", md)
+        self.assertEqual(md.count("&nbsp;of&nbsp;"), 4 * len(grid["columns"]))
+
+    def test_the_infra_grid_names_every_provider(self):
+        root = Path(__file__).resolve().parents[2]
+        if not (root / "site" / "support.json").is_file():
+            self.skipTest("a copy of .github alone (ci_controls); the checkout's CI runs this")
+        grids = {g["id"]: g for g in json.loads((root / "site" / "support.json").read_text(encoding="utf-8"))["grids"]}
+        self.assertEqual(grids["infra"]["columns"],
+                         ["Google Cloud", "AWS", "Azure", "Oracle Cloud", "Backblaze", "GitHub"])
 
     def test_a_row_with_the_wrong_width_or_an_unknown_status_is_refused(self):
         with self.assertRaises(ValueError):
@@ -92,19 +146,27 @@ class SupportMatrix(unittest.TestCase):
     def test_the_site_table_stays_a_grid_on_a_phone(self):
         if not (Path(__file__).resolve().parents[2] / "site" / "index.html").is_file():
             self.skipTest("a copy of .github alone (ci_controls); the checkout's CI runs this")
-        # The owner wants the support tables as a row-and-column grid at
-        # every width (small text on a phone is fine), never stacked cards,
-        # and never words split letter by letter.
-        css = (Path(__file__).resolve().parents[2] / "site" / "style.css").read_text()
+        # The owner wants the support tables as one row-and-column grid at
+        # every width, like a spreadsheet: never stacked cards, never split
+        # into short lists, never words split letter by letter. Small text on
+        # a phone is fine.
+        root = Path(__file__).resolve().parents[2]
+        css = (root / "site" / "style.css").read_text(encoding="utf-8")
         support = "\n".join(line for line in css.splitlines() if "table.support" in line)
-        self.assertNotIn("display: block", support)
-        self.assertNotIn("display: none", support)
+        self.assertNotIn("display:", support)  # a table stays a table
         self.assertNotIn("attr(data-label)", css)
         self.assertNotIn("anywhere", support)
         self.assertNotIn("break-all", css)
-        # On a phone the grid is the desktop grid zoomed out: the header cells
-        # follow the table's font (the generic 14px spaced-out th rule split
-        # "COMPILER" into "COM PILE R"), so the phone block sets them to 1em.
+        self.assertNotRegex(css, r"\.scroll[^{]*\{[^}]*display:")  # no copy hidden at some width
+        page = (root / "site" / "index.html").read_text(encoding="utf-8")
+        block = page[page.index(sm.START):page.index(sm.END)]
+        grids = json.loads((root / "site" / "support.json").read_text(encoding="utf-8"))["grids"]
+        self.assertEqual(block.count("<table"), len(grids))
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        block = readme[readme.index(sm.START):readme.index(sm.END)]
+        self.assertEqual(block.count("\n|---|"), len(grids))
+        # On a phone the whole grid is the desktop one zoomed out, headers
+        # included (the generic 14px spaced-out th rule split "COMPILER").
         phone = css[css.index("@media (max-width: 960px)"):]
         phone = phone[:phone.index("\n}\n")]
         self.assertRegex(phone, r"table\.support \{ font-size: [\d.]+vw; \}")

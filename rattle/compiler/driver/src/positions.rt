@@ -1,0 +1,63 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where the crate's functions are written, for the line tables of a debug build.
+//!
+//! Nothing else reads these, and no query computes them, so no proof's input has them.
+
+use crate::session::Session;
+use resolve::Breaks;
+use syntax::ItemKind;
+
+/// A function's path, the path of its module's file, and the line and the column of its name, which
+/// count from 1.
+#[derive(Clone, Debug, Drop)]
+pub struct Position {
+    pub name: String,
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+impl Session {
+    /// Those of the functions written in the crate's files. A function that nobody wrote has that of
+    /// what it comes from, such as its type for a derived one. One that a macro wrote has none.
+    pub fn function_positions(&self) -> Vec<Position> {
+        let items = self.passes.scope.definitions.items();
+        let mut positions = Vec::new();
+        for module in &self.modules {
+            let breaks = Breaks::of(module.source().as_str());
+            for member in self.members_in(module.id()) {
+                if member.source != module.id() {
+                    continue;
+                }
+                let Some(item) = items.find(member.id) else {
+                    continue;
+                };
+                let types::ItemKind::Function(_) = item.kind() else {
+                    continue;
+                };
+                let start = match member.written.item().kind() {
+                    ItemKind::Function(function) => function.name().span().start(),
+                    _ => member.span.start(),
+                };
+                let (lines, characters) = breaks.before(start as usize);
+                positions.push(Position {
+                    name: String::from(item.path().as_str()),
+                    file: String::from(module.path()),
+                    line: counted(lines),
+                    column: counted(characters),
+                });
+            }
+        }
+        positions
+    }
+}
+
+/// From 1.
+fn counted(before: usize) -> u32 {
+    match u32::try_from(before) {
+        Ok(count) => count.saturating_add(1),
+        Err(_) => u32::MAX,
+    }
+}

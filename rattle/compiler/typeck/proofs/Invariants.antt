@@ -13,7 +13,8 @@ pub from Rattle.typeck.crate.invariants.Checker.Annotations {𝓁} use
     checker-annotations-impl-Checker-src-substitute
 pub from Rattle.typeck.crate.invariants.Checker.Calls.Arguments {𝓁} use
     checker-calls-arguments-impl-Checker-src-next_argument,
-    checker-calls-arguments-impl-Checker-src-next_late_argument
+    checker-calls-arguments-impl-Checker-src-next_late_argument,
+    checker-calls-arguments-impl-Checker-src-variadic_signature
 pub from Rattle.typeck.crate.invariants.Checker.Calls.FunctionNames {𝓁} use
     checker-calls-function_names-impl-Checker-name_of_type,
     checker-calls-function_names-impl-Checker-name_with_own_type

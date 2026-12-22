@@ -10,6 +10,9 @@ exit=0
 == thread
 calls 408 wrong 0 dropped 408 sum ok true main thread local 100
 exit=0
+== system
+threads right 8 visits 91 through the pointer 103
+exit=0
 == panic
 before
 exit=-1073741795

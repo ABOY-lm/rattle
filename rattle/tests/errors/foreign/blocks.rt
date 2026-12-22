@@ -3,7 +3,7 @@
 
 extern "C" {}
 
-unsafe extern "system" {}
+unsafe extern "sysv64" {}
 
 extern "Rust" {}
 

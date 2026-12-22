@@ -163,6 +163,9 @@ fn refusal(plan: &Plan<'_>, item: &Item, signature: &Signature) -> Option<&'stat
     if signature.is_win64() {
         return Some("a verdict doesn't cover the Microsoft x64 convention yet");
     }
+    if signature.is_variadic() {
+        return Some("a verdict doesn't cover a variadic import, whose contract can't speak of the arguments after the others");
+    }
     if !signature.is_foreign() {
         return Some("foreign code may call it, and nothing holds that to its `requires`");
     }

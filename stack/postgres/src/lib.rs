@@ -9,10 +9,12 @@
 //!
 //! Everything it decides is in the pure modules: `message` decodes what the
 //! server sends, `frontend` writes what we send, `scram` and `login` sign
-//! in, `exchange` reads one answer, `row` and `param` are the values. What
-//! stays here is trusted I/O: the socket, the deadlines and the system's random bytes (Unix only for now).
+//! in, `exchange` reads one answer, `row` and `param` are the values, and
+//! `value` is the text form of the rest (`f64`, `bytea`, `date`, `timestamptz`,
+//! arrays). What stays here is trusted I/O: the socket, the deadlines and the
+//! system's random bytes (Unix only for now).
 //!
-//! The properties it keeps, tested in `tests.rs`: the same answer whether
+//! The properties it keeps, tested in `tests.rs` and `value_tests.rs`: the same answer whether
 //! bytes arrive whole or one at a time; every length checked before it
 //! allocates; no panic on what a server sends; SQL and values travel apart;
 //! the server must prove it knows the password; after a server error the
@@ -39,6 +41,7 @@ pub mod pool;
 pub mod reuse;
 pub mod row;
 pub mod scram;
+pub mod value;
 
 pub use error::{Error, ServerError};
 pub use message::{Column, TxStatus};
@@ -46,6 +49,7 @@ pub use param::ToParam;
 pub use pool::{Pool, PoolError, PooledConnection, Stats};
 pub use reuse::PoolOptions;
 pub use row::{Row, Rows};
+pub use value::{Bytea, CivilTime, Date, DateDay, FromText, TimestampTz};
 
 use exchange::{Exchange, Limits, Outcome};
 use login::{Login, Step};
@@ -407,3 +411,6 @@ impl Drop for Transaction<'_> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod value_tests;

@@ -1,9 +1,12 @@
 // Copyright 2026 Open Rattle contributors. Apache-2.0.
 // One run of the stats job: `node main.mjs FILE`. Reads the last FILE, if
 // any, asks GitHub, and writes FILE again only when the run succeeded, so a
-// failed run leaves the last good file in place. The GitHub token, if set,
-// comes from GITHUB_TOKEN and is never printed.
+// failed run leaves the last good file in place. Beside FILE it writes
+// README.md, the same numbers as a text table for people to read. The GitHub
+// token, if set, comes from GITHUB_TOKEN and is never printed.
 import { readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { readme } from "./readme.js";
 import { run } from "./stats.js";
 
 const file = process.argv[2];
@@ -28,4 +31,7 @@ if (!got.ok) {
   process.exit(0);
 }
 await writeFile(file, JSON.stringify(got.doc, null, 1) + "\n");
+const { numbers } = JSON.parse(await readFile(new URL("../numbers.json", import.meta.url), "utf8"));
+const page = readme(got.doc, numbers);
+if (page) await writeFile(join(dirname(file), "README.md"), page);
 console.log(`stats: wrote ${file}; ${got.calls} GitHub calls`);

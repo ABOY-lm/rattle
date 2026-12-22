@@ -6,16 +6,17 @@
 # (it would run again if the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
 # secrets were ever set). The page is published from the Mac instead, by
 # tools/maintainer/land-pr.sh when a pull request changes site/.
-# The numbers on the page do not wait for a publish: a scheduled GitHub Action
+# The numbers on the page do not wait for a publish: the stats job
 # (tools/site-stats) writes them to stats.json in openrattleorg/stats and
-# site/live-stats.js reads that file in the browser. The numbers a build
-# writes into the page are only what a visitor sees until that file loads.
+# site/live-stats.js reads that file in the browser, and asks GitHub itself
+# when the file is old. The numbers a build writes into the page are only
+# what a visitor sees until then.
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml", ".github/wrangler/**", ".github/scripts/build_site.sh", ".github/scripts/fork_table.py"]
+    paths: ["site/**", ".github/workflows/pages.yml", ".github/wrangler/**", ".github/scripts/build_site.sh", ".github/scripts/fork_table.py", "tools/site-stats/numbers.json"]
   schedule:
     - cron: "17 3 * * *"  # daily build check only (nothing is published): fails if another fork has passed us
   workflow_dispatch:

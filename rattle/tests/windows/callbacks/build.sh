@@ -28,6 +28,7 @@ declare -A table=(
   [thread]="$printing,$tls,${k}ExitProcess,${k}WaitForSingleObject,${k}GetExitCodeThread,${k}EnumSystemLocalesEx"
   [nested]="$printing,$tls,${k}EnumSystemLocalesEx"
   [self_call]="$printing,$tls"
+  [system]="$printing,$tls,${k}WaitForSingleObject,${k}GetExitCodeThread,${k}EnumSystemLocalesEx"
   [pointer]="$printing,$tls"
   [ctrl]="$tls,${k}Sleep,${k}WaitForSingleObject,${k}QueryPerformanceCounter,${k}QueryPerformanceFrequency,${k}CreateWaitableTimerExW,${k}SetWaitableTimerEx,${k}SetConsoleCtrlHandler,${k}GenerateConsoleCtrlEvent"
   [panic]="$printing,$tls,${k}WaitForSingleObject"
@@ -38,7 +39,9 @@ declare -A table=(
 for source in "$here"/src/*.rt; do
   name=$(basename "$source" .rt)
   [ -n "${table[$name]+set}" ] || { echo "FAIL: build.sh has no table for $name"; exit 1; }
-  "$compiler" object --library-crates $libs --crate-name app --output "$out/$name.object" --baseline "${options[@]}" "$source"
+  # `extern "system"` is Microsoft's convention only if the crate is compiled for Windows.
+  target=(); grep -q 'extern "system"' "$source" && target=(--target x86_64-windows)
+  "$compiler" object --library-crates $libs --crate-name app --output "$out/$name.object" --baseline "${target[@]}" "${options[@]}" "$source"
   "$linker" link --unproved --target x86_64-windows --library-crates $libs --crate-name app --output "$out/$name.exe" "$out/$name.object" "$lib"/*.object
   python3 -B "$checker" "$out/$name.exe" --uses "${table[$name]}" --entry "$entry"
 done

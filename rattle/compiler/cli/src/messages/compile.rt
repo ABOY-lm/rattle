@@ -320,6 +320,7 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "this needs a discriminant that depends on itself, or can't be computed here",
         Error::CannotCross =>
             "this call passes a value that foreign code can't take, or whose type is generic",
+        Error::NotPromoted => "C reads a variadic argument as `int`, `long` or `double` at the least, so cast this to `c_int`, `c_uint` or `c_double`",
         Error::StoreAcquires => "a store can't acquire; use `Release` or `SeqCst`, or call `swap`",
         Error::LoadReleases => "this orders a load, which can't release; use `Acquire` or `SeqCst`",
         Error::RelaxedFence => "a fence can't be `Relaxed`",

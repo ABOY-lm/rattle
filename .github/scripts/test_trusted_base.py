@@ -83,9 +83,19 @@ class CoreSelfMerge(unittest.TestCase):
         self.assertIn("/antt/kernels/", pats)
 
     def test_the_real_prose_lines_leave_workflows_the_owners(self):
-        self.assertEqual(T.owner_only(["README.md", "site/index.html", "AGENTS.md", ".github/workflows/a.yml",
-                                       ".github/CODEOWNERS", "site/_headers"]),
+        self.assertEqual(T.owner_only(["CONTRIBUTING.yaml", "antt/README.md", "AGENTS.md", ".github/workflows/a.yml",
+                                       ".github/CODEOWNERS", ".github/pull_request_template.md"]),
                          [".github/workflows/a.yml", ".github/CODEOWNERS"])
+
+    def test_the_front_pages_are_the_owners(self):
+        # Pull request 963 rewrote both, and a core maintainer could merge it alone.
+        files = ["README.md", "site/index.html", "site/llms.txt", "site/_headers", "site/support.json"]
+        self.assertEqual(T.owner_only(files), files)
+
+    def test_a_design_note_waits_for_a_person(self):
+        # The merge bot lands only paths with no owner. It merged an RFC before its question was answered.
+        self.assertTrue(T.owners("rfcs/0000-a.md"))
+        self.assertEqual(T.owner_only(["rfcs/0000-a.md"]), [])
 
     def test_core_maintainers_may_merge_everything_that_cannot_take_the_repo_over(self):
         self.assertEqual(T.owner_only(["antt/third_party/x.rs", "rattle/library/third_party/std/a.rt",
@@ -100,7 +110,7 @@ class CoreSelfMerge(unittest.TestCase):
         self.assertEqual(T.owner_only(files), files)
 
     def test_what_cannot_take_the_org_over_is_the_core_teams(self):
-        files = ["AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md", "site/app.js",
+        files = ["AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md",
                  "antt/Cargo.lock", "antt/rust-toolchain.toml", "antt/devloop.sh", "rattle/bazel/a.bzl",
                  "x86-model/lakefile.lean", "win-model/win-user/lean/lean-toolchain", "win-model/new.antt"]
         self.assertEqual(T.owner_only(files), [])

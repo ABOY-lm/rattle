@@ -49,6 +49,15 @@ class Naming(unittest.TestCase):
         root, files = tree({"rfcs/old.md": "The draft's name, Buzztail, was dropped."})
         self.assertEqual(naming.check(root, files), [])
 
+    def test_multiple_retired_names_keep_their_own_exceptions_and_order(self):
+        root, files = tree({"docs/a.md": "DEMO-TOOL and old-tool", "docs/demo-tool.md": "old-tool"},
+                           retired=(("old-tool", "new tool", "docs/a.md"),
+                                    ("demo-tool", "new demo", "docs/demo-tool.md")))
+        self.assertEqual(naming.check(root, files), [
+            "docs/demo-tool.md: uses the retired name 'old-tool'; use new tool (NAMING.yaml)",
+            "docs/a.md: uses the retired name 'demo-tool'; use new demo (NAMING.yaml)",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

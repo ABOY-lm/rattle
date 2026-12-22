@@ -13,6 +13,7 @@ use driver::{Diagnostic, Loaded, Scratches, Session};
 use engine::Mode;
 use files::Disk;
 use limits::{CompilationConfig, EffortConfig};
+use link::elf::lines::Position;
 use link_versions::Versions;
 use mir_library::{Bodies, Layouts};
 use object::Object;
@@ -233,6 +234,7 @@ pub fn export(session: &mut Session, pool: &Pool) -> Result<Interfaces, String> 
 pub struct Finish<'a> {
     pub input: Input<'a>,
     pub level: Level,
+    pub has_debug_info: bool,
 }
 
 #[derive(Drop)]
@@ -248,9 +250,10 @@ pub type Finished = (usize, Result<Compiled, String>);
 
 #[derive(Drop)]
 pub enum Compiled {
-    Code(Object),
-    /// With the ids that it has or names.
-    ToOptimize(Bodies, Vec<ItemId>),
+    /// With its functions' positions, for `-g`.
+    Code(Object, Vec<Position>),
+    /// With the ids that it has or names, and its functions' positions.
+    ToOptimize(Bodies, Vec<ItemId>, Vec<Position>),
     /// Read from files. In a dev build, it has what the crate exports.
     Built(Versions, stored::Input, Option<Export>),
     /// Read from a file, for O3 to compile again.
@@ -261,7 +264,11 @@ impl Finish<'_> {
     #[never_panics]
     #[unconfined]
     pub fn run(self, pool: &Pool) -> Finished {
-        let Finish { input, level } = self;
+        let Finish {
+            input,
+            level,
+            has_debug_info,
+        } = self;
         let mut parsed = match input {
             Input::Source(parsed) => parsed,
             Input::Built(position, stem, limits, wanted) => {
@@ -276,7 +283,10 @@ impl Finish<'_> {
         } else {
             pool
         };
-        (position, compile(&mut parsed.session, level, pool))
+        (
+            position,
+            compile(&mut parsed.session, level, has_debug_info, pool),
+        )
     }
 }
 
@@ -325,14 +335,37 @@ fn read_code(
 }
 
 #[never_panics]
-fn compile(session: &mut Session, level: Level, pool: &Pool) -> Result<Compiled, String> {
+fn compile(
+    session: &mut Session,
+    level: Level,
+    has_debug_info: bool,
+    pool: &Pool,
+) -> Result<Compiled, String> {
     if let Level::Baseline = level {
         let outcome = session.object(pool);
-        return Ok(Compiled::Code(worded(session, outcome)?));
+        let object = worded(session, outcome)?;
+        return Ok(Compiled::Code(object, positions_of(session, has_debug_info)));
     }
     let outcome = session.bodies_in_program(pool);
     let (bodies, wanted) = worded(session, outcome)?;
-    Ok(Compiled::ToOptimize(bodies, wanted))
+    Ok(Compiled::ToOptimize(bodies, wanted, positions_of(session, has_debug_info)))
+}
+
+#[never_panics]
+fn positions_of(session: &Session, has_debug_info: bool) -> Vec<Position> {
+    let mut positions = Vec::new();
+    if !has_debug_info {
+        return positions;
+    }
+    for it in session.function_positions() {
+        positions.push(Position {
+            name: it.name,
+            file: it.file,
+            line: it.line,
+            column: it.column,
+        });
+    }
+    positions
 }
 
 #[never_panics]

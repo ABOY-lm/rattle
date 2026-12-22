@@ -1,26 +1,32 @@
 """Rebuild the site's fork comparison table from the GitHub API.
 
-The page says Open Rattle is the most actively maintained fork of Rattle.
-This script keeps that sentence honest: it ranks every fork of
+The page ranks the forks of Rattle and reads Open Rattle's own numbers from
+the first row. This script keeps that table honest: it ranks every fork of
 anthropics/rattle by commits on its default branch that upstream lacks
 (and, for another fork, that we lack too: ours need not be in that fork list),
 writes the top rows between the forks markers in the page, and fails
 when openrattleorg/rattle is not first, so the deploy stops instead of
-publishing a false claim. It also writes our own numbers (commits ahead,
+publishing another fork's numbers as ours. It also writes our own numbers (commits ahead,
 contributors, merged pull requests, stars) and the time of the build
-between the stats markers. The same table and numbers go into
-README.md between its forks markers, so the comparison shows on GitHub
-too; run it locally and commit the README to refresh that copy.
+between the stats markers, and into every other element of the page that
+carries data-stat="KEY".
+
+Which numbers there are, their words and their format come from
+tools/site-stats/numbers.json: a new number is a line there, and a new
+place to show one is an element with data-stat. No count is typed by hand.
 
 These are the numbers the page starts with. In the browser,
-site/live-stats.js replaces them with newer ones from stats.json, which
-tools/site-stats writes every five minutes, and leaves them alone when
-that file is missing or older than the build.
+site/live-stats.js replaces them with newer ones (stats.json, which
+tools/site-stats writes every few minutes, then GitHub itself when that
+file is old), and leaves them alone when it can read neither. The README
+holds no count: it links to the text table the same job writes from stats.json
+(README.md of openrattleorg/stats). No table anywhere is a picture.
 
-Usage: fork_table.py [PAGE]   (default site/index.html; also README.md; needs gh, GH_TOKEN)
+Usage: fork_table.py [PAGE]   (default site/index.html; needs gh, GH_TOKEN)
 """
 import html
 import json
+import re
 import subprocess
 import sys
 import time
@@ -33,6 +39,10 @@ OURS = "openrattleorg/rattle"
 START, END = "<!-- forks:start -->", "<!-- forks:end -->"
 STATS_START, STATS_END = "<!-- stats:start -->", "<!-- stats:end -->"
 TOP = 10
+NUMBERS = json.loads((ROOT / "tools/site-stats/numbers.json").read_text(encoding="utf-8"))["numbers"]
+# How a count is written; site/live-stats.js has the same two under the same names.
+FORMATS = {"plain": str, "grouped": lambda n: f"{n:,}"}
+STAT = re.compile(r'(<([a-z0-9]+)\b[^<>]*?\sdata-stat="([^"]*)")(?: data-format="[^"]*")?([^<>]*>)[^<]*(</\2>)')
 
 
 def gh_pages(path, tries=3, every=True):
@@ -133,51 +143,46 @@ def render(rows):
     return "\n".join(lines)
 
 
-def render_stats(ours, merged, now):
-    """Our own numbers and when they were read. live-stats.js finds the cells by their data- names."""
-    cells = [("Commits ahead of upstream", "ahead", ours["ahead"]), ("Contributors", "contributors", ours["contributors"]),
-             ("Pull requests merged", "merged_prs", merged), ("Stars", "stars", ours["stars"])]
+def written(spec, n):
+    """A count as numbers.json says to write it."""
+    return FORMATS[spec["format"]](int(n))
+
+
+def format_attr(spec):
+    """data-format tells live-stats.js how to write a newer count; plain needs none."""
+    return "" if spec["format"] == "plain" else f' data-format="{spec["format"]}"'
+
+
+def render_stats(values, now):
+    """Our own numbers and when they were read: one cell for each number numbers.json shows on the page."""
     lines = [STATS_START, "<dl class=\"stats\">"]
-    lines += [f"<div><dt>{label}</dt><dd data-stat=\"{key}\">{int(n)}</dd></div>" for label, key, n in cells]
+    lines += [f"<div><dt>{html.escape(spec['label'])}</dt><dd data-stat=\"{spec['key']}\"{format_attr(spec)}>"
+              f"{written(spec, values[spec['key']])}</dd></div>" for spec in NUMBERS if "page" in spec["shown"]]
     day = f"{now.day} {now:%B %Y}"
     lines += ["</dl>", f"<p class=\"stats-when\">Numbers from GitHub, <span data-stats-when "
               f"data-built=\"{now:%Y-%m-%dT%H:%M:%SZ}\">as of {day}</span>.</p>", STATS_END]
     return "\n".join(lines)
 
 
-def short(name):
-    """A fork's owner alone when it kept the name rattle: the column stays narrow."""
-    owner, _, repo = name.partition("/")
-    return owner if repo == "rattle" else name
+def fill(page, values):
+    """Every element with data-stat="KEY", wherever it stands on the page, gets KEY's number and format.
 
+    Raises ValueError for a key numbers.json does not have, and for an element that holds more than text."""
+    specs = {spec["key"]: spec for spec in NUMBERS}
+    seen = 0
 
-def render_md(rows, ours, merged, now):
-    """The README copy: our numbers against upstream, then every fork ranked, as Markdown.
+    def swap(m):
+        nonlocal seen
+        seen += 1
+        spec = specs.get(m.group(3))
+        if spec is None:
+            raise ValueError(f'data-stat="{m.group(3)}" is not a number in tools/site-stats/numbers.json')
+        return f"{m.group(1)}{format_attr(spec)}{m.group(4)}{written(spec, values[spec['key']])}{m.group(5)}"
 
-    GitHub gives a README no style sheet, so the ranked table is kept narrow
-    enough for a phone without scrolling sideways: short headings, the rank
-    in the fork's cell, a fork named by its owner when it kept the name
-    rattle, and every cell in small text.
-    """
-    day = f"{now.day} {now:%B %Y}"
-    lines = [START, "", "| Open Rattle against upstream Rattle | Count |", "|---|---|",
-             f"| Commits upstream doesn't have | {int(ours['ahead'])} |",
-             f"| Contributors to those commits | {int(ours['contributors'])} |",
-             f"| Pull requests merged | {int(merged)} |",
-             f"| Stars | {int(ours['stars'])} |", "",
-             "| <sub>Fork</sub> | <sub>Commits</sub> | <sub>People</sub> | <sub>Stars</sub> |",
-             "|---|--:|--:|--:|"]
-    for i, r in enumerate(rows, 1):
-        name = f"[{short(r['name'])}](https://github.com/{r['name']})"
-        if r["name"] == OURS:
-            name = f"**{name}**"
-        cells = [f"{i}. {name}", r["ahead"], r["contributors"], r["stars"]]
-        lines.append("| " + " | ".join(f"<sub>{c}</sub>" for c in cells) + " |")
-    lines += ["", f"<sub>A fork still named rattle is shown by its owner. Commits: the fork's own commits. "
-              "People: who wrote them, bots left out. "
-              f"Numbers from GitHub as of {day}; [openrattle.org](https://openrattle.org/#forks) "
-              "refreshes them every five minutes.</sub>", "", END]
-    return "\n".join(lines)
+    out = STAT.sub(swap, page)
+    if seen != page.count("data-stat="):
+        raise ValueError("an element with data-stat must hold text only, in one tag")
+    return out
 
 
 def splice(page, block, start=START, end=END):
@@ -188,7 +193,7 @@ def splice(page, block, start=START, end=END):
 def problems(rows):
     if not rows or rows[0]["name"] != OURS:
         lead = rows[0]["name"] if rows else "nobody"
-        return [f"{OURS} is not the most active fork ({lead} leads): fix the claim on the page"]
+        return [f"{OURS} is not the first row ({lead} leads): the page would show the first row's numbers as ours"]
     return []
 
 
@@ -214,12 +219,14 @@ def main(argv):
     page = ROOT / rel
     text = splice(page.read_text(encoding="utf-8"), render(rows))
     now = datetime.now(timezone.utc)
-    text = splice(text, render_stats(rows[0], merged["total_count"], now), STATS_START, STATS_END)
+    values = {"ahead": rows[0]["ahead"], "contributors": rows[0]["contributors"], "stars": rows[0]["stars"],
+              "merged_prs": merged["total_count"], "forks": repo["forks_count"]}
+    try:
+        text = fill(splice(text, render_stats(values, now), STATS_START, STATS_END), values)
+    except (KeyError, ValueError) as err:
+        print(f"::error file={rel}::{err}")
+        return 1
     page.write_text(text, encoding="utf-8")
-    readme = ROOT / "README.md"
-    md = readme.read_text(encoding="utf-8")
-    if START in md:
-        readme.write_text(splice(md, render_md(rows, rows[0], merged["total_count"], now)), encoding="utf-8")
     print(f"fork-table: {len(forks)} forks, top {len(rows)} written")
     return 0
 

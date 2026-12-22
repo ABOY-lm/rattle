@@ -3,7 +3,8 @@
 // stats.json. Everything here is plain logic with the network passed in, so
 // the tests run it in node against made-up GitHub answers.
 //
-// One run is one timer tick (every five minutes). It may make at most
+// One run is one round of publish.sh, which does up to four a timer tick
+// until every fork has been looked at. It may make at most
 // LIMITS.withToken GitHub calls (LIMITS.withoutToken with no token: an
 // address without a token gets 60 calls an hour, and twelve runs share
 // them), plus one search call, which GitHub counts apart. Twelve runs an

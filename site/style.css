@@ -84,20 +84,28 @@ table.forks tr.ours td { font-weight: 700; background: #fbe9dc; }
 .scroll { margin-bottom: 40px; }
 #support h3 { font-size: 26px; margin: 32px 0 12px; }
 .legend { font-size: 16px; }
-/* Fits the page at any width: no sideways scroll; zoom in to read a phone view. */
+/* One grid per table, like a spreadsheet, at every width: never split, never
+   a list, no sideways scroll; zoom in to read a phone view. */
 table.support { width: 100%; table-layout: fixed; font-size: clamp(11px, 1.35vw, 15px); overflow-wrap: normal; word-break: normal; hyphens: manual; }
-table.support th { text-align: left; padding: 10px; vertical-align: bottom; border-bottom: 2px solid var(--ink); }
-table.support tbody th { font-family: var(--sans); font-weight: 700; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 170px; }
-table.support td, table.support td:first-child { width: auto; padding: 10px; border: 2px solid var(--paper); }
+table.support th { text-align: left; padding: 10px; vertical-align: bottom; border: 1px solid var(--line); border-bottom: 2px solid var(--ink); }
+table.support thead th { text-transform: none; letter-spacing: 0; font-size: .85em; padding: 10px 6px; color: var(--ink); }
+table.support tbody th { text-transform: none; letter-spacing: 0; font-size: 1em; color: var(--ink); font-family: var(--sans); font-weight: 700; border-bottom: 1px solid var(--line); vertical-align: top; min-width: 170px; }
+table.support td, table.support td:first-child { width: auto; padding: 10px; border: 1px solid var(--line); }
 table.support td a { color: inherit; text-decoration: none; }
-/* Narrow screens show the desktop grid zoomed out: every size in the table is
-   in em and the font follows the screen width, so the table keeps its desktop
-   proportions and no word splits. Pinch to zoom in. */
+/* Narrow screens show the same grid zoomed out: every size in the table is in
+   em and the font follows the screen width, so no word splits. */
 @media (max-width: 960px) {
   table.support { font-size: 1.5vw; }
   table.support th, table.support thead th, table.support td, table.support td:first-child {
     font-size: 1em; letter-spacing: 0; padding: .6em; }
+  table.support thead th { font-size: .82em; padding: .6em .3em; }
   table.support tbody th { min-width: 0; width: 17%; }
+}
+/* The fork table on a phone: less padding and smaller headings, so it fits without being zoomed out. */
+@media (max-width: 640px) {
+  table.forks { font-size: 14px; }
+  table.forks td, table.forks th { padding: 10px 5px; }
+  table.forks th { font-size: 10px; letter-spacing: 0; }
 }
 .s-yes { background: #d3efd6; }
 .s-dev { background: #fbefc0; }

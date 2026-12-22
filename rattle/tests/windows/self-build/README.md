@@ -27,3 +27,13 @@ from source, links with its own objects and starts the result with --help.
 The second build stops at the first differing interface, object or executable.
 Both directories remain available for inspection. The seed itself may have
 been cross-compiled, so it is not part of the byte comparison.
+
+For a whole-program build, use a separate work directory:
+
+    python run.py --whole-program C:\seed C:\compiler-sources C:\work-o3
+
+Each generation emits bodies instead of per-crate objects. The compiler gets
+all the bodies in one object step with -O3 --whole-program --no-fallback.
+The test compares the bodies and the combined object as well as the interfaces
+and executable. A baseline seed can take a long time on the first object step.
+This specialized code has no theorem coverage.
