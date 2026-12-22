@@ -8,6 +8,7 @@ use crate::programs::{
 };
 use crate::reader::{load_alignment, number, range, section, section_header, section_name, string};
 use base::{ItemId, Name};
+use link::elf::lines::{Position, with_lines};
 use object::{Contents, Data, Declaration, Definition, Object, Rope, Run, Symbol};
 
 const BUILD_ID: usize = 1;
@@ -138,9 +139,13 @@ const SECTIONS: &str = "
 .bss.thread         8 3  17000  17000   1000 0 0 1000  0
 .symtab             2 0      0   5000     d8 e 1    8 18
 .strtab             3 0      0   50d8     3a 0 0    1  0
-.shstrtab           3 0      0   5112     88 0 0    1  0";
+.shstrtab           3 0      0   5112     88 0 0    1  0
+                    0 0      0      0      0 0 0    0  0
+                    0 0      0      0      0 0 0    0  0
+                    0 0      0      0      0 0 0    0  0";
 
-/// The columns are the type, flags, address, offset, size, link, info, alignment and entry size.
+/// The columns are the type, flags, address, offset, size, link, info, alignment and entry size. The last three
+/// headers are empty, for a debug build's line tables.
 #[test]
 fn the_sections_are_as_listed() {
     let file = executable("constant", 7);
@@ -165,6 +170,49 @@ fn the_sections_are_as_listed() {
         }
     }
     assert_eq!(listing, SECTIONS);
+}
+
+fn with_line_tables(file: &[u8]) -> Option<Vec<u8>> {
+    let positions = vec![Position {
+        name: String::from("function"),
+        file: String::from("src/main.rt"),
+        line: 3,
+        column: 4,
+    }];
+    Some(with_lines(Rope::from_vec(file.to_vec()), &positions, "/work")?.to_vec())
+}
+
+/// Everything before the header table stays, the first page and every segment included.
+#[test]
+fn line_tables_follow_the_header_table() {
+    let plain = executable("constant", 7);
+    let with = with_line_tables(&plain).expect("the linker wrote the file");
+    let table = number(&plain, 40, 8);
+    assert!(with.get(..table) == plain.get(..table));
+    assert!(with.len() > plain.len());
+    assert_eq!(number(&with, 60, 2), 19);
+
+    for (index, name) in [
+        (16, ".debug_abbrev"),
+        (17, ".debug_info"),
+        (18, ".debug_line"),
+    ] {
+        assert_eq!(section_name(&with, index), name);
+        assert_eq!(section_name(&plain, index), "");
+        assert!(number(&section_header(&with, index), 24, 8) >= table);
+    }
+    assert_eq!(section_name(&with, 15), ".shstrtab");
+
+    // The function's row starts at its address, 0x3000.
+    let rows = section(&with, 18);
+    let start = [0, 9, 2, 0, 0x30, 0, 0, 0, 0, 0, 0];
+    assert!((0..rows.len()).any(|at| rows.get(at..at + start.len()) == Some(&start[..])));
+}
+
+#[test]
+fn line_tables_go_in_once() {
+    let with = with_line_tables(&executable("constant", 7)).expect("the linker wrote the file");
+    assert!(with_line_tables(&with).is_none());
 }
 
 /// A symbol's name, kind, section, address and size.

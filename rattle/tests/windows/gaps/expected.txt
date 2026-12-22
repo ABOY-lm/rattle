@@ -73,3 +73,6 @@ unlink 0 -2
 unlink folder -21
 unlink read-only 0
 exit=0
+== socket_clone
+ab
+exit=0

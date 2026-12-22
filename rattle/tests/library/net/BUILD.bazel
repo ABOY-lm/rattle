@@ -76,3 +76,13 @@ program_test(
     root = "patterns.rt",
     deps = ["//library/std"],
 )
+
+program_test(
+    name = "backlog",
+    srcs = ["backlog.rt"],
+    interpret = False,
+    loopback = True,
+    output = "backlog.stdout",
+    root = "backlog.rt",
+    deps = ["//library/std"],
+)

@@ -1,0 +1,63 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A string from UTF-16 that is given as bytes, two to a unit, the low byte first (`le`) or the high byte first (`be`).
+
+use super::{FromUtf16Error, String};
+use crate::vec::Vec;
+
+impl String {
+    /// An odd number of bytes is an error.
+    #[partial]
+    #[never_panics]
+    pub fn from_utf16le(bytes: &[u8]) -> Result<String, FromUtf16Error> {
+        let units = units_of(bytes, false);
+        String::from_utf16(units.as_slice())
+    }
+
+    /// A byte left over at the end becomes one more U+FFFD.
+    #[partial]
+    #[never_panics]
+    pub fn from_utf16le_lossy(bytes: &[u8]) -> String {
+        let units = units_of(bytes, false);
+        String::from_utf16_lossy(units.as_slice())
+    }
+
+    #[partial]
+    #[never_panics]
+    pub fn from_utf16be(bytes: &[u8]) -> Result<String, FromUtf16Error> {
+        let units = units_of(bytes, true);
+        String::from_utf16(units.as_slice())
+    }
+
+    #[partial]
+    #[never_panics]
+    pub fn from_utf16be_lossy(bytes: &[u8]) -> String {
+        let units = units_of(bytes, true);
+        String::from_utf16_lossy(units.as_slice())
+    }
+}
+
+/// The units that each two bytes make. A byte left over gives a high surrogate at the end, which can't be decoded,
+/// so it is an error, or one U+FFFD, as Rust says it is.
+fn units_of(bytes: &[u8], is_big_endian: bool) -> Vec<u16> {
+    let mut units = Vec::with_capacity(bytes.len() / 2 + 1);
+    let mut first: Option<u8> = None;
+    for &byte in bytes {
+        match first.take() {
+            None => first = Some(byte),
+            Some(earlier) => {
+                let (high, low) = if is_big_endian {
+                    (earlier, byte)
+                } else {
+                    (byte, earlier)
+                };
+                units.push((high as u16) << 8 | low as u16);
+            }
+        }
+    }
+    if first.is_some() {
+        units.push(0xD800);
+    }
+    units
+}

@@ -238,7 +238,7 @@ rows:
     rust: "DWARF from rustc -g"
     openrattle: "No"
     issue: 234
-    reason: "REFERENCE.md: executables name their functions but have no line or unwind tables."
+    reason: "REFERENCE.md: `rattle build --unproved -g` maps each function to the line of its `fn`, but not the statements inside; no unwind tables, and proved builds have no line tables."
   - id: compiler-clear-diagnostics
     area: compiler
     feature: "Error messages that name the cause and where"

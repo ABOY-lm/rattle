@@ -19,7 +19,7 @@ from Rattle.syntax.specs.Lemmas.Grammar.Depth.Steps use
 from Rattle.syntax.specs.Lemmas.Grammar.Depth.Types use
     alternative, angle_comma, binder, borrow_access, bound_list, closing_angle, generic_argument,
     name, path, result_type, trait_path, ty
-from Rattle.syntax.specs.Lookahead use at, at_list_end, non, second_is, ◌and◌, ◌or◌
+from Rattle.syntax.specs.Lookahead use at, at_ellipsis, at_list_end, non, second_is, ◌and◌, ◌or◌
 from Rattle.syntax.types use
     And, As, Async, Bang, CloseBrace, CloseBracket, CloseFragment, CloseParen, Colon, ColonColon,
     Comma, Const, End, Enum, Eq, Extern, Final, Fn, For, Ghost, Identifier, Impl, In, Lifetime, Lt,
@@ -105,7 +105,8 @@ where_clause = node Form.List (after Where predicates ∣ at_logic ⇒ predicate
 pub parameter : Tame Start.nests M.parameter
 unfolding M.parameter
 parameter =
-    at And
+    at_ellipsis ⇒ marked (λ start. keep >> skip >> absent >> close start Form.Parameter)
+    ∣ at And
       ⇒ marked (λ start.
         skip
         >> (at_receiver ⇒ optional_token Lifetime

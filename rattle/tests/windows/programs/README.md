@@ -66,7 +66,6 @@ network of the machine first.)
 |---|---|---|
 | `programs/linux/options`, `tcp` | by design | raw `setsockopt` of options that Windows has no counterpart of: `ENOPROTOOPT` (documented in `os/windows/net/options.rt`) |
 | `library/io/vectored` | by design | `read_vectored` of a pipe stops after the first buffer that gave bytes (documented in `os/windows/files/vectored.rt`) |
-| `library/io/failed_writes` | missing | `dup2` onto descriptors 1 and 2: ENOSYS |
-| `library/net/sockets` | missing | `TcpStream::try_clone`: `fcntl_dupfd` answers ENOSYS |
-| `library/net/threads` | missing | `UnixStream::pair`: `socketpair` answers ENOSYS |
+| `library/net/sockets` | by design | a write to an `AF_UNIX` socket whose peer is closed: Linux says `EPIPE` at once, Winsock takes the first write and says `ECONNRESET` to the next (documented in `os/windows/net/pair.rt`); the lines before it are equal once `UdpSocket::send` without a peer gives `EDESTADDRREQ` |
 | `library/paths/attributes` | missing, and the test | `chown` answers EPERM (Windows has no users); a file time has steps of 100 ns on Windows, where the test sets 999,999,999 ns; a symlink has length 0 here, 5 on Linux |
+| `library/paths/copies` | the test | `fs::copy` of a file onto itself: Linux cuts the file and gives 0, Windows answers `EBUSY` and changes nothing (documented in `os/windows/files/copying.rt`) |

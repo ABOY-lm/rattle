@@ -38,7 +38,7 @@ pub from Rattle.elaborate.crate.invariants.Closures {𝓁} use
 pub from Rattle.elaborate.crate.invariants.Closures.Names {𝓁} use
     closures-names-behind_references, closures-names-holds_for_use, closures-names-may_be_called
 pub from Rattle.elaborate.crate.invariants.Closures.Pointed {𝓁} use
-    closures-pointed-add_items, closures-pointed-function_shape
+    closures-pointed-add_items, closures-pointed-declare_variadic, closures-pointed-function_shape
 pub from Rattle.elaborate.crate.invariants.Closures.Shapes.Arguments {𝓁} use
     closures-shapes-arguments-argument_fields, closures-shapes-arguments-tie_to_future
 pub from Rattle.elaborate.crate.invariants.Closures.Shapes {𝓁} use
@@ -168,6 +168,7 @@ pub from Rattle.elaborate.crate.invariants.Emit.Values {𝓁} use
     emit-values-impl-Emitter-arguments, emit-values-impl-Emitter-function_for,
     emit-values-impl-Emitter-local_callee, emit-values-impl-Emitter-operands,
     emit-values-impl-Emitter-part_with, emit-values-impl-Emitter-table,
+    emit-values-impl-Emitter-variadic_callee,
     emit-values-impl-Emitter-written_callee, emit-values-starts_with,
     emit-values-supertrait_arguments, emit-values-tables_of
 pub from Rattle.elaborate.crate.invariants.Exhaustive {𝓁} use

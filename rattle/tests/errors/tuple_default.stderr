@@ -1,0 +1,13 @@
+error: `(u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8)` doesn't implement `Default`
+  --> tuple_default.rs:16:5
+   |
+16 |     Default::default()
+   |     ^^^^^^^^^^^^^^^^^^
+
+error: `(u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8)` doesn't implement `Default`
+  --> tuple_default.rs:20:5
+   |
+20 |     Default::default()
+   |     ^^^^^^^^^^^^^^^^^^
+
+found 2 errors

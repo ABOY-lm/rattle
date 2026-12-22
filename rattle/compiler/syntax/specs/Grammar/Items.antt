@@ -16,7 +16,7 @@ from Rattle.syntax.specs.Grammar.Words use
 from Rattle.syntax.specs.Hints use at_hinted_call, at_tool
 from Rattle.syntax.specs.Input use Input, braced_len
 from Rattle.syntax.specs.Lookahead use
-    Test, at, at_clause, at_list_end, at_word, next, non, second, second_is, third_is, ◌and◌, ◌or◌
+    Test, at, at_clause, at_ellipsis, at_list_end, at_word, next, non, second, second_is, third_is, ◌and◌, ◌or◌
 from Rattle.syntax.specs.Notation use
     Rule, any_token, braced, flag, group, is, its_kind, just, list, maybe_token, optional, token,
     until, when, while, ◌<·◌, ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌∣◌
@@ -88,7 +88,9 @@ predicates =
 
 unfoldable pub parameter : Rule (Ast Sort.parameter)
 parameter =
-    "&" ⇒ (
+    when at_ellipsis
+      (is Ast.pattern_parameter · (is Ast.rest_pattern <· any_token <· any_token) · is Ast.none)
+    ∣ "&" ⇒ (
       when (at Lifetime or at_pin or next "self" or next "mut" and second "self")
         (is Ast.receiver · lifetime · borrow_access · token (next "self"))
       ∣ is Ast.pattern_parameter

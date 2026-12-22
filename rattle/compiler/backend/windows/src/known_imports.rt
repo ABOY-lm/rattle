@@ -10,7 +10,7 @@
 
 /// `(dll, function)`. A function is in one DLL only. The order of the table is this one
 /// (see `imports.rt`).
-pub const KNOWN_IMPORTS: [(&str, &str); 89] = [
+pub const KNOWN_IMPORTS: [(&str, &str); 90] = [
     ("bcryptprimitives.dll", "ProcessPrng"),
     ("iphlpapi.dll", "GetNetworkParams"),
     ("iphlpapi.dll", "GetAdaptersAddresses"),
@@ -82,6 +82,7 @@ pub const KNOWN_IMPORTS: [(&str, &str); 89] = [
     ("ws2_32.dll", "WSAStartup"),
     ("ws2_32.dll", "WSACleanup"),
     ("ws2_32.dll", "WSAGetLastError"),
+    ("ws2_32.dll", "WSADuplicateSocketW"),
     ("ws2_32.dll", "WSASocketW"),
     ("ws2_32.dll", "closesocket"),
     ("ws2_32.dll", "bind"),

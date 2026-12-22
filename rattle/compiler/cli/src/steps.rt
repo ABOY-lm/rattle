@@ -15,6 +15,8 @@ use encoding::Encode;
 use engine::Mode;
 use files::Disk;
 use hosted::{Boundary, Image};
+use link::Rope;
+use link::elf::lines::{self, Position};
 use link_versions::Versions;
 use mir_library::{Foreign, Layouts};
 use object::Object;
@@ -191,7 +193,7 @@ pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 pub fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let (versions, inputs) = open_objects(arguments, pool)?;
     check_versions(&versions)?;
-    link_inputs(arguments, inputs, pool)
+    link_inputs(arguments, inputs, &[], pool)
 }
 
 pub fn check_versions(objects: &[Versions]) -> Result<(), String> {
@@ -200,11 +202,13 @@ pub fn check_versions(objects: &[Versions]) -> Result<(), String> {
     )
 }
 
-/// Loads only the code that stays, unless the program has an image.
+/// Loads only the code that stays, unless the program has an image. With `-g`, the functions that
+/// `positions` place get line tables.
 #[unconfined]
 pub fn link_inputs(
     arguments: &Arguments<'_>,
     inputs: Vec<Input>,
+    positions: &[Position],
     pool: &Pool,
 ) -> Result<(), String> {
     if arguments.is_windows {
@@ -223,10 +227,32 @@ pub fn link_inputs(
     let program = codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
         |error| link_error(arguments, &error),
     )?;
+    let program = with_debug_info(arguments, program, positions)?;
 
     let outcome = disk::write_executable(arguments.output, &program);
     parallel::leave(pool, program.into_runs());
     outcome
+}
+
+/// With `-g`, the file gets line tables for the functions that `positions` place, whose relative paths
+/// start at the working directory. No segment loads them, so the bytes that are loaded stay the same.
+#[unconfined]
+pub fn with_debug_info(
+    arguments: &Arguments<'_>,
+    program: Rope,
+    positions: &[Position],
+) -> Result<Rope, String> {
+    if !arguments.has_debug_info {
+        return Ok(program);
+    }
+    let directory = match std::env::current_dir() {
+        Ok(path) => String::from(path.as_path().to_str().unwrap_or("")),
+        Err(_) => String::new(),
+    };
+    match lines::with_lines(program, positions, &directory) {
+        Some(program) => Ok(program),
+        None => Err(format!("error: can't add line tables to {}", arguments.output)),
+    }
 }
 
 pub fn check_needs_no_image(objects: &[Object]) -> Result<(), String> {

@@ -422,7 +422,8 @@ impl Emitter {
                 self.assign_location(cx, site, place)
             }
             Op::Call(place, callee, values) => {
-                let (target, operands) = self.call(cx, callee, values);
+                let output = self.draft.places().ty(place);
+                let (target, operands) = self.call(cx, callee, values, output);
                 let destination = self.destination(cx, place);
                 self.builder
                     .push(site, Statement::Call(destination, target, operands));

@@ -137,6 +137,9 @@ impl Macro {
             }
 
             let (matcher, body) = (tokens.at(matcher).group(), tokens.at(body).group());
+            if matches!(BuiltIn::of(&tokens, body, 0), Some(it) if !it.has_only_a_path()) {
+                return Err(Error::MalformedRules);
+            }
             let rule = Rule::new(&tokens, is_derive, matcher, body)?;
             predates_or_patterns |= rule.program.has_bar_after_pattern(&tokens);
             rules.push(rule);
