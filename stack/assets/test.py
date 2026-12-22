@@ -12,7 +12,12 @@ Drives Chrome over --remote-debugging-pipe with the standard library alone:
    request under /assets was a hashed name and was answered 200;
 4. build a folder of awkward sheets and the site's own style.css with
    --minify-css: Chrome reads each minified sheet into the same rules, as
-   cssText, as the sheet it came from.
+   cssText, as the sheet it came from;
+5. build every script of the repository and a script of awkward cases with
+   --minify-js: the parser that ships with Node (acorn, behind
+   --expose-internals) reads each minified one into the same syntax tree,
+   and the awkward script prints the same when it runs. The modules of
+   step 1 were minified too, and ran in Chrome.
 """
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -175,6 +180,53 @@ a { --x :  a   b  ; --y : { c : d } ; color : var( --x , red ) }
 :root { \2d\2d mode : left   right }
 """
 
+SCRIPT = r"""#!/usr/bin/env node
+/*! license kept */
+"use strict"
+const out = []
+// Line ends that end statements, and ones that do not.
+function f() {
+  return
+  1
+}
+out.push(f())
+let a = 1
+let b = 2
+a
+++b
+out.push(a, b)
+const g = (x) =>
+  x * 2
+out.push(g(3))
+// Slashes: division and regular expressions.
+const n = 10, m = 2, k = 5
+out.push(n / m / k, (n) / m, [n][0] / m, `${n}` / m)
+out.push(/ a b /g.source, [/x/, / y/][1].source, "a/b".split(/\//).length)
+if (n) / z /.test("z") && out.push("tested")
+out.push(typeof n / 2, n + +m, n - -m, n + ++a, n ** -1)
+out.push(1 .toString(), .5e-3, 0x1F + 1_000n.toString().length, m ? .5 : 1)
+out.push(`a  ${ n + `b ${ m }` }  c`, 'it\'s  "q"', "line\
+continued")
+class A { #x = 1; static s = 2; get x() { return this.#x } }
+out.push(new A().x, A.s, null ?? "d", ({ a: 1 })?.a)
+label: for (const i of [1, 2]) { if (i) continue label }
+// After extends, and on the line after debugger, break or continue, a slash
+// starts a regular expression whose spaces count.
+class R extends / a +b /.constructor {}
+out.push(new R(" a  b ").source, " a  b ".replace(new R(" a +b "), "-"))
+debugger
+/ a +b /.test(" a  b ") && out.push("debugger")
+for (const i of [1]) { if (i) break
+/ x /.test(" x ") }
+for (const i of [1]) { if (i) continue
+/ y /.test(" y ") }
+async function* gen() { yield 1; yield* [2] }
+const seen = []
+for await (const v of gen()) seen.push(v)
+out.push(seen)
+console.log(JSON.stringify(out))
+"""
+
 PAGE = """<!doctype html>
 <script type="importmap">{import_map}</script>
 <link rel="stylesheet" href="{sheet}">
@@ -182,6 +234,81 @@ PAGE = """<!doctype html>
 <div id="box"></div>
 <script type="module" src="{app}"></script>
 """
+
+
+def node():
+    if os.environ.get("NODE"):
+        return os.environ["NODE"]
+    if path := shutil.which("node"):
+        return path
+    raise SystemExit("Set NODE to a Node.js executable (22 or later).")
+
+
+# Reads each pair of scripts with acorn, the parser inside Node, and compares
+# their syntax trees without positions. acorn is internal to Node, so this
+# needs --expose-internals; it is only a test.
+SAME_TREE = r"""
+const acorn = require("internal/deps/acorn/acorn/dist/acorn");
+const fs = require("fs");
+function parse(text) {
+  let error;
+  for (const sourceType of ["module", "script"]) {
+    try {
+      return acorn.parse(text, { ecmaVersion: "latest", sourceType, allowHashBang: true,
+        allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true });
+    } catch (e) { error = e; }
+  }
+  throw error;
+}
+const positions = (key, value) =>
+  ["start", "end", "loc", "range"].includes(key) ? undefined : typeof value === "bigint" ? `${value}n` : value;
+let bad = 0, same = 0, before = 0, after = 0;
+for (const [original, minified] of JSON.parse(fs.readFileSync(0, "utf8"))) {
+  const a = fs.readFileSync(original, "utf8"), b = fs.readFileSync(minified, "utf8");
+  before += a.length; after += b.length;
+  let x, y;
+  try { x = JSON.stringify(parse(a), positions); } catch (e) { console.log(`FAIL ${original} itself: ${e.message}`); bad++; continue; }
+  try { y = JSON.stringify(parse(b), positions); } catch (e) { console.log(`FAIL ${original}: ${e.message}`); bad++; continue; }
+  if (x !== y) { console.log(`FAIL ${original}: another syntax tree`); bad++; } else same++;
+}
+console.log(JSON.stringify({ same, bad, before, after }));
+process.exit(bad ? 1 : 0);
+"""
+
+
+def check_scripts(tmp, out):
+    """Every script of the repository, and SCRIPT, minified: the same syntax
+    trees, and SCRIPT prints the same."""
+    scripts = tmp / "scripts"
+    scripts.mkdir()
+    listed = subprocess.run(["git", "ls-files", "*.js", "*.mjs", "*.cjs"], cwd=STACK.parent, check=True,
+                            capture_output=True, text=True).stdout.split()
+    names = {}
+    for path in listed:
+        if path.startswith("third_party/") or "/third_party/" in path:
+            continue
+        name = path.replace("/", "_").lstrip("._")
+        shutil.copy(STACK.parent / path, scripts / name)
+        names[name] = path
+    (scripts / "awkward.js").write_text(SCRIPT)
+    small = tmp / "small-scripts"
+    subprocess.run([str(out / "assets"), "--minify-js", str(scripts), str(small)], check=True, stdout=subprocess.DEVNULL)
+    hashed = json.loads((small / "assets.json").read_text())
+    unchanged = [name for name in hashed if (scripts / name).read_bytes() == (small / hashed[name]).read_bytes()]
+    if unchanged:
+        raise SystemExit(f"FAIL left as they were: {unchanged}")
+    pairs = [[str(scripts / name), str(small / hashed[name])] for name in sorted(hashed)]
+    result = subprocess.run([node(), "--expose-internals", "-e", SAME_TREE], input=json.dumps(pairs),
+                            capture_output=True, text=True)
+    print(result.stdout.strip().replace("\n", "\n  "))
+    if result.returncode != 0:
+        raise SystemExit("FAIL a minified script reads differently")
+    print(f"ok {len(pairs)} scripts ({len(pairs) - 1} of the repository) minified to the same syntax trees")
+    runs = [subprocess.run([node(), path], capture_output=True, text=True, check=True).stdout
+            for path in (scripts / "awkward.js", small / hashed["awkward.js"])]
+    if runs[0] != runs[1] or len(runs[0]) < 50:
+        raise SystemExit(f"FAIL the awkward script printed {runs[1]!r}, not {runs[0]!r}")
+    print("ok the awkward script prints the same minified")
 
 
 def main():
@@ -197,10 +324,12 @@ def main():
         (source / "img").mkdir()
         (source / "img" / "dot.png").write_bytes(png())
         site = tmp / "site"
-        subprocess.run([str(out / "assets"), str(source), str(site / "assets")], check=True,
+        subprocess.run([str(out / "assets"), "--minify-js", str(source), str(site / "assets")], check=True,
                        stdout=subprocess.DEVNULL)
         manifest = json.loads((site / "assets" / "assets.json").read_text())
         assert sorted(manifest) == sorted([*SOURCE, "img/dot.png"]), manifest
+        for name in ["js/app.js", "js/util.js", "lib/more.mjs"]:
+            assert len((site / "assets" / manifest[name]).read_text()) < len(SOURCE[name]), f"{name} is not minified"
         import_map = subprocess.run([str(out / "assets"), "--import-map", "/assets", str(site / "assets" / "assets.json")],
                                     check=True, capture_output=True, text=True).stdout.strip()
         (site / "index.html").write_text(PAGE.format(
@@ -253,6 +382,8 @@ def main():
                             print(f"  before: {one}\n  after:  {two}")
                     raise SystemExit(f"FAIL {name}: Chrome reads the minified sheet differently")
                 print(f"ok {name}: {len(before)} -> {len(after)} bytes, the same {len(read[0])} rules in Chrome")
+
+            check_scripts(tmp, out)
         finally:
             chrome.close()
             server.shutdown()

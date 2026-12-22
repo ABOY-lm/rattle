@@ -42,6 +42,7 @@ pub mod sorted;
 pub mod stores;
 pub mod suspense;
 pub mod testing;
+pub mod timers;
 pub mod transfer;
 pub mod window;
 

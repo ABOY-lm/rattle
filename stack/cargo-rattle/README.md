@@ -14,12 +14,16 @@ $ cargo rattle metadata [FOLDER] # the package and its dependencies, as JSON
 $ cargo rattle tree [FOLDER]     # print the dependency graph, as cargo tree does
 $ cargo rattle lock [FOLDER]     # write Rattle.lock.json; --locked checks that it is current
 $ cargo rattle vendor [PATH]     # copy every dependency's source into the repo, as cargo vendor does
+$ cargo rattle tree -p NAME      # in a workspace: one member (also --workspace, --exclude)
 $ cargo rattle bench [FILTER]    # time the programs in benches/, as cargo bench and criterion do
+$ cargo rattle fuzz list|run|tmin   # feed the programs in fuzz/fuzz_targets/ generated inputs, as cargo fuzz does
 $ cargo rattle publish [FOLDER] # check a package against the index's rules; print its entry
 $ cargo rattle yank NAME VERSION REASON   # the entry that yanks a version (or --undo)
 $ cargo rattle install --path DIR  # build a program of a Bazel module; put it in ROOT/bin
 $ cargo rattle uninstall NAME      # remove a program that install put there
 ```
+
+New to packages? [GUIDE.md](GUIDE.md) goes from an empty folder to a published package, in order. This page is the reference.
 
 ## Install
 
@@ -256,7 +260,7 @@ cargo rattle: Rattle.lock.json is up to date
   package.
 - **Not done.** `update` (taking newer versions) and `audit`; `--locked` on commands other
   than `lock` and `vendor`; reading the lock file in Bazel, which would change `crates.bzl`.
-  Workspaces and feature flags are not part of this.
+  Feature flags are not part of this. For a workspace, see "Workspaces" below.
 
 ## Vendor
 
@@ -366,8 +370,11 @@ Where it differs, and why:
   not the index's for its version are left as they are, and the line says why. `cargo rattle audit`
   (planned in the RFC) is for the last one.
 - A yanked version that is locked is kept and never moved to another yanked one.
-- There is no `--workspace`, `--locked`, `--offline` or `--frozen`: a `Rattle.json` is one
-  program, and `--index` may be a folder, which needs no network.
+- There is no `--workspace`, `--locked`, `--offline` or `--frozen`. Path packages and members
+  never move, so `--workspace` would have nothing to do, and `--index` may be a folder, which
+  needs no network. `-p NAME` is the spelling of `cargo update -p`: it means the dependency
+  `NAME`, as the positional `NAME` does. In a workspace, `update` changes the packages of every
+  member (see "Workspaces").
 
 ## Search
 
@@ -401,6 +408,76 @@ Where it follows `cargo search`: the output, `--limit` (10 by default, at most 1
 - **`search.json` is not trusted**: it is at most 4 MiB, each entry has to have the form that
   the builder writes, and one that does not ends the command.
 - A value of `--limit` outside 1 to 100 is refused.
+
+## Workspaces
+
+A workspace is several programs and packages that share one lock file. The root is a folder
+whose `Rattle.json` has the key `workspace`, as Cargo's root has `[workspace]`:
+
+```json
+{"workspace": {"members": ["apps/*", "libs/core"], "exclude": ["apps/old"]}}
+```
+
+Each member is a folder with a `Rattle.json` of its own: a program with `packages`, or a
+package with `name`, `version` and `crates`. That file is the one that Bazel reads, so it
+is not changed. `Rattle.lock.json` is written once, at the root, for all members.
+
+```console
+$ cargo rattle lock                 # at the root, or in any member: the lock is the root's
+cargo rattle: wrote Rattle.lock.json (2 package(s))
+$ cargo rattle tree --workspace     # one tree for each member, as `cargo tree --workspace`
+$ cargo rattle tree -p server       # a member, by its `name` (a program has none: use its path)
+$ cargo rattle test --workspace --exclude web
+```
+
+- **Members.** `members` lists paths and globs (`*`, `?`, `[...]`, and `**` for any depth)
+  from the root, with slashes. A glob takes the folders that have a `Rattle.json` and
+  skips the others and the hidden ones; a path without a glob has to be such a folder.
+  `exclude` removes folders again. `default-members` are the ones that a command takes at
+  the root when you name none (all members otherwise). In a member's folder a command takes
+  that member alone, as in Cargo.
+- **Refused.** A member that is outside the root (`..`, an absolute path, a link that
+  leaves it), the root itself as a member, an explicit path that is listed twice (a glob and
+  a path that name one folder are one member), a member that has a `workspace` of its own,
+  two members with one `name`, a folder below the root that is neither a member nor
+  excluded, and any unknown key of `workspace`.
+- **The root holds only `workspace`.** crates.bzl refuses every key of a `Rattle.json` that
+  it does not know, and `workspace` is not one, so a root that was a program too could not be
+  built. Put the program in a member folder. The root is read by this command alone.
+- **One version of each package.** A program has one version of each package (the RFC,
+  "Versions"), and so does a workspace: if two members list `http` with another version,
+  url or sha256, every command refuses and names both. A `path` is compared from the root,
+  so `../../libs/core` and `../../libs/../libs/core` are one. A member may list another
+  member by `path`, as any path package.
+- **The lock.** It is the lock of a program, with `members`: for each, its `path` and what
+  its own `requires` asks for (the top-level `requires` is empty). `lock --locked` names a
+  member that was added, removed or changed, and each member's requirements are checked
+  against the one list of packages. A program that is not in a workspace gets the lock that
+  it always had.
+- **Commands.** `lock`, `vendor` and `update` take the whole workspace, as `cargo generate-lockfile`
+  and `cargo vendor` do. `vendor` makes one vendor folder and prints, for each member, the
+  `packages` to put in its `Rattle.json` (`path`s from that member's folder). `update` writes
+  every member's `Rattle.json` that lists a package that moves, and adds a package that a
+  moved one now needs to the members whose `packages` reach it. `tree` and `test` take
+  `--workspace`, `-p NAME` and `--exclude NAME`. `test` runs the targets below each selected
+  member's folder (a member has to be inside the Bazel module). `metadata` prints all members
+  under `workspace` (`root`, `members` with their `path`, `name`, `package` and direct
+  `dependencies`, `default_members`); its `root` is the member that you are in, and at the
+  root of the workspace it has no package. All of these fields are new, so `format_version`
+  stays 1.
+
+Where it differs from Cargo, and why:
+
+| Cargo | `cargo rattle` |
+|---|---|
+| the root may be a package too (`[package]` with `[workspace]`) | the root holds only `workspace`: crates.bzl would refuse the key in a program that Bazel reads |
+| several versions of a package in one lock | one: a program has one version of each package, and the workspace shares its lock |
+| `[workspace.dependencies]`, `[workspace.package]`, `workspace = true` | not here: no RFC has them, and crates.bzl would refuse each |
+| `package.workspace` points a member at its root | not here: the root is found by walking up from the folder |
+| `cargo update --workspace` | nothing to do: path packages and members never move |
+| `cargo metadata` has `workspace_members` and `resolve` | `workspace.members`, with `packages` as for a program |
+| `cargo test -p NAME NAME_FILTER` filters single tests | `-p` picks the Bazel targets below a member's folder; the filter is a text in the label, as for `test` |
+| `-p` takes a package spec with a version | `-p` takes a `name`, or a member's path (a program has no name) |
 
 ## Design notes
 
@@ -645,6 +722,78 @@ Differences from `cargo install`, each deliberate:
 | reinstalling the same version is ignored | it is refused unless `--force`, whatever the version |
 | a program is `NAME.exe` on Windows | Rattle programs are Linux executables; the file is named after the target |
 
+## Fuzzing
+
+```console
+$ cargo rattle fuzz list
+$ cargo rattle fuzz run TARGET [PATH...] [--runs N] [--max-total-time SECONDS] [--max-len N] [--seed N] [--timeout SECONDS] [--compiler DIR]
+$ cargo rattle fuzz tmin TARGET FILE [--runs N] [--timeout SECONDS] [--compiler DIR]
+```
+
+As `cargo fuzz` does ([the book](https://rust-fuzz.github.io/book/cargo-fuzz.html)), a fuzz target is
+`fuzz/fuzz_targets/NAME.rt` (`.rs` too) in the package that you are in. It is a whole program with a
+`fn main` that reads one input from the file named by its first argument, and that panics, or
+otherwise crashes, when the input shows a bug. It names the package's libraries by their crate names,
+and it is built once, with the command of the doc tests (`rattle build --unproved`, against every
+library crate of the package; the compiler is a folder with `rattle` and `std/`, named by
+`--compiler` or `$RATTLE_COMPILER`). No compiler is a refusal (exit 1). `list` needs none.
+
+```rust
+// fuzz/fuzz_targets/parse.rt
+fn main() {
+    let path = std::env::args().nth(1).unwrap();
+    let data = std::fs::read(path).unwrap();
+    tiny::parse(&data); // may panic
+}
+```
+
+`run` reads the inputs in `fuzz/corpus/NAME` (or starts from one empty input), runs each once, and
+then runs inputs that it makes from them: it flips a bit, changes, inserts or deletes bytes, copies a
+piece of the input to another place in it, splices the start of one input and the end of another,
+or writes an interesting number (0, 1, 255, 65535, 2^31 - 1, ... as 1, 2, 4 or 8 bytes, in either
+byte order). Each run is one process, with the input in a file and no standard input. It goes on until
+`--runs` runs or `--max-total-time` seconds are over, or for ever, as `cargo fuzz` does, until a crash.
+A PATH that is a file is run alone, as `cargo fuzz run TARGET FILE` does, to replay a crash; a PATH
+that is a folder adds seed inputs.
+
+A **crash** is a panic (a Rattle panic aborts with an illegal instruction: status 132, or -4 as a
+signal), any other signal (a stack overflow should be one: not tried), a Windows exception code (0xC0000000 and above),
+or a run over `--timeout` seconds (default 10: a hang). The input is written to
+`fuzz/artifacts/NAME/crash-SHA1` (`timeout-SHA1` for a hang), the program's last standard error is
+shown, and the command prints how to replay and shrink it. The exit status is 101, as for the other
+commands of this tool that fail a run. (`cargo fuzz` fails with status 1; the program
+under test can also be run by hand: `target/rattle-fuzz/NAME/target.bin FILE`.) A program that
+ends with some other status, such as 1 to refuse an input, did not crash.
+
+`tmin` runs the crashing file once to see how it crashes (a panic, a hang, or a given signal), then
+tries cutting out pieces of it, from halves down to single bytes, and then setting bytes to 0, and
+keeps each change that crashes in the same way. It stops after `--runs` attempts (default 255, as
+`cargo fuzz tmin`) and writes `fuzz/artifacts/NAME/minimized-from-SHA1` (SHA-1 of the original).
+It refuses an input that does not crash.
+
+**What is different from `cargo fuzz`:**
+
+- **Black box.** The compiler has no coverage counters (checklist row `tool-coverage`), so nothing
+  sees what code an input reached, and no input is kept for reaching new code. An input joins
+  `fuzz/corpus/NAME` only when how the program ended (its status) together with the hash of its
+  standard output has not been seen in the run, and not after 2000 inputs. A target that prints
+  nothing keeps nearly nothing; one that prints something that depends on the input keeps the
+  inputs that print something new. This is a much weaker guide than libFuzzer's, so expect to find
+  shallow bugs (an input that is near a seed, or a number at a border), not a bug behind a four-byte
+  checksum. A target can help by printing a short summary of what it did with the input.
+- **One process for each input** (the cost of starting a process), where libFuzzer runs
+  the target in a loop in one process. It is slow, and a crash is cleanly isolated.
+- **`--seed N` makes a run repeatable** (the same inputs in the same order, for a target that gives
+  the same answers). Without it, the seed comes from the clock and is printed.
+- Options use `cargo fuzz`'s spelling where one exists, without libFuzzer's `-max_len=N` form after
+  `--`: `--runs`, `--max-total-time`, `--max-len` (default 4096), `--seed`, `--timeout`.
+- Not there: `init`, `add` (write `fuzz/fuzz_targets/NAME.rt` yourself), `cmin` (a corpus cannot be
+  cut down to what covers the same code with no coverage), `coverage`, `fmt`, `--jobs`, sanitizers,
+  dictionaries, `-fork`, and structured inputs (`Arbitrary`): the input is bytes.
+- Nothing is proved. The target is built with `--unproved` and runs as an ordinary program with the
+  rights of the user. `pack` leaves out `target/` but not `fuzz/`: delete `fuzz/artifacts` and
+  `fuzz/corpus` before you pack if you do not want them in the archive.
+
 ## Tests
 
 `tests/test_cargo_rattle.py` covers the paths that can fail quietly: packing a
@@ -671,6 +820,13 @@ the words of the verdict), the saved samples, and the running against a stand-in
 program, the refusals that come before a build, `--force`, the record and its refusals, the
 root, and that a failed build or a missing output changes nothing. A fake `run_bazel` answers
 and blocks nothing else; the network is blocked.
+
+`tests/test_fuzz.py` covers `fuzz`: each mutator, the shrinking and the loop as pure functions with fixed seeds, the
+running against a stand-in compiler (a crash, a signal, a hang, `--seed`, the corpus, `tmin`, each refusal); with
+`RATTLE_COMPILER` set it also finds and shrinks a real panic.
+`tests/test_workspace.py` covers workspaces: the finding of members (paths, globs, `exclude`,
+`default-members`), each refusal, the lock at the root and `--locked` for it, `-p`,
+`--workspace` and `--exclude` for `tree` and `test`, `metadata`, `vendor` and `update`.
 
 `tests/test_update.py` covers `update`: the bounds, yanked versions, what a version
 requires, `--precise`, `--recursive` and `--dry-run`, and that a refusal writes nothing. The index

@@ -13,6 +13,16 @@ All code here is pure (no sockets, no clocks, no threads, no `unsafe`, standard 
 | `hpack::table` | The 61-entry static table (Appendix A) and FIFO dynamic table with size accounting (`name.len() + value.len() + 32`), eviction, and max-size updates |
 | `hpack::block` | Whole header blocks: an `Encoder` and a `Decoder`, each keeping its dynamic table in step with the peer's. Table size updates lead the next block (the lowest size first); never-indexed fields stay out of every table; the decoder refuses bad indexes, cut strings, misplaced or too-large size updates and lists over their size limit |
 
+### Example
+
+```rust
+let header = http2::hpack::Header::new(b":method", b"GET");
+let mut block = Vec::new();
+http2::hpack::Encoder::new(true).encode(&[header.clone()], &mut block);
+let mut decoder = http2::hpack::Decoder::new(4096, 4096);
+assert_eq!(decoder.decode(&block).unwrap(), vec![header]);
+```
+
 ## Current scope: frames
 
 | Module | What it does |

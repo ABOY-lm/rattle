@@ -1,11 +1,11 @@
 # assets
 
-A site's static files with the hash of their content in their names, so a browser may keep each one for good, and a new build never shows a stale one. Tracking: [#323](https://github.com/openrattleorg/rattle/issues/323). This is its build-time half: the compile-time check that a referenced file exists waits for build scripts ([#232](https://github.com/openrattleorg/rattle/issues/232)), minifying JavaScript and images come in later steps.
+A site's static files with the hash of their content in their names, so a browser may keep each one for good, and a new build never shows a stale one. Tracking: [#323](https://github.com/openrattleorg/rattle/issues/323). This is its build-time half: the compile-time check that a referenced file exists waits for build scripts ([#232](https://github.com/openrattleorg/rattle/issues/232)), and images come in a later step.
 
 ```sh
 stack/test.sh assets                        # builds $STACK_OUT/assets too
 $STACK_OUT/assets public site/assets        # public/css/app.css -> site/assets/css/app.3f2a9c1e5b7d0a42.css
-$STACK_OUT/assets --minify-css public site/assets   # the same, with each style sheet minified
+$STACK_OUT/assets --minify-css --minify-js public site/assets   # the same, with sheets and scripts minified
 $STACK_OUT/assets --import-map /assets site/assets/assets.json
 ```
 
@@ -54,6 +54,22 @@ A sheet with a string cut by a newline or a broken `url(` is left as it is: its 
 
 `test.py` checks the promise in Chrome: a sheet of awkward cases and the site's own `site/style.css` (8802 to 6954 bytes) read into the same rules, compared by `cssText`, minified or not.
 
+## Minifying scripts
+
+With `--minify-js` (`Options { minify_js: true }`, which `app bundle` uses too), each `.js`, `.mjs` and `.cjs` file is minified before it is hashed. `js::minify` reads it into the tokens of ECMA-262 section 12 and writes the same tokens back:
+
+| Taken out | Kept |
+|---|---|
+| Comments | `/*! ... */`, which by custom holds a license, and a `#!` line |
+| Whitespace that keeps no two tokens apart | A space between two words, or where the tokens would run together (`a+ +b`, `1 .toString()`, `a/ /re/`) |
+| A line end where no semicolon could be inserted: after `{ ; , ( [` or before `} ) ] ; ,` | Every other line end, so automatic semicolon insertion reads the script as before (`return` then a line end returns nothing) |
+
+Whether a `/` divides or starts a regular expression is read from the token before it: a value before it divides, an operator or `return`, `typeof` and the like start one, and the `)` of `if (...)`, `while`, `for` and `with` starts one. Where that does not settle it, the script is **left as it is**: a `/` after `}`, `++`, `--` or a word that is a keyword only in some places (`of`, `yield`, `await`, `let`, ...). So is a script with an HTML-like comment (`<!--`, `-->`), brackets that do not match, or a string, template, comment or regular expression that never ends. And the output is read again: if it does not give the same tokens, the script is left as it is too.
+
+Names are not shortened and nothing is rewritten: that needs scopes, and is a job for a later step.
+
+`test.py` checks the promise with acorn, the parser inside Node: every script of this repository (27) and a script of awkward cases minify to the same syntax trees, and the awkward one prints the same when it runs. The site's modules run minified in Chrome. Once, by hand, the 1,075 scripts that ship with Node's global packages (npm, TypeScript, Prettier, ESLint and others, 6.0 MB) gave the same syntax trees too, at 3.7 MB, and none was left as it was for want of certainty.
+
 ## What is refused
 
 Nothing is written when any of these holds:
@@ -67,12 +83,12 @@ Names that start with a dot, and everything below them, are left out: `.git` and
 
 ## Not here yet
 
-Minifying JavaScript, resizing images and AVIF, and the compile-time check. Workers (`new Worker("./w.js")`) and `fetch` do not go through an import map: give them `manifest.url(...)`.
+Shortening names in scripts, resizing images and AVIF, and the compile-time check. Workers (`new Worker("./w.js")`) and `fetch` do not go through an import map: give them `manifest.url(...)`.
 
 ## Run the tests
 
 ```sh
 stack/test.sh assets files app
-python3 stack/assets/test.py     # loads a built site in headless Chrome, and compares minified sheets there
+python3 stack/assets/test.py     # loads a built site in headless Chrome, compares minified sheets there and minified scripts with Node
 stack/controls.py assets files app
 ```

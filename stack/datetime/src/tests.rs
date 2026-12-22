@@ -9,6 +9,16 @@ fn east(seconds: i32) -> Offset {
 }
 
 #[test]
+fn offset_east_accepts_only_less_than_a_day_without_overflow() {
+    for seconds in [i32::MIN, -86_401, -86_400, 86_400, 86_401, i32::MAX] {
+        assert_eq!(Offset::east(seconds), None, "{seconds}");
+    }
+    for seconds in [-86_399, -1, 0, 1, 86_399] {
+        assert_eq!(Offset::east(seconds).unwrap().seconds(), seconds, "{seconds}");
+    }
+}
+
+#[test]
 fn the_calendar_counts_every_day_from_year_0_to_9999() {
     // Every day, from a count that knows only the length of the months.
     let (mut year, mut month, mut day) = (0i64, 1u32, 1u32);
@@ -84,6 +94,48 @@ fn rfc3339_text_is_written_and_read_strictly() {
             assert_eq!(DateTime::parse_rfc3339(&time.rfc3339()), Some(time), "{t}");
         }
     }
+}
+
+#[test]
+fn rfc3339_rejects_non_ascii_without_panicking() {
+    // RFC 3339 is ASCII-only. Non-ASCII input must return None, never panic
+    // on a mid-char byte slice. Regression: "2024-02-29T23:59:5éZ" panicked
+    // with "end byte index 19 is not a char boundary".
+    let read = |text: &str| DateTime::parse_rfc3339(text);
+    for text in [
+        // The exact regression input: é is 2 bytes at offset 18..20, so
+        // &text[17..19] used to panic on byte 19.
+        "2024-02-29T23:59:5éZ",
+        // Multi-byte char at each structural position.
+        "2024-02-29T23:59:5é+00:00",       // é in the seconds field
+        "2024-02-29T23:59:5é.5Z",          // é then a fraction
+        "2024-02-29T23:59:5.5éZ",          // é in the fraction
+        "2024-02-29T23:59:5.5+00:0é",      // é in the offset minutes
+        "2024-02-29T23:59:5+00:0éZ",       // é in the offset
+        "2024-02-29T23:59:5Zé",            // é after Z
+        "2024-02-29T23:59:é5Z",            // é in the seconds (different position)
+        "2024-02-29T23:5é:59Z",            // é in the minutes
+        "2024-02-29T2é:59:59Z",            // é in the hours
+        "2024-02-29éT23:59:59Z",           // é after the day
+        "2024-02é9T23:59:59Z",             // é in the day
+        "2024-0é-29T23:59:59Z",            // é in the month
+        "202é-02-29T23:59:59Z",            // é in the year
+        // 3-byte and 4-byte UTF-8 characters.
+        "2024-02-29T23:59:5€Z",            // € is 3 bytes
+        "2024-02-29T23:59:5🦀Z",           // 🦀 is 4 bytes
+        // Multi-byte char right at the 19-byte boundary.
+        "2024-02-29T23:59:5é",             // truncated, é at the end
+        "2024-02-29T23:59:5é+",
+        // Non-ASCII whitespace and control chars.
+        "2024-02-29T23:59:5\u{00A0}Z",     // non-breaking space
+        "2024-02-29T23:59:5\u{2028}Z",     // line separator
+    ] {
+        assert_eq!(read(text), None, "{text:?}");
+    }
+    // Valid ASCII input still parses strictly.
+    assert!(read("2024-02-29T23:59:59Z").is_some());
+    assert!(read("2024-02-29T23:59:59.123Z").is_some());
+    assert!(read("2024-02-29T23:59:59+05:30").is_some());
 }
 
 /// A TZif file: a version 1 part with the same data, then the 64-bit part

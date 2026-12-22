@@ -86,9 +86,12 @@ impl<M> Handle<M> {
         let Some(channel) = self.channel.upgrade() else {
             return Err(message);
         };
-        let mut channel = channel.borrow_mut();
-        channel.queue.push_back(message);
-        if let Some(waker) = channel.waker.take() {
+        let waker = {
+            let mut channel = channel.borrow_mut();
+            channel.queue.push_back(message);
+            channel.waker.take()
+        };
+        if let Some(waker) = waker {
             waker.wake();
         }
         Ok(())

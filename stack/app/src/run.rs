@@ -188,8 +188,8 @@ pub struct Bundled {
 }
 
 /// Writes the app in `dir` into `out` (`dir/dist` when `None`): `assets/`
-/// under hashed names, its style sheets minified, then each page at the top
-/// of `dir` pointed at them.
+/// under hashed names, its style sheets and scripts minified, then each
+/// page at the top of `dir` pointed at them.
 /// A page that names a missing asset stops it before any page is written.
 pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
     let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
@@ -202,7 +202,7 @@ pub fn bundle(dir: &Path, out: Option<&Path>) -> Result<Bundled, String> {
     }
     let source = dir.join(page::ASSETS);
     let manifest = if source.is_dir() {
-        let options = assets::Options { minify_css: true };
+        let options = assets::Options { minify_css: true, minify_js: true };
         assets::build_with(&source, &out.join(page::ASSETS), options).map_err(|e| format!("{e:?}"))?
     } else {
         Manifest::default()

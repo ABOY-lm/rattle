@@ -1,9 +1,9 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
-//! `assets [--minify-css] SOURCE OUTPUT`: copies every file under SOURCE into OUTPUT with
+//! `assets [--minify-css] [--minify-js] SOURCE OUTPUT`: copies every file under SOURCE into OUTPUT with
 //! the hash of its content in its name, rewrites the references in its style
-//! sheets to match (and with `--minify-css` takes out of them what a browser
-//! does not need), and writes OUTPUT/assets.json, the map from each name to
+//! sheets to match (and with `--minify-css` and `--minify-js` takes out of
+//! sheets and scripts what a browser does not need), and writes OUTPUT/assets.json, the map from each name to
 //! its hashed one. Prints one line for each file: its name and its hashed
 //! name.
 //!
@@ -28,15 +28,21 @@ fn main() {
             let map = manifest.import_map(prefix).unwrap_or_else(|| fail(format!("{prefix:?} is not \"\" or like /assets")));
             println!("{map}");
         }
-        [flags @ .., source, output] if flags.len() <= 1 && flags.iter().all(|f| *f == "--minify-css") && !source.starts_with("--") => {
-            let options = Options { minify_css: !flags.is_empty() };
+        [flags @ .., source, output] if known(flags) && !source.starts_with("--") => {
+            let options = Options { minify_css: flags.contains(&"--minify-css"), minify_js: flags.contains(&"--minify-js") };
             build(source, output, options)
         }
         _ => {
-            eprintln!("usage: assets [--minify-css] SOURCE OUTPUT\n       assets --import-map PREFIX MANIFEST");
+            eprintln!("usage: assets [--minify-css] [--minify-js] SOURCE OUTPUT\n       assets --import-map PREFIX MANIFEST");
             std::process::exit(2);
         }
     }
+}
+
+/// Whether `flags` are each a known option, none twice.
+fn known(flags: &[&str]) -> bool {
+    let each = ["--minify-css", "--minify-js"];
+    flags.iter().all(|f| each.contains(f)) && each.iter().all(|e| flags.iter().filter(|f| *f == e).count() <= 1)
 }
 
 fn build(source: &str, output: &str, options: Options) {

@@ -13,7 +13,12 @@
 //!
 //! Status: plain Rust, tested on the vectors of RFC 4231, on key and message
 //! lengths at the borders of a block, and against Python's `hmac` (see the
-//! README). It is not proved, it has had no outside review, and nothing checks
+//! README). HMAC-SHA-256 is proved: the text between the marks
+//! `BEGIN hmac/src/hmac.rt` and `END hmac/src/hmac.rt` is that of
+//! `hmac/src/hmac.rt` without its contracts, which Rattle proves equal to
+//! FIPS 198-1 over the proved SHA-256 (`hmac/specs/Lib.antt`); the README says
+//! what the proof covers. `verify`, HMAC-SHA-384, HMAC-SHA-512 and HMAC-SHA-1
+//! are tested and not proved. It has had no outside review, and nothing checks
 //! by machine that its running time is independent of the key or the message.
 //! The key schedule is not wiped from memory when a value is dropped.
 //!
@@ -23,6 +28,7 @@ use crate::ct;
 use crate::sha1::{sha1, Sha1};
 use crate::sha2::{sha256, sha384, sha512, Sha256, Sha384, Sha512};
 
+// BEGIN hmac/src/hmac.rt, without its clauses. The test `proved::text_is_that_of_hmac_rt` checks it.
 const BLOCK: usize = 64;
 
 /// The length of an HMAC-SHA-256 tag in bytes.
@@ -75,14 +81,6 @@ impl HmacSha256 {
         outer.update(&inner_hash);
         outer.finish()
     }
-
-    /// True iff `tag` is the tag of everything given to `update`. The compare
-    /// is `ct::eq`. `tag` has to be all 32 bytes: a shorter or longer one is
-    /// refused, never cut to fit, because a tag cut to a few bytes is easy to
-    /// guess.
-    pub fn verify(self, tag: &[u8]) -> bool {
-        ct::eq(&self.finish(), tag)
-    }
 }
 
 /// HMAC-SHA-256 of `msg` under `key` (RFC 2104).
@@ -90,6 +88,17 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; TAG_LEN] {
     let mut mac = HmacSha256::new(key);
     mac.update(msg);
     mac.finish()
+}
+// END hmac/src/hmac.rt
+
+impl HmacSha256 {
+    /// True iff `tag` is the tag of everything given to `update`. The compare
+    /// is `ct::eq`. `tag` has to be all 32 bytes: a shorter or longer one is
+    /// refused, never cut to fit, because a tag cut to a few bytes is easy to
+    /// guess.
+    pub fn verify(self, tag: &[u8]) -> bool {
+        ct::eq(&self.finish(), tag)
+    }
 }
 
 /// The block of SHA-384 and SHA-512 is 128 bytes.
@@ -513,5 +522,61 @@ mod tests {
         let mut longer = tag.to_vec();
         longer.push(0);
         assert!(!mac().verify(&longer));
+    }
+}
+
+/// The test that ties the rustc text of HMAC-SHA-256 to the proved one. It is not in `mod tests`, which
+/// `stack/controls.py` reads for the failures that a planted bug causes.
+#[cfg(test)]
+mod proved {
+    /// `hmac/src/hmac.rt` without what rustc can't read or reads elsewhere: its header (inner
+    /// attributes, comments, `ghost` imports, `use` lines and blank lines), and each `requires` or
+    /// `ensures` clause, to the line where its braces close. A signature whose clauses go takes back
+    /// the `{` that followed them.
+    fn without_clauses(rt: &str) -> Vec<String> {
+        let header = |l: &str| {
+            l.starts_with("#![")
+                || l.starts_with("//")
+                || l.starts_with("ghost {")
+                || l.starts_with("use ")
+                || l.trim().is_empty()
+        };
+        let mut out: Vec<String> = Vec::new();
+        let mut depth = 0i64;
+        let mut after_clause = false;
+        for line in rt.lines().skip_while(|l| header(l)) {
+            let text = line.trim_start();
+            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
+            if depth > 0 {
+                depth += braces;
+                after_clause = depth == 0;
+            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
+                depth = braces;
+                after_clause = depth == 0;
+            } else if after_clause && text == "{" {
+                out.last_mut().expect("a signature before its clauses").push_str(" {");
+                after_clause = false;
+            } else {
+                out.push(line.to_string());
+                after_clause = false;
+            }
+        }
+        while out.last().is_some_and(|l| l.is_empty()) {
+            out.pop();
+        }
+        out
+    }
+
+    #[test]
+    fn text_is_that_of_hmac_rt() {
+        let here = include_str!("hmac.rs");
+        let begin = here.lines().position(|l| l.starts_with("// BEGIN hmac/src/hmac.rt")).expect("the mark BEGIN");
+        let end = here.lines().position(|l| l == "// END hmac/src/hmac.rt").expect("the mark END");
+        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
+        let proved = without_clauses(include_str!("../hmac/src/hmac.rt"));
+        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
+            assert_eq!(a, b, "line {} after the mark BEGIN differs from hmac/src/hmac.rt", i + 1);
+        }
+        assert_eq!(between.len(), proved.len(), "hmac.rs and hmac/src/hmac.rt have different lengths");
     }
 }

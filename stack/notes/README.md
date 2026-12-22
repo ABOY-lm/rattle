@@ -12,13 +12,17 @@ NOTES_DB="$PWD/notes.db" ./out/notes 127.0.0.1:8080
 
 The program listens on the address you supply. If you omit the address,
 it listens on all interfaces, using `PORT` or port 8080 by default.
+`notes [ADDRESS] [--tls CHAIN KEY]` serves HTTPS instead, with the certificate
+chain and the key read from PEM files at the start ([`https`](../https/README.md)):
+a fault in them stops the program before it listens. Over TLS the cookie is `Secure`
+and named `__Host-sid` with no `NOTES_SECURE`.
 
 | Setting | What it does |
 |---|---|
 | `NOTES_DB` | The database file. Default `notes.db` in the current folder. One program at a time may use it |
 | `NOTES_KEY` | The key that signs the cookie, 32 bytes or more. Without it the program makes a new key at each start, so everyone signs in again after a restart. Keep one key secret, like a password |
 | `NOTES_CLIENT_HEADER` | For an app behind a proxy: the header in which the proxy puts the client's address (for example `X-Real-IP`), used for the limit on sign in attempts. Set it only if the proxy always replaces that header and nobody can reach the app except through it. Never `X-Forwarded-For`. See [Sign in attempts](#sign-in-attempts) |
-| `NOTES_SECURE=1` | Say that a proxy ends TLS in front of the app: the cookie is then `Secure` and named `__Host-sid` |
+| `NOTES_SECURE=1` | Say that a proxy ends TLS in front of the app (not needed with `--tls`): the cookie is then `Secure` and named `__Host-sid` |
 
 Open <http://127.0.0.1:8080/> in a browser, or use these commands in another terminal. `-c` and `-b` keep the cookie in a file:
 
@@ -78,7 +82,7 @@ The cookie is `sid=VALUE` (`__Host-sid` over TLS), `HttpOnly`, `SameSite=Lax` an
 
 ## What it does not do yet
 
-- **No TLS.** `server` has none yet ([the plan](../../rfcs/0000-https.md)), so run it behind a proxy that ends TLS, bind it to `127.0.0.1`, and set `NOTES_SECURE=1` ([server](../server/README.md#https)). Over plain HTTP, a password and a cookie can be read on the way.
+- **TLS is new.** `--tls` serves HTTPS with [`https`](../https/README.md), which is tested and not proved and has had no outside review; until it has, put a proxy that ends TLS in front of a public server, bind notes to `127.0.0.1`, and set `NOTES_SECURE=1` ([server](../server/README.md#https)). Without `--tls`, over plain HTTP, a password and a cookie can be read on the way.
 - **The limit on sign in attempts counts by the peer's address.** Behind a proxy on the same machine that address is loopback, and such requests are not counted unless `NOTES_CLIENT_HEADER` is set: without it, only the delay for a name and the cap on hashing apply. A proxy on another machine puts every client in one bucket unless the header is set. A guesser with many addresses has a limit for each, so the per-name delay is the limit that matters for one like that, and it allows about one guess a minute for each name once it is at its longest. It is kept in memory, so a restart forgets it, and so does each copy of the app on its own. See [Sign in attempts](#sign-in-attempts).
 - **No CSRF token.** `SameSite=Lax` keeps the cookie off a cross-site POST, and a request that changes something is refused when its `Origin` is not its own `Host`. A browser that sends neither is not covered.
 - **No password reset, no email, no change of password or name, no way to delete an account.**

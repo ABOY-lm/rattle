@@ -16,8 +16,10 @@
 //!   a few blocks, repetitive or not;
 //! - the decoder reads streams that other encoders wrote (zlib's, with
 //!   dynamic codes, and stored blocks), checked against fixed bytes;
-//! - `gunzip` refuses a wrong CRC-32 or length, a reserved flag, a
-//!   truncated stream and bytes after the member, and an output over the limit.
+//! - `gunzip` reads a series of members (RFC 1952 section 2.2), checking
+//!   each one's CRC-32 and length, and refuses a wrong CRC-32 or length, a
+//!   reserved flag, a truncated stream, trailing garbage and an output over
+//!   the limit.
 
 pub mod crc32;
 pub mod deflate;

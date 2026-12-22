@@ -42,6 +42,19 @@ Every label value that was ever seen is one series, kept for the life of the pro
 
 The Prometheus text format, version 0.0.4 ([spec](https://prometheus.io/docs/instrumenting/exposition_formats/)), `Content-Type: text/plain; version=0.0.4; charset=utf-8`. It is not OpenMetrics: every Prometheus reads this one, and OpenMetrics only adds `# EOF`, `_created`, units and exemplars, which nothing here needs.
 
+The public API for this text is `Registry::render()` and `metrics::expose::CONTENT_TYPE`:
+
+```rust
+use metrics::Registry;
+use metrics::expose::CONTENT_TYPE;
+
+let registry = Registry::new();
+let text = registry.render();          // the current Prometheus text as a String
+// Use CONTENT_TYPE as the Content-Type header for the /metrics response.
+```
+
+`render()` returns the current Prometheus text (format version 0.0.4) as a `String`. `CONTENT_TYPE` is `"text/plain; version=0.0.4; charset=utf-8"`, the value to use in the `Content-Type` header of the `/metrics` response. As described above, a scrape is not one instant: each series is read on its own, but a histogram is always consistent with itself.
+
 | Rule | |
 |---|---|
 | `# HELP` escapes backslash and line feed; label values also escape `"` | A text can never add a line or end a value |
