@@ -29,7 +29,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// `url` is `http://host:port/path?query`, read as the client crate reads it.
+    /// `url` is `http://host:port/path?query`, read as the client crate reads it; `https://` is refused.
     pub fn new(method: &str, url: &str) -> Result<Spec, String> {
         if !is_token(method) || method == "CONNECT" {
             return Err("the method is not a token, or is CONNECT".to_string());
