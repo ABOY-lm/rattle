@@ -38,7 +38,7 @@ fn main() {
 
     // reference: int.cast
     println!("{} {} {}", id(300u32) as u8, id(-1i32) as u32, id(-1i64) as u8);
-    println!("{} {}", id(255u8) as i8, id(-1i8) as i32);
+    println!("{} {} {}", id(255u8) as i8, id(-1i8) as i32, id(-1i8) as u32);
     println!("{} {}", id(65u8) as char, id('a') as u32);
     println!("{} {}", id(true) as i32, id(false) as u8);
 

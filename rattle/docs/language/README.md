@@ -29,7 +29,7 @@ A statement names its test by a comment in the test, `// reference: let.mut`, an
 |---|---|
 | A program and its expected output | [`rattle/tests/language/reference`](../../tests/language/reference), one folder for each page |
 | A program that proves its contracts | `proved/` in that folder |
-| A program that panics, with its exit status | a folder of its own, as in [`integers/overflow`](../../tests/language/reference/integers/overflow). The test compares the exit status and what the program prints, and not the text of the panic, which goes to standard error. A message on a page is what the compiler prints, and nothing checks it. |
+| A program that panics, with its exit status | a folder of its own, as in [`integers/overflow`](../../tests/language/reference/integers/overflow). The test compares the exit status and what the program prints, and not the text of the panic, which goes to standard error. The message of a panic on a page is what the program prints, and nothing checks it. The message of a refusal is checked by its `.stderr`. |
 | A refusal and the exact message | [`rattle/tests/errors/reference`](../../tests/errors/reference) |
 
 A build that fails because a goal is not proved is not a test that can pass, since the tests of refusals only compile. So a statement about a goal has a program that proves it, and the page shows what the failing build prints without making that a statement.

@@ -11,7 +11,7 @@ r[module.nested]
 A module may hold modules. `super::` names the module around, and `self::` the module itself.
 
 r[module.file]
-In the crate's root file, `mod name;` takes the module from `name.rt` beside it. In any other file `a.rt`, `mod b;` takes it from `a/b.rt`. A module in a file may declare more modules inline, and reach them as `name::inner::item`. A file that isn't there is refused with ``can't read ./absent.rt: No such file or directory``.
+In the crate's root file, `mod name;` takes the module from `name.rt` beside it. In any other file `a.rt`, `mod b;` takes it from `a/b.rt`. A module in a file may declare more modules inline, and reach them as `name::inner::item`. A file that isn't there is refused with ``can't read ./absent.rt: No such file or directory``. [The guide](../REFERENCE.md) also covers `#[path]` and `NAME.windows.rt`.
 
 r[module.pub-crate]
 `pub(crate)` makes an item visible in the whole crate, and nowhere else.

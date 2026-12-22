@@ -29,7 +29,7 @@ r[int.shift]
 ## Casts
 
 r[int.cast]
-In a module with `#![dialect(Rust)]`, `as` to an integer type that is as wide or narrower keeps the low bits, and `as` to a wider one keeps the value, as `-1i8 as i32` is -1. [The guide](../REFERENCE.md#a-crate) says the same of any build that checks no proof. For example `300u32 as u8` is 44, `-1i32 as u32` is 4294967295, and `255u8 as i8` is -1. A `bool` or a `char` casts to an integer, and a `u8` casts to a `char`.
+In a module with `#![dialect(Rust)]`, `as` to an integer type that is as wide or narrower keeps the low bits, and `as` to a wider one repeats the sign bit when the type it comes from is signed, and fills with zeros when it isn't, so `-1i8 as i32` is -1 and `-1i8 as u32` is 4294967295. [The guide](../REFERENCE.md#a-crate) says the same of any build that checks no proof. For example `300u32 as u8` is 44, `-1i32 as u32` is 4294967295, and `255u8 as i8` is -1. A `bool` or a `char` casts to an integer, and a `u8` casts to a `char`.
 
 r[int.cast.float]
 A float cast to an integer rounds toward zero and saturates at the ends of the range, and a NaN becomes 0.
@@ -39,13 +39,13 @@ A float cast to an integer rounds toward zero and saturates at the ends of the r
 A panic ends the process with status 132 on Linux, and [the guide](../REFERENCE.md#a-panic-aborts) says what it prints. Nothing unwinds.
 
 r[int.overflow] differs
-`+` and `-` panic when the result doesn't fit its type. Rust checks only when debug assertions are on.
+`+`, `-` and `*` panic when the result doesn't fit its type. Rust checks only when debug assertions are on.
 
 r[int.neg-overflow] differs
 `-x` panics for `i32::MIN`, the smallest value of that signed type.
 
 r[int.shift-overflow] differs
-`<<` panics when the amount is the width of the type or more, as `1u8 << 8` does.
+`<<` and `>>` panic when the amount is the width of the type or more, as `1u8 << 8` and `1u8 >> 8` do.
 
 r[int.shift-negative] differs
 A negative amount panics too, as for `1u8 << -1i32`.

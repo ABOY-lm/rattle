@@ -50,7 +50,7 @@ r[match.value]
 Every arm has the type of the `match`. An arm of another type is refused, as in ``expected `i32`, found `&str` ``.
 
 r[match.binding]
-A bare name as a pattern, one that is no `const` or variant, matches every value and binds it.
+A bare name as a pattern, one that is no `const`, unit struct or variant, matches every value and binds it.
 
 r[match.guard]
 A guard, written `if condition` after the pattern, decides whether the arm is taken. The pattern's names are in scope in it. When the guard is false, the next arm is tried.
