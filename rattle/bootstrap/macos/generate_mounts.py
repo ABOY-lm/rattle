@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """macOS-native equivalent of bootstrap/mounts/generate.sh (no GNU coreutils or Bash 4+ required)."""
 
+from __future__ import annotations
+
 import hashlib
 import os
 import re

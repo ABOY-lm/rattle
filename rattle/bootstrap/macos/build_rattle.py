@@ -10,6 +10,8 @@ Orchestrates:
   - Full Stage 2 -> Stage 3 -> Stage 4 byte-for-byte fixed-point self-hosting
 """
 
+from __future__ import annotations
+
 import argparse
 import concurrent.futures
 import hashlib

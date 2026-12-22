@@ -9,6 +9,8 @@ Uses `build/rattle` + `build/libantt_facade.dylib` to:
      and write an executable. A proof covers the program's MIR; no theorem covers ARM64 code.
 """
 
+from __future__ import annotations
+
 import argparse
 import re
 import subprocess
