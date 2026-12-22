@@ -43,6 +43,22 @@ jobs:
       stack_controls: ${{ steps.diff.outputs.stack_controls }}
       stack_parts: ${{ steps.diff.outputs.stack_parts }}
     steps:
+      - name: A CI slot is free for this pusher (ci_slots.py)
+        # All pull requests share about seven machines (.github/ci-budget.yaml).
+        # A push that finds no slot free stops here, before anything else
+        # starts, and ci-sweep.yml starts the run again in a fair order.
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The base's copy decides, never the pull request's own.
+          for f in scripts/ci_slots.py ci-budget.yaml; do
+            mkdir -p "$RUNNER_TEMP/slots/$(dirname "$f")"
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/.github/$f?ref=$BASE" > "$RUNNER_TEMP/slots/$f" || { echo "::notice::ci_slots.py is not on the base yet"; exit 0; }
+          done
+          python3 -B "$RUNNER_TEMP/slots/scripts/ci_slots.py" admit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -92,36 +108,8 @@ jobs:
           all=; if [ "$EVENT" != pull_request ] && [ "$REF" = main ]; then all=--all; fi
           printf '%s\n' "$files" | python3 -B .github/scripts/stack_scope.py $all >> "$GITHUB_OUTPUT"
 
-  landing:
-    name: devloop --landing (Linux x86-64)
-    needs: changes
-    if: needs.changes.outputs.antt == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    defaults:
-      run:
-        working-directory: antt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The gate checks its table of invisible characters against Python's
-      # Unicode data, which must be 15.1.0: CPython 3.13 has it, the runner's
-      # own 3.14 has 16.0.0 (antt/tools/invisible-characters/README.md).
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # devloop builds in DEVLOOP_TARGET_DIR, not in antt/target
-          workspaces: antt -> target/devloop/target
-      - name: Gate
-        env:
-          FMT_CHECK: "1"
-          DEVLOOP_TARGET_DIR: target/devloop
-          # One lane at a time: all at once peaked at 38 GB; the runner has 16.
-          DEVLOOP_SERIAL: "1"
-        run: ./devloop.sh --landing
+  # The landing gate (devloop --landing, over an hour) is landing.yml: here
+  # it kept main's one run, and the bot's verdict on main, open for hours.
 
   macos:
     name: release build (macOS arm64)
@@ -173,8 +161,11 @@ jobs:
     # no two jobs run the same part, and job-total is the number of parts.
     # One part for every 300 controls in scope: all of them on main, a pull
     # request only its crates' and their dependents' (.github/scripts/stack_scope.py).
+    # Two parts hold a machine at once (.github/ci-budget.yaml), so one push
+    # never takes every machine there is.
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.stack_parts) }}
     steps:
@@ -200,6 +191,9 @@ jobs:
 
   repo:
     name: repo checks (workflows, Windows paths, fork changes)
+    # Nothing at all starts on a pull request that `changes` sent back.
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -229,6 +223,8 @@ jobs:
         run: python3 -B .github/scripts/naming.py --check
       - name: Every job has a time limit, every workflow a concurrency group
         run: python3 -B .github/scripts/workflow_limits.py --check
+      - name: Every workflow is in the CI budget and keeps to its kind (.github/ci-budget.yaml)
+        run: python3 -B .github/scripts/ci_slots.py check
       - name: The project YAML templates, their samples and antt's copy agree
         run: python3 -B .github/scripts/project_yaml.py --check
       - name: The page loads each stylesheet and script by its content hash
@@ -280,8 +276,8 @@ jobs:
   # job here makes it required without touching the protection settings.
   # Never require the jobs one by one again: a required job that skips itself
   # reads as passed, and one that is renamed stops being required.
-  # The landing gate joins `needs` once it has passed three times in a row
-  # (#5); until then it runs and reports but cannot block a merge.
+  # The landing gate (landing.yml) reports beside it and cannot block a merge
+  # (#5); the merge bot still merges antt code only after it passed.
   ci-ok:
     name: ci-ok
     if: always()

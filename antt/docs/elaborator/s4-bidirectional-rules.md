@@ -692,6 +692,12 @@ It is `e` read with `ḡ` unfolded, and equals `e` only where they unfold (the p
   The rest lies within what the text that is read, `T` and the terms that look-ups have found name, closed under types and values; a form with no hole that would take another variable is refused (`NotYetSupported`).
   For that a call counts by its text and its term, computed where others read it or the form is at plain data (else, in a shut body, what it takes is its choice), a `where` function by its text, a name with a twin by what the twin keeps.
   What a call takes of a `let` that its text does not name, the whole or a field, is put in computed, if the form then takes fewer variables (within 2¹⁶ units of work).
+- R4.15.2a **Over a recursive call's result.**
+  Where Δ would take a function being compiled or one of its hypotheses, each recursive call in `M` and `T` that is served (it holds what serves it beside what is written: `matches/` §11.8) and names nothing bound inside them is first put aside: Δ takes a variable `result` at the call's type, which the kernel's rules infer outside the form, and the form hands in the call itself.
+  So the compiled function applies the constant to what serves the call, and the check of the clause meets the call as it is written.
+  A `let` of the context whose value names such a function or hypothesis, or such a `let`, is taken as a variable of Δ.
+  The holder, so closed, must be well typed (the text may lean on what a call or such a `let` computes to); then Δ must name no function and no hypothesis.
+  Else, or if a call is applied to a variable bound inside the form, or is not served where the form is lifted (a call whose blank is read by what is forced), ✗ `unfold-in-uses-a-recursive-call`.
 - R4.15.3 **When it is lifted**: once `M`, `T` and Δ are closed (in a case of an `elim` outside calls the later cases wait behind it, so they do not decide what it waits for); until then a stand-in holds its place ✗w `unfold-in-mentions-something-open`, after the checks for which it may wait.
   With a hole there nothing is lifted.
 - R4.15.4 A carried boundary `β ↦ b` cannot be compared with a stuck constant, so it is lifted at `T [β ↦ b]`, and the form is its `out`.
@@ -699,7 +705,7 @@ It is `e` read with `ḡ` unfolded, and equals `e` only where they unfold (the p
 - R4.15.5 A text that names share is read once (R4.3.1), so they have one constant.
   Each branch of a face and each copy of a clause has its own, and those of earlier branches join its boundary where they meet.
   Branches are lifted in the text's order, or refused; and under several branches a call that would wait is refused, in a term too.
-- R4.15.6 **Not yet**: the result of a recursive call inside the form; readings that meet at a subtype or partial type; a block's parameters; a `ruleset`.
+- R4.15.6 **Not yet**: the result of a recursive call over which R4.15.2a cannot lift the form; readings that meet at a subtype or partial type; a block's parameters; a `ruleset`.
 
 ### 4.16 Text that is dropped
 

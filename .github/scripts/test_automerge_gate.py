@@ -514,9 +514,53 @@ class MainRed(unittest.TestCase):
         self.assertTrue(self.red([run(1, "cancelled")]))
         self.assertTrue(self.red([]))
 
-    def test_dispatch_fork_or_other_branch_runs_are_ignored(self):
-        for other in (run(1, event="workflow_dispatch"), run(1, repo="x/r"), run(1, branch="pr")):
+    def test_fork_or_other_branch_runs_are_ignored(self):
+        for other in (run(1, repo="x/r"), run(1, branch="pr"), run(1, event="schedule")):
             self.assertTrue(self.red([other, run(2)]), other)
+
+    def test_a_dispatched_run_of_main_counts(self):
+        # The bot's merges start no push run: it dispatches main's gate.
+        self.assertFalse(self.red([run(1, event="workflow_dispatch"), run(2)]))
+        self.assertTrue(self.red([run(2, "failure", event="workflow_dispatch"), run(1)]))
+
+    # ci-ok failed in each; what differs is why.
+    NO_MAC = [{"name": "ci-ok", "conclusion": "failure"},
+              {"name": "release build (macOS arm64)", "conclusion": "cancelled", "runner_name": "", "steps": []},
+              {"name": "repo checks", "conclusion": "success", "runner_name": "GitHub Actions 7", "steps": [{}]}]
+    TEST_FAILED = NO_MAC + [{"name": "stack library tests (part 3)", "conclusion": "failure",
+                             "runner_name": "GitHub Actions 8", "steps": [{}]}]
+    TIMED_OUT = [{"name": "ci-ok", "conclusion": "failure"},
+                 {"name": "release build (macOS arm64)", "conclusion": "cancelled",
+                  "runner_name": "GitHub Actions 9", "steps": [{}]}]
+
+    def test_a_job_that_got_no_machine_says_nothing(self):
+        self.assertIsNone(G.verdict(self.NO_MAC))
+        jobs = {1: self.JOBS[1], 2: self.JOBS[2], 5: self.NO_MAC}
+        red = lambda runs: G.main_red(runs, "o/r", lambda i: jobs[i])  # noqa: E731
+        # The run before it decides: green stays green, red stays red.
+        self.assertFalse(red([run(5, "failure"), run(1)]))
+        self.assertTrue(red([run(5, "failure"), run(2, "failure")]))
+        # And nothing but such runs is red: the bot never guesses.
+        self.assertTrue(red([run(5, "failure")]))
+        self.assertTrue(red([run(5, "failure")] * (G.VERDICT_READS + 1) + [run(1)]))
+
+    def test_a_real_failure_is_red(self):
+        self.assertEqual(G.verdict(self.TEST_FAILED), "red")
+        jobs = {1: self.JOBS[1], 6: self.TEST_FAILED}
+        self.assertTrue(G.main_red([run(6, "failure"), run(1)], "o/r", lambda i: jobs[i]))
+
+    def test_a_job_cut_off_by_its_time_limit_is_red(self):
+        # It had a machine: the code ran and did not finish.
+        self.assertEqual(G.verdict(self.TIMED_OUT), "red")
+
+    def test_an_advisory_job_never_makes_main_red(self):
+        jobs = [{"name": "ci-ok", "conclusion": "success"}, {"name": G.LANDING, "conclusion": "failure"}]
+        self.assertEqual(G.verdict(jobs), "green")
+        self.assertIsNone(G.verdict(self.NO_MAC + [{"name": G.LANDING, "conclusion": "failure"}]))
+
+    def test_a_failed_ci_ok_nothing_explains_is_red(self):
+        self.assertEqual(G.verdict([{"name": "ci-ok", "conclusion": "failure"}]), "red")
+        self.assertIsNone(G.verdict([]))
 
     def test_a_page_of_cancelled_runs_is_read_past(self):
         # Pushes to main share one group: a busy day leaves a whole page of

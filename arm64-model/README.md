@@ -1,9 +1,8 @@
-# An A64 (AArch64) integer model, started
+# AArch64 (A64) integer model
 
-The first cut of the AArch64 model for the Open Rattle roadmap: stage S2 of
-epic #1, [issue #7](https://github.com/openrattleorg/rattle/issues/7). It is a
-standalone Lean 4 package in the style of `x86-model/x86/lean`, with no
-dependencies beyond Lean core.
+A Lean 4 model of 64-bit A64 user mode, in the style of `x86-model/x86/lean`. It
+has no dependencies beyond Lean core. Tracking issue:
+[#7](https://github.com/openrattleorg/rattle/issues/7).
 
 ## Scope
 
@@ -43,7 +42,7 @@ immediate (so `and sp, x1, #0xfffffffffffffff0`). Everywhere else it is XZR: rea
 yield zero and writes are discarded. An SP that is not 16-byte aligned is
 not checked; hardware faults on a load or store through one.
 
-Deliberately out of scope for this cut: 32-bit variants, shifted-register
+Out of scope: 32-bit variants, shifted-register
 forms beyond LSL, the inverted logical forms (`BIC`, `ORN`, `EON`, `BICS`),
 other loads and stores (`LDNP`/`STNP`, 32-bit and byte forms, register
 offsets, `LDUR`/`STUR`, pre- and post-index `LDR`/`STR`), the system and
@@ -51,11 +50,10 @@ SIMD instruction spaces, and faults, including the SP alignment fault.
 
 ## Encodings
 
-The field layouts were derived from the A64 encoding space and reconciled
-against the anchor words of issue #7; every anchor is asserted in
+The field layouts follow the A64 encoding space. Test anchors are in
 `test/A64Test/Anchors.lean`. The forms in scope also match instructions
 assembled with llvm-mc (LLVM, Apache 2.0 WITH LLVM-exception), used only as
-an oracle. No specification text is copied.
+a check. No specification text is copied.
 
 ## Building and testing
 
@@ -63,12 +61,11 @@ With elan and the pinned toolchain:
 
     lake build
 
-The tests are Lean theorems — the anchors, encode/decode round-trips for
+The tests are Lean theorems: the anchors, encode/decode round-trips for
 every form, and execution sequences with hand-computed results — checked
 when `A64Test` builds, in the style of x86-model's example library.
 
 ## Co-simulation
 
-Not done yet: nothing here has been run against real ARM64 hardware or
-Sail-arm. That is the next step for issue #7 (real ARM64 hardware, or the
-free ubuntu-24.04-arm CI runners once a maintainer adds a workflow).
+Not done yet: the model has not been run against ARM64 hardware or Sail-arm.
+Tracked in #7.

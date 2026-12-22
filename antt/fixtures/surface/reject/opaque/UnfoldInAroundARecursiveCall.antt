@@ -2,26 +2,17 @@
 -- message: this `unfold … in` uses the result of a recursive call
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- docs/elaborator/s4 §4.15: as in a `where` function. The call's result can be handed in.
+-- docs/elaborator/s4 §4.15: a form is lifted over the result of a recursive call, but not over one that names a variable
+-- bound inside the form, as `m` here. The call's result can be handed in.
 data ℕ : Type 0 where
   zero : ℕ
   suc : ℕ → ℕ
-
-infix 4 ◌≡◌
-abbrev ◌≡◌ {ℓ} : {A : Type ℓ} → A → A → Type ℓ
-◌≡◌ {A = A} a b = (i : 𝕀) → A [ i = 0 ↦ a | i = 1 ↦ b ]
-
-abbrev refl {ℓ} : {A : Type ℓ} {a : A} → a ≡ a
-refl {a = a} = λ _. a
 
 infixl 6 ◌+◌
 ◌+◌ : ℕ → ℕ → ℕ
 zero + n = n
 suc m + n = suc (m + n)
 
-data D : ℕ → Type 0 where
-  mk : (n : ℕ) → D n
-
-r : ℕ → ℕ
-r zero = zero
-r (suc n) = unfold ◌+◌ in (zero + r n)
+r : ℕ → ℕ → ℕ
+r zero = λ m. m
+r (suc n) = unfold ◌+◌ in λ m. zero + r n m

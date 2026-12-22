@@ -31,13 +31,19 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: automerge
-  cancel-in-progress: false
-
 jobs:
   bot:
     name: approve CI, merge, reconcile
+    # Only a gate run that passed can make a pull request mergeable. A run
+    # that failed, was cancelled, or was sent back to wait for a CI slot
+    # starts no bot: 355 of the 361 bot runs a gate run started on 21 Dec
+    # 2026 were cancelled while they waited, each one first pushing the bot's
+    # real run out of its waiting place.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # On the job, not the workflow: a run the `if` drops never joins the group.
+    concurrency:
+      group: automerge
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

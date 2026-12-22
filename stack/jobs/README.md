@@ -7,7 +7,7 @@ Background jobs and scheduled tasks in plain Rust: a pool of worker threads with
 | `queue` | `Queue`, `Job`, `Failed` | `Queue::new(workers)`; `push`, `wait_idle`, `done`, `take_failed`, `shutdown` |
 | `cron` | `Cron`, `CronError` | `Cron::parse("*/15 9-17 * * mon-fri")`; `next_after(t, &zone)`; `matches(date, hour, minute)` |
 | `schedule` | `Scheduler`, `Running`, `system_clock` | `add(cron, now, make_job)`; `due(now)` gives the jobs due; `spawn(queue, clock)` runs it on a thread |
-| `durable` | `Durable`, `Job`, `Error` | `Durable::open(path)`; `enqueue`, `take`, `done`, `fail`, `dead`, `compact` |
+| `durable` | `Durable`, `Job`, `Error` | `Durable::open(path)`; `enqueue`, `take`, `done`, `fail`, `release`, `dead`, `forget`, `compact` |
 
 ```rust
 let queue = Arc::new(Queue::new(4));
@@ -36,9 +36,9 @@ Times are wall-clock times in the scheduler's zone (see [`datetime`](../datetime
 
 ## Durable queue
 
-`durable` keeps a queue on one append-only file, so jobs survive restarts. A job is a kind and a byte payload given to `enqueue`, with a bound on how many times it may fail. The file holds one record per event — enqueue, done and failed — each with a length, its complement and a checksum, and every record is fsynced before the call that added it returns.
+`durable` keeps a queue on one append-only file, so jobs survive restarts. A job is a kind and a byte payload given to `enqueue`, with a bound on how many times it may fail. The file holds one record per event — enqueue, done, failed and forget — each with a length, its complement and a checksum, and every record is fsynced before the call that added it returns.
 
-On `Durable::open` the file is replayed: a torn last record (the file ends in the middle of it) or a tail of zeros after the last one, as a crash during a write can leave, is cut off the file, and any other damage is refused. A job not marked done is handed out again, so delivery is at-least-once: a job taken and not resolved comes back after a restart. A job that fails `max_attempts` times is dead and stays on the dead list (`dead`).
+On `Durable::open` the file is replayed: a torn last record (the file ends in the middle of it) or a tail of zeros after the last one, as a crash during a write can leave, is cut off the file, and any other damage is refused. A job not marked done is handed out again, so delivery is at-least-once: a job taken and not resolved comes back after a restart. A job that fails `max_attempts` times is dead and stays on the dead list (`dead`) until `forget` removes it. `release` puts a taken job back without counting a failure, for a worker that cannot run it now; it writes nothing, since the file does not record what is taken.
 
 `compact` rewrites the file with the jobs not done and the next id and renames the new file over the old one; if it is interrupted, the old file is still there and the leftover new file is ignored on the next open.
 
@@ -52,4 +52,4 @@ Only one opener at a time: the system holds a lock on `<path>.lock`, and a secon
 
 ## Tests
 
-`stack/test.sh jobs`. They check cron times against fixed answers and against a minute-by-minute scan across both clock changes of a year in New York, a zone changing at 00:30 and one half an hour off, refused times; a queue of 50 jobs on 3 workers with a job that fails three times and its doubling waits, one that fails every try and once panics, shutdown with a job running, jobs waiting and one waiting for a retry; and a scheduler, by `due` and on its thread with a clock the test moves. The `durable` tests replay the file across restarts, truncate it at every byte of its last record, refuse corruption earlier in it, enforce the limits, run jobs to the dead list, compact, and hold the lock against a second opener.
+`stack/test.sh jobs`. They check cron times against fixed answers and against a minute-by-minute scan across both clock changes of a year in New York, a zone changing at 00:30 and one half an hour off, refused times; a queue of 50 jobs on 3 workers with a job that fails three times and its doubling waits, one that fails every try and once panics, shutdown with a job running, jobs waiting and one waiting for a retry; and a scheduler, by `due` and on its thread with a clock the test moves. The `durable` tests replay the file across restarts, truncate it at every byte of its last record, refuse corruption earlier in it, enforce the limits, run jobs to the dead list and forget them, release taken ones, cut off long tails of zeros, compact, and hold the lock against a second opener.
