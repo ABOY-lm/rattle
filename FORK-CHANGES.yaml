@@ -44,7 +44,8 @@ files:
   - {"path": "antt/crates/antt-tactics/tests/calls.rs", "change": "edited", "why": "Forbid unsafe code in the integration test crate"}
   - {"path": "antt/crates/antt-tactics/src/grind/shown.rs", "change": "edited", "why": "Show inputs before derived subterms in short counterexamples (#91)"}
   - {"path": "antt/crates/antt/tests/cli_no_module.rs", "change": "edited", "why": "Test `lay_tree` idempotence for escaped and named blocks"}
-  - {"path": "antt/crates/antt/tests/grind.rs", "change": "edited", "why": "Check that a deciding field survives the value limit in text and JSON (#91); Windows: write the project file's paths with `/` (#289)"}
+  - {"path": "antt/crates/antt/tests/grind.rs", "change": "edited", "why": "Check that a deciding field survives the value limit in text and JSON (#91); Windows: write the project file's paths with `/` (#289); test that `cc` looks again, with more steps, at a pair that was broken off (anthropics/rattle#1457)"}
+  - {"path": "antt/crates/antt-tactics/src/cc/late.rs", "change": "edited", "why": "Let `cc` compare a pair again when it has more steps than before (anthropics/rattle#1457)"}
   - {"path": "antt/crates/antt/tests/cli_flags.rs", "change": "edited", "why": "Check that report accepts the goals flag (#127); Windows: a cache folder that is absolute there (#289)"}
   - {"path": "antt/crates/antt/tests/cli_report_project.rs", "change": "edited", "why": "Check project goals against file reports and over the cache (#127)"}
   - {"path": "antt/docs/tooling.md", "change": "edited", "why": "Document how to read a project's goals in one run (#127)"}
@@ -264,7 +265,9 @@ files:
   - {"path": "antt/crates/antt/tests/descent_second_reading/main.rs", "change": "edited", "why": "Trees and texts are named with `/` on Windows too, so the floors of `DESCEND_AT_LEAST` apply there"}
   - {"path": "antt/crates/antt/tests/formers.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/m_types.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289)"}
-  - {"path": "antt/crates/antt/tests/omega.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289)"}
+  - {"path": "antt/crates/antt/tests/omega.rs", "change": "edited", "why": "Windows: write the project file's paths with `/` (#289); test that `omega` reads again a lemma that a spent clock left out (anthropics/rattle#1458)"}
+  - {"path": "antt/crates/antt-tactics/src/matcher/marks.rs", "change": "edited", "why": "Count how often a clock refuses its means (anthropics/rattle#1458)"}
+  - {"path": "antt/crates/antt-tactics/src/omega/lemmas.rs", "change": "edited", "why": "Keep no lemma match that a spent clock cut short (anthropics/rattle#1458)"}
   - {"path": "antt/crates/antt/tests/report.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/search_omega.rs", "change": "edited", "why": "Windows: write the project file's paths with `/`; leave out the test that needs a shell (#289)"}
   - {"path": "antt/crates/antt/tests/cli_dir_cache.rs", "change": "edited", "why": "The sweep test starts `antt --help` for a finished process: Windows has no `true`"}

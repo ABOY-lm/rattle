@@ -2508,7 +2508,7 @@ rows:
     rust: "cargo fuzz"
     openrattle: "No"
     issue: 880
-    reason: "rattle/tests/random fuzzes the compiler itself, not a user's code."
+    reason: "cargo rattle supports user-crate fuzz testing, but it is not coverage-guided and its automated subprocess tests use a compiler stand-in."
   - id: tool-doc-tests
     area: tooling
     feature: "Examples in doc comments run as tests"
@@ -2522,7 +2522,7 @@ rows:
     rust: "Cargo workspaces, [features], Cargo.lock"
     openrattle: "No"
     issue: 897
-    reason: "stack/cargo-rattle has pack and add only; no workspaces, features or lock file."
+    reason: "cargo rattle supports workspaces and a shared Rattle.lock.json, but manifest feature flags are still missing."
   - id: tool-build-system
     area: tooling
     feature: "Hermetic builds of many crates"
@@ -2536,7 +2536,7 @@ rows:
     rust: "Rust UI libraries: window-size and media-query hooks"
     openrattle: "No"
     issue: 882
-    reason: "stack/ui has resize events per element, but no window or media-query signal."
+    reason: "stack/ui-state provides window-size and media-query signals, but no renderer feeds them browser or OS window changes."
   - id: ui-translations
     area: frontend
     feature: "Translations for apps in several languages"
@@ -2848,7 +2848,7 @@ rows:
     rust: "Rust UI libraries: a CLI component registry"
     openrattle: "No"
     issue: 887
-    reason: "stack/ui-primitives ships as a crate; no CLI adds its sources."
+    reason: "The UI CLI can install components from a local registry; a remote registry and a ui-primitives catalog are still missing."
   - id: ui-mapped-signals
     area: frontend
     feature: "Derive a read-only view of part of a signal without copying it"
