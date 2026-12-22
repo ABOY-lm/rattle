@@ -139,12 +139,13 @@ fn a_bound_in_parentheses_picks_no_other_rule() {
     assert_eq!(expand(rules, "[A] (B)"), Ok("struct Other ;".to_string()));
 }
 
-/// A `<=` or a `<<=` begins with a `<`, but no type, pattern, expression or path begins with it: a rule that
-/// takes one fails, and the next rule is tried, as in Rust. A `<` or a `<<` still begins a qualified path.
+/// A `<=` or a `<<=` begins with a `<`, but no type, pattern, expression, path or meta item begins
+/// with it: a rule that takes one fails, and the next rule is tried, as in Rust. A `<` or a `<<`
+/// still begins a qualified path.
 #[test]
 fn a_less_than_or_equal_sign_begins_no_path() {
     let mut wrong = String::new();
-    for fragment in ["ty", "pat", "expr", "path"] {
+    for fragment in ["ty", "pat", "pat_param", "expr", "path", "meta"] {
         for operator in ["<=", "<<="] {
             let rules = format!(
                 "{{ ($a:{fragment}) => {{ struct Fragment; }}; ({operator}) => {{ struct Operator; }} }}"
