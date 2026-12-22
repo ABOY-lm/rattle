@@ -191,7 +191,7 @@ mod tests {
         }
 
         fn config(&self) -> Config {
-            Config::new("127.0.0.1", self.port, "alice").password("pencil").database("shop")
+            Config::new("127.0.0.1", self.port, "alice").database("shop")
         }
 
         /// Waits for the script, so that its assertions count.

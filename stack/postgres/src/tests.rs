@@ -974,9 +974,13 @@ impl Peer {
         matches!(self.stream.read(&mut one), Ok(0) | Err(_))
     }
 
+    /// A sign-in that ends well, for the tests of what happens after it. The configs of these tests carry the
+    /// password `pencil`, and a client with a password and no TLS refuses a server that does not prove it
+    /// knows it, so this is SCRAM with that password.
     fn trust_login(&mut self) -> Vec<u8> {
         let start = self.startup();
-        self.send(&auth(0, &[]));
+        self.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+        assert!(self.scram("pencil", false));
         let mut status = cstr("server_version");
         status.extend(cstr("17.2"));
         self.send(&frame(b'S', &status));
@@ -1270,6 +1274,28 @@ fn a_wrong_password_is_the_servers_error_with_its_sqlstate() {
     let Err(Error::Server(e)) = Connection::connect(&fake.config(), &options()) else { panic!("signed in") };
     assert_eq!((e.sqlstate.as_str(), e.severity.as_str()), ("28P01", "FATAL"));
     assert!(e.message.contains("password authentication failed"));
+    fake.finish();
+}
+
+#[test]
+fn a_server_that_says_ok_at_once_is_refused_when_a_password_was_given_and_there_is_no_tls() {
+    // Whoever sits on the path can answer `AuthenticationOk` and never ask for the password: nothing then
+    // shows that this is the server that was meant, and every statement would go to it.
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(0, &[]));
+        p.send(&ready(b'I'));
+    });
+    let result = Connection::connect(&Config::new("127.0.0.1", fake.port, "alice").password("pencil"), &options());
+    assert!(matches!(result, Err(Error::Auth(_))));
+    fake.finish();
+    // With no password to protect, the same answer is the way a trust-authenticated server says hello.
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(0, &[]));
+        p.send(&ready(b'I'));
+    });
+    assert!(Connection::connect(&Config::new("127.0.0.1", fake.port, "alice"), &options()).is_ok());
     fake.finish();
 }
 
