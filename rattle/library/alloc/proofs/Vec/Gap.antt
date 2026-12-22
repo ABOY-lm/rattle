@@ -12,7 +12,7 @@ from Rattle.alloc.crate.invariants.Vec {𝓁} use run_count
 use Rattle.alloc.crate.needs {𝓁} as needs
 from Rattle.alloc.crate.proofs.Vec.Slots use
     are_full, contents_filled, full_at, is_filled, run_after, run_append, run_around, run_empty,
-    run_first, run_is, run_moved, run_same, run_set, run_split, runs
+    run_first, run_is, run_last, run_moved, run_put, run_same, run_set, run_split, runs, set_halves
 from Rattle.alloc.specs.Lemmas.Clearing use clears_next, find_next
 from Rattle.alloc.specs.Retaining {𝓁} use RetainsChanged
 from Rattle.alloc.specs.Runs use HasRuns, run
@@ -73,6 +73,35 @@ vec-gap-impl-Gap-T-A-first_mut-returns-clause-writes_back _ known =
     grind (run_first it.slots it.start it.end lent.old grind grind,
       run_first (set it.slots it.start new) it.start it.end lent.new (at_set_same it.slots it.start new grind) grind,
       run_set it.slots it.start new (it.start + 1) it.end)
+
+-- The two neighbors are the last slot of the front and the first of the middle. Writing through them
+-- changes those two slots of the vector, and nothing else.
+pub vec-gap-impl-Gap-T-A-neighbors_mut-returns-clause-writes_back :
+    needs.vec-gap-impl-Gap-T-A-neighbors_mut-returns-clause-writes_back-goal
+vec-gap-impl-Gap-T-A-neighbors_mut-returns-clause-writes_back _ known =
+    let it = known.fields_of-self in
+    let first = known.get_mut.result in
+    let last = known.get_mut-2.result in
+    let x = some last.new in
+    let y = some first.new in
+    let low = set it.slots (it.kept - 1) x in
+    let whole : known.borrow-deref_mut.new ≡ set low it.start y =
+      grind (set_halves it.slots it.start (it.kept - 1) x y grind grind) in
+    let n = it.kept - 1 in
+    let old_front : run it.slots 0 it.kept ≡ run it.slots 0 n ++ [ last.old ] =
+      run_last it.slots 0 n it.kept last.old (grind runs) grind grind in
+    let new_front : run (set low it.start y) 0 it.kept ≡ run it.slots 0 n ++ [ last.new ] =
+      run_set low it.start y 0 it.kept grind grind
+      ∙ run_put it.slots n last.new 0 it.kept (grind lengths) grind grind in
+    let short : length (run it.slots 0 n) ≡ n = grind (old_front, lengths) in
+    ( grind (whole, run_first it.slots it.start it.end first.old (grind runs) grind,
+        run_first (set low it.start y) it.start it.end first.new
+          (at_set_same low it.start y (grind lengths)) (grind lengths),
+        run_set low it.start y (it.start + 1) it.end grind grind,
+        run_set it.slots n x (it.start + 1) it.end grind grind),
+      grind (whole, old_front, new_front, short, take_left, lengths),
+      grind (whole, run_set low it.start y it.tail (length it.slots) grind grind,
+        run_set it.slots n x it.tail (length it.slots) grind grind) )
 
 pub vec-gap-run-values-requires : needs.vec-gap-run-values-requires-goal
 vec-gap-run-values-requires _ known =
