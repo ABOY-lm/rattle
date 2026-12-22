@@ -1103,6 +1103,7 @@ struct Answer {
 /// square of it.
 fn parse_more(buffer: &[u8], seen: &mut usize) -> Result<Parsed, Refused> {
     // The line may have begun in the last three bytes of the part that was looked at.
+    debug_assert!(*seen <= buffer.len());
     let from = seen.saturating_sub(3);
     *seen = buffer.len();
     if buffer.len() < MAX_HEAD && !buffer[from..].windows(4).any(|end| end == b"\r\n\r\n") {

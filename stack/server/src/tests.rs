@@ -687,6 +687,13 @@ fn a_head_that_arrives_in_pieces_is_looked_at_once() {
         assert_eq!(seen, cut);
         assert_eq!(parse_more(head, &mut seen), parse(head), "{cut}");
     }
+    // Across successive reads, even one byte at a time, seen never runs ahead.
+    let mut seen = 0;
+    for end in 0..head.len() {
+        assert_eq!(parse_more(&head[..end], &mut seen), Ok(Parsed::Incomplete));
+        assert_eq!(seen, end);
+    }
+    assert_eq!(parse_more(head, &mut seen), parse(head));
     // The part that was looked at is not looked at again: a blank line there is not found.
     let more = [&head[..], b"more"].concat();
     assert_eq!(parse_more(&more, &mut head.len()), Ok(Parsed::Incomplete));
