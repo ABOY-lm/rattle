@@ -114,3 +114,33 @@ fn an_escape_that_nothing_follows_is_the_escape_key() {
     assert_eq!(decoder.quiet(), [key("Escape", NONE)]);
     assert!(decoder.quiet().is_empty());
 }
+
+#[test]
+fn a_long_paste_is_searched_for_its_end_once() {
+    // A terminal sends a paste in small reads. Searching all that was held for
+    // each read took time that grew with the square of the paste.
+    let text = "ab".repeat(500_000);
+    let mut paste = b"\x1b[200~".to_vec();
+    paste.extend(text.as_bytes());
+    paste.extend(b"\x1b[201~");
+    let mut decoder = Decoder::new();
+    let started = std::time::Instant::now();
+    let mut inputs = Vec::new();
+    for read in paste.chunks(16) {
+        inputs.extend(decoder.feed(read));
+        // Stops a slow decoder early, so that the failure comes at once.
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "a paste takes more than 5 s");
+    }
+    assert_eq!(inputs, [Input::Paste(text)]);
+}
+
+#[test]
+fn the_end_of_a_paste_is_found_however_the_reads_cut_it() {
+    let whole = b"\x1b[200~ab\x1b[201~c";
+    for cut in 0..=whole.len() {
+        let mut decoder = Decoder::new();
+        let mut inputs = decoder.feed(&whole[..cut]);
+        inputs.extend(decoder.feed(&whole[cut..]));
+        assert_eq!(inputs, [Input::Paste("ab".to_string()), key("c", NONE)], "cut at {cut}");
+    }
+}
