@@ -1023,3 +1023,36 @@ fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
     let findings = machine(System::Mac, Some("/my/chrome"), |ask| (ask.program == "/my/chrome").then(|| Answer::Said("Mine 1.0\u{1b}[2J".into())));
     assert_eq!(finding(&findings, "Chrome").detail, "Mine 1.0[2J", "a control character went to the terminal");
 }
+
+#[test]
+fn resources_and_icon_stay_inside_the_folder_of_the_settings() {
+    let with = |key: &str, value: &str| {
+        package::config(&format!(r#"{{"name": "Shop", "id": "com.example.shop", "version": "1.0", "{key}": {}}}"#, json::encode(&json::Value::String(value.to_string()))))
+    };
+    for key in ["resources", "icon"] {
+        for bad in ["", "/home/me/.ssh", "\\x", "../files", "files/../../x", "a\\..\\b", "C:\\Users", "C:files", ".."] {
+            let error = with(key, bad).unwrap_err();
+            assert!(error.starts_with(key), "{key} {bad:?}: {error}");
+        }
+        for good in ["files", "./files", "files/deep", "a..b", "icon.png"] {
+            assert!(with(key, good).is_ok(), "{key} {good:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_place_of_the_resources_is_refused() {
+    let dir = settings("package-link");
+    let secret = dir.join("secret");
+    fs::create_dir_all(&secret).unwrap();
+    fs::write(secret.join("key"), "private").unwrap();
+    fs::remove_dir_all(dir.join("files")).unwrap();
+    std::os::unix::fs::symlink(&secret, dir.join("files")).unwrap();
+    let ask = run::Package { program: &program(), config: &dir.join("app.json"), out: &dir.join("out"), sign: None, dmg: false };
+    let error = run::package(&ask).unwrap_err();
+    assert!(error.contains("not a link"), "{error}");
+    assert!(!dir.join("out/My Shop.app").exists());
+    let error = run::deb(&program(), &dir.join("app.json"), &dir.join("out")).unwrap_err();
+    assert!(error.contains("not a link"), "{error}");
+}
