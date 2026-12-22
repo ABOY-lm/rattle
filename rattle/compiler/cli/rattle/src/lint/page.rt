@@ -3,6 +3,7 @@
 
 //! One file of the crate, as the lints see it.
 
+use super::crate_items::type_name;
 use super::levels::{Setting, after_attributes, attributes_in, end_of_part, token_from};
 use base::{ItemId, Span};
 use driver::Module;
@@ -13,6 +14,8 @@ use syntax::{Item, ItemKind, Walk, Words};
 pub struct Page<'a> {
     pub module: &'a Module,
     pub items: Vec<Entry<'a>>,
+    /// It still has the attributes that the compiler erases.
+    pub text: &'a str,
     /// Where the token with each word starts. A word may be a string's or a contract's, and none is a
     /// comment's.
     words: HashMap<&'a str, Vec<usize>>,
@@ -26,6 +29,9 @@ pub struct Page<'a> {
 pub struct Entry<'a> {
     pub item: Item<'a>,
     pub place: Place,
+    pub module: ItemId,
+    /// The name of the type that its `impl` is for.
+    pub owner: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,6 +59,7 @@ impl<'a> Page<'a> {
         let mut page = Page {
             module,
             items: Vec::new(),
+            text,
             words: words_in(text),
             regions: Vec::new(),
             outside: inherited.remove(&module.id()).unwrap_or_default(),
@@ -60,25 +67,30 @@ impl<'a> Page<'a> {
 
         let (mut walk, mut files) = (Walk::new(
             module.file().file().items(),
-            (module.id(), Place::Module),
+            (module.id(), Place::Module, None),
         ), Vec::new());
         while let Some(item) = walk.next() {
-            let &(id, place) = walk.context();
-            page.items.push(Entry { item, place });
+            let &(id, place, owner) = walk.context();
+            page.items.push(Entry {
+                item,
+                place,
+                module: id,
+                owner,
+            });
             match item.kind() {
                 ItemKind::Module { name, items } => {
                     let inner = id.child(name.as_str());
                     match items {
-                        Some(items) => walk.enter(items, (inner, Place::Module)),
+                        Some(items) => walk.enter(items, (inner, Place::Module, None)),
                         None => files.push((inner, start_of(name.span()))),
                     }
                 }
-                ItemKind::Impl(it) if it.trait_path().is_none() => {
-                    walk.enter(it.members(), (id, Place::Impl));
+                ItemKind::Impl(it) => {
+                    let place = if it.trait_path().is_none() { Place::Impl } else { Place::Fixed };
+                    walk.enter(it.members(), (id, place, type_name(it.self_type())));
                 }
-                ItemKind::Impl(it) => walk.enter(it.members(), (id, Place::Fixed)),
-                ItemKind::Trait(it) => walk.enter(it.members(), (id, Place::Fixed)),
-                ItemKind::Extern { items, .. } => walk.enter(items, (id, Place::Fixed)),
+                ItemKind::Trait(it) => walk.enter(it.members(), (id, Place::Fixed, None)),
+                ItemKind::Extern { items, .. } => walk.enter(items, (id, Place::Fixed, None)),
                 _ => {}
             }
         }

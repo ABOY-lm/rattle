@@ -2,25 +2,35 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Warns about what a crate has and never uses.
-//! It resolves nothing. A name counts as used wherever else its word is written, except in a comment, so
+//! It knows no types. A name counts as used wherever else its word is written, except in a comment, so
 //! each warning is meant to be right, and some unused things get none.
 
+mod crate_items;
+mod imports;
 mod levels;
+mod mutable;
 mod page;
+mod results;
+mod tokens;
 
 use base::{ItemId, Span};
 use cli::arguments::Arguments;
 use cli::steps::open_lazily;
 use cli::{disk, render};
+use crate_items::CrateItems;
+use imports::add_unused_imports;
 use levels::{Level, Lint, level_of};
+use mutable::add_unused_mut;
 use page::{Entry, Page, Place, end_of, start_of};
 use pool::Pool;
+use results::add_unused_results;
 use std::collections::HashMap;
 use std::io::Write;
 use syntax::{
     AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
     Scratch, TokenKind, Visibility,
 };
+use tokens::Tokens;
 
 #[derive(Drop)]
 struct Finding {
@@ -42,6 +52,7 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         pages.push(Page::new(module, &mut inherited));
     }
 
+    let items = CrateItems::new(&pages);
     let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
     let mut scratch = Scratch::new();
     for (position, page) in pages.iter().enumerate() {
@@ -50,11 +61,19 @@ pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
             continue;
         }
         let mut findings = dead_items(page, &pages);
-        for entry in &page.items {
-            if let ItemKind::Function(function) = entry.item.kind()
-                && !entry.item.is_asm()
-            {
-                add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
+        add_unused_imports(page, &pages, &items, &mut findings);
+        for &entry in &page.items {
+            let ItemKind::Function(function) = entry.item.kind() else {
+                continue;
+            };
+            if entry.item.is_asm() {
+                continue;
+            }
+            add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
+            let span = entry.item.span();
+            if let Some(tokens) = Tokens::within(page.text, start_of(span), end_of(span)) {
+                add_unused_mut(page, &tokens, &mut findings);
+                add_unused_results(entry, &tokens, &items, &mut findings);
             }
         }
         findings.sort_by_key(|it| it.span.start());
@@ -131,7 +150,7 @@ fn dead_items(page: &Page<'_>, pages: &[Page<'_>]) -> Vec<Finding> {
 /// It gives `None` if something outside the crate's text may use the item.
 #[never_panics]
 fn private_name(entry: Entry<'_>) -> Option<(&'static str, Ident<'_>)> {
-    let Entry { item, place } = entry;
+    let Entry { item, place, .. } = entry;
     if place == Place::Fixed
         || matches!(item.visibility(), Visibility::Public)
         || !are_harmless(item.attributes())
@@ -165,6 +184,11 @@ fn are_harmless(attributes: List<'_, Attribute<'_>>) -> bool {
         }
     }
     true
+}
+
+#[never_panics]
+fn span_of(start: usize, text: &str) -> Span {
+    Span::new(u32::try_from(start).unwrap_or(u32::MAX), u32::try_from(text.len()).unwrap_or(0))
 }
 
 /// Those are its parameters, and what each pattern in its body binds.

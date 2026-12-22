@@ -111,6 +111,208 @@ END
     grep -qx 'found 16 warnings' printed
 done
 
+# In both kinds of file.
+for file in kept.rs kept.rt; do
+    cat > $file <<'END'
+use std::cmp::Ordering;
+use std::collections::{self, BTreeMap as Map, HashSet};
+use std::fmt::Write;
+use inner::{by_size, Shape, Unknown};
+use inner::made;
+use inner::*;
+use other::Anything;
+pub use inner::Size;
+#[cfg(any())]
+use inner::gone;
+use std::rc::Rc as _;
+mod inner {
+    pub trait Shape { fn area(&self) -> u32 { 1 } }
+    impl Shape for u32 {}
+    pub struct Size;
+    pub impl Clone for Size as by_size { fn clone(&self) -> Size { Size } }
+    pub fn made() {}
+    mod below { pub fn go(it: super::super::HashSet<u32>) { drop(it) } }
+}
+macro_rules! make { () => { made() } }
+fn main() {
+    make!();
+    let order: Option<Ordering> = None;
+    let map: collections::BTreeSet<Map<u32, u32>> = Default::default();
+    drop((order, map));
+}
+END
+    finds $file
+
+    cat > un$file <<'END'
+use std::cmp::Ordering;
+use std::collections::{self, BTreeMap as Map, HashSet};
+use inner::{Choice, LIMIT, Choice::One};
+use crate::inner::{made, Shown, Size as Other};
+mod inner;
+fn main() {}
+END
+    rm -f inner.rs
+    cat > inner.${file#*.} <<'END'
+pub enum Choice { One }
+pub const LIMIT: u32 = 1;
+pub struct Size;
+pub trait Shown {}
+pub fn made() {}
+END
+    finds un$file \
+        "un$file:1:15 warning: unused import: \`std::cmp::Ordering\` [unused_imports]" \
+        "un$file:2:24 warning: unused import: \`std::collections\` [unused_imports]" \
+        "un$file:2:42 warning: unused import: \`std::collections::BTreeMap\` [unused_imports]" \
+        "un$file:2:47 warning: unused import: \`std::collections::HashSet\` [unused_imports]" \
+        "un$file:3:21 warning: unused import: \`inner::LIMIT\` [unused_imports]" \
+        "un$file:3:36 warning: unused import: \`inner::Choice::One\` [unused_imports]" \
+        "un$file:4:20 warning: unused import: \`crate::inner::made\` [unused_imports]" \
+        "un$file:4:41 warning: unused import: \`crate::inner::Size\` [unused_imports]"
+done
+
+# Any of these may change the variable, or it is another's `mut`.
+for file in changed.rs changed.rt; do
+    cat > $file <<'END'
+struct Pair { a: Vec<u32>, b: (u32, [u32; 2]) }
+fn set(it: &mut u32) { *it = 1; }
+fn go(mut by_name: u32, mut all: Vec<u32>, mut pair: Pair, pointer: *mut u32) -> u32 {
+    by_name += 1;
+    all.push(by_name);
+    pair.b.1[0] = 2;
+    pair.a[..].reverse();
+    let (mut left, mut right) = (1, 2);
+    (left, right) = (right, left);
+    let mut borrowed = left;
+    set(&mut borrowed);
+    let mut again = Pair { a: Vec::new(), b: (1, [1, 2]) };
+    set(&mut (again.b).0);
+    if (again).a.pop().is_some() {}
+    let mut count = 0;
+    let mut add = |by: u32| count += by;
+    add(1);
+    let mut text = String::new();
+    let _ = write!(text, "{pointer:?}");
+    let mut later;
+    later = right;
+    let mut some = Some(1);
+    if let Some(it) = &mut some { *it = 2; }
+    let mut other = Some(1);
+    if let Some(ref mut it) = other { *it = 2; }
+    borrowed + count + later
+}
+fn matched(mut state: Option<Vec<u32>>) {
+    assert!(state.take().is_none());
+}
+fn main() { go(1, Vec::new(), Pair { a: Vec::new(), b: (1, [1, 2]) }, std::ptr::null_mut()); matched(None) }
+END
+    finds $file
+
+    cat > un$file <<'END'
+struct Pair { a: u32, b: u32 }
+fn go(mut size: u32, all: &mut [u32]) -> u32 {
+    all[0] = size;
+    let mut kept = vec![size];
+    let mut pair = Pair { a: 1, b: 2 };
+    let (mut first, second) = (kept.len(), pair.a == 1);
+    for mut index in 0..first { drop(index); }
+    let other = Pair { a: pair.b, b: 1 };
+    match kept.iter().next() { Some(mut it) if second => *it, _ => other.a + other.b }
+}
+fn main() { go(1, &mut [1]); }
+END
+    finds un$file \
+        "un$file:2:11 warning: variable \`size\` doesn't need to be \`mut\` [unused_mut]" \
+        "un$file:4:13 warning: variable \`kept\` doesn't need to be \`mut\` [unused_mut]" \
+        "un$file:5:13 warning: variable \`pair\` doesn't need to be \`mut\` [unused_mut]" \
+        "un$file:6:14 warning: variable \`first\` doesn't need to be \`mut\` [unused_mut]" \
+        "un$file:7:13 warning: variable \`index\` doesn't need to be \`mut\` [unused_mut]" \
+        "un$file:9:41 warning: variable \`it\` doesn't need to be \`mut\` [unused_mut]"
+done
+
+# What a pin borrows has to be `mut`.
+cat > pinned.rt <<'END'
+struct Site { plot: u32 }
+fn tick(it: &pin mut u32, other: &&pin mut u32) { drop((it, other)); }
+fn go(mut clock: u32, mut site: Site) {
+    drop(&pin mut clock);
+    let plot = &pin mut site.plot;
+    drop(plot);
+}
+fn main() { drop(tick); go(1, Site { plot: 1 }); }
+END
+finds pinned.rt
+
+for file in results.rs results.rt; do
+    cat > $file <<'END'
+use files::{save, sync as flush};
+mod files {
+    pub fn save(at: u32) -> Result<(), u32> { Err(at) }
+    pub fn sync() -> std::io::Result<()> { Ok(()) }
+    pub async fn wait() -> Result<(), u32> { Ok(()) }
+    #[must_use]
+    pub fn size() -> u32 { 1 }
+    pub fn plain() -> u32 { super::save(1); 1 }
+}
+struct Disk;
+impl Disk {
+    fn write(&self) -> Result<(), u32> { Ok(()) }
+    fn open() -> Result<(), u32> { Ok(()) }
+    fn all(&self) -> Result<(), u32> {
+        self.write();
+        Self::open();
+        let _ = self.write();
+        self.write()?;
+        self.write().ok();
+        self.write()
+    }
+}
+struct Other;
+impl Other { fn write(&self) {} fn all(&self) { self.write(); } }
+fn hidden(save: fn(u32)) { save(1); }
+fn inner() {
+    fn save(_at: u32) {}
+    save(1);
+}
+fn main() {
+    save(1);
+    flush();
+    files::size();
+    { crate::files::save(2); }
+    files::plain();
+    if save(1).is_ok() {}
+    drop((Disk.all(), files::wait(), hidden, inner));
+    Other.all();
+    let _ = files::size();
+}
+END
+    finds $file \
+        "$file:8:36 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]" \
+        "$file:15:14 warning: unused \`Result\` of \`write\`, which may be an error [unused_must_use]" \
+        "$file:16:15 warning: unused \`Result\` of \`open\`, which may be an error [unused_must_use]" \
+        "$file:31:5 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]" \
+        "$file:32:5 warning: unused \`Result\` of \`flush\`, which may be an error [unused_must_use]" \
+        "$file:33:12 warning: unused result of \`size\`, which is \`#[must_use]\` [unused_must_use]" \
+        "$file:34:21 warning: unused \`Result\` of \`save\`, which may be an error [unused_must_use]"
+done
+
+# The names of the lints, and the one for all of them.
+cat > each.rs <<'END'
+#[allow(unused_imports)]
+use std::rc::Rc;
+use std::rc::Weak;
+fn may_fail() -> Result<(), u32> { Ok(()) }
+#[allow(unused_mut, unused_must_use)]
+fn allowed() { let mut a = 1; drop(a); may_fail(); }
+#[allow(unused)]
+fn all() { let mut a = 1; drop(a); may_fail(); }
+#[deny(unused_must_use)]
+fn main() { let mut a = 1; drop(a); may_fail(); allowed(); all() }
+END
+fails each.rs \
+    'each.rs:3:14 warning: unused import: `std::rc::Weak` [unused_imports]' \
+    'each.rs:10:21 warning: variable `a` doesn'"'"'t need to be `mut` [unused_mut]' \
+    'each.rs:10:37 error: unused `Result` of `may_fail`, which may be an error [unused_must_use]'
+
 # A contract uses a name too.
 cat > contract.rt <<'END'
 pub fn same(number: u32, other: u32) -> u32

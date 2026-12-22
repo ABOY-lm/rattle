@@ -7,6 +7,9 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lint {
     UnusedVariables,
+    UnusedImports,
+    UnusedMut,
+    UnusedMustUse,
     DeadCode,
 }
 
@@ -15,6 +18,9 @@ impl Lint {
     pub fn name(self) -> &'static str {
         match self {
             Lint::UnusedVariables => "unused_variables",
+            Lint::UnusedImports => "unused_imports",
+            Lint::UnusedMut => "unused_mut",
+            Lint::UnusedMustUse => "unused_must_use",
             Lint::DeadCode => "dead_code",
         }
     }
@@ -34,7 +40,7 @@ pub enum Level {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Subject {
     One(Lint),
-    /// Both lints.
+    /// All of them.
     Unused,
     /// Whatever would warn.
     Warnings,
@@ -211,6 +217,9 @@ fn level_named(word: &str) -> Option<Level> {
 fn subject_named(word: &str) -> Option<Subject> {
     match word {
         "unused_variables" => Some(Subject::One(Lint::UnusedVariables)),
+        "unused_imports" => Some(Subject::One(Lint::UnusedImports)),
+        "unused_mut" => Some(Subject::One(Lint::UnusedMut)),
+        "unused_must_use" => Some(Subject::One(Lint::UnusedMustUse)),
         "dead_code" => Some(Subject::One(Lint::DeadCode)),
         "unused" => Some(Subject::Unused),
         "warnings" => Some(Subject::Warnings),
