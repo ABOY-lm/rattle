@@ -50,7 +50,21 @@ pub struct Interner {
     pub foreign_adapters: Vec<ItemId>,
     pub worklist: Vec<ItemKey>,
     queued: HashMap<ItemKey, bool>,
+    /// The witnesses of each trait that have a table, for the code that opens one.
+    pub witnesses: HashMap<u64, Vec<Concrete>>,
+    /// The traits whose tables the last compiled function opens.
+    pub opened: Vec<u64>,
 }
+
+/// The most functions and data that a program can have, one for each list of types that something is used
+/// with. A program needs more only if it makes types as it runs, which could go on without end.
+pub const MAX_ITEMS: usize = 1 << 19;
+
+pub const TOO_MANY_ITEMS: &str =
+    "arm64: the program uses its functions with too many types, and ARM64 code has a copy for each";
+
+/// The most witnesses of one trait that code can tell apart.
+pub const MAX_WITNESSES: usize = 4096;
 
 impl Interner {
     pub fn new() -> Self {
@@ -65,6 +79,8 @@ impl Interner {
             foreign_adapters: Vec::new(),
             worklist: Vec::new(),
             queued: HashMap::new(),
+            witnesses: HashMap::new(),
+            opened: Vec::new(),
         }
     }
 
@@ -72,6 +88,14 @@ impl Interner {
         if !self.queued.contains_key(&key) {
             self.queued.insert(key, true);
             self.worklist.push(key);
+        }
+    }
+
+    /// The witnesses of the trait whose tables are known so far.
+    pub fn witnesses_of(&self, trait_id: ItemId) -> Vec<Concrete> {
+        match self.witnesses.get(&trait_id.to_bits()) {
+            Some(known) => known.clone(),
+            None => Vec::new(),
         }
     }
 
@@ -446,6 +470,23 @@ pub fn encode_descriptor(callee_id: u64) -> EncodedData {
     }
 }
 
+/// The trait of a table that code can open: one of an impl with all its arguments.
+#[partial]
+pub fn trait_of(types: &Types<'_>, target: Concrete) -> Option<u64> {
+    let View::Witness(impl_id) = types.view(target) else {
+        return None;
+    };
+    let Some(Declaration::Impl(imp)) = types.declaration(impl_id) else {
+        return None;
+    };
+    match types.argument_count(target) {
+        Ok(count) if count == imp.generics.parameter_count as usize => {
+            Some(imp.trait_id.to_bits())
+        }
+        _ => None,
+    }
+}
+
 /// Encode a `Table` item for a concrete `Concrete` (either a `Witness(impl_id)` vtable or a type `[size, align]`).
 #[partial]
 pub fn encode_table(
@@ -459,13 +500,30 @@ pub fn encode_table(
             let mcount = imp.methods.len();
             let pcount = imp.parts.len();
             let rows = mcount.max(pcount).wrapping_add(1);
-            let mut bytes = vec![0u8; rows.wrapping_mul(16)];
+            let rows_size = rows.wrapping_mul(16);
+            let mut bytes = vec![0u8; rows_size];
             let mut relocs = Vec::new();
+            let mut has_overflow = false;
             let mut i: usize = 0;
             while i < rows {
                 let row_off = (i as u64).wrapping_mul(16);
                 if i < mcount {
-                    if let Ok((fn_id, fn_args)) = types.method(target, trait_id, i as u32) {
+                    let method = types.method(target, trait_id, i as u32);
+                    if method.is_err() {
+                        // Its arguments are too deep: a call of it aborts. Its descriptor is
+                        // the word after the rows.
+                        has_overflow = true;
+                        relocs.push(PtrReloc {
+                            offset: row_off,
+                            target: ItemKey {
+                                kind: KIND_TABLE,
+                                id: interner.intern_table(target),
+                                extra: 0,
+                            },
+                            addend: (rows_size as u64).wrapping_add(8),
+                        });
+                    }
+                    if let Ok((fn_id, fn_args)) = method {
                         let cid = interner.intern_descriptor(fn_id, fn_args);
                         relocs.push(PtrReloc {
                             offset: row_off,
@@ -493,6 +551,14 @@ pub fn encode_table(
                     }
                 }
                 i = i.wrapping_add(1);
+            }
+            if has_overflow {
+                bytes.resize(rows_size.wrapping_add(16), 0);
+                relocs.push(PtrReloc {
+                    offset: rows_size as u64,
+                    target: ItemKey { kind: KIND_RUNTIME, id: RT_OVERFLOW, extra: 0 },
+                    addend: 0,
+                });
             }
             return Ok(EncodedData {
                 bytes,

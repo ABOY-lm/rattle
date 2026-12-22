@@ -12,10 +12,77 @@ use base::ItemId;
 use layout::{Concrete, Environment, Types, View};
 use mir::{
     AbortKind, BinaryOp, Body, BulkOp, Declaration, Entry, Format, Function, FunctionRef,
-    GenericArg, ImplConstant, IntTy, Intrinsic, Local, Mask, Operand, Place, Projection, Rvalue,
+    GenericArg, Generics, ImplConstant, IntTy, Intrinsic, Local, Mask, Operand, Place, Projection, Rvalue,
     Statement, Ty, UnaryOp, VectorOp,
 };
 use std::collections::HashSet;
+
+/// Why a function, or one statement of it, has no code.
+#[derive(Drop)]
+enum Stop {
+    /// A type is too deep or too large. Running this is a resource abort, as on x86.
+    NoRoom,
+    /// A type or a method isn't there. In the arm of an opening, this is for a table that can't be the one
+    /// that is opened: every bundle, such as `dyn A + B`, has the same trait id.
+    IllTyped(String),
+    /// The compiler can't go on.
+    Fails(String),
+}
+
+fn stopped(error: layout::Error, what: &str) -> Stop {
+    match error {
+        layout::Error::TooDeep
+        | layout::Error::TooLarge
+        | layout::Error::BadRepr
+        | layout::Error::TooComplex => Stop::NoRoom,
+        layout::Error::Malformed => Stop::IllTyped(format!("{what}: {error:?}")),
+        other => Stop::Fails(format!("{what}: {other:?}")),
+    }
+}
+
+fn unsupported(what: &str) -> Stop {
+    Stop::Fails(String::from(what))
+}
+
+/// The environment in a `WithWitness` body: what `env` has, the witness, then the terms.
+#[partial]
+fn open_environment(
+    types: &mut Types<'_>,
+    env: &Environment,
+    witness: Concrete,
+    terms: &mir::List<'_, mir::Term<'_>>,
+) -> Result<Environment, layout::Error> {
+    let mut values = Vec::new();
+    let mut i: u32 = 0;
+    while i < env.len() {
+        values.push(env.lookup(i)?);
+        i = i.wrapping_add(1);
+    }
+    values.push(witness);
+    let generics = Generics { parameter_count: values.len() as u32, terms: terms.clone() };
+    types.instantiate(&generics, &values)
+}
+
+/// Lays out locals of these types below `cursor`, which moves past them.
+#[partial]
+fn add_homes(
+    types: &mut Types<'_>,
+    env: &Environment,
+    variables: &mir::List<'_, Ty>,
+    homes: &mut Vec<Home>,
+    cursor: &mut u64,
+) -> Result<(), Stop> {
+    for ty in variables.clone() {
+        let c = env.resolve(ty).map_err(|error| stopped(error, "arm64: local resolve failed"))?;
+        let l = types.layout(c).map_err(|error| stopped(error, "arm64: local layout failed"))?;
+        let size = l.size();
+        let align = l.align().max(8).min(16);
+        let depth = align_up(cursor.wrapping_add(size.max(8)), align);
+        *cursor = depth;
+        homes.push(Home { depth, size, align, ty: c, is_word: is_word_type(types, c) });
+    }
+    Ok(())
+}
 
 /// Stack slot info for a local variable or parameter.
 #[derive(Clone, Copy)]
@@ -47,6 +114,7 @@ fn align_up(v: u64, align: u64) -> u64 {
 fn measure_body(
     types: &mut Types<'_>,
     env: &Environment,
+    interner: &Interner,
     body: &Body<'_>,
     cur_depth: u64,
     max_depth: &mut u64,
@@ -68,7 +136,7 @@ fn measure_body(
                 if next_depth > *max_depth {
                     *max_depth = next_depth;
                 }
-                measure_body(types, env, &inner, next_depth, max_depth, max_call_extra);
+                measure_body(types, env, interner, &inner, next_depth, max_depth, max_call_extra);
             }
             Statement::Call(_, _, args) => {
                 let n = args.len() as u64;
@@ -96,17 +164,33 @@ fn measure_body(
                 }
             }
             Statement::Cond(_, t, f) => {
-                measure_body(types, env, &t, cur_depth, max_depth, max_call_extra);
-                measure_body(types, env, &f, cur_depth, max_depth, max_call_extra);
+                measure_body(types, env, interner, &t, cur_depth, max_depth, max_call_extra);
+                measure_body(types, env, interner, &f, cur_depth, max_depth, max_call_extra);
             }
             Statement::Switch(_, arms, otherwise) => {
                 for arm in arms.clone() {
-                    measure_body(types, env, &arm.body, cur_depth, max_depth, max_call_extra);
+                    measure_body(types, env, interner, &arm.body, cur_depth, max_depth, max_call_extra);
                 }
-                measure_body(types, env, &otherwise, cur_depth, max_depth, max_call_extra);
+                measure_body(types, env, interner, &otherwise, cur_depth, max_depth, max_call_extra);
+            }
+            Statement::WithWitness(_, trait_id, terms, variables, inner) => {
+                for witness in interner.witnesses_of(trait_id) {
+                    let Ok(opened) = open_environment(types, env, witness, &terms) else {
+                        continue;
+                    };
+                    let mut depth = cur_depth;
+                    let mut homes = Vec::new();
+                    if add_homes(types, &opened, &variables, &mut homes, &mut depth).is_err() {
+                        continue;
+                    }
+                    if depth > *max_depth {
+                        *max_depth = depth;
+                    }
+                    measure_body(types, &opened, interner, &inner, depth, max_depth, max_call_extra);
+                }
             }
             Statement::Block(inner) | Statement::Loop(inner) => {
-                measure_body(types, env, &inner, cur_depth, max_depth, max_call_extra);
+                measure_body(types, env, interner, &inner, cur_depth, max_depth, max_call_extra);
             }
             _ => {}
         }
@@ -134,13 +218,13 @@ struct FnCtx<'a, 'b> {
 }
 
 impl<'a, 'b> FnCtx<'a, 'b> {
-    fn load_generic_table(&mut self, arg: GenericArg, rd: u32) -> Result<(), String> {
+    fn load_generic_table(&mut self, arg: GenericArg, rd: u32) -> Result<(), Stop> {
         match arg {
             GenericArg::Known(idx) => {
                 let c = self
                     .env
                     .lookup(idx)
-                    .map_err(|_| String::from("arm64: IsSame lookup failed"))?;
+                    .map_err(|error| stopped(error, "arm64: IsSame lookup failed"))?;
                 let tid = self.interner.intern_table(c);
                 let key = ItemKey {
                     kind: KIND_TABLE,
@@ -162,6 +246,94 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             }
         }
     }
+    /// The witnesses a table of this trait can have. The driver compiles this function again
+    /// when it finds another.
+    fn witnesses_of(&mut self, trait_id: ItemId) -> Vec<Concrete> {
+        let trait_bits = trait_id.to_bits();
+        if !self.interner.opened.contains(&trait_bits) {
+            self.interner.opened.push(trait_bits);
+        }
+        self.interner.witnesses_of(trait_id)
+    }
+
+    /// Goes to `next` unless the table in `held` is the witness's.
+    fn unless_table(&mut self, held: u32, witness: Concrete, scratch: u32, next: usize) {
+        let key = ItemKey { kind: KIND_TABLE, id: self.interner.intern_table(witness), extra: 0 };
+        self.b.load_item_addr(scratch, key, 0);
+        self.b.emit(cmp_reg(held, scratch));
+        self.b.b_cond(Cond::Ne, next);
+    }
+
+    /// The method of a known witness, with the method's own arguments.
+    #[partial]
+    fn method_of(
+        &mut self,
+        witness: Concrete,
+        trait_id: ItemId,
+        index: u32,
+        extra_args: &mir::List<'_, GenericArg>,
+    ) -> Result<(ItemId, Vec<Concrete>), Stop> {
+        let (id, mut args) = self
+            .types
+            .method(witness, trait_id, index)
+            .map_err(|error| stopped(error, "arm64: types.method failed"))?;
+        for extra in extra_args.clone() {
+            let GenericArg::Known(at) = extra else {
+                return Err(unsupported("arm64: method argument from a table"));
+            };
+            let c = self
+                .env
+                .lookup(at)
+                .map_err(|error| stopped(error, "arm64: method extra arg failed"))?;
+            args.push(c);
+        }
+        Ok((id, args))
+    }
+
+    /// Ends an arm of an opening, whose code starts at `mark`, where `exits` jumps had a target.
+    fn end_arm(&mut self, outcome: Result<(), Stop>, mark: Mark, exits: usize, done: usize) -> Result<(), Stop> {
+        match outcome {
+            Ok(()) => self.b.b(done),
+            Err(Stop::NoRoom) => self.b.jump_item(rt_key(RT_OVERFLOW)),
+            Err(Stop::IllTyped(_)) => {
+                self.exits.truncate(exits);
+                self.b.undo(mark);
+                self.b.emit(brk(3));
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    /// Calls a `dyn`'s generic method. Its table is in X16, and the arguments are in place.
+    #[partial]
+    fn call_generic_method(
+        &mut self,
+        trait_id: ItemId,
+        index: u32,
+        extra_args: &mir::List<'_, GenericArg>,
+    ) -> Result<(), Stop> {
+        let done = self.b.new_label();
+        for witness in self.witnesses_of(trait_id) {
+            let next = self.b.new_label();
+            self.unless_table(X16, witness, X9, next);
+            let (mark, exits) = (self.b.mark(), self.exits.len());
+            let outcome = match self.method_of(witness, trait_id, index, extra_args) {
+                Ok((id, args)) => {
+                    let cid = self.interner.intern_callee(id, args);
+                    self.b.call_item(ItemKey { kind: KIND_FUNCTION, id: cid, extra: 0 });
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            };
+            self.end_arm(outcome, mark, exits, done)?;
+            self.b.bind(next);
+        }
+        self.b.emit(brk(3));
+        self.b.bind(done);
+        Ok(())
+    }
+
     fn home(&self, local: Local) -> Home {
         self.homes
             .get(local as usize)
@@ -175,10 +347,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             })
     }
 
-    fn resolve_ty(&self, ty: Ty) -> Result<Concrete, String> {
+    fn resolve_ty(&self, ty: Ty) -> Result<Concrete, Stop> {
         self.env
             .resolve(ty)
-            .map_err(|_| String::from("arm64: failed to resolve MIR Ty"))
+            .map_err(|error| stopped(error, "arm64: failed to resolve MIR Ty"))
     }
 
     fn scalar_ty_of(&self, c: Concrete) -> Ty {
@@ -188,7 +360,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         }
     }
 
-    fn operand_ty(&self, op: Operand) -> Result<Concrete, String> {
+    fn operand_ty(&self, op: Operand) -> Result<Concrete, Stop> {
         match op {
             Operand::Copy(l) => Ok(self.home(l).ty),
             Operand::Constant(ty, _) | Operand::WideConstant(ty, _) => self.resolve_ty(ty),
@@ -255,12 +427,12 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Copy any operand `op` into memory at `[dst_reg + dst_off]`.
     /// Clobbers X9, X10, X11, X12, X15 (does NOT clobber `dst_reg` unless it is in that set).
-    fn write_operand_to(&mut self, op: Operand, dst_reg: u32, dst_off: i64) -> Result<(), String> {
+    fn write_operand_to(&mut self, op: Operand, dst_reg: u32, dst_off: i64) -> Result<(), Stop> {
         let ty = self.operand_ty(op)?;
         let sz = self
             .types
             .layout(ty)
-            .map_err(|_| String::from("arm64: operand layout failed"))?
+            .map_err(|error| stopped(error, "arm64: operand layout failed"))?
             .size();
         if sz == 0 {
             return Ok(());
@@ -310,7 +482,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     /// Compute address of `Place` into `dst_reg`, returning the final concrete `Concrete` type at that place.
     /// Clobbers X9, X11, X12, X15 (not `dst_reg` if `dst_reg` is X0..X7 or X10).
     #[partial]
-    fn eval_place(&mut self, place: &Place<'_>, dst_reg: u32) -> Result<Concrete, String> {
+    fn eval_place(&mut self, place: &Place<'_>, dst_reg: u32) -> Result<Concrete, Stop> {
         self.load_word(place.pointer, dst_reg);
         let mut cur_ty = self.resolve_ty(place.ty)?;
         for proj in place.projections.clone() {
@@ -319,14 +491,14 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let _ = self
                         .types
                         .layout(cur_ty)
-                        .map_err(|_| String::from("arm64: field place layout failed"))?;
+                        .map_err(|error| stopped(error, "arm64: field place layout failed"))?;
                     let (foff, fty) = if let View::MaybeUninit(inner) = self.types.view(cur_ty) {
                         (0u64, inner)
                     } else {
                         self.types
                             .try_shape(cur_ty)
                             .and_then(|s| s.field(variant, field_idx as u64))
-                            .ok_or_else(|| String::from("arm64: missing field in shape"))?
+                            .ok_or_else(|| unsupported("arm64: missing field in shape"))?
                     };
                     if foff != 0 {
                         self.b.add_const(dst_reg, dst_reg, foff);
@@ -336,12 +508,12 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 Projection::Element(idx_op) => {
                     let elem_ty = match self.types.view(cur_ty) {
                         View::Array(e, _) | View::Simd(e, _) => e,
-                        _ => return Err(String::from("arm64: Element proj on non-array/simd")),
+                        _ => return Err(unsupported("arm64: Element proj on non-array/simd")),
                     };
                     let elem_sz = self
                         .types
                         .layout(elem_ty)
-                        .map_err(|_| String::from("arm64: elem layout failed"))?
+                        .map_err(|error| stopped(error, "arm64: elem layout failed"))?
                         .size();
                     if elem_sz > 0 {
                         self.load_word(idx_op, X11);
@@ -353,7 +525,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let cur_sz = self
                         .types
                         .layout(cur_ty)
-                        .map_err(|_| String::from("arm64: Further layout failed"))?
+                        .map_err(|error| stopped(error, "arm64: Further layout failed"))?
                         .size();
                     if cur_sz > 0 {
                         self.load_word(idx_op, X11);
@@ -373,11 +545,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         ty: Concrete,
         base: u32,
         base_off: i64,
-    ) -> Result<(), String> {
+    ) -> Result<(), Stop> {
         let _ = self
             .types
             .layout(ty)
-            .map_err(|_| String::from("arm64: variant layout failed"))?;
+            .map_err(|error| stopped(error, "arm64: variant layout failed"))?;
         let (vcount, tag_off, tag_sz, untagged, tags): (
             u32,
             u64,
@@ -447,7 +619,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Resolve a `FunctionRef` into either a direct `ItemKey` or code address loaded into `X16`.
     #[partial]
-    fn resolve_callee(&mut self, fref: &FunctionRef<'_>) -> Result<Option<ItemKey>, String> {
+    fn resolve_callee(&mut self, fref: &FunctionRef<'_>) -> Result<Option<ItemKey>, Stop> {
         match fref {
             FunctionRef::Function(id, gargs) => {
                 // Check if this is an extern foreign adapter call (`foreign_id(...)`)!
@@ -467,11 +639,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             let c = self
                                 .env
                                 .lookup(idx)
-                                .map_err(|_| String::from("arm64: callee generic arg failed"))?;
+                                .map_err(|error| stopped(error, "arm64: callee generic arg failed"))?;
                             concrete_args.push(c);
                         }
                         _ => {
-                            return Err(String::from("arm64: dynamic generic arg in direct call"));
+                            return Err(unsupported("arm64: dynamic generic arg in direct call"));
                         }
                     }
                 }
@@ -489,20 +661,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         let witness = self
                             .env
                             .lookup(widx)
-                            .map_err(|_| String::from("arm64: method witness lookup failed"))?;
-                        let (fn_id, mut fn_args) = self
-                            .types
-                            .method(witness, *trait_id, *method_idx)
-                            .map_err(|_| String::from("arm64: types.method failed"))?;
-                        for ea in extra_args.clone() {
-                            if let GenericArg::Known(idx) = ea {
-                                let c = self
-                                    .env
-                                    .lookup(idx)
-                                    .map_err(|_| String::from("arm64: method extra arg failed"))?;
-                                fn_args.push(c);
-                            }
-                        }
+                            .map_err(|error| stopped(error, "arm64: method witness lookup failed"))?;
+                        let (fn_id, fn_args) =
+                            self.method_of(witness, *trait_id, *method_idx, extra_args)?;
                         let cid = self.interner.intern_callee(fn_id, fn_args);
                         let key = ItemKey {
                             kind: KIND_FUNCTION,
@@ -510,6 +671,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             extra: 0,
                         };
                         Ok(Some(key))
+                    }
+                    table if extra_args.len() > 0 => {
+                        self.load_generic_table(table, X16)?;
+                        Ok(None)
                     }
                     GenericArg::FromTable(tab_op) => {
                         // Load descriptor ptr from `[table + 16 * method_idx]`, then code ptr from `[desc - 8]`!
@@ -545,18 +710,19 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
     /// Resolve a `FunctionRef` to a function pointer value (`descriptor + 8`) into `X0`.
     #[partial]
-    fn eval_function_pointer(&mut self, fref: &FunctionRef<'_>) -> Result<(), String> {
+    fn eval_function_pointer(&mut self, fref: &FunctionRef<'_>) -> Result<(), Stop> {
         match fref {
             FunctionRef::Function(id, gargs) => {
                 let mut concrete_args = Vec::new();
                 for ga in gargs.clone() {
-                    if let GenericArg::Known(idx) = ga {
-                        let c = self
-                            .env
-                            .lookup(idx)
-                            .map_err(|_| String::from("arm64: fnptr generic arg failed"))?;
-                        concrete_args.push(c);
-                    }
+                    let GenericArg::Known(idx) = ga else {
+                        return Err(unsupported("arm64: function pointer argument from a table"));
+                    };
+                    let c = self
+                        .env
+                        .lookup(idx)
+                        .map_err(|error| stopped(error, "arm64: fnptr generic arg failed"))?;
+                    concrete_args.push(c);
                 }
                 let cid = self.interner.intern_descriptor(*id, concrete_args);
                 let key = ItemKey {
@@ -573,20 +739,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         let witness = self
                             .env
                             .lookup(widx)
-                            .map_err(|_| String::from("arm64: fnptr witness lookup failed"))?;
-                        let (fn_id, mut fn_args) = self
-                            .types
-                            .method(witness, *trait_id, *method_idx)
-                            .map_err(|_| String::from("arm64: fnptr types.method failed"))?;
-                        for ea in extra_args.clone() {
-                            if let GenericArg::Known(idx) = ea {
-                                let c = self
-                                    .env
-                                    .lookup(idx)
-                                    .map_err(|_| String::from("arm64: fnptr extra arg failed"))?;
-                                fn_args.push(c);
-                            }
-                        }
+                            .map_err(|error| stopped(error, "arm64: fnptr witness lookup failed"))?;
+                        let (fn_id, fn_args) =
+                            self.method_of(witness, *trait_id, *method_idx, extra_args)?;
                         let cid = self.interner.intern_descriptor(fn_id, fn_args);
                         let key = ItemKey {
                             kind: KIND_DESCRIPTOR,
@@ -594,6 +749,29 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                             extra: 0,
                         };
                         self.b.load_item_addr(X0, key, 8);
+                        Ok(())
+                    }
+                    table if extra_args.len() > 0 => {
+                        self.load_generic_table(table, X9)?;
+                        let done = self.b.new_label();
+                        for witness in self.witnesses_of(*trait_id) {
+                            let next = self.b.new_label();
+                            self.unless_table(X9, witness, X10, next);
+                            let (mark, exits) = (self.b.mark(), self.exits.len());
+                            let outcome = match self.method_of(witness, *trait_id, *method_idx, extra_args) {
+                                Ok((id, args)) => {
+                                    let cid = self.interner.intern_descriptor(id, args);
+                                    let key = ItemKey { kind: KIND_DESCRIPTOR, id: cid, extra: 0 };
+                                    self.b.load_item_addr(X0, key, 8);
+                                    Ok(())
+                                }
+                                Err(error) => Err(error),
+                            };
+                            self.end_arm(outcome, mark, exits, done)?;
+                            self.b.bind(next);
+                        }
+                        self.b.emit(brk(3));
+                        self.b.bind(done);
                         Ok(())
                     }
                     GenericArg::FromTable(tab_op) => {
@@ -627,15 +805,15 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         witness: Concrete,
         idx: u32,
         depth: u32,
-    ) -> Result<(), String> {
+    ) -> Result<(), Stop> {
         if depth > 64 {
-            return Err(String::from("arm64: cyclic ReadConstant"));
+            return Err(unsupported("arm64: cyclic ReadConstant"));
         }
         let View::Witness(impl_id) = self.types.view(witness) else {
-            return Err(String::from("arm64: ReadConstant on non-witness"));
+            return Err(unsupported("arm64: ReadConstant on non-witness"));
         };
         let Some(Declaration::Impl(imp)) = self.types.declaration(impl_id) else {
-            return Err(String::from("arm64: missing impl for ReadConstant"));
+            return Err(unsupported("arm64: missing impl for ReadConstant"));
         };
         let mut found_const: Option<ImplConstant> = None;
         let mut ci: u32 = 0;
@@ -647,7 +825,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
             ci = ci.wrapping_add(1);
         }
         let Some(ic) = found_const else {
-            return Err(String::from("arm64: ReadConstant index out of bounds"));
+            return Err(unsupported("arm64: ReadConstant index out of bounds"));
         };
         match ic {
             ImplConstant::InStatic(sid) => {
@@ -668,12 +846,12 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let imp_env = self
                     .types
                     .instantiate(&imp.generics, &wargs)
-                    .map_err(|_| String::from("arm64: ReadConstant impl instantiate failed"))?;
+                    .map_err(|error| stopped(error, "arm64: ReadConstant impl instantiate failed"))?;
                 let val_c = imp_env
                     .lookup(tidx)
-                    .map_err(|_| String::from("arm64: ReadConstant ConstParameter lookup failed"))?;
+                    .map_err(|error| stopped(error, "arm64: ReadConstant ConstParameter lookup failed"))?;
                 let View::Const(n) = self.types.view(val_c) else {
-                    return Err(String::from("arm64: ConstParameter not a Const"));
+                    return Err(unsupported("arm64: ConstParameter not a Const"));
                 };
                 self.b.load_imm(X0, n);
                 self.store_word(to, X0);
@@ -684,17 +862,17 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let imp_env = self
                     .types
                     .instantiate(&imp.generics, &wargs)
-                    .map_err(|_| String::from("arm64: ReadConstant fwd instantiate failed"))?;
+                    .map_err(|error| stopped(error, "arm64: ReadConstant fwd instantiate failed"))?;
                 let inner_w = imp_env
                     .lookup(tidx)
-                    .map_err(|_| String::from("arm64: ReadConstant fwd lookup failed"))?;
+                    .map_err(|error| stopped(error, "arm64: ReadConstant fwd lookup failed"))?;
                 self.emit_read_constant(to, inner_w, inner_idx, depth.wrapping_add(1))
             }
         }
     }
 
     #[partial]
-    fn emit_assign(&mut self, to: Local, rvalue: &Rvalue<'_>) -> Result<(), String> {
+    fn emit_assign(&mut self, to: Local, rvalue: &Rvalue<'_>) -> Result<(), Stop> {
         let h = self.home(to);
         match rvalue {
             Rvalue::Operand(op) => {
@@ -836,7 +1014,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let _ = self
                     .types
                     .layout(c)
-                    .map_err(|_| String::from("arm64: Construct layout failed"))?;
+                    .map_err(|error| stopped(error, "arm64: Construct layout failed"))?;
                 if let View::MaybeUninit(_) = self.types.view(c) {
                     for fop in fields.clone() {
                         self.write_operand_to(fop, FP, neg_off(h.depth))?;
@@ -888,7 +1066,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let _ = self
                     .types
                     .layout(src_ty)
-                    .map_err(|_| String::from("arm64: Extract layout failed"))?;
+                    .map_err(|error| stopped(error, "arm64: Extract layout failed"))?;
                 let foff = self
                     .types
                     .try_shape(src_ty)
@@ -938,7 +1116,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let sz = self
                     .types
                     .layout(c)
-                    .map_err(|_| String::from("arm64: SizeOf layout failed"))?
+                    .map_err(|error| stopped(error, "arm64: SizeOf layout failed"))?
                     .size();
                 self.b.load_imm(X0, sz);
                 self.store_word(to, X0);
@@ -948,7 +1126,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let al = self
                     .types
                     .layout(c)
-                    .map_err(|_| String::from("arm64: AlignOf layout failed"))?
+                    .map_err(|error| stopped(error, "arm64: AlignOf layout failed"))?
                     .align();
                 self.b.load_imm(X0, al);
                 self.store_word(to, X0);
@@ -958,11 +1136,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let c = self
                         .env
                         .lookup(idx)
-                        .map_err(|_| String::from("arm64: SizeFrom lookup failed"))?;
+                        .map_err(|error| stopped(error, "arm64: SizeFrom lookup failed"))?;
                     let sz = self
                         .types
                         .layout(c)
-                        .map_err(|_| String::from("arm64: SizeFrom layout failed"))?
+                        .map_err(|error| stopped(error, "arm64: SizeFrom layout failed"))?
                         .size();
                     self.b.load_imm(X0, sz);
                     self.store_word(to, X0);
@@ -985,11 +1163,11 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     let c = self
                         .env
                         .lookup(idx)
-                        .map_err(|_| String::from("arm64: AlignFrom lookup failed"))?;
+                        .map_err(|error| stopped(error, "arm64: AlignFrom lookup failed"))?;
                     let al = self
                         .types
                         .layout(c)
-                        .map_err(|_| String::from("arm64: AlignFrom layout failed"))?
+                        .map_err(|error| stopped(error, "arm64: AlignFrom layout failed"))?
                         .align();
                     self.b.load_imm(X0, al);
                     self.store_word(to, X0);
@@ -1011,18 +1189,24 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let c = self
                     .env
                     .lookup(*tidx)
-                    .map_err(|_| String::from("arm64: ConstValue lookup failed"))?;
+                    .map_err(|error| stopped(error, "arm64: ConstValue lookup failed"))?;
                 let View::Const(n) = self.types.view(c) else {
-                    return Err(String::from("arm64: ConstValue not a Const"));
+                    return Err(unsupported("arm64: ConstValue not a Const"));
                 };
                 self.b.load_imm(X0, n);
                 self.store_word(to, X0);
             }
             Rvalue::IsSame(a, b_arg) => match (*a, *b_arg) {
                 (GenericArg::Known(ia), GenericArg::Known(ib)) => {
-                    let ca = self.env.lookup(ia).ok();
-                    let cb = self.env.lookup(ib).ok();
-                    let eq = ca.is_some() && ca == cb;
+                    let ca = self
+                        .env
+                        .lookup(ia)
+                        .map_err(|error| stopped(error, "arm64: IsSame lookup failed"))?;
+                    let cb = self
+                        .env
+                        .lookup(ib)
+                        .map_err(|error| stopped(error, "arm64: IsSame lookup failed"))?;
+                    let eq = ca == cb;
                     self.b.emit(movz(X0, if eq { 1 } else { 0 }, 0));
                     self.store_word(to, X0);
                 }
@@ -1051,7 +1235,15 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 let target = self
                     .env
                     .lookup(*tidx)
-                    .map_err(|_| String::from("arm64: TablePointer lookup failed"))?;
+                    .map_err(|error| stopped(error, "arm64: TablePointer lookup failed"))?;
+                if !matches!(self.types.view(target), View::Witness(_)) {
+                    // The table holds the type's size.
+                    if let Err(error) = self.types.layout(target) {
+                        if let Stop::NoRoom = stopped(error, "") {
+                            return Err(Stop::NoRoom);
+                        }
+                    }
+                }
                 let tid = self.interner.intern_table(target);
                 let key = ItemKey {
                     kind: KIND_TABLE,
@@ -1089,7 +1281,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         to: Local,
         intr: &Intrinsic<'_>,
         args: &mir::List<'_, Operand>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Stop> {
         let h = self.home(to);
         let mut ops = Vec::new();
         for a in args.clone() {
@@ -1664,7 +1856,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     #[partial]
-    fn emit_vector(&mut self, to: Local, vop: &VectorOp<'_>) -> Result<(), String> {
+    fn emit_vector(&mut self, to: Local, vop: &VectorOp<'_>) -> Result<(), Stop> {
         let h = self.home(to);
         match vop {
             VectorOp::FromArray(a) | VectorOp::ToArray(a) | VectorOp::Reinterpret(a) => {
@@ -2152,7 +2344,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         Ok(())
     }
 
-    fn load_lane(&mut self, op: Operand, lane: u64, dst: u32) -> Result<(), String> {
+    fn load_lane(&mut self, op: Operand, lane: u64, dst: u32) -> Result<(), Stop> {
         let ty = self.operand_ty(op)?;
         if let (Operand::Copy(l), View::Simd(lane_ty, _)) = (op, self.types.view(ty)) {
             let lh = self.home(l);
@@ -2166,7 +2358,7 @@ impl<'a, 'b> FnCtx<'a, 'b> {
         Ok(())
     }
 
-    fn emit_mask_lane_cond(&mut self, mask: &Mask, lane: u64) -> Result<(), String> {
+    fn emit_mask_lane_cond(&mut self, mask: &Mask, lane: u64) -> Result<(), Stop> {
         match *mask {
             Mask::TrueLanes(op) => {
                 self.load_lane(op, lane, X0)?;
@@ -2197,8 +2389,227 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 
     #[partial]
-    fn emit_body(&mut self, body: &Body<'_>, cur_depth: u64) -> Result<(), String> {
+    fn emit_body(&mut self, body: &Body<'_>, cur_depth: u64) -> Result<(), Stop> {
         for stmt in body.clone() {
+            let mark = self.b.mark();
+            // Scopes nest thousands deep in a long function, so what recurses has a small frame, and
+            // `emit_statement`, whose frame is large, has only the others.
+            let outcome = match stmt {
+                Statement::WithStorage(to, ty, inner) => match self.make_storage(to, ty, cur_depth) {
+                    Ok(depth) => self.emit_body(&inner, depth),
+                    Err(error) => Err(error),
+                },
+                Statement::WithWitness(table, trait_id, terms, variables, inner) => {
+                    self.emit_opening(table, trait_id, &terms, &variables, &inner, cur_depth)
+                }
+                Statement::Cond(test, t_body, f_body) => self.emit_cond(test, &t_body, &f_body, cur_depth),
+                Statement::Switch(scrut, arms, otherwise) => {
+                    self.emit_switch(scrut, &arms, &otherwise, cur_depth)
+                }
+                Statement::Block(inner) => self.emit_block(&inner, cur_depth),
+                Statement::Loop(inner) => self.emit_loop(&inner, cur_depth),
+                other => self.emit_statement(other, cur_depth),
+            };
+            match outcome {
+                Ok(()) => {}
+                Err(Stop::NoRoom) => {
+                    // Only a run that gets here needs the type, so only it aborts. What follows can't run, and
+                    // could name ever deeper types.
+                    self.b.undo(mark);
+                    self.b.jump_item(rt_key(RT_OVERFLOW));
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Emits the body of a `WithWitness` once for each witness its table can have.
+    #[partial]
+    fn emit_opening(
+        &mut self,
+        table: Operand,
+        trait_id: ItemId,
+        terms: &mir::List<'_, mir::Term<'_>>,
+        variables: &mir::List<'_, Ty>,
+        inner: &Body<'_>,
+        cur_depth: u64,
+    ) -> Result<(), Stop> {
+        let done = self.b.new_label();
+        self.load_word(table, X9);
+        for witness in self.witnesses_of(trait_id) {
+            let next = self.b.new_label();
+            self.unless_table(X9, witness, X10, next);
+            let (mark, exits) = (self.b.mark(), self.exits.len());
+            let outer_homes = self.homes.len();
+            let mut depth = cur_depth;
+            let opened = open_environment(self.types, &self.env, witness, terms)
+                .map_err(|error| stopped(error, "arm64: opening a table failed"));
+            let outcome = match opened {
+                Ok(env) => {
+                    match add_homes(self.types, &env, variables, &mut self.homes, &mut depth) {
+                        Ok(()) => {
+                            let outer = std::mem::replace(&mut self.env, env);
+                            let outcome = self.emit_body(inner, depth);
+                            self.env = outer;
+                            outcome
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
+            };
+            self.homes.truncate(outer_homes);
+            self.end_arm(outcome, mark, exits, done)?;
+            self.b.bind(next);
+        }
+        self.b.emit(brk(3));
+        self.b.bind(done);
+        Ok(())
+    }
+
+    /// Makes room for a `ty` below `cur_depth`, and puts its address in `ptr_local`. Gives the new depth.
+    fn make_storage(&mut self, ptr_local: Local, ty: Ty, cur_depth: u64) -> Result<u64, Stop> {
+        let c = self.resolve_ty(ty)?;
+        let l = self
+            .types
+            .layout(c)
+            .map_err(|error| stopped(error, "arm64: storage layout failed"))?;
+        let (sz, al) = (l.size(), l.align().max(8));
+        let mut next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
+        if al > 16 {
+            next_depth = next_depth.wrapping_add(al);
+            self.b.sub_const(X9, FP, next_depth);
+            self.b.load_imm(X10, al.wrapping_sub(1));
+            self.b.emit(add_reg(X9, X9, X10));
+            self.b.load_imm(X10, !al.wrapping_sub(1));
+            self.b.emit(and_reg(X9, X9, X10));
+        } else {
+            self.b.sub_const(X9, FP, next_depth);
+        }
+        self.store_word(ptr_local, X9);
+        Ok(next_depth)
+    }
+
+    #[partial]
+    fn emit_cond(&mut self, test: Operand, t_body: &Body<'_>, f_body: &Body<'_>, cur_depth: u64) -> Result<(), Stop> {
+        let end = self.b.new_label();
+        self.load_word(test, X0);
+        if f_body.is_empty() {
+            self.b.test(false, end);
+            self.emit_body(t_body, cur_depth)?;
+        } else if t_body.is_empty() {
+            self.b.test(true, end);
+            self.emit_body(f_body, cur_depth)?;
+        } else {
+            let other = self.b.new_label();
+            self.b.test(false, other);
+            self.emit_body(t_body, cur_depth)?;
+            self.b.b(end);
+            self.b.bind(other);
+            self.emit_body(f_body, cur_depth)?;
+        }
+        self.b.bind(end);
+        Ok(())
+    }
+
+    #[partial]
+    fn emit_switch(
+        &mut self,
+        scrut: Operand,
+        arms: &mir::List<'_, mir::Arm<'_>>,
+        otherwise: &Body<'_>,
+        cur_depth: u64,
+    ) -> Result<(), Stop> {
+        let arm_labels = self.emit_switch_tests(scrut, arms)?;
+        let l_end = self.b.new_label();
+
+        // Fall through to `otherwise`
+        self.emit_body(otherwise, cur_depth)?;
+        self.b.b(l_end);
+
+        let mut ai: usize = 0;
+        for arm in arms.clone() {
+            if let Some(&albl) = arm_labels.get(ai) {
+                self.b.bind(albl);
+                self.emit_body(&arm.body, cur_depth)?;
+                self.b.b(l_end);
+            }
+            ai = ai.wrapping_add(1);
+        }
+        self.b.bind(l_end);
+        Ok(())
+    }
+
+    /// Jumps to the arm that has the value, or goes on. Gives the arms' labels.
+    fn emit_switch_tests(&mut self, scrut: Operand, arms: &mir::List<'_, mir::Arm<'_>>) -> Result<Vec<usize>, Stop> {
+        let sty = self.operand_ty(scrut)?;
+        let is_128 = matches!(
+            self.scalar_ty_of(sty),
+            Ty::Int(IntTy::U128 | IntTy::I128)
+        );
+        let mut arm_labels: Vec<usize> = Vec::new();
+        for _ in arms.clone() {
+            arm_labels.push(self.b.new_label());
+        }
+
+        if is_128 {
+            self.load_128(scrut, X0, X1);
+        } else {
+            self.load_word(scrut, X0);
+        }
+
+        let mut ai: usize = 0;
+        for arm in arms.clone() {
+            if let Some(&albl) = arm_labels.get(ai) {
+                for key in arm.keys.clone() {
+                    if is_128 {
+                        let skip = self.b.new_label();
+                        self.b.load_imm(X9, key as u64);
+                        self.b.emit(cmp_reg(X0, X9));
+                        self.b.b_cond(Cond::Ne, skip);
+                        self.b.load_imm(X9, (key >> 64) as u64);
+                        self.b.emit(cmp_reg(X1, X9));
+                        self.b.b_cond(Cond::Eq, albl);
+                        self.b.bind(skip);
+                    } else {
+                        self.b.load_imm(X9, key as u64);
+                        self.b.emit(cmp_reg(X0, X9));
+                        self.b.b_cond(Cond::Eq, albl);
+                    }
+                }
+            }
+            ai = ai.wrapping_add(1);
+        }
+        Ok(arm_labels)
+    }
+
+    #[partial]
+    fn emit_block(&mut self, inner: &Body<'_>, cur_depth: u64) -> Result<(), Stop> {
+        let l_end = self.b.new_label();
+        self.exits.push(l_end);
+        self.emit_body(inner, cur_depth)?;
+        let _ = self.exits.pop();
+        self.b.bind(l_end);
+        Ok(())
+    }
+
+    #[partial]
+    fn emit_loop(&mut self, inner: &Body<'_>, cur_depth: u64) -> Result<(), Stop> {
+        let l_top = self.b.new_label();
+        self.b.bind(l_top);
+        self.exits.push(l_top);
+        self.emit_body(inner, cur_depth)?;
+        let _ = self.exits.pop();
+        self.b.b(l_top);
+        Ok(())
+    }
+
+    /// Emits a statement that holds no others.
+    #[partial]
+    fn emit_statement(&mut self, stmt: Statement<'_>, cur_depth: u64) -> Result<(), Stop> {
+        {
             match stmt {
                 Statement::Assign(to, rval) => {
                     self.emit_assign(to, &rval)?;
@@ -2287,6 +2698,13 @@ impl<'a, 'b> FnCtx<'a, 'b> {
 
                     // Dynamic calls need X16 before argument setup. Direct calls need no scratch.
                     let direct = self.resolve_callee(&fref)?;
+                    let generic_method = match &fref {
+                        FunctionRef::Method(GenericArg::Known(_), ..) => None,
+                        FunctionRef::Method(_, trait_id, index, extra) if extra.len() > 0 => {
+                            Some((*trait_id, *index, extra.clone()))
+                        }
+                        _ => None,
+                    };
 
                     // Load stack args (index >= 6) into [SP + 8*(i - 6)]
                     ai = 6;
@@ -2327,7 +2745,9 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                     if !rh.is_word && rh.size > 0 {
                         self.b.sub_const(RES_REG, FP, rh.depth);
                     }
-                    if let Some(key) = direct {
+                    if let Some((trait_id, index, extra)) = generic_method {
+                        self.call_generic_method(trait_id, index, &extra)?;
+                    } else if let Some(key) = direct {
                         self.b.call_item(key);
                     } else {
                         self.b.emit(blr(X16));
@@ -2336,128 +2756,35 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                         self.store_word(to, X0);
                     }
                 }
-                Statement::ReadConstant(to, warg, _, idx) => {
+                Statement::ReadConstant(to, warg, trait_id, idx) => {
                     if let GenericArg::Known(widx) = warg {
                         let witness = self
                             .env
                             .lookup(widx)
-                            .map_err(|_| String::from("arm64: ReadConstant witness lookup failed"))?;
+                            .map_err(|error| stopped(error, "arm64: ReadConstant witness lookup failed"))?;
                         self.emit_read_constant(to, witness, idx, 0)?;
-                    }
-                }
-                Statement::WithStorage(ptr_local, ty, inner) => {
-                    let c = self.resolve_ty(ty)?;
-                    let (sz, al) = match self.types.layout(c) {
-                        Ok(l) => (l.size(), l.align().max(8)),
-                        Err(_) => (8, 8),
-                    };
-                    let mut next_depth = align_up(cur_depth.wrapping_add(sz.max(8)), al.min(16));
-                    if al > 16 {
-                        next_depth = next_depth.wrapping_add(al);
-                        self.b.sub_const(X9, FP, next_depth);
-                        self.b.load_imm(X10, al.wrapping_sub(1));
-                        self.b.emit(add_reg(X9, X9, X10));
-                        self.b.load_imm(X10, !al.wrapping_sub(1));
-                        self.b.emit(and_reg(X9, X9, X10));
                     } else {
-                        self.b.sub_const(X9, FP, next_depth);
-                    }
-                    self.store_word(ptr_local, X9);
-                    self.emit_body(&inner, next_depth)?;
-                }
-                Statement::WithWitness(..) => {
-                    self.b.jump_item(rt_key(RT_OVERFLOW));
-                }
-                Statement::Cond(test, t_body, f_body) => {
-                    let end = self.b.new_label();
-                    self.load_word(test, X0);
-                    if f_body.is_empty() {
-                        self.b.test(false, end);
-                        self.emit_body(&t_body, cur_depth)?;
-                    } else if t_body.is_empty() {
-                        self.b.test(true, end);
-                        self.emit_body(&f_body, cur_depth)?;
-                    } else {
-                        let other = self.b.new_label();
-                        self.b.test(false, other);
-                        self.emit_body(&t_body, cur_depth)?;
-                        self.b.b(end);
-                        self.b.bind(other);
-                        self.emit_body(&f_body, cur_depth)?;
-                    }
-                    self.b.bind(end);
-                }
-                Statement::Switch(scrut, arms, otherwise) => {
-                    let sty = self.operand_ty(scrut)?;
-                    let is_128 = matches!(
-                        self.scalar_ty_of(sty),
-                        Ty::Int(IntTy::U128 | IntTy::I128)
-                    );
-                    let l_end = self.b.new_label();
-                    let mut arm_labels: Vec<usize> = Vec::new();
-                    for _ in arms.clone() {
-                        arm_labels.push(self.b.new_label());
-                    }
-
-                    if is_128 {
-                        self.load_128(scrut, X0, X1);
-                    } else {
-                        self.load_word(scrut, X0);
-                    }
-
-                    let mut ai: usize = 0;
-                    for arm in arms.clone() {
-                        if let Some(&albl) = arm_labels.get(ai) {
-                            for key in arm.keys.clone() {
-                                if is_128 {
-                                    let skip = self.b.new_label();
-                                    self.b.load_imm(X9, key as u64);
-                                    self.b.emit(cmp_reg(X0, X9));
-                                    self.b.b_cond(Cond::Ne, skip);
-                                    self.b.load_imm(X9, (key >> 64) as u64);
-                                    self.b.emit(cmp_reg(X1, X9));
-                                    self.b.b_cond(Cond::Eq, albl);
-                                    self.b.bind(skip);
-                                } else {
-                                    self.b.load_imm(X9, key as u64);
-                                    self.b.emit(cmp_reg(X0, X9));
-                                    self.b.b_cond(Cond::Eq, albl);
-                                }
-                            }
+                        let done = self.b.new_label();
+                        self.load_generic_table(warg, X9)?;
+                        for witness in self.witnesses_of(trait_id) {
+                            let next = self.b.new_label();
+                            self.unless_table(X9, witness, X10, next);
+                            let (mark, exits) = (self.b.mark(), self.exits.len());
+                            let outcome = self.emit_read_constant(to, witness, idx, 0);
+                            self.end_arm(outcome, mark, exits, done)?;
+                            self.b.bind(next);
                         }
-                        ai = ai.wrapping_add(1);
+                        self.b.emit(brk(3));
+                        self.b.bind(done);
                     }
-
-                    // Fall through to `otherwise`
-                    self.emit_body(&otherwise, cur_depth)?;
-                    self.b.b(l_end);
-
-                    ai = 0;
-                    for arm in arms.clone() {
-                        if let Some(&albl) = arm_labels.get(ai) {
-                            self.b.bind(albl);
-                            self.emit_body(&arm.body, cur_depth)?;
-                            self.b.b(l_end);
-                        }
-                        ai = ai.wrapping_add(1);
-                    }
-                    self.b.bind(l_end);
                 }
-                Statement::Block(inner) => {
-                    let l_end = self.b.new_label();
-                    self.exits.push(l_end);
-                    self.emit_body(&inner, cur_depth)?;
-                    let _ = self.exits.pop();
-                    self.b.bind(l_end);
-                }
-                Statement::Loop(inner) => {
-                    let l_top = self.b.new_label();
-                    self.b.bind(l_top);
-                    self.exits.push(l_top);
-                    self.emit_body(&inner, cur_depth)?;
-                    let _ = self.exits.pop();
-                    self.b.b(l_top);
-                }
+                // `emit_body` has these.
+                Statement::WithStorage(..)
+                | Statement::WithWitness(..)
+                | Statement::Cond(..)
+                | Statement::Switch(..)
+                | Statement::Block(_)
+                | Statement::Loop(_) => {}
                 Statement::Exit(depth) => {
                     let idx = self.exits.len().wrapping_sub(1).wrapping_sub(depth as usize);
                     if let Some(&target) = self.exits.get(idx) {
@@ -2477,6 +2804,10 @@ impl<'a, 'b> FnCtx<'a, 'b> {
                 }
                 Statement::Label(n) => {
                     if let Some(&lbl) = self.resume_labels.get(n as usize) {
+                        if self.b.is_bound(lbl) {
+                            // Resuming would have to find the table again.
+                            return Err(unsupported("arm64: `await` where a `dyn` is opened"));
+                        }
                         self.b.bind(lbl);
                     }
                 }
@@ -2496,6 +2827,61 @@ impl<'a, 'b> FnCtx<'a, 'b> {
     }
 }
 
+/// Twice the depth at which a layout gives up. A function whose arguments nest deeper runs out of room as it
+/// starts, as on x86-64, so recursion at ever deeper types compiles.
+const MAX_NESTING: usize = 256;
+
+/// How often one function's code may be repeated for the witnesses of openings inside one another.
+const MAX_COPIES: u64 = 1 << 16;
+
+fn nests_past(types: &Types<'_>, arguments: &[Concrete], most: usize) -> bool {
+    let mut level: Vec<Concrete> = arguments.to_vec();
+    let mut depth = 0;
+    while !level.is_empty() {
+        if depth > most {
+            return true;
+        }
+        let mut below: Vec<Concrete> = Vec::new();
+        for &c in &level {
+            for part in types.arguments_of(c) {
+                if !below.contains(&part) {
+                    below.push(part);
+                }
+            }
+        }
+        level = below;
+        depth = depth.wrapping_add(1);
+    }
+    false
+}
+
+/// The most copies that `emit_opening` makes of any statement in the body.
+fn copies_of(interner: &Interner, body: &Body<'_>) -> u64 {
+    let mut most = 1u64;
+    for stmt in body.clone() {
+        let copies = match stmt {
+            Statement::WithWitness(_, trait_id, _, _, inner) => {
+                let witnesses = interner.witnesses_of(trait_id).len() as u64;
+                copies_of(interner, &inner).saturating_mul(witnesses)
+            }
+            Statement::WithStorage(_, _, inner) | Statement::Block(inner) | Statement::Loop(inner) => {
+                copies_of(interner, &inner)
+            }
+            Statement::Cond(_, t, f) => copies_of(interner, &t).max(copies_of(interner, &f)),
+            Statement::Switch(_, arms, otherwise) => {
+                let mut of_arms = copies_of(interner, &otherwise);
+                for arm in arms.clone() {
+                    of_arms = of_arms.max(copies_of(interner, &arm.body));
+                }
+                of_arms
+            }
+            _ => 1,
+        };
+        most = most.max(copies);
+    }
+    most
+}
+
 /// Compile one monomorphized MIR `Function` at `generic_args` into an ARM64 `CodeBuf`.
 #[partial]
 pub fn compile_function(
@@ -2507,29 +2893,80 @@ pub fn compile_function(
     armv80_atomics: bool,
     short_branches: bool,
 ) -> Result<CodeBuf, String> {
+    interner.opened.clear();
+    let mut b = CodeBuf::new();
+    b.short_branches = short_branches;
+    if nests_past(types, generic_args, MAX_NESTING) {
+        b.jump_item(rt_key(RT_OVERFLOW));
+        return Ok(b);
+    }
+    if copies_of(interner, &func.body) > MAX_COPIES {
+        return Err(String::from("arm64: too many types can be behind the `dyn`s that are opened inside one another"));
+    }
+    if generic_args.len() < func.generics.parameter_count as usize {
+        // A table names each method, a generic one without its own arguments. Calls through a
+        // table never use that entry: see `call_generic_method`.
+        b.emit(brk(3));
+        return Ok(b);
+    }
+    let outcome = function_code(
+        types,
+        func,
+        generic_args,
+        interner,
+        foreign_adapters,
+        armv80_atomics,
+        short_branches,
+    );
+    match outcome {
+        Ok(code) => Ok(code),
+        Err(Stop::NoRoom) => {
+            // Entering a function needs the layout of each parameter and variable.
+            b.jump_item(rt_key(RT_OVERFLOW));
+            Ok(b)
+        }
+        Err(Stop::IllTyped(_)) if !interner.witnesses.is_empty() => {
+            // Only the arm of an opening that never runs can call this. See `Stop::IllTyped`.
+            b.emit(brk(3));
+            Ok(b)
+        }
+        Err(Stop::IllTyped(message) | Stop::Fails(message)) => Err(message),
+    }
+}
+
+#[partial]
+fn function_code(
+    types: &mut Types<'_>,
+    func: &Function<'_>,
+    generic_args: &[Concrete],
+    interner: &mut Interner,
+    foreign_adapters: &HashSet<u64>,
+    armv80_atomics: bool,
+    short_branches: bool,
+) -> Result<CodeBuf, Stop> {
     let env = types
         .instantiate(&func.generics, generic_args)
-        .map_err(|_| String::from("arm64: function instantiate failed"))?;
+        .map_err(|error| stopped(error, "arm64: function instantiate failed"))?;
     let result_ty = env
         .resolve(func.result)
-        .map_err(|_| String::from("arm64: function result resolve failed"))?;
+        .map_err(|error| stopped(error, "arm64: function result resolve failed"))?;
     let result_layout = types
         .layout(result_ty)
-        .map_err(|_| String::from("arm64: function result layout failed"))?;
+        .map_err(|error| stopped(error, "arm64: function result layout failed"))?;
     let result_size = result_layout.size();
     let result_is_word = is_word_type(types, result_ty);
 
-    // Lay out local homes starting at depth 64 below FP
+    // Homes go below FP, after the 64 bytes that hold the result's address and, for `promote`, X19 to X25.
     let mut cursor: u64 = 64;
     let mut homes: Vec<Home> = Vec::new();
     let param_count = func.parameters.len();
     for pty in func.parameters.clone() {
         let c = env
             .resolve(pty)
-            .map_err(|_| String::from("arm64: param resolve failed"))?;
+            .map_err(|error| stopped(error, "arm64: param resolve failed"))?;
         let l = types
             .layout(c)
-            .map_err(|_| String::from("arm64: param layout failed"))?;
+            .map_err(|error| stopped(error, "arm64: param layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
         cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
@@ -2544,10 +2981,10 @@ pub fn compile_function(
     for vty in func.variables.clone() {
         let c = env
             .resolve(vty)
-            .map_err(|_| String::from("arm64: local resolve failed"))?;
+            .map_err(|error| stopped(error, "arm64: local resolve failed"))?;
         let l = types
             .layout(c)
-            .map_err(|_| String::from("arm64: local layout failed"))?;
+            .map_err(|error| stopped(error, "arm64: local layout failed"))?;
         let sz = l.size();
         let al = l.align().max(8).min(16);
         cursor = align_up(cursor.wrapping_add(sz.max(8)), al);
@@ -2565,14 +3002,9 @@ pub fn compile_function(
     let scratch_depth = cursor;
     let mut max_depth = cursor;
     let mut max_call_extra: u64 = 0;
-    measure_body(types, &env, &func.body, cursor, &mut max_depth, &mut max_call_extra);
+    measure_body(types, &env, interner, &func.body, cursor, &mut max_depth, &mut max_call_extra);
 
-    let frame_total = align_up(
-        max_depth
-            .wrapping_add(max_call_extra.wrapping_mul(8))
-            .wrapping_add(64),
-        16,
-    );
+    let frame_total = align_up(max_depth.wrapping_add(max_call_extra.wrapping_mul(8)), 16);
 
     let mut ctx = FnCtx {
         types,
@@ -2655,9 +3087,19 @@ pub fn compile_function(
             }
             li = li.wrapping_add(1);
         }
+        // A finished coroutine's tag names no label.
+        ctx.b.jump_item(rt_key(RT_PANIC));
     }
 
     ctx.emit_body(&func.body, cursor)?;
+    // An await point after a statement that aborts has no code, and nothing can stop there to resume.
+    let unreached: Vec<usize> = ctx.resume_labels.iter().copied().filter(|&l| !ctx.b.is_bound(l)).collect();
+    if !unreached.is_empty() {
+        for label in unreached {
+            ctx.b.bind(label);
+        }
+        ctx.b.jump_item(rt_key(RT_PANIC));
+    }
     let ranges: Vec<(u64, u64)> = ctx.homes.iter().map(|h| (h.depth, h.size)).collect();
     ctx.b.promote(entry, &ranges);
     ctx.b.simplify_copies();

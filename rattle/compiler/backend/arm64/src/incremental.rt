@@ -326,6 +326,8 @@ struct CachedFunc {
     crate_gen: u64,
     pf: PackedFunction,
     code: CachedCode,
+    /// Whether the code depends on the tables there are, so no other round can use it.
+    opens: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -541,6 +543,8 @@ pub struct Arm64Incremental {
     canon_syscalls: CanonSyscalls,
     func_cache: Vec<Option<CachedFunc>>,
     table_cache: Vec<Option<CachedData>>,
+    /// The trait of each cached table that code can open.
+    table_traits: HashMap<u32, u64>,
     static_cache: HashMap<u64, CachedStatic>,
     local_cache: HashMap<u64, CachedLocal>,
     syscall_cache: Vec<Option<CachedCode>>,
@@ -907,6 +911,7 @@ impl Arm64Incremental {
             canon_syscalls: CanonSyscalls::new(),
             func_cache: Vec::new(),
             table_cache: Vec::new(),
+            table_traits: HashMap::new(),
             static_cache: HashMap::new(),
             local_cache: HashMap::new(),
             syscall_cache: Vec::new(),
@@ -919,6 +924,7 @@ impl Arm64Incremental {
         self.canon_callees.clear();
         self.func_cache.clear();
         self.table_cache.clear();
+        self.table_traits.clear();
         self.static_cache.clear();
         self.local_cache.clear();
         self.adapter_cache.clear();
@@ -1360,8 +1366,58 @@ impl Arm64Incremental {
         };
 
         // 4. BFS reachability & cached emission loop
+        // As in `emit_program`: code that opens tables is compiled again once all are known.
+        let mut tables_of: HashMap<u64, Vec<u32>> = HashMap::new();
+        let mut openings: Vec<(u32, Vec<(u64, usize)>)> = Vec::new();
+        let mut opening_of: HashMap<u32, usize> = HashMap::new();
+        let mut witnesses: HashMap<u64, Vec<Concrete>> = HashMap::new();
+
         let mut wi: usize = 0;
-        while wi < work.queue.len() {
+        loop {
+            if wi >= work.queue.len() {
+                let mut stale: Vec<u64> = Vec::new();
+                let mut oi: usize = 0;
+                while oi < openings.len() {
+                    if let Some((ccid, counts)) = openings.get(oi) {
+                        let mut is_stale = false;
+                        for &(trait_bits, count) in counts {
+                            if tables_of.get(&trait_bits).map(|t| t.len()).unwrap_or(0) != count {
+                                is_stale = true;
+                                stale.push(trait_bits);
+                            }
+                        }
+                        if is_stale {
+                            work.queue.push(CanonTarget::Function(*ccid));
+                        }
+                    }
+                    oi = oi.wrapping_add(1);
+                }
+                if stale.is_empty() {
+                    break;
+                }
+                for trait_bits in stale {
+                    let Some(tables) = tables_of.get(&trait_bits) else {
+                        continue;
+                    };
+                    if tables.len() > data::MAX_WITNESSES {
+                        return Err(String::from(
+                            "arm64: more than 4096 types behind one `dyn` trait",
+                        ));
+                    }
+                    let known = witnesses.entry(trait_bits).or_insert_with(Vec::new);
+                    while known.len() < tables.len() {
+                        let Some(&ctid) = tables.get(known.len()) else {
+                            break;
+                        };
+                        known.push(self.canon_types.to_concrete(
+                            ctid,
+                            &mut types,
+                            &mut canon_to_c,
+                            &mut c_to_canon,
+                        )?);
+                    }
+                }
+            }
             let Some(target) = work.queue.get(wi).copied() else {
                 break;
             };
@@ -1369,6 +1425,9 @@ impl Arm64Incremental {
 
             match target {
                 CanonTarget::Function(ccid) => {
+                    if wi > data::MAX_ITEMS {
+                        return Err(String::from(data::TOO_MANY_ITEMS));
+                    }
                     let Some(callee_key) = self.canon_callees.items.get(ccid as usize).cloned() else {
                         return Err(String::from("arm64: missing canonical callee"));
                     };
@@ -1382,7 +1441,8 @@ impl Arm64Incremental {
                     ensure_opt_slot(&mut self.func_cache, ccid as usize);
                     let mut is_hit = false;
                     if let Some(Some(cached)) = self.func_cache.get_mut(ccid as usize) {
-                        if cached.crate_idx == entry.crate_idx
+                        if !cached.opens
+                            && cached.crate_idx == entry.crate_idx
                             && (cached.crate_gen == entry.crate_gen || cached.pf.is_same(&entry.pf))
                         {
                             cached.crate_gen = entry.crate_gen;
@@ -1390,6 +1450,7 @@ impl Arm64Incremental {
                         }
                     }
 
+                    let mut is_again = false;
                     if !is_hit {
                         let mut concrete_args = Vec::with_capacity(callee_key.args.len());
                         for &aid in &callee_key.args {
@@ -1402,6 +1463,7 @@ impl Arm64Incremental {
                         }
                         let func = entry.pf.get();
                         let mut tmp = Interner::new();
+                        tmp.witnesses = std::mem::take(&mut witnesses);
                         let buf = emit::compile_function(
                             &mut types,
                             &func,
@@ -1411,6 +1473,21 @@ impl Arm64Incremental {
                             armv80_atomics,
                             short_branches,
                         )?;
+                        witnesses = std::mem::take(&mut tmp.witnesses);
+                        let mut counts: Vec<(u64, usize)> = Vec::new();
+                        for &trait_bits in &tmp.opened {
+                            let count = witnesses.get(&trait_bits).map(|w| w.len()).unwrap_or(0);
+                            counts.push((trait_bits, count));
+                        }
+                        let opens = !counts.is_empty();
+                        let known = opening_of.get(&ccid).copied();
+                        if let Some(opening) = known.and_then(|at| openings.get_mut(at)) {
+                            opening.1 = counts;
+                            is_again = true;
+                        } else if opens {
+                            opening_of.insert(ccid, openings.len());
+                            openings.push((ccid, counts));
+                        }
                         let code = translate_code_buf(
                             &buf,
                             &tmp,
@@ -1426,6 +1503,7 @@ impl Arm64Incremental {
                                 crate_gen: entry.crate_gen,
                                 pf: entry.pf.clone(),
                                 code,
+                                opens,
                             });
                         }
                     }
@@ -1446,7 +1524,9 @@ impl Arm64Incremental {
                             di = di.wrapping_add(1);
                         }
                     }
-                    code_items.push((target, CodeSource::CachedFunc(ccid)));
+                    if !is_again {
+                        code_items.push((target, CodeSource::CachedFunc(ccid)));
+                    }
                 }
                 CanonTarget::Descriptor(ccid) => {
                     work.enqueue(CanonTarget::Function(ccid));
@@ -1464,6 +1544,9 @@ impl Arm64Incremental {
                         )?;
                         let mut tmp = Interner::new();
                         let enc = data::encode_table(&mut types, concrete, &mut tmp)?;
+                        if let Some(trait_bits) = data::trait_of(&types, concrete) {
+                            self.table_traits.insert(ctid, trait_bits);
+                        }
                         let cdata = translate_encoded_data(
                             enc,
                             false,
@@ -1477,6 +1560,9 @@ impl Arm64Incremental {
                         if let Some(slot) = self.table_cache.get_mut(ctid as usize) {
                             *slot = Some(cdata);
                         }
+                    }
+                    if let Some(&trait_bits) = self.table_traits.get(&ctid) {
+                        tables_of.entry(trait_bits).or_insert_with(Vec::new).push(ctid);
                     }
                     if let Some(Some(cdata)) = self.table_cache.get(ctid as usize) {
                         let mut ri: usize = 0;

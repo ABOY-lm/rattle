@@ -65,7 +65,7 @@ use base::ItemId;
 use codegen::Unit;
 pub use foreign::Crossing;
 use foreign::Role;
-use layout::{ItemMap, Types};
+use layout::{Concrete, ItemMap, Types};
 use limits::CompilationConfig;
 use mir::{Constant, Declaration, Generics, PackedDeclaration, PackedFunction, Static};
 use std::collections::{HashMap, HashSet};
@@ -239,6 +239,26 @@ pub fn compile_program_with_crossings_and_linker(
     )
 }
 
+/// A function whose code opens tables, and how many of each trait it was compiled for.
+#[derive(Drop)]
+struct Opening {
+    key: ItemKey,
+    item: usize,
+    counts: Vec<(u64, usize)>,
+}
+
+impl Opening {
+    #[partial]
+    fn is_stale(&self, tables_of: &HashMap<u64, Vec<Concrete>>) -> bool {
+        for &(trait_bits, count) in &self.counts {
+            if tables_of.get(&trait_bits).map(|t| t.len()).unwrap_or(0) != count {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 #[partial]
 fn emit_program(
     os: Arm64Os,
@@ -401,14 +421,43 @@ fn emit_program(
     let mut linux_start_idx: Option<usize> = None;
     let mut linux_spawn_idx: Option<usize> = None;
 
+    // Code that opens a table compares it with each table there is, so it is compiled again
+    // once all are known.
+    let mut tables_of: HashMap<u64, Vec<Concrete>> = HashMap::new();
+    let mut openings: Vec<Opening> = Vec::new();
+    let mut opening_of: HashMap<u64, usize> = HashMap::new();
+
     let mut wi: usize = 0;
-    while wi < interner.worklist.len() {
+    loop {
+        if wi >= interner.worklist.len() {
+            let mut oi: usize = 0;
+            while oi < openings.len() {
+                if let Some(opening) = openings.get(oi) {
+                    if opening.is_stale(&tables_of) {
+                        interner.worklist.push(opening.key);
+                    }
+                }
+                oi = oi.wrapping_add(1);
+            }
+            if wi >= interner.worklist.len() {
+                break;
+            }
+            for (&trait_bits, tables) in tables_of.iter() {
+                if tables.len() > data::MAX_WITNESSES {
+                    return Err(String::from("arm64: more than 4096 types behind one `dyn` trait"));
+                }
+                interner.witnesses.insert(trait_bits, tables.clone());
+            }
+        }
         let Some(key) = interner.worklist.get(wi).copied() else {
             break;
         };
         wi = wi.wrapping_add(1);
 
         if key.kind == KIND_FUNCTION {
+            if wi > data::MAX_ITEMS {
+                return Err(String::from(data::TOO_MANY_ITEMS));
+            }
             let Some(callee) = interner.callees.get(key.id as usize).cloned() else {
                 return Err(String::from("arm64: internal missing callee in interner"));
             };
@@ -428,7 +477,24 @@ fn emit_program(
                 armv80_atomics,
                 short_branches,
             )?;
-            code_items.push((key, buf));
+            let known = opening_of.get(&key.id).copied();
+            let mut counts: Vec<(u64, usize)> = Vec::new();
+            for &trait_bits in &interner.opened {
+                let count = interner.witnesses.get(&trait_bits).map(|w| w.len()).unwrap_or(0);
+                counts.push((trait_bits, count));
+            }
+            if let Some(opening) = known.and_then(|at| openings.get_mut(at)) {
+                opening.counts = counts;
+                if let Some(item) = code_items.get_mut(opening.item) {
+                    item.1 = buf;
+                }
+            } else {
+                if !counts.is_empty() {
+                    opening_of.insert(key.id, openings.len());
+                    openings.push(Opening { key, item: code_items.len(), counts });
+                }
+                code_items.push((key, buf));
+            }
         } else if key.kind == KIND_DESCRIPTOR {
             let enc = data::encode_descriptor(key.id);
             data_items.push((key, enc));
@@ -437,6 +503,9 @@ fn emit_program(
                 return Err(String::from("arm64: internal missing table in interner"));
             };
             let enc = data::encode_table(&mut types, target, &mut interner)?;
+            if let Some(trait_bits) = data::trait_of(&types, target) {
+                tables_of.entry(trait_bits).or_insert_with(Vec::new).push(target);
+            }
             if enc.relocs.is_empty() {
                 rodata_items.push((key, enc));
             } else {

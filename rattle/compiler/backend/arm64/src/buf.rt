@@ -81,6 +81,14 @@ struct BranchPatch {
     kind: BranchKind,
 }
 
+/// A place in a `CodeBuf`.
+#[derive(Clone, Copy)]
+pub struct Mark {
+    words: usize,
+    fixups: usize,
+    patches: usize,
+}
+
 /// Resizable 32-bit ARM64 instruction stream with labels and link-time relocations.
 #[derive(Drop)]
 pub struct CodeBuf {
@@ -132,6 +140,30 @@ impl CodeBuf {
         if let Some(slot) = self.labels.get_mut(label) {
             *slot = Some(self.words.len());
         }
+    }
+
+    pub fn is_bound(&self, label: usize) -> bool {
+        matches!(self.labels.get(label), Some(Some(_)))
+    }
+
+    /// Where the code stands now, for `undo`.
+    pub fn mark(&self) -> Mark {
+        Mark { words: self.words.len(), fixups: self.fixups.len(), patches: self.patches.len() }
+    }
+
+    /// Drops the code written since `mark`. A label bound in it is where the code goes on.
+    pub fn undo(&mut self, mark: Mark) {
+        self.words.truncate(mark.words);
+        self.fixups.truncate(mark.fixups);
+        self.patches.truncate(mark.patches);
+        for label in self.labels.iter_mut() {
+            if let Some(at) = label {
+                if *at > mark.words {
+                    *at = mark.words;
+                }
+            }
+        }
+        self.after_label = mark.words;
     }
 
     pub fn b(&mut self, label: usize) {
