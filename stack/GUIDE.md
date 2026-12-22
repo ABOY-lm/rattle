@@ -16,7 +16,7 @@ A word on words. A **crate** is one unit of Rust code that compiles on its own. 
 Clone the repository, and build the crates that the app uses. The script builds them in order with `rustc` alone, runs their tests, and leaves the rlibs in `STACK_OUT`:
 
 ```sh
-git clone https://github.com/openrattleorg/rattle
+git clone https://github.com/rattle-foundation/rattle
 cd rattle
 export REPO="$PWD" STACK_OUT="$PWD/out"
 STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh guide
