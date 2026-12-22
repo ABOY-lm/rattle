@@ -5,6 +5,8 @@ load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "mutable_statics",
+    # A static's `UnsafeCell` is laid out by the core library's codegen interface.
+    const_eval = True,
     # Naming a `static mut` is unsafe, and this has no proofs by hand.
     proved = False,
     deps = ["//library/std"],
