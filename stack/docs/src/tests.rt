@@ -610,3 +610,18 @@ fn variant_and_method_with_the_same_name_remain_distinct() {
     assert!(html.contains("id=\"fn.Choice.Same\""));
     assert!(html.contains("id=\"variant.Choice.Same\""));
 }
+
+#[test]
+fn a_text_of_a_million_open_brackets_is_not_read_a_million_times() {
+    // Each `[` looked for its `]` to the end of the text: 200,000 of them took minutes.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let links = Links::new("k", &modules());
+        let place = Place { links: &links, module: &[], owner: None };
+        let text = format!("{} and [`Top`]", "[".repeat(200_000));
+        let html = page::doc_html(&text, &place);
+        let _ = sender.send(html);
+    });
+    let html = receiver.recv_timeout(std::time::Duration::from_secs(20)).expect("it went on for twenty seconds");
+    assert!(html.ends_with("and <a href=\"index.html#struct.Top\"><code>Top</code></a></p>\n"), "{}", &html[html.len() - 100..]);
+}
