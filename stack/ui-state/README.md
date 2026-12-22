@@ -13,6 +13,7 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | [`src/window.rs`](src/window.rs) | `Window`: the window's size and media query signals, from the renderer's reports, with no platform call |
 | [`src/coroutine.rs`](src/coroutine.rs) | `Coroutine` (a task that lives as long as its component), `Handle` (sends it messages) and `Writer` (its signal writes, applied between renders) |
 | [`src/globals.rs`](src/globals.rs) | `Global` signals and memos declared once at module level; `Globals` is each app's own copy |
+| [`src/persist.rs`](src/persist.rs) | `persistent`: a signal whose value is there again in the next run; `Storage` is where it is kept and `Folder` keeps it in files |
 | [`src/i18n.rs`](src/i18n.rs) | `Translations`: a message catalog with a locale signal and low-level subscriptions |
 | `src/components.rs` | `Tree` and `Scope`: plain-function components with typed props and children as a prop; each instance keeps its state by key or place and reruns only when its props, its state or a signal it read changed |
 | `src/signals.rs` | `Signals<T>`: values that remember who read them, so a write wakes only those readers |
@@ -50,6 +51,10 @@ Signals and the app runtime for the Rattle UI library: the `ui-state` layer of [
 | An action wakes its button on pending, failure and success | `the_button_updates_only_when_its_action_changes` |
 | Unmount releases a pending task and its queue | `unmount_drops_the_task_and_queued_inputs` |
 | Each app instance gets its own copy of a global: a write in one never shows in another | `globals::two_app_instances_each_get_their_own_copy_of_a_global` |
+| A saved signal starts at the value the last run left; the first value, a view with no change and a change that was undone save nothing, and several writes save once | `persist::a_value_saved_in_one_run_is_there_in_the_next`, `persist::only_a_change_is_saved_and_once_for_each_view` |
+| A text that can't be read gives the first value and an error, and stays until the signal changes | `persist::a_text_that_cannot_be_read_gives_the_first_value_and_stays_until_a_change` |
+| A save that fails keeps the signal's value, is reported, and is tried again on the next change; it leaves no file behind | `persist::a_failed_save_is_reported_and_tried_again_on_the_next_change`, `persist::a_save_that_cannot_finish_leaves_no_file_behind` |
+| Every key has its own file inside the folder, also where names ignore case | `persist::every_key_has_a_file_of_its_own_inside_the_folder` |
 | A store write wakes only that leaf's readers; adding, removing or moving an item wakes only the list's order readers, and an item keeps its handles when it moves | `stores::a_store_wakes_like_a_plain_model_over_generated_runs`, `stores::a_write_to_one_field_wakes_only_its_readers` |
 | A removed item's handles read nothing, even after a new item takes its key | `stores::a_removed_item_never_comes_back_through_an_old_handle` |
 | A child reads its nearest provider, and switching scopes moves the signal subscription | `descendants_read_the_nearest_provider_of_each_type`, `changing_context_moves_the_effect_subscription` |
@@ -138,6 +143,34 @@ assert_eq!(signals.peek(count), Some(&1));
 
 The mutex serializes access to the signal store. It does not make other UI
 state or a renderer thread-safe; those have their own APIs and tests.
+
+## Saved signals
+
+A signal made with `persist::persistent` keeps its value from one run of the program to the next:
+
+```rust
+use std::rc::Rc;
+use ui_state::persist::{Folder, persistent};
+use ui_state::reactive::Reactive;
+
+let store = Rc::new(Folder::of_app("com.example.shop").ok_or("no home folder")?);
+let mut ui = Reactive::new();
+let volume = persistent(&mut ui, store, "volume", || 50i64); // 50 the first time
+ui.set(volume.signal, 70)?;
+ui.after_apply()?; // saved: the next run starts at 70
+```
+
+`Folder::of_app` is the folder the system sets aside for the app: `~/Library/Application Support/ID` on macOS,
+`$XDG_DATA_HOME/ID` or `~/.local/share/ID` on Linux and `%APPDATA%\ID` on Windows. Each save writes a new file and
+renames it over the old one, so a crash never leaves half a value. The files are for the user alone but not encrypted:
+a password belongs in the system's keychain.
+
+- For your own type, implement `Saved` (to text and back). Text and the plain types have it.
+- For another place, such as a browser's local storage, implement `Storage`. `Memory` keeps values for a test.
+- For a global, make the signal in `Global::memo` and return `persistent(...).signal`.
+- `take_error` tells of a load or save that failed. The signal works either way.
+
+Two running programs that share a key don't see each other's changes: the last one to save wins.
 
 ## An app
 

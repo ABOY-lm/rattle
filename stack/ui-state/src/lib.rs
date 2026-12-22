@@ -28,6 +28,7 @@ pub mod links;
 pub mod mapped;
 pub mod mounted;
 pub mod observe;
+pub mod persist;
 pub mod props;
 pub mod reactive;
 #[cfg(debug_assertions)]

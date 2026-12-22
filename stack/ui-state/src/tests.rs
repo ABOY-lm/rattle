@@ -27,6 +27,7 @@ mod mapped;
 mod mounted;
 mod observe;
 mod memos;
+mod persist;
 mod props;
 mod render_writes;
 mod resource;
