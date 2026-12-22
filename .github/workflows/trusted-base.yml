@@ -74,7 +74,8 @@ jobs:
           PR_BODY=$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")
           PR_AUTHOR=$(jq -r '.user.login // ""' "$RUNNER_TEMP/pr.json")
           export PR_BODY PR_AUTHOR
-          python3 .github/scripts/trusted_base.py "$BASE" refs/pr/head
+          # -I: no other file of .github/scripts can stand in for a standard module.
+          python3 -I -B .github/scripts/trusted_base.py "$BASE" refs/pr/head
       - name: An AI disclosure names the harness and the exact model
         if: ${{ !cancelled() }}
         env:

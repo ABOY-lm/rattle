@@ -33,9 +33,9 @@
 # either approval lets another person's PR merge. What could take the repo
 # or the org over stays the owner's alone: this file, MAINTAINERS, and the
 # tools that run on the owner's machine with the owner's login (tools/maintainer/,
-# tools/hooks/), and the check that enforces this (trusted-base.yml,
-# trusted_base.py). trusted_base.py fails any PR touching those, whoever wrote it
-# (MAINTAINERS, "Core maintainers").
+# tools/hooks/, and the three scripts deploy-site.sh starts), and the check that
+# enforces this (trusted-base.yml, trusted_base.py). trusted_base.py fails any PR
+# touching those, whoever wrote it (MAINTAINERS, "Core maintainers").
 /antt/kernels/                 @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-core/        @noler-projects @openrattleorg/core-maintainers
 /antt/crates/antt-elab/        @noler-projects @openrattleorg/core-maintainers
@@ -69,6 +69,9 @@
 /tools/hooks/                  @noler-projects
 /.github/workflows/trusted-base.yml @noler-projects
 /.github/scripts/trusted_base.py @noler-projects
+/.github/scripts/build_site.sh @noler-projects
+/.github/scripts/fork_table.py @noler-projects
+/.github/scripts/indexnow.py   @noler-projects
 /skills/                       @noler-projects @openrattleorg/core-maintainers
 /site/                         @noler-projects @openrattleorg/core-maintainers
 /MAINTAINERS                   @noler-projects

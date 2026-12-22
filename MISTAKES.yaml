@@ -5,6 +5,10 @@ enforcement:
   owner-login-reachable-from-repo-code:
   - test:.github/scripts/test_sandboxed.py::test_every_call_of_repo_code_runs_boxed
   - test:.github/scripts/test_sandboxed.py::test_the_sandbox_takes_the_network_and_the_keychain
+  - test:.github/scripts/test_sandboxed.py::test_the_git_folder_and_the_owners_tools_cannot_be_written
+  - test:.github/scripts/test_landing_guard.py::test_a_commit_a_check_made_is_not_pushed
+  - test:.github/scripts/test_landing_guard.py::test_an_owners_path_the_pull_request_does_not_show_is_refused
+  - test:.github/scripts/test_trusted_base.py::test_no_file_beside_the_check_can_replace_a_module_it_imports
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
   - workflow:.github/workflows/trusted-base.yml
   workflow-lint-only-in-ci:
@@ -291,7 +295,7 @@ lessons:
     guards: [.github/scripts/free_ports.py in the repo checks job, test_free_ports.py]
   owner-paths-judged-by-author:
     cause: The ruleset lets the core team merge any PR past code-owner review, but trusted_base.py held a PR to the owner's paths only when its author was a core maintainer, so a core maintainer could merge a second account's PR, or push to the owner's own PR, that rewrote .github/workflows, CODEOWNERS or MAINTAINERS (21 Dec 2026)
-    prevention: Judge the files, never the author; a PR touching a path whose CODEOWNERS line lacks the core team fails for everyone, the owner included, and only the owner's admin merge (land-pr) lands it; widen the core team's paths in CODEOWNERS instead of trusting who wrote the PR
+    prevention: Judge the files, never the author; a PR touching a path whose CODEOWNERS line lacks the core team fails for everyone, the owner included, and only the owner lands it (land-pr); widen the core team's paths in CODEOWNERS instead of trusting who wrote the PR
     guards: [.github/scripts/test_trusted_base.py test_the_owners_paths_fail_whoever_wrote_the_pr in the repo checks job, trusted-base workflow]
   vague-model-declaration:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
@@ -302,9 +306,9 @@ lessons:
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
   owner-login-reachable-from-repo-code:
-    cause: Opening workflows, CI scripts and tools/ to the core team (owner, 22 Dec 2026) meant land-pr.sh and the git hooks would run code a core maintainer merged, on the owner's machine with the owner's gh login and keychain at hand, and a core maintainer could also weaken trusted_base.py to let a change to land-pr.sh through; either way the login, and with it the org, was one merge away
-    prevention: The owner keeps only what could take the org over, MAINTAINERS, .github/CODEOWNERS, tools/maintainer/, tools/hooks/ and the trusted-base check itself; every call of repo code from land-pr.sh and the hooks runs under tools/maintainer/sandboxed.sh, with no network, no keychain and no login files
-    guards: [.github/scripts/test_sandboxed.py and test_trusted_base.py test_what_could_take_the_repo_over_stays_the_owners in the repo checks job, trusted-base workflow]
+    cause: Opening workflows, CI scripts and tools/ to the core team (owner, 21 Dec 2026) meant land-pr.sh, deploy-site.sh and the git hooks would run code a core maintainer merged, on the owner's machine with the owner's gh login and keychain at hand; the first sandbox missed the site build and left the git folder writable, so boxed code could still choose the commit that land-pr.sh pushed and merged (review of pull request 1121)
+    prevention: The owner keeps only what could take the org over, MAINTAINERS, .github/CODEOWNERS, tools/maintainer/, tools/hooks/, the scripts deploy-site.sh starts and the trusted-base check itself; every other call of repo code from a maintainer script or a hook runs under tools/maintainer/sandboxed.sh, with no network, keychain or login files and a read-only git folder; before the push landing_guard.py refuses anything but the reviewed commit merged with main plus the regenerated checklist
+    guards: [.github/scripts/test_sandboxed.py and test_landing_guard.py and test_trusted_base.py test_what_could_take_the_repo_over_stays_the_owners in the repo checks job, trusted-base workflow]
   workflow-lint-only-in-ci:
     cause: '#1129 and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the repo checks job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
     prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on any staged workflow when actionlint is installed

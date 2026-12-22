@@ -14,9 +14,17 @@ rev=$(git rev-parse origin/main)
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 
-.github/scripts/build_site.sh "$build/site" "$rev"
-"${WRANGLER:-wrangler}" pages deploy "$build/site" --project-name=openrattle \
-  --branch=main --commit-hash="$rev" \
-  --commit-message="$(git log -1 --format=%s "$rev")"
+# These scripts run with the owner's logins, so each is owner-only in CODEOWNERS
+# and comes from the commit, not from the checkout, which boxed code may write.
+# python3 -I: a file beside a script cannot stand in for a standard module.
+mkdir "$build/run"
+git archive "$rev" .github/scripts tools/site-stats | tar -x -C "$build/run"
+"$build/run/.github/scripts/build_site.sh" "$build/site" "$rev"
+# wrangler reads .env, wrangler.toml and functions/ from the folder it starts in,
+# and an .env could send the login elsewhere: start it in one that holds none.
+subject=$(git log -1 --format=%s "$rev")
+mkdir "$build/empty"
+(cd "$build/empty" && "${WRANGLER:-wrangler}" pages deploy "$build/site" --project-name=openrattle \
+  --branch=main --commit-hash="$rev" --commit-message="$subject")
 # Bing, and the AI answers built on it (ChatGPT search, Copilot), learn of the change at once.
-python3 -B .github/scripts/indexnow.py "$build/site"
+python3 -I -B "$build/run/.github/scripts/indexnow.py" "$build/site"

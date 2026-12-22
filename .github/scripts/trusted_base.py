@@ -12,10 +12,11 @@ A core maintainer may merge any PR with no second review (the ruleset lets
 the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
 does not name @openrattleorg/core-maintainers: MAINTAINERS, .github/CODEOWNERS,
-tools/maintainer/, tools/hooks/ and this check (trusted-base.yml, this file),
-the only paths that could take the repo or the org over. Judging the author would leave a hole: a core maintainer could merge
+tools/maintainer/, tools/hooks/, the scripts deploy-site.sh starts, and this
+check (trusted-base.yml, this file), the only paths that could take the repo or
+the org over. Judging the author would leave a hole: a core maintainer could merge
 a second account's PR, or push to the owner's PR and merge it. Only the owner
-lands these, with an admin merge (tools/maintainer/land-pr.sh).
+lands these (tools/maintainer/land-pr.sh).
 
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
@@ -166,7 +167,7 @@ def main(argv):
         for f in alone[:50]:
             print(f"  {f}")
         print("::error::These paths are the owner's alone, whoever wrote the PR: the owner lands it "
-              "with an admin merge (MAINTAINERS, core maintainers; tools/maintainer/land-pr.sh).")
+              "(MAINTAINERS, core maintainers; tools/maintainer/land-pr.sh).")
         return 1
     hit = [f for f in files if trusted(f, pats)]
     print(f"trusted-base: {len(files)} files changed, {len(hit)} in the trusted base")

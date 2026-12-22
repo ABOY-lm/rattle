@@ -4,7 +4,7 @@
 set -uo pipefail
 top=$(git rev-parse --show-toplevel) || exit 1
 # Repo code runs boxed: no network, keychain or login (tools/maintainer/sandboxed.sh).
-sb="$top/tools/maintainer/sandboxed.sh"; [ "$(uname)" = Darwin ] || sb=
+sb="$top/tools/maintainer/sandboxed.sh"; [ "$(uname)" = Darwin ] || { sb=; echo "pre-commit: no sandbox on this system; the repo checks run with your login in reach" >&2; }
 fail=0
 $sb "$top/tools/no-core-in-checkout.sh" || fail=1             # vm-core-dump-in-checkout
 staged=$(git diff --cached --name-only --diff-filter=AM)

@@ -97,8 +97,15 @@ class CoreSelfMerge(unittest.TestCase):
         # login, or the list of who is core; everything else is the core team's (owner, 21 Dec 2026).
         files = ["MAINTAINERS", "tools/maintainer/land-pr.sh", "tools/maintainer/sandboxed.sh",
                  "tools/hooks/pre-commit", ".github/CODEOWNERS", ".github/workflows/trusted-base.yml",
-                 ".github/scripts/trusted_base.py"]
+                 ".github/scripts/trusted_base.py", ".github/scripts/build_site.sh", ".github/scripts/fork_table.py",
+                 ".github/scripts/indexnow.py"]
         self.assertEqual(T.owner_only(files), files)
+
+    def test_no_file_beside_the_check_can_replace_a_module_it_imports(self):
+        # The core team may add .github/scripts/re.py; without -I the check would run it.
+        flow = (T.ROOT / ".github/workflows/trusted-base.yml").read_text()
+        self.assertEqual(flow.count('trusted_base.py "$BASE"'), 1)
+        self.assertIn('python3 -I -B .github/scripts/trusted_base.py "$BASE" refs/pr/head', flow)
 
     def test_what_cannot_take_the_org_over_is_the_core_teams(self):
         files = ["AGENTS.md", "CLAUDE.md", "SECURITY.yaml", "LICENSE", "NOTICE", "skills/a/SKILL.md", "site/app.js",
