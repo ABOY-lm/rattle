@@ -311,8 +311,10 @@ pub few : Few\nfew = both none (some 7)";
 
     // Outside a pattern they are what they seem, or antt refuses them.
     check_beside(specs, "elim specs.few [ specs.some n ↦ specs.LIMIT | _ ↦ 1 ]").unwrap();
-    let error = matching("specs.some 7").unwrap_err();
-    assert!(!error.message().contains("match anything"), "{error:?}");
+    for numeral in ["7", "0xFF", "b'a'"] {
+        let error = matching(&format!("specs.some {numeral}")).unwrap_err();
+        assert!(!error.message().contains("match anything"), "{error:?}");
+    }
 }
 
 fn check_cases(is_open: bool, imported: &str, cases: &str) -> Result<Vec<u8>, Error> {
