@@ -6,9 +6,10 @@
 
 `model` changes the model. Its first change makes each write durable at once, which would make any
 program safe. The others each drop an assumption, so none is in the model without a use.
-`replace` changes the program that replaces a file, and `store` the calls of `Database::save`.
+`replace` changes the program that replaces a file, `store` the calls of `Database::save`,
+and `log` and `compact` those of the job queue's file.
 
-    planted.py model|replace|store [ANTT]
+    planted.py model|replace|store|log|compact [ANTT]
 """
 
 import concurrent.futures
@@ -63,10 +64,23 @@ STORE = [
     ("no_sync_all", "ending_asks", ENDING, f"{CLOSE_IT} {RENAME_IT}"),
     ("rename_before_sync_all", "ending_asks", ENDING, f"{RENAME_IT} {FLUSH_IT} {CLOSE_IT}"),
 ]
+LOG = [
+    ("append_without_sync_all", "append_is_safe",
+     "append n synced pieces = writes n (length synced) pieces ++ [ sync_file n ]",
+     "append n synced pieces = writes n (length synced) pieces"),
+    ("cut_of_a_synced_byte", "cut_is_safe", "[ truncate n (length synced), sync_file n ]",
+     "[ truncate n (length synced - 1), sync_file n ]"),
+]
+COMPACT = [
+    ("compact_renames_before_sync_all", "replace_is_old_or_new", TAIL,
+     "[ rename folder partial name, sync_file file, sync_folder folder ]"),
+]
 # The file that each group changes, and the libraries that are then checked.
 GROUPS = {
     "model": ("src/Disk.antt", ["src", "tests/src"], MODEL),
     "replace": ("src/Replace.antt", ["src", "tests/src"], REPLACE),
+    "log": ("programs/src/Log.antt", ["programs/src"], LOG),
+    "compact": ("src/Replace.antt", ["src", "programs/src"], COMPACT),
     "store": ("calls/src/Program.antt", ["calls/src", "programs/src"], STORE),
 }
 
@@ -103,7 +117,7 @@ def refused(path, libraries, change, work):
     lay_out(copy)
     file = copy / path
     text = file.read_text()
-    if text.count(old) != 1:
+    if text.count(old) == 0 or (text.count(old) > 1 and path != "programs/src/Log.antt"):
         return False, f"the rule stands {text.count(old)} times in {path}"
     file.write_text(text.replace(old, new))
     # A change that is no more than bad syntax shows nothing.

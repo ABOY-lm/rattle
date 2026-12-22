@@ -300,7 +300,7 @@ mod _ (name partial : Name) (partial_isnt_name : same partial name ≡ false)
           has = ap content (file_there disk disk.next (settled []));
         })
 
-    overwrite_at_the_end : (old piece : Bytes) → overwrite old (length old) piece ≡ old ++ piece
+    pub overwrite_at_the_end : (old piece : Bytes) → overwrite old (length old) piece ≡ old ++ piece
     unfolding replicate
     overwrite_at_the_end old piece =
         rw (take-length old, no_gap, drop_of_length-le old {i = length old + length piece} omega,
