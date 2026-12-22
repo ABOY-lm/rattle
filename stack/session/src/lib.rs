@@ -1,18 +1,20 @@
 //! `session`: cookies and signed sessions for the Rattle back end. See
 //! issue #277.
 //!
-//! Owns: reading the `Cookie` field, writing a `Set-Cookie` field, and a
-//! session value that carries its time of issue and a keyed signature.
-//! Never absorbs: the clock, the random source and the storage of keys.
-//! The time (`now`, in seconds since 1970) and the keys come in as
-//! arguments, so everything here is pure and can be proved. Keys must come
-//! from a random source (the OS); this stack has none yet.
+//! Owns: reading the `Cookie` field, writing a `Set-Cookie` field, a
+//! session value that carries its time of issue and a keyed signature, and
+//! the list of live session ids on the server (`store`).
+//! Never absorbs: the clock, the storage of keys. The time (`now`, in
+//! seconds since 1970) and the keys come in as arguments, so `cookie`,
+//! `signed` and `base64url` are pure and can be proved. Keys must come from
+//! a random source (the OS). In `store`, `create` reads `crypto::random`
+//! for a session id, and `create_with` takes the bytes from the caller.
 //!
 //! Cookies follow RFC 6265 and the server profile of its successor, the
 //! IETF's `draft-ietf-httpbis-rfc6265bis` (RFC 10025 in the RFC editor's
 //! queue, not yet published as this is written; it obsoletes RFC 6265).
 //!
-//! The properties it keeps, tested in `tests.rs`:
+//! The properties it keeps, tested in `tests.rs` and `store_tests.rs`:
 //!
 //! - `base64url`: the unpadded alphabet of RFC 4648 section 5, read
 //!   strictly. Every byte string has one spelling and every accepted text
@@ -43,14 +45,23 @@
 //!   seconds in the future is `Invalid`. Keys are tried in order, all of
 //!   them every time; the first one signs. A key under 32 bytes is
 //!   refused. A name that is sent twice is never a session.
+//! - `store`: the list of live session ids on the server, so that a logout
+//!   can forget a session. A signed cookie can be played back until it
+//!   expires; with `store`, the server keeps the list of live ids, logout
+//!   deletes the id, and `signed::read` is followed by a lookup of the id.
+//!   The `Store` trait is implemented by `Memory`, an in-memory store that
+//!   is thread-safe, bounded and expiring, with the clock passed in.
 //!
 //! What a signed session is not: the content is signed, not encrypted, so
 //! the browser's owner can read it. And a signed value can be played back
-//! until it expires; see the README.
+//! until it expires; `store` is what makes a logout real.
 
 pub mod base64url;
 pub mod cookie;
 pub mod signed;
+pub mod store;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod store_tests;

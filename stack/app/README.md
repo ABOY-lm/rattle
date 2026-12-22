@@ -26,13 +26,38 @@ An app's folder has its pages at the top (`index.html` and any other
   only the text and attributes that changed (so what your scripts did stays),
   and any other change, or a file that comes or goes, reloads the page. Dot
   files and `dist/` are not watched.
-- `bundle` writes `assets/` under hashed names, its style sheets minified
-  (`assets --minify-css`), then each page with its
+- `bundle` writes `assets/` under hashed names, its style sheets and scripts
+  minified (`assets --minify-css --minify-js`), then each page with its
   `src` and `href` to `assets/...` pointed at the hashed files, and an import
   map before its first script so a module's own imports find them too. A
   page that names a missing asset stops the bundle before any page is
   written. The bundle expects the site at the root of its host, as the
   import map names `/assets/`.
+
+## Library API
+
+The public modules declared in [`src/lib.rs`](src/lib.rs) are
+[`args`](src/args.rs), [`page`](src/page.rs), [`run`](src/run.rs),
+[`template`](src/template.rs), and [`watch`](src/watch.rs). The CLI is one
+caller; these modules can also be used directly. A small pure starting point
+is `args::parse`/`Command` and `template::valid_name`:
+
+```rust
+use app::args::{self, Command};
+use app::template;
+
+fn main() {
+    let command = args::parse(&["new", "shop"]).unwrap();
+    assert_eq!(command, Command::New { name: "shop".to_string() });
+
+    assert!(template::valid_name("shop"));
+    assert!(!template::valid_name("Shop"));
+}
+```
+
+See [`args::parse` and `Command`](src/args.rs) for command parsing and
+[`template::valid_name`](src/template.rs) for name validation.
+[`run::create`](src/run.rs) is the filesystem entry point for `new`.
 
 Build and test: `stack/test.sh app`. Negative controls: `stack/controls.py app`.
 In a real browser: `python3 -B stack/app/test.py` serves a new app to

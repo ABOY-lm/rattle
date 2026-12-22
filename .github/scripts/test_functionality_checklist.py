@@ -5,6 +5,7 @@
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import functionality_checklist as fc  # noqa: E402
@@ -76,6 +77,28 @@ class Checklist(unittest.TestCase):
         found = run(GOOD_YES.replace("a_panicking_handler_gets_500", "no_such_test") + GOOD_NO)
         self.assertTrue(any("does not contain" in p for p in found), found)
 
+    def test_yes_whose_test_name_is_only_a_substring_or_helper(self):
+        for name in ("panicking", "exchange_in_steps"):
+            with self.subTest(name=name):
+                found = run(GOOD_YES.replace("a_panicking_handler_gets_500", name) + GOOD_NO)
+                self.assertTrue(any("does not contain" in p for p in found), found)
+
+    def test_evidence_matches_declarations_and_complete_markers(self):
+        cases = (
+            ("test.js", "async function test_result() {}", "test_result", "result"),
+            ("test.py", "def test_result(): pass", "test_result", "result"),
+            ("test.yml", "    runner: ubuntu-24.04-arm", "ubuntu-24.04-arm", "24.04"),
+            ("test.sh", "test $(id -u) -eq 65534", "65534", "5534"),
+            ("test.rs", "#[test]\n// comment\n#[ignore]\nfn test_result() {}", "test_result", "result"),
+        )
+        with TemporaryDirectory() as directory:
+            for filename, source, full, partial in cases:
+                with self.subTest(filename=filename):
+                    path = Path(directory) / filename
+                    path.write_text(source, encoding="utf-8")
+                    self.assertTrue(fc.contains_test(path, full))
+                    self.assertFalse(fc.contains_test(path, partial))
+
     def test_yes_with_missing_evidence(self):
         found = run(GOOD_YES.replace("stack/server/src/lib.rs", "stack/server/src/gone.rs") + GOOD_NO)
         self.assertTrue(any("not a tracked" in p for p in found), found)
@@ -83,6 +106,15 @@ class Checklist(unittest.TestCase):
     def test_fork_yes_without_date(self):
         found = run(GOOD_YES.replace("    achieved_at: 2026-12-20\n", "") + GOOD_NO)
         self.assertTrue(any("needs achieved_at" in p for p in found), found)
+
+    def test_fork_yes_with_invalid_date(self):
+        for date in ("2026-02-31", "2026-02-29", "20261220"):
+            with self.subTest(date=date):
+                found = run(GOOD_YES.replace("2026-12-20", date) + GOOD_NO)
+                self.assertTrue(any("achieved_at must" in p for p in found), found)
+
+    def test_fork_yes_with_valid_leap_day(self):
+        self.assertEqual(run(GOOD_YES.replace("2026-12-20", "2024-02-29") + GOOD_NO), [])
 
     def test_invented_state(self):
         found = run(GOOD_YES + GOOD_NO.replace('"No"', '"Partly"'), no=0)

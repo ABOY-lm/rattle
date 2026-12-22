@@ -183,6 +183,32 @@ fn bodyless_answers_have_no_body_and_204_and_304_no_length() {
     assert_eq!(text(Response::text(200, "hi"), false), format!("HTTP/1.1 200 OK\r\n{ct}Content-Length: 2\r\n\r\nhi"));
 }
 
+#[test]
+fn reset_content_has_no_payload_and_a_zero_length() {
+    let response = Response::text(205, "x");
+    assert!(!response.has_body());
+    let want = "HTTP/1.1 205 Reset Content\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\n\r\n";
+    assert_eq!(String::from_utf8(response.to_bytes()).unwrap(), want);
+    assert_eq!(String::from_utf8(response.to_head_bytes()).unwrap(), want);
+    assert_eq!(reason(205), "Reset Content");
+}
+
+#[test]
+fn reset_content_streamed_responses_have_only_a_zero_length_head() {
+    let pieces = || vec![Ok(b"x".to_vec())].into_iter();
+    let responses = [
+        Response::streaming(205, pieces()),
+        Response::streaming(205, pieces()).until_close(),
+        Response::streaming_sized(205, 1, pieces()),
+    ];
+    for response in responses {
+        assert!(!response.has_body());
+        let want = "HTTP/1.1 205 Reset Content\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(String::from_utf8(response.to_bytes()).unwrap(), want);
+        assert_eq!(response.to_head_bytes(), response.to_bytes());
+    }
+}
+
 /// Text with `\r \n \t \0 \xNN` written out, as `heads.txt` has it.
 fn unescape(text: &str) -> Vec<u8> {
     let mut out = Vec::new();

@@ -138,7 +138,20 @@ fn gunzip_checks_the_header_and_the_trailer() {
     assert_eq!(gunzip(&method, 1_000), Err(Error::Header));
     let mut two = member.clone();
     two.extend_from_slice(&member);
-    assert_eq!(gunzip(&two, 1_000), Err(Error::Trailing));
+    let mut twice = body.to_vec();
+    twice.extend_from_slice(body);
+    assert_eq!(gunzip(&two, 1_000).as_deref(), Ok(&twice[..]));
+    // The CRC and the size of the second member are checked too.
+    let end = two.len();
+    for at in [end - 8, end - 1] {
+        let mut bad = two.clone();
+        bad[at] ^= 1;
+        assert_eq!(gunzip(&bad, 1_000), Err(Error::Check));
+    }
+    // Garbage after a member is still refused.
+    let mut garbage = member.clone();
+    garbage.extend_from_slice(b"not a member");
+    assert_eq!(gunzip(&garbage, 1_000), Err(Error::Trailing));
     assert_eq!(gunzip(&member[..n - 1], 1_000), Err(Error::Truncated));
     // A name, a comment, an extra field and a header CRC are skipped.
     let mut head = vec![0x1F, 0x8B, 8, 4 | 8 | 16 | 2, 0, 0, 0, 0, 0, 3, 2, 0, b'x', b'y'];
@@ -150,4 +163,63 @@ fn gunzip_checks_the_header_and_the_trailer() {
     let k = head.len() - member.len() + 10 - 2;
     head[k] ^= 1;
     assert_eq!(gunzip(&head, 1_000), Err(Error::Check));
+}
+
+#[test]
+fn gunzip_reads_several_members() {
+    let a = b"first member ";
+    let b = b"second member";
+    let c = b"third";
+    let ma = gzip(a);
+    let mb = gzip(b);
+    let mc = gzip(c);
+
+    // Two members concatenate.
+    let mut two = ma.clone();
+    two.extend_from_slice(&mb);
+    let mut want = a.to_vec();
+    want.extend_from_slice(b);
+    assert_eq!(gunzip(&two, want.len()).as_deref(), Ok(&want[..]));
+
+    // Three members, including an empty one, concatenate.
+    let empty = gzip(b"");
+    let mut three = ma.clone();
+    three.extend_from_slice(&empty);
+    three.extend_from_slice(&mc);
+    let mut want3 = a.to_vec();
+    want3.extend_from_slice(c);
+    assert_eq!(gunzip(&three, want3.len()).as_deref(), Ok(&want3[..]));
+
+    // The limit covers all members together: one byte short is TooLarge.
+    assert_eq!(gunzip(&two, want.len() - 1), Err(Error::TooLarge));
+    assert_eq!(gunzip(&two, want.len()), Ok(want.clone()));
+
+    // A member with a name, followed by a plain member.
+    let mut named = vec![0x1F, 0x8B, 8, 8, 0, 0, 0, 0, 0, 3];
+    named.extend_from_slice(b"name.txt\0");
+    named.extend_from_slice(&mb[10..]);
+    let mut with_named = ma.clone();
+    with_named.extend_from_slice(&named);
+    let mut want_named = a.to_vec();
+    want_named.extend_from_slice(b);
+    assert_eq!(gunzip(&with_named, 1_000).as_deref(), Ok(&want_named[..]));
+
+    // Trailing garbage after the last member is refused, however short.
+    let mut garbage = ma.clone();
+    garbage.extend_from_slice(&[0x1F]); // one byte of the magic
+    assert_eq!(gunzip(&garbage, 1_000), Err(Error::Trailing));
+    let mut garbage = ma.clone();
+    garbage.extend_from_slice(&[0x1F, 0x8B]); // the magic, then nothing
+    assert_eq!(gunzip(&garbage, 1_000), Err(Error::Truncated));
+    let mut garbage = ma.clone();
+    garbage.extend_from_slice(b"junk");
+    assert_eq!(gunzip(&garbage, 1_000), Err(Error::Trailing));
+
+    // A truncated second member is refused.
+    let mut cut = ma.clone();
+    cut.extend_from_slice(&mb[..mb.len() - 1]);
+    assert_eq!(gunzip(&cut, 1_000), Err(Error::Truncated));
+
+    // Empty input is still refused.
+    assert_eq!(gunzip(&[], 1_000), Err(Error::Truncated));
 }

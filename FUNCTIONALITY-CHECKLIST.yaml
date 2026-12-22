@@ -51,8 +51,8 @@ meta:
   checker: python3 -B .github/scripts/functionality_checklist.py --check
   row_count: 346
   openrattle_state_counts:
-    "Yes": 235
-    "No": 102
+    "Yes": 242
+    "No": 95
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -430,7 +430,7 @@ rows:
     test_file: stack/crypto/src/hmac.rs
     test_name: hmac_known_answers
     issue: 243
-    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq; tested, not proved (PR #385 by Zdgsd)."
+    reason: "stack/crypto has SHA-256/512 (FIPS 180-4 vectors), HMAC-SHA-256 (RFC 4231), HKDF, PBKDF2 and ct::eq, tested (PR #385 by Zdgsd); its SHA-256 and HMAC-SHA-256 are proved equal to FIPS 180-4 and FIPS 198-1, the rest is not proved (#1037)."
     achieved_at: 2026-12-20
 
   # ------------------------------------------------------------------
@@ -952,7 +952,7 @@ rows:
     rust: "Rust UI libraries: compile-time asset pipelines"
     openrattle: "No"
     issue: 323
-    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and gives an import map for modules (stack/assets/test.py loads a built site in Chrome and checks minified sheets read the same); the compile-time check waits for build scripts (#232), and minifying JavaScript and images are not built yet."
+    reason: "stack/assets names files by their content hash at build time, rewrites style sheet references to match, minifies style sheets and scripts, and gives an import map for modules (stack/assets/test.py loads a built site in Chrome, checks minified sheets read the same there and minified scripts parse to the same syntax trees in Node); the compile-time check waits for build scripts (#232), and images are not built yet."
   - id: ui-css-modules
     area: frontend
     feature: "Scoped CSS modules with typed class names"
@@ -1483,6 +1483,7 @@ rows:
     rust: "quinn, h3"
     openrattle: "No"
     issue: 273
+    reason: "stack/http3 reads, writes and protects the packets of QUIC version 1 (RFC 9000, RFC 9001), compresses header fields with QPACK (RFC 9204, checked against Appendix B), and reads and writes the frames, settings, requests and responses of HTTP/3 (RFC 9114). Still missing: the connection (TLS handshake, streams, loss recovery, congestion control) and the server's UDP socket."
   - id: server-websocket
     area: backend
     feature: "WebSockets"
@@ -2778,9 +2779,13 @@ rows:
     area: frontend
     feature: "Signals shared across threads"
     rust: "Rust UI libraries: sync signals"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 885
-    reason: "stack/ui-state signals are single-threaded."
+    origin: fork
+    evidence: [stack/ui-state/src/signals.rs]
+    test_file: stack/ui-state/src/tests.rs
+    test_name: signals_can_be_shared_between_threads
+    achieved_at: 2026-12-21
   - id: ui-terminal-renderer
     area: frontend
     feature: "Render the same components in a terminal"
@@ -2794,7 +2799,7 @@ rows:
     rust: "Rust UI libraries: async event handlers"
     openrattle: "No"
     issue: 887
-    reason: "Handlers are plain closures; async work goes through coroutines."
+    reason: "The async App/Runtime API is partial: no renderer polls Runtime::event_at_async; ui-web and ui-live still call event_at, and there is no end-to-end async renderer test."
   - id: ui-server-only-code
     area: frontend
     feature: "Code marked to run only on the server"
@@ -2813,23 +2818,38 @@ rows:
     area: frontend
     feature: "Derive a read-only view of part of a signal without copying it"
     rust: "Rust UI libraries: mapped signals"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "stack/ui-state signals read whole values; there is no mapped view."
+    origin: fork
+    evidence: [stack/ui-state/src/mapped.rs]
+    test_file: stack/ui-state/src/tests/mapped.rs
+    test_name: a_mapped_signal_borrows_the_field_from_the_parents_latest_value
+    reason: "Mapped<T, U> borrows the picked part of a signal read-only (no write, no copy) and subscribes like a plain read; it tracks the whole parent, so any write to the parent wakes its readers even when the part is unchanged."
+    achieved_at: 2026-12-21
   - id: ui-selectors
     area: frontend
     feature: "A selector that wakes only the item whose key matches a value"
     rust: "Rust UI libraries: set-compare selectors"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "Every reader of a signal reruns when it changes; no per-key selector."
+    origin: fork
+    evidence: [stack/ui-state/src/selector.rs]
+    test_file: stack/ui-state/src/tests/selector.rs
+    test_name: selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change
+    reason: "Selector<K> subscribes a reader to key == selected; a new selection wakes only the readers of the old and the new key, in a balanced tree that never scans the other keys."
+    achieved_at: 2026-12-21
   - id: ui-sorted
     area: frontend
     feature: "A sorted view of a list signal that stays sorted on change"
     rust: "Rust UI libraries: sorted signal views"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "Lists are sorted by hand inside a memo; no sorted view type."
+    origin: fork
+    evidence: [stack/ui-state/src/sorted.rs]
+    test_file: stack/ui-state/src/tests/sorted.rs
+    test_name: a_sorted_view_is_stable_and_leaves_the_list_in_its_own_order
+    reason: "read_sorted_by_key and peek_sorted_by_key sort references to the list's current items (stable, the key called once per item), and read subscribes like Signals::read, so the view stays sorted on change without copying or reordering the list; call it once per render."
+    achieved_at: 2026-12-21
   - id: ui-timers
     area: frontend
     feature: "Intervals and timeouts owned by a component, stopped when it unmounts"
@@ -2841,23 +2861,38 @@ rows:
     area: frontend
     feature: "Warn when a component writes a signal while it renders"
     rust: "Rust UI libraries: write-during-render warnings"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "The runtime allows the write silently."
+    origin: fork
+    evidence: [stack/ui-state/src/render_writes.rs, stack/ui-state/src/signals.rs, stack/ui-state/src/components.rs]
+    test_file: stack/ui-state/src/tests/render_writes.rs
+    test_name: a_set_or_an_update_during_render_warns_and_names_the_component
+    reason: "In debug builds each accepted signal write during a render logs a warning naming the component through the devtools sinks, and the write still happens; release builds omit the warning, and Prop::receive does not warn."
+    achieved_at: 2026-12-21
   - id: ui-after-suspense
     area: frontend
     feature: "Run code once every suspended child has resolved"
     rust: "Rust UI libraries: after-suspense-resolved hooks"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "stack/ui-state/src/suspense.rs shows a fallback but has no resolved callback."
+    origin: fork
+    evidence: [stack/ui-state/src/suspense.rs]
+    test_file: stack/ui-state/src/tests/after_suspense.rs
+    test_name: a_hook_waits_for_every_pending_boundary_above_it
+    reason: "Scope::after_suspense_resolved runs its body once per mount, after the first applied view in which no boundary above the component is pending; a failure the view shows counts as settled, and unmount cancels a waiting hook."
+    achieved_at: 2026-12-21
   - id: ui-root-context
     area: frontend
     feature: "Provide a context at the root from anywhere in the tree"
     rust: "Rust UI libraries: root context"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 893
-    reason: "stack/ui-state/src/context.rs provides context to children only."
+    origin: fork
+    evidence: [stack/ui-state/src/context.rs]
+    test_file: stack/ui-state/src/tests/root_context.rs
+    test_name: a_nested_component_provides_for_the_root_its_siblings_and_live_components
+    reason: "Any scope provides at the app root with provide_root, and find reads the nearest ancestor's value or else the root's, from the root, siblings and components already live; each tree has its own root values."
+    achieved_at: 2026-12-21
   - id: tool-cargo-package
     area: tooling
     feature: "Pack a package into an archive with its checksum"

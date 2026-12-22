@@ -52,6 +52,33 @@ The same port speaks HTTP/2 with prior knowledge ([RFC 9113 section 3.3](https:/
 
 Limits of this first slice: no `Upgrade: h2c` (RFC 9113 removed it), no TLS (ALPN `h2` follows with the TLS transport: `h2::serve` takes any stream that is known to speak HTTP/2, so it will be called from there without the look at the first bytes), no server push (the connection tells the client `ENABLE_PUSH` 0), no WebSocket over HTTP/2, no priorities (ignored, as RFC 9113 deprecates them), no cap on the number of requests one connection carries (HTTP/1.1 has `MAX_REQUESTS`), `Response::until_close` is sent as any streamed body, trailers of a request are dropped and a response has none. A connection counts as one of `MAX_CONNECTIONS`, however many streams it has, and may hold up to `MAX_STREAMS` request bodies of 1 MiB at once.
 
+## Many connections on a few threads
+
+`serve` starts a thread for each connection. That is simple and gives each handler a thread of its own, but a thread costs memory and time to switch, so a server that holds thousands of mostly idle keep-alive connections is better served by waiting for all of them in one place. `Server::serve_async` does that with the [`runtime`](../runtime/README.md) crate: a few event-loop threads, each running an executor that waits for the sockets of its share of the connections with one `poll(2)` (`WSAPoll` on Windows), so an idle connection is a small task and a socket, not a thread.
+
+```rust
+use server::{AsyncConfig, Server};
+
+let server = Server::new(std::net::TcpListener::bind("127.0.0.1:8080")?)?;
+let stopper = server.stopper();          // `stop` works as for `serve`
+server.serve_async(router, AsyncConfig { loops: 2, workers: 8, ..AsyncConfig::default() })?;
+```
+
+`serve_async(listener, router)` is the same with the defaults and no way to stop it. `serve` stays what it is and is still the default: handlers are ordinary blocking code, and with a thread each, one that waits for a database or for another request cannot hold up the rest. Use `serve_async` for a server with many connections and handlers that are quick.
+
+| Case | What happens |
+|---|---|
+| Threads | `loops + workers`, from the start, whatever the number of connections (`Stopper::async_threads` says how many; the test counts the threads of the process). Defaults: 2 loops, 8 workers |
+| Connections open | Up to `max_connections` (default `MAX_ASYNC_CONNECTIONS`, 10,000, not counting switched ones); one more gets 503 straight away. What bounds it first is the number of files the program may open |
+| A handler | Runs on a worker, never on a loop, so a handler that waits does not keep another connection from being read, answered or timed out. At most `workers` handlers run at the same time; the other requests wait their turn. A handler that waits for another request's handler to finish needs more workers than it has waiting |
+| A streamed answer | Each piece is made on a worker and written by the loop as the client takes it |
+| Everything above in the first tables | The same, in the same order: a request gets the same bytes in both modes (the tests ask the thread mode and this one for each request and compare), and the limits, timeouts (`AsyncConfig::timeout`, `TIMEOUT` by default), `100 Continue`, keep-alive, `Connection: close` and the 100 requests of a connection are the ones of `serve` |
+| A `101` | The head is written and the socket is given to `then` on a thread of its own, since it runs blocking code for as long as it likes. Such threads are counted in `async_threads` and bounded by `MAX_UPGRADED`, like the connections |
+| A stop | As for `serve`, except that a connection that waits for a request is closed at once, not within `IDLE_TICK`: its task is woken, so nothing looks at a flag every 50 ms |
+| `accept` fails | As for `serve`: tried again after a short wait, and only `ACCEPT_FAILURES` in a row end it. There is no thread to start for a connection, so that case does not occur |
+| HTTP/2 | Not served (`serve` speaks it, see "HTTP/2" above): the 24-byte preface of HTTP/2 with prior knowledge is not an HTTP/1.1 request, so it gets `400` and the connection is closed, and no handler runs. Use `serve` for HTTP/2 |
+| A transport that is not `Plain` | Not served: it sets a connection up with blocking calls. Use `serve` until there is a TLS that can wait without a thread |
+
 ## Switching protocols
 
 A handler that answers `101` with `Response::switching(then)` (a WebSocket handshake, say) gets the socket: the server writes the head, then calls `then(stream, early)` on the connection's thread, where `early` are the bytes the client sent after its request. The connection is closed when `then` returns, and a panic in it is caught. The read timeout is taken off (the new protocol keeps its own), the write timeout stays. A switch is refused, with `Connection: close`, when it cannot be served: `501` from `handle` (no socket to give), `503` when the connection is closing anyway (`Connection: close`, HTTP/1.0, the 100th request, a stop) or for `HEAD`. A switched connection does not count in the 256 of `MAX_CONNECTIONS`, which are for requests: it counts in `MAX_UPGRADED` (256), and past that a switch is refused with a `503`. A stop cuts switched connections at its deadline, like any other.
@@ -84,7 +111,7 @@ SIGTERM doesn't stop it yet: std can't catch a signal, and `stack/` allows neith
 
 ## Transports
 
-`Server` is plain HTTP. `Server::with_transport(listener, transport)` serves another way of turning a socket into a stream, a type that implements `Transport` (TLS will be one: [the plan](../../rfcs/0000-https.md), step 8); the accept loop, the limits, the timeouts and `stop` are the same code for all of them.
+`Server` is plain HTTP. `Server::with_transport(listener, transport)` serves another way of turning a socket into a stream, a type that implements `Transport` ([`https`](../https/README.md) has the one for TLS); the accept loop, the limits, the timeouts and `stop` are the same code for all of them.
 
 ```rust
 pub trait Transport: Send + Sync + 'static {
@@ -110,7 +137,7 @@ pub trait Transport: Send + Sync + 'static {
 
 ## HTTPS
 
-There is no TLS here yet ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)). Until there is, put a reverse proxy in front that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
+There is no TLS in this crate: it stays small, and a plain-HTTP program does not build or link the crypto. [`https`](../https/README.md) serves the same routes over TLS 1.3 (`https::serve(listener, router, tls)`), as a `Transport` (see above). It is tested and not proved and has had no outside review, so until it has ([the plan](../../rfcs/0000-https.md), [#271](https://github.com/openrattleorg/rattle/issues/271)) put a reverse proxy in front of a public server that ends TLS: Caddy, nginx, or the load balancer of your cloud provider.
 
 - **Bind to an address that only the proxy can reach**: `127.0.0.1`, or a private network. Never a public address. Whoever reaches this server directly sends passwords and cookies in the clear.
 - **Let the proxy redirect `http://` to `https://`, and turn on HSTS there** (`Strict-Transport-Security`), so that a browser doesn't try plain HTTP again.
@@ -128,7 +155,7 @@ app.example.com {
 
 ## Tests
 
-Each case in the tables above has a test (the transport ones with a small greeting protocol that can be left half done, in `src/tests/transport.rs`), run over an in-memory pipe (a byte at a time and all at once) and over a real loopback socket.
+Each case in the tables above has a test (the async mode's in `src/tests/asynch.rs`) (the transport ones with a small greeting protocol that can be left half done, in `src/tests/transport.rs`), run over an in-memory pipe (a byte at a time and all at once) and over a real loopback socket.
 
 ```sh
 stack/test.sh server

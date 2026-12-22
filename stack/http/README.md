@@ -9,15 +9,27 @@ HTTP/1.1 for the Rattle back end, with no I/O: read a request head from bytes, w
 | `chunked` | `Decoder::new(Limits::new(max_body))`, then `feed(bytes)` until `is_done`: a chunked body (RFC 9112 section 7.1) decoded, however the bytes are split. `feed` returns how many bytes it took, so what follows the body is left alone. Trailers are read and dropped |
 | `router` | `Router::new().route("GET", "/users/:id", h)`. `find` returns the handler and its parameters, `NotAllowed` with the methods that path allows, or `NotFound`. `fallback(h)` takes what no route takes, so a layer around the whole router sees a 404 and a 405 (`middleware`) |
 
+## Example
+
+```rust
+let parsed = http::request::parse(b"GET / HTTP/1.1\r\nHost: example\r\n\r\n").unwrap();
+let http::request::Parsed::Done(request, _) = parsed else {
+    panic!("incomplete request");
+};
+assert_eq!(request.path, "/");
+let bytes = http::response::Response::text(200, "hi").to_bytes();
+assert!(bytes.starts_with(b"HTTP/1.1 200 OK\r\n"));
+```
+
 `Request::framing` says where a body ends: `Framing::Length(n)` or `Framing::Chunked`. `Transfer-Encoding` counts only as a single `chunked` in HTTP/1.1 with no `Content-Length`.
 
 `Response::streaming(status, pieces)` is a body in pieces (an iterator of `io::Result<Vec<u8>>`), never held whole: its head has `Transfer-Encoding: chunked` and no length, or neither after `until_close` (HTTP/1.0). `chunk` and `LAST_CHUNK` write the chunks. A caller may not set `Content-Length` or `Transfer-Encoding` itself.
 
-`Response::streaming_sized(status, length, pieces)` is the same for a body of known length, such as a file: the head has `Content-Length: length` (also for `HEAD` and HTTP/1.0), no chunks, and `server` cuts the connection if the pieces do not add up to `length`. `reason` knows 206, 412 and 416.
+`Response::streaming_sized(status, length, pieces)` is the same for a body of known length, such as a file: the head has `Content-Length: length` (also for `HEAD` and HTTP/1.0), no chunks, and `server` cuts the connection if the pieces do not add up to `length`. A `205` response is the exception: no payload or pieces are sent, and its HTTP/1 head has `Content-Length: 0` instead of chunked framing or a promised length. `reason` knows 205, 206, 412 and 416.
 
 `Response::with_headers(headers)` replaces every header, refusing what `header` refuses, and keeps the rest: status, body or pieces, framing (chunks, a promised length, `until_close`) and a `101`'s takeover. It is for a layer that must remove a header, such as CORS dropping a handler's `Access-Control-*`.
 
-`Request::wants_close` says whether a request ends its connection (`Connection: close`, or HTTP/1.0). `Request::expects_continue` says whether an HTTP/1.1 client waits for `100 Continue` before it sends the body (`Expect: 100-continue`, in any case and list item; ignored in HTTP/1.0, RFC 9110 section 10.1.1). 1xx, 204 and 304 answers and `to_head_bytes` (for `HEAD`) carry no body, and 204 and 304 no `Content-Length`. `Response::switching(then)` marks a `101` whose connection is taken over by `then` once the head is written (the server does it); any other status keeps no takeover, and `take_over` gives it once.
+`Request::wants_close` says whether a request ends its connection (`Connection: close`, or HTTP/1.0). `Request::expects_continue` says whether an HTTP/1.1 client waits for `100 Continue` before it sends the body (`Expect: 100-continue`, in any case and list item; ignored in HTTP/1.0, RFC 9110 section 10.1.1). 1xx, 204, 205 and 304 answers and `to_head_bytes` (for `HEAD`) carry no body; 204 and 304 have no `Content-Length`, while 205 has `Content-Length: 0`. `Response::switching(then)` marks a `101` whose connection is taken over by `then` once the head is written (the server does it); any other status keeps no takeover, and `take_over` gives it once.
 
 `parse` also refuses what RFC 9112 section 3.2 says a server must answer with 400: an HTTP/1.1 request with no `Host` field, any request with two, and any request whose `Host` value is not a host with an optional port. The value may be empty. A name is letters, digits and `- . _ ~`; an IP-literal is hex digits, `:` and `.` in brackets. That is stricter than RFC 3986 (no percent escapes, no sub-delimiters, no IPvFuture) and the grammar keeps to the same rule. A target in absolute form (`GET http://a/b`) or `*` is still refused whole, so `Host` is never overridden by a target.
 

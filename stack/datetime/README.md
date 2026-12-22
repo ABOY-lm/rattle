@@ -7,6 +7,7 @@ Calendar dates, UTC offsets, time zones, RFC 3339 and HTTP dates in plain Rust, 
 | `calendar` | `Date`, `Weekday`, `is_leap`, `days_in_month`, `days_from_civil`, `civil_from_days` | The proleptic Gregorian calendar; `Date::new` refuses days that do not exist; `nth_weekday` finds "the second Sunday of March" (5 means the last) |
 | `zone` | `Offset`, `Zone`, `Local`, `ZoneError` | `Zone::tzif` reads a compiled zone file (version 1 to 4); `Zone::posix` reads a rule such as `EST5EDT,M3.2.0,M11.1.0`; `Zone::fixed` is one offset |
 | `http` | `format`, `parse` | HTTP dates (RFC 9110 section 5.6.7), all three formats read, one written. Moved here from `files`, which re-exports it |
+| `pattern` | `format`, `parse` | A `DateTime` written by a pattern of strftime-like fields; unknown fields, out-of-range values and trailing text are refused |
 | (root) | `DateTime` | An instant with its offset: `from_unix`, `in_zone`, `new`, `unix`, `date`, `time`, `rfc3339`, `parse_rfc3339` |
 
 ## Time zones
@@ -30,13 +31,58 @@ fn utc_text(value: &DateTime) -> Option<String> {
 }
 ```
 
+Parse a timestamp and read it in a fixed zone:
+
+```rust
+use datetime::{zone::{Offset, Zone}, DateTime};
+
+fn main() {
+    let dt = DateTime::parse_rfc3339("2024-02-29T23:59:59Z").unwrap();
+    let cet = Zone::fixed("CET", Offset::east(3600).unwrap());
+    let local = DateTime::in_zone(dt.unix(), dt.nanos(), &cet).unwrap();
+    assert_eq!(local.rfc3339(), "2024-03-01T00:59:59+01:00");
+}
+```
+## Patterns
+
+`pattern::format` and `pattern::parse` write and read a `DateTime` by a
+pattern of literal text and strftime-like fields. `%%` is a literal `%`.
+The fields, all in English:
+
+| Field | Writes | Reads |
+|---|---|---|
+| `%Y` | the year, four digits | exactly four digits |
+| `%m` | the month, `01`–`12` | two digits |
+| `%d` | the day of the month, `01`–`31` | two digits |
+| `%H` | the hour, `00`–`23` | two digits |
+| `%M` | the minute, `00`–`59` | two digits |
+| `%S` | the second, `00`–`59` | two digits |
+| `%f` | the fraction of a second: one to nine digits, trailing zeros cut, `0` when there is none | one to nine digits, scaled to nanoseconds |
+| `%z` | `Z`, or `±hh:mm` | `Z` or `z`, or `±hh:mm` |
+| `%a` / `%A` | the weekday name, `Sun` / `Sunday` | one of the seven |
+| `%b` / `%B` | the month name, `Nov` / `November` | one of the twelve |
+
+A pattern is refused — `format` and `parse` return `None` — when it names
+an unknown field, ends in a `%`, or names the same information twice
+(`%m` with `%B`, `%a` with `%A`). `parse` also refuses text that does not
+match, a value out of range (a day that does not exist, hour 24, a leap
+second `:60`, an offset of a day or more), a weekday name that is not the
+weekday of the date the other fields give, and text left over after the
+pattern is read. Matching is case sensitive, and a fraction reads as many
+digits as it can, up to nine, so a digit after `%f` in the pattern would be
+swallowed. Fields the pattern does not name read as 1970-01-01 00:00:00
+UTC, so `parse("06/11/1994", "%d/%m/%Y")` is midnight on 1994-11-06. An
+offset with seconds is written in whole minutes, its seconds dropped, as
+`rfc3339` does; convert to UTC first to keep the instant, and the round
+trip `parse(format(t)) == t` then holds for whole-minute offsets.
+
 ## What it does not do
 
 - **Leap seconds.** A zone file that lists them is refused, as with Unix time.
 - **Years before 0000 or after 9999** in `DateTime`: RFC 3339 has four digits for the year. `Date` itself has no limit.
-- **Formatting patterns** and month names in other languages.
+- **Month and weekday names in other languages** (only English names are known).
 - **Julian-day rules** (`Jn` and `n` in a POSIX rule): `zic` writes `Mm.w.d` for every zone in the database.
 
 ## Tests
 
-`stack/test.sh datetime`. They check every day from 0000-01-01 to 9999-12-31 against a count and the weekday, RFC 3339 against fixed instants, malformed text, and a round trip across the calendar and offsets, a hand-built zone file to the second around each change and under its rule, northern and southern rules, half-hour and quoted offsets, the system's New York file when there is one, and that zone files that are wrong anywhere (magic, length, indices, order, offsets, leap seconds, footer) are refused.
+`stack/test.sh datetime`. They check every day from 0000-01-01 to 9999-12-31 against a count and the weekday, RFC 3339 against fixed instants, malformed text, and a round trip across the calendar and offsets, a hand-built zone file to the second around each change and under its rule, northern and southern rules, half-hour and quoted offsets, the system's New York file when there is one, and that zone files that are wrong anywhere (magic, length, indices, order, offsets, leap seconds, footer) are refused. The patterns are checked in `pattern/tests.rs` against the RFC 3339 examples, the field limits, malformed patterns and text, and a round trip over the calendar.

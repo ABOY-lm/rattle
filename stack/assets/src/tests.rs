@@ -396,7 +396,7 @@ fn many_byte_order_marks_and_many_var_rules_are_read_in_one_pass() {
 fn a_minified_sheet_is_hashed_as_written_and_names_the_hashed_files() {
     let files = [("a.css", "@import \"b.css\";\n/* note */\nbody {\n  background: url(bg.png);\n}\n"), ("b.css", "p { color: red; }\n"), ("bg.png", "x")];
     let (source, output) = site("minify", &files);
-    let manifest = build_with(&source, &output, Options { minify_css: true }).unwrap();
+    let manifest = build_with(&source, &output, Options { minify_css: true, ..Options::default() }).unwrap();
     let (b, bg) = (manifest.get("b.css").unwrap(), manifest.get("bg.png").unwrap());
     assert_eq!(written(&output, &manifest, "b.css"), "p{color:red}");
     let a = written(&output, &manifest, "a.css");
@@ -407,4 +407,130 @@ fn a_minified_sheet_is_hashed_as_written_and_names_the_hashed_files() {
     let plain = build(&source, &output).unwrap();
     assert_eq!(written(&output, &plain, "b.css"), "p { color: red; }\n");
     assert_ne!(plain.get("b.css"), manifest.get("b.css"));
+}
+
+/// `script` minified, as text.
+fn js_minified(script: &str) -> String {
+    String::from_utf8(js::minify(script.as_bytes()).expect("minified")).unwrap()
+}
+
+#[test]
+fn a_script_loses_comments_and_the_whitespace_between_its_tokens() {
+    assert_eq!(
+        js_minified("// note\nimport { a } from \"./a.js\";\n/* block */\nexport function f ( x , y ) {\n    return x + y ;\n}\n"),
+        "import{a}from\"./a.js\";export function f(x,y){return x+y;}"
+    );
+    assert_eq!(js_minified("const s = `a  ${ b + 1 }  c`;"), "const s=`a  ${b+1}  c`;");
+    assert_eq!(js_minified("x = 'it\\'s  here' ;"), "x='it\\'s  here';");
+    assert_eq!(js_minified("  \n// only a comment\n"), "");
+}
+
+#[test]
+fn a_space_that_keeps_tokens_apart_stays() {
+    for (script, want) in [
+        ("a + +b", "a+ +b"),
+        ("a - -b", "a- -b"),
+        ("a + ++b", "a+ ++b"),
+        ("1 .toString()", "1 .toString()"),
+        ("x = a / /re/.source", "x=a/ /re/.source"),
+        ("typeof x === 'y'", "typeof x==='y'"),
+        ("a = b ? .5 : 1", "a=b? .5:1"),
+        ("let x = y in z", "let x=y in z"),
+        ("a < !b", "a< !b"),
+        ("a-- > b", "a-- >b"),
+        ("x = a ** -b", "x=a**-b"),
+    ] {
+        assert_eq!(js_minified(script), want, "{script}");
+    }
+}
+
+#[test]
+fn a_line_end_stays_where_a_semicolon_could_be_inserted() {
+    // `return` ends at the line end: the value is not returned.
+    assert_eq!(js_minified("function f() {\n  return\n  1\n}"), "function f(){return\n1}");
+    // Each line is a statement of its own.
+    assert_eq!(js_minified("let a = 1\nlet b = 2\na\n++b\n"), "let a=1\nlet b=2\na\n++b");
+    // A block comment with a line end in it counts as one.
+    assert_eq!(js_minified("a /*\n*/ b"), "a\nb");
+    // Where none could be, it goes.
+    assert_eq!(js_minified("f(\n  a,\n  b\n)\n{\n  x\n}\n"), "f(a,b)\n{x}");
+}
+
+#[test]
+fn a_slash_is_read_as_the_grammar_reads_it() {
+    // Division after a value, a regular expression where an expression starts.
+    assert_eq!(js_minified("x = a / b / c"), "x=a/b/c");
+    assert_eq!(js_minified("x = ( a ) / 2"), "x=(a)/2");
+    assert_eq!(js_minified("x = y[ 0 ] / 2"), "x=y[0]/2");
+    assert_eq!(js_minified("x = [ /a b/g , / c/ ]"), "x=[/a b/g,/ c/]");
+    assert_eq!(js_minified("if ( a ) / b /.test( c )"), "if(a)/ b /.test(c)");
+    assert_eq!(js_minified("return / [/] x /"), "return/ [/] x /");
+    assert_eq!(js_minified("x = `${ a }` / 2"), "x=`${a}`/2");
+    assert_eq!(js_minified("x = a.if ( b ) / 2"), "x=a.if(b)/2");
+    assert_eq!(js_minified("x = a.return / 2 / b.of / 3"), "x=a.return/2/b.of/3");
+    assert_eq!(js_minified("for await ( const x of y ) / z /.exec( x )"), "for await(const x of y)/ z /.exec(x)");
+    // Keywords an expression follows, whose spaces in a regular expression
+    // would otherwise be taken for spaces between tokens.
+    assert_eq!(js_minified("export default / a b /.source"), "export default/ a b /.source");
+    assert_eq!(js_minified("class A extends / a b /.constructor {}"), "class A extends/ a b /.constructor{}");
+    for word in ["debugger", "break", "continue"] {
+        let script = format!("for (;;) {{ {word}\n/a +b/.test( x ) }}");
+        assert_eq!(js_minified(&script), format!("for(;;){{{word}\n/a +b/.test(x)}}"), "{word}");
+    }
+    // As property names they are values, and a slash after them divides.
+    assert_eq!(js_minified("x = a.default / 2 / b.extends / 3"), "x=a.default/2/b.extends/3");
+}
+
+#[test]
+fn a_script_that_cannot_be_read_with_certainty_is_left_as_it_is() {
+    for script in [
+        // A slash after `}`, after `++` or after a word that is a keyword only
+        // in some places could start either.
+        "function f() {}\n/ x /.test(y)",
+        "a++ / 2",
+        "of / 2",
+        "yield / x /",
+        // HTML-like comments, in scripts.
+        "x = 1 <!-- y\n",
+        "\n--> comment\n",
+        // Strings, templates, comments and regular expressions that never end.
+        "x = 'open",
+        "x = `open ${ y }",
+        "x = 1 /* open",
+        "x = / open",
+        // Brackets that do not match.
+        "f(a]",
+        "}",
+    ] {
+        assert_eq!(js::minify(script.as_bytes()), None, "{script:?}");
+    }
+}
+
+#[test]
+fn a_license_comment_and_a_hashbang_are_kept() {
+    assert_eq!(js_minified("#!/usr/bin/env node\n/*! MIT */\n// gone\nrun ( )\n"), "#!/usr/bin/env node\n/*! MIT */run()");
+    assert_eq!(js_minified("a\n/*! keep */\nb"), "a\n/*! keep */b");
+    // The hashbang line ends, whatever follows it.
+    assert_eq!(js_minified("#!/usr/bin/env node\n;run()"), "#!/usr/bin/env node\n;run()");
+}
+
+#[test]
+fn private_names_escapes_and_numbers_are_whole_tokens() {
+    assert_eq!(js_minified("class A { #x = 1 ; m ( ) { return this . #x } }"), "class A{#x=1;m(){return this.#x}}");
+    assert_eq!(js_minified("var \\u0061b = 1_000n + 0x1F + .5e-3"), "var \\u0061b=1_000n+0x1F+.5e-3");
+    assert_eq!(js_minified("a ?. b ?? c"), "a?.b??c");
+}
+
+#[test]
+fn a_minified_script_is_hashed_as_written() {
+    let files = [("app.js", "import { x } from './util.js' ;\nconsole.log( x )\n"), ("util.js", "export const x = 1 ;\n"), ("data.json", "{ \"a\" : 1 }")];
+    let (source, output) = site("minify-js", &files);
+    let manifest = build_with(&source, &output, Options { minify_js: true, ..Options::default() }).unwrap();
+    let app = written(&output, &manifest, "app.js");
+    assert_eq!(app, "import{x}from'./util.js';console.log(x)");
+    assert_eq!(manifest.get("app.js").unwrap(), hashed_name("app.js", &digest(app.as_bytes())));
+    assert_eq!(written(&output, &manifest, "data.json"), "{ \"a\" : 1 }", "only scripts");
+    let (source, output) = site("no-minify-js", &files);
+    let plain = build(&source, &output).unwrap();
+    assert_eq!(written(&output, &plain, "util.js"), "export const x = 1 ;\n");
 }

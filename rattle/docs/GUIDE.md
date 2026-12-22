@@ -281,5 +281,6 @@ See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/s
 - **Complete proof generation**: The compiler can't generate proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported), and for some valid functions it generates a proof that doesn't check. Very large functions and crates can also exceed AnTT's step limit.
 - **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program.
 - **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers.
+- **Windows**: The compiler runs on Windows, and builds programs for it, only as an unproved preview that you build yourself. [Rattle on Windows](windows.md) says how, and what does not work.
 
 [The reference](REFERENCE.md#other-rules) lists the smaller restrictions.

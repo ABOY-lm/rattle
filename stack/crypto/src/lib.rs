@@ -1,9 +1,10 @@
 //! SHA-2 (256, 384, 512), HMAC with the three, SHA-1 and HMAC-SHA-1 (for one-time codes only), RSA and P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-GCM, X25519, ECDSA P-256,
 //! random bytes of the operating system and constant-time compare.
 //!
-//! Plain Rust, tested and not proved: each module is checked against the
-//! published test vectors and, for the larger sets, against Python's `hashlib`
-//! and `hmac`. No theorem covers any of it. It has had no outside review, and
+//! Plain Rust, tested: each module is checked against the published test
+//! vectors and, for the larger sets, against Python's `hashlib` and `hmac`.
+//! Only SHA-256 and HMAC-SHA-256 are proved, equal to FIPS 180-4 and FIPS 198-1
+//! (the README says what that covers); no theorem covers the rest. It has had no outside review, and
 //! nothing checks by machine that the running time is independent of secrets.
 //! Do not put it in front of the internet on the strength of these tests. The
 //! tests are in a `mod tests` at the bottom of each source file.

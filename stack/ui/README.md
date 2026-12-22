@@ -5,6 +5,7 @@ The core of a UI library for Rattle, of our own design. The design is [RFC 0058]
 | File | Owns |
 |---|---|
 | `src/element.rs` | The element tree: text and nodes, keys, and name checks |
+| `src/registry.rs` | `ui component-registry`: list the `<name>.rs` files of a local registry and install one into a project without overwriting it |
 | `src/render.rs` | Server-side rendering to HTML, with escaping |
 | `src/diff.rs` | `diff` and `apply`: the patches that turn one tree into another |
 | `src/svg.rs` | SVG: namespaces, SVG's camelCase names, `xlink:href` and the other prefixed names |
@@ -315,6 +316,26 @@ choose plural forms or interpolate values. `Catalog` is pure: it does not
 subscribe to signals or rerender components. The low-level `Translations`
 signal API and the untested `Scope::reader` → `take_woken` → `Tree::wake`
 integration are described in [ui-state's Translations section](../ui-state/README.md#translations).
+
+## Local component registry
+
+`ui component-registry` reads a local directory containing one `<name>.rs`
+file per ready-made component. It never uses a network. List the components,
+then install one into a project:
+
+```sh
+$STACK_OUT/ui component-registry list REGISTRY
+$STACK_OUT/ui component-registry add REGISTRY card PROJECT
+```
+
+The second command writes `PROJECT/components/card.rs` and prints that path.
+It refuses an invalid name, a missing component and an existing destination,
+so local work is not overwritten. The fixture in
+`src/tests/fixtures/registry/` is a small ready-made card used by the tests:
+
+```sh
+$STACK_OUT/ui component-registry list stack/ui/src/tests/fixtures/registry
+```
 
 ## Props
 

@@ -18,7 +18,7 @@ Run the tests for what you changed and say in the PR what you did not check; for
 | You are | Start with |
 |---|---|
 | New to Rattle | [The guide](rattle/docs/GUIDE.md), then [the AnTT primer](antt/docs/primer.md) |
-| Looking for something to do | [Start here (#66)](https://github.com/openrattleorg/rattle/issues/66): issues by time and skill, in order, and what maintainers are on now |
+| Looking for something to do | See [ROADMAP.yaml](ROADMAP.yaml) for the order and [open pull requests](https://github.com/openrattleorg/rattle/pulls) to avoid duplicate work |
 | Ready to contribute | [CONTRIBUTING.yaml](CONTRIBUTING.yaml): how a change gets in |
 | Looking for a big goal | [ROADMAP.yaml](ROADMAP.yaml): Windows, macOS, iOS, Android, web, RISC-V, ARM64, GPUs |
 | How decisions are made | [GOVERNANCE.yaml](GOVERNANCE.yaml) and [MAINTAINERS](MAINTAINERS) |
@@ -49,7 +49,7 @@ The last command checks AnTT's standard library. Its last line should say how ma
 
 | Step | What to do |
 |---|---|
-| 1. Pick one small thing | A typo, an unclear step in a doc, or an issue from [Start here (#66)](https://github.com/openrattleorg/rattle/issues/66) |
+| 1. Pick one small thing | A typo, an unclear step in a doc, or a [good first issue](https://github.com/openrattleorg/rattle/labels/good%20first%20issue) |
 | 2. Fork and branch | Fork this repository on GitHub and make a branch named for the change |
 | 3. Make the change | One topic. Run the [checks](CONTRIBUTING.yaml) for what you touched if you can; CI runs them all anyway |
 | 4. Open the pull request | Into `main`. Fill in the template, and say which AI model helped, if one did |

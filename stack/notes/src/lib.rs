@@ -55,6 +55,13 @@
 //! - no request can panic the program: Rattle's programs abort on a panic,
 //!   which would end the server for everyone. Request data is never
 //!   unwrapped or indexed, and a database that fails gives 500.
+//!
+//! The program (`main.rs`) is `notes [ADDRESS] [--tls CHAIN KEY]`: `parse_args` reads the command line, and with
+//! `--tls` the same routes are served over HTTPS (`https`), the certificate chain and the key read once at the start
+//! from PEM files. A fault in them (a key that is not the certificate's, an encrypted key, a missing file) stops the
+//! program before it listens, with the reason. Over TLS the app is told it is secure, so the cookie is `Secure` and
+//! named `__Host-sid`, without `NOTES_SECURE`. The limits above hold the same over TLS: the peer's address is the
+//! socket's, whatever the transport, and the routes are the same.
 
 use crypto::random;
 use guard::{Gate, Permit, Throttle};
@@ -68,6 +75,8 @@ use server::{Call, Handler};
 use session::cookie::{Cookies, SetCookie};
 use session::signed::{self, Keys, Policy};
 use session::base64url;
+use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -108,12 +117,44 @@ const MAX_CLIENT_NAME: usize = 64;
 /// The most iterations of an account's stored hash that `sign_in` will run.
 const MAX_ITERATIONS: u32 = 1_000_000;
 
+/// What the command line asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Options {
+    pub address: String,
+    /// The certificate chain file and the key file, if the app is to speak HTTPS.
+    pub tls: Option<(PathBuf, PathBuf)>,
+}
+
+pub const USAGE: &str = "usage: notes [ADDRESS] [--tls CHAIN KEY]";
+
+/// Reads the arguments after the program's name. With no address, all interfaces and `port` (the `PORT` of the
+/// environment) or 8080.
+pub fn parse_args(args: &[String], port: Option<&str>) -> Result<Options, String> {
+    let (mut address, mut tls) = (None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--tls" {
+            let (Some(chain), Some(key)) = (args.next(), args.next()) else { return Err(format!("--tls needs the chain file and the key file\n{USAGE}")) };
+            if tls.replace((PathBuf::from(chain), PathBuf::from(key))).is_some() {
+                return Err(format!("--tls given twice\n{USAGE}"));
+            }
+        } else if arg.starts_with("--") {
+            return Err(format!("unknown option {arg}\n{USAGE}"));
+        } else if address.replace(arg.clone()).is_some() {
+            return Err(format!("one address only\n{USAGE}"));
+        }
+    }
+    let address = address.unwrap_or_else(|| format!("0.0.0.0:{}", port.unwrap_or("8080")));
+    Ok(Options { address, tls })
+}
+
 /// What the app is told when it starts.
 pub struct Config {
     /// The signing keys of the cookie, newest first, 32 bytes or more each.
     pub keys: Keys,
     /// Whether the browser reaches the app over TLS (the server says so, or a
     /// proxy that ends TLS). Then the cookie is `Secure` and named `__Host-sid`.
+    /// `serve` sets it when it serves TLS itself, so only a proxy needs it said.
     pub secure: bool,
     /// The cost of a new password hash. Leave it at `auth`'s recommendation;
     /// tests lower it to the least `auth` takes.
@@ -201,6 +242,21 @@ struct Who {
     id: i64,
     name: String,
     sid: String,
+}
+
+/// Serves the app on `listener`: over HTTPS if there is a `tls`, else over plain HTTP. `config.secure` is what a
+/// proxy in front says; TLS served here makes the app secure too.
+pub fn serve(listener: TcpListener, tls: Option<https::Tls>, config: Config, store: Store) -> Result<(), Box<dyn std::error::Error>> {
+    match tls {
+        Some(tls) => serve_on(https::server(listener, tls)?, config, store),
+        None => serve_on(server::Server::new(listener)?, config, store),
+    }
+}
+
+fn serve_on<T: server::Transport>(server: server::Server<T>, mut config: Config, store: Store) -> Result<(), Box<dyn std::error::Error>> {
+    config.secure = config.secure || server.is_secure();
+    server.serve(app(config, store)?)?;
+    Ok(())
 }
 
 /// The app's routes, over the database in `store`.

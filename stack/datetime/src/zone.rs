@@ -24,7 +24,7 @@ impl Offset {
 
     /// The offset `seconds` east of UTC, if it is less than a day.
     pub fn east(seconds: i32) -> Option<Offset> {
-        (seconds.abs() < 86_400).then_some(Offset(seconds))
+        (-86_400 < seconds && seconds < 86_400).then_some(Offset(seconds))
     }
 
     pub fn seconds(self) -> i32 {

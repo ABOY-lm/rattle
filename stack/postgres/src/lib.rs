@@ -59,9 +59,9 @@ use std::time::{Duration, Instant};
 /// can fix the nonce of SCRAM.
 pub type NonceSource = fn(&mut [u8]) -> io::Result<()>;
 
-/// Random bytes from the operating system, through `crypto::random::fill`: `/dev/urandom` on Unix. On Windows
-/// and any other system `fill` has no source yet and says `Unsupported`, so this fails with that error and
-/// sign-in fails with it: "this system has no source of random bytes here". A test or a caller that has a
+/// Random bytes from the operating system, through `crypto::random::fill`: `/dev/urandom` on Unix and
+/// `ProcessPrng` on Windows. On any other system `fill` has no source and says `Unsupported`, so this fails with
+/// that error and sign-in fails with it: "this system has no source of random bytes here". A test or a caller that has a
 /// source of its own sets `Options::nonce`.
 pub fn urandom(buf: &mut [u8]) -> io::Result<()> {
     crypto::random::fill(buf).map_err(io::Error::other)

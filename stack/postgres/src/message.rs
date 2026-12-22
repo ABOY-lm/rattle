@@ -228,11 +228,10 @@ pub fn decode_body(ty: u8, body: &[u8]) -> Result<Backend, Error> {
         b'R' => return authentication(&mut r),
         b'S' => Backend::ParameterStatus { name: r.cstr()?, value: r.cstr()? },
         b'K' => {
+            // Int32 pid || Int32 secret: the key is exactly four bytes, and
+            // `finish` below refuses any byte that trails the eighth.
             let pid = r.i32()?;
-            let key = r.rest();
-            if !(4..=256).contains(&key.len()) {
-                return Err(Error::Protocol("a backend key of a bad length"));
-            }
+            let key = r.take(4)?;
             Backend::BackendKeyData { pid, key: key.to_vec() }
         }
         b'Z' => Backend::ReadyForQuery(match r.u8()? {

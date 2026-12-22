@@ -10,6 +10,7 @@ mod lint;
 mod markup;
 mod page_assets;
 mod props;
+mod registry;
 mod style;
 mod utility;
 

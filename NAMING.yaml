@@ -38,6 +38,7 @@ words:
   - {"word": "files", "meaning": "Files served from a folder"}
   - {"word": "foreign", "meaning": "Code from another language"}
   - {"word": "http", "meaning": "HTTP"}
+  - {"word": "https", "meaning": "HTTP over TLS"}
   - {"word": "jobs", "meaning": "Background jobs"}
   - {"word": "json", "meaning": "JSON"}
   - {"word": "limits", "meaning": "Limits"}
@@ -69,6 +70,7 @@ words:
   - {"word": "ui", "meaning": "User interface"}
   - {"word": "web", "meaning": "The web and browsers"}
   - {"word": "ws", "meaning": "WebSockets"}
+  - {"word": "x", "meaning": "X.509 certificates, as in TLS (the folder is `x509`; the script drops trailing digits, so its word is `x`)"}
 retired:
   - {"name": "buzztail", "instead": "`cargo rattle`, crates, `Rattle.json`, `crates.bzl`", "kept_only_in": ["rfcs/0000-packages.md", "MISTAKES.yaml", ".github/scripts/test_naming.py"]}
   - {"name": "rattle-pkg", "instead": "`cargo rattle`", "kept_only_in": ["rfcs/0000-packages.md"]}

@@ -1,5 +1,6 @@
 //! The gzip member format (RFC 1952): a header, a DEFLATE stream, then the
-//! CRC-32 and the length (mod 2^32) of the original bytes.
+//! CRC-32 and the length (mod 2^32) of the original bytes. A gzip file is a
+//! series of such members (RFC 1952 section 2.2).
 
 use crate::crc32::crc32;
 use crate::inflate::inflate_prefix;
@@ -23,9 +24,30 @@ pub fn gzip(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The bytes of one gzip member, which must be all of `data`, refusing an
-/// output longer than `max` bytes.
+/// All the gzip members in `data`, their outputs concatenated, refusing a
+/// total output longer than `max` bytes. Each member's CRC-32 and length are
+/// checked; bytes that do not start another member are refused.
 pub fn gunzip(data: &[u8], max: usize) -> Result<Vec<u8>, Error> {
+    if data.is_empty() {
+        return Err(Error::Truncated);
+    }
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < data.len() {
+        let (member, used) = gunzip_member(&data[pos..], max - out.len())?;
+        out.extend_from_slice(&member);
+        pos += used;
+        // Bytes that do not start a gzip member are trailing garbage.
+        if pos < data.len() && (data.len() - pos < 2 || data[pos] != MAGIC[0] || data[pos + 1] != MAGIC[1]) {
+            return Err(Error::Trailing);
+        }
+    }
+    Ok(out)
+}
+
+/// One gzip member at the start of `data`: its output and how many bytes of
+/// `data` it took.
+fn gunzip_member(data: &[u8], max: usize) -> Result<(Vec<u8>, usize), Error> {
     let head = data.get(..10).ok_or(Error::Truncated)?;
     if head[..2] != MAGIC || head[2] != DEFLATE || head[3] & RESERVED != 0 {
         return Err(Error::Header);
@@ -57,8 +79,6 @@ pub fn gunzip(data: &[u8], max: usize) -> Result<Vec<u8>, Error> {
     if crc != crc32(&out) || size != out.len() as u32 {
         return Err(Error::Check);
     }
-    if pos + 8 != data.len() {
-        return Err(Error::Trailing);
-    }
-    Ok(out)
+    pos += 8;
+    Ok((out, pos))
 }

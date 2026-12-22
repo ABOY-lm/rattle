@@ -20,6 +20,7 @@ index (rfcs/0000-packages.md, step 5).
                                 from local files only
   cargo rattle tree [FOLDER]    print the dependency graph, as `cargo tree` does
   cargo rattle lock [FOLDER]    write Rattle.lock.json; --locked checks it is current
+                                (one for a whole workspace, at its root)
   cargo rattle vendor [PATH]    copy the source of every dependency into PATH
                                 (default: vendor), as `cargo vendor` does
   cargo rattle publish [FOLDER|ZIP|URL]
@@ -33,6 +34,7 @@ index (rfcs/0000-packages.md, step 5).
                                 build the program of a Bazel module, install it into
                                 ROOT/bin; --list shows what is installed
   cargo rattle uninstall NAME   remove a program that install put there
+  cargo rattle fuzz list|run|tmin   fuzz the programs in fuzz/fuzz_targets/, as `cargo fuzz` does
 
 Installed on PATH as `cargo-rattle`, Cargo runs it for `cargo rattle ...`, as it
 does every `cargo-NAME` program, and passes `rattle` as the first argument.
@@ -46,6 +48,7 @@ import io
 import json
 import math
 import os
+import posixpath
 import random
 import re
 import shutil
@@ -280,7 +283,10 @@ def cmd_proof_status(args):
     with open(rt, "rb") as f:
         t = tomllib.load(f)
     pkg = t.get("package", {})
-    rows = [(pkg.get("name", "."), bool(pkg.get("proved")), t.get("proof"))]
+    proved = pkg.get("proved", False)
+    if not isinstance(proved, bool):
+        die("package.proved must be a TOML boolean")
+    rows = [(pkg.get("name", "."), proved, t.get("proof"))]
     if args.json:
         out = [{"package": n, "proved": p, "proof": pr} for n, p, pr in rows]
         print(json.dumps(out, indent=2))
@@ -450,17 +456,343 @@ def _edges(requires, resolved):
     return edges
 
 
-def read_graph(folder, archives=None):
-    """The package in FOLDER, and every package of its `packages`, as a dictionary
-    that `metadata` prints. Reads only local files."""
-    folder = Path(folder or ".")
-    data, manifest_path = _read_root_manifest(folder)
-    packages = data.get("packages", {})
-    if type(packages) is not dict:
-        die("`packages` of %s has to be an object" % manifest_path)
+# ---------------------------------------------------------------------------
+# Workspaces: several programs and packages that share one lock file, as in Cargo.
+#
+# The root of a workspace is a folder whose `Rattle.json` has the key `workspace`
+# (`members`, and `exclude` and `default-members` as in Cargo's [workspace] table). Each
+# member is a folder with a `Rattle.json` of its own, which is what Bazel reads: a program
+# with `packages`, or a package. The root is only read by this command. crates.bzl refuses
+# the key `workspace`, so a root that was a program too could not be built, and the root
+# may therefore hold nothing but `workspace`. `Rattle.lock.json` is written at the root,
+# for all members. A workspace has one version of each package, as a program does
+# (rfcs/0000-packages.md, "Versions"): two members that list one package differently are
+# refused.
+
+WORKSPACE_KEYS = ("members", "exclude", "default-members")
+_GLOB_CHARS = re.compile(r"[*?\[]")
+_DRIVE = re.compile(r"[A-Za-z]:")
+
+
+class Member:
+    """One member of a workspace: its folder, its path from the root with slashes, and
+    its manifest as a dictionary. `name` is the manifest's `name`, if it has one (a
+    program has none), and `label` is what `-p` and messages call it."""
+
+    def __init__(self, path, folder, data):
+        self.path, self.folder, self.data = path, folder, data
+        self.name = data["name"] if type(data.get("name")) is str else None
+        self.label = self.name or path
+
+    @property
+    def manifest_path(self):
+        return self.folder / MANIFEST
+
+
+class Workspace:
+    def __init__(self, root, members, default, excluded):
+        self.root, self.members = root, members
+        self.default, self.excluded = default, excluded
+
+
+def _json_object(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        die("%s is not valid JSON: %s" % (path, e))
+    if type(data) is not dict:
+        die("%s is not a JSON object" % path)
+    return data
+
+
+def _member_pattern(text, key, where):
+    """A path or glob of `workspace.KEY` in the form that Cargo's members have: relative,
+    with slashes, and not leaving the root."""
+    if type(text) is not str or not text:
+        die("`workspace.%s` of %s has to be a list of folder names, as text" % (key, where))
+    parts = text.split("/")
+    if text.startswith("/") or _DRIVE.match(text) or "\\" in text or "" in parts[:-1]:
+        die("`workspace.%s` of %s has %s, which is not a relative path with slashes"
+            % (key, where, q(text)))
+    if ".." in parts:
+        die("`workspace.%s` of %s has %s, which leaves the folder of the workspace"
+            % (key, where, q(text)))
+    return posixpath.normpath(text)
+
+
+def _inside(root, folder, text):
+    """`folder` (resolved), or die if it is not inside `root`: a member that is a link
+    to some other place would put that place's files in the lock."""
+    resolved = folder.resolve()
+    if resolved != root and root not in resolved.parents:
+        die("the member %s is not inside the workspace folder %s (it resolves to %s)"
+            % (q(text), root, resolved))
+    return resolved
+
+
+def _expand(root, pattern, must_exist):
+    """The folders that PATTERN names below ROOT, sorted. A pattern with `*`, `?` or `[`
+    is a glob, and the folders it matches that hold no manifest are not members. A path
+    without those has to be a folder with a manifest if `must_exist`."""
+    if _GLOB_CHARS.search(pattern):
+        hidden = any(part.startswith(".") for part in pattern.split("/"))
+        found = []
+        for path in sorted(root.glob(pattern)):
+            parts = path.relative_to(root).parts
+            if path.is_dir() and (hidden or not any(p.startswith(".") for p in parts)):
+                found.append(path)
+        return found
+    folder = root / pattern
+    if must_exist and not folder.is_dir():
+        die("the member %s is not a folder in %s" % (q(pattern), root))
+    return [folder]
+
+
+def load_workspace(root):
+    """The workspace whose root folder is ROOT, with its members found and checked, or die."""
+    root = Path(root).resolve()
+    where = str(root / MANIFEST)
+    data = _json_object(root / MANIFEST)
+    extra = sorted(set(data) - {"workspace"})
+    if extra:
+        die("%s has %s next to `workspace`; the root of a workspace holds nothing else, "
+            "because crates.bzl refuses the key `workspace`: put a program or package in a "
+            "member folder" % (where, ", ".join("`%s`" % k for k in extra)))
+    table = data["workspace"]
+    if type(table) is not dict:
+        die("`workspace` of %s has to be an object" % where)
+    for key in sorted(set(table) - set(WORKSPACE_KEYS)):
+        die("`workspace` of %s has the unknown key `%s`; it takes %s"
+            % (where, key, ", ".join("`%s`" % k for k in WORKSPACE_KEYS)))
+    lists = {}
+    for key in WORKSPACE_KEYS:
+        value = table.get(key, [])
+        if type(value) is not list:
+            die("`workspace.%s` of %s has to be a list" % (key, where))
+        lists[key] = [_member_pattern(t, key, where) for t in value]
+    if "members" not in table:
+        die("`workspace` of %s needs `members`, a list of folders or globs" % where)
+
+    excluded = set()
+    for pattern in lists["exclude"]:
+        excluded.update(_inside(root, f, pattern) for f in _expand(root, pattern, False))
+    seen, folders = {}, {}
+    for pattern in lists["members"]:
+        explicit = not _GLOB_CHARS.search(pattern)
+        for folder in _expand(root, pattern, True):
+            if not (folder / MANIFEST).is_file():
+                if explicit:
+                    die("the member %s has no %s" % (q(pattern), MANIFEST))
+                continue
+            resolved = _inside(root, folder, pattern)
+            if resolved == root:
+                die("the member %s is the root itself; the root of a workspace is not a "
+                    "member" % q(pattern))
+            if resolved in excluded:
+                continue
+            if explicit:
+                if resolved in seen:
+                    die("the member %s is listed twice (as %s and as %s)"
+                        % (q(pattern), q(seen[resolved]), q(pattern)))
+                seen[resolved] = pattern
+            folders[resolved] = None
+    members, names = [], {}
+    for folder in sorted(folders):
+        path = folder.relative_to(root).as_posix()
+        data = _json_object(folder / MANIFEST)
+        if "workspace" in data:
+            die("the member %s has a `workspace` of its own; a workspace has one root"
+                % q(path))
+        member = Member(path, folder, data)
+        if member.name is not None:
+            if member.name in names:
+                die("the members %s and %s are both named %s"
+                    % (q(names[member.name]), q(path), q(member.name)))
+            names[member.name] = path
+        members.append(member)
+    if not members:
+        die("the workspace of %s has no member: no folder of `members` has a %s"
+            % (where, MANIFEST))
+    by_path = {m.path: m for m in members}
+    default = []
+    for pattern in lists["default-members"]:
+        if pattern not in by_path:
+            die("`default-members` of %s names %s, which is not a member" % (where, q(pattern)))
+        default.append(by_path[pattern])
+    return Workspace(root, members, default or members, excluded)
+
+
+def find_workspace_root(folder):
+    """The nearest folder at or above FOLDER whose manifest has `workspace`, or None. A
+    manifest that cannot be read is passed over."""
+    folder = Path(folder).resolve()
+    for candidate in [folder] + list(folder.parents):
+        path = candidate / MANIFEST
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if type(data) is dict and "workspace" in data:
+            return candidate
+    return None
+
+
+def locate(folder):
+    """(workspace, member) when FOLDER is the root of a workspace (member None) or one of
+    its members, and None when it is a program or package of its own. A folder below a
+    workspace that is neither a member nor excluded is an error, as in Cargo."""
+    folder = Path(folder).resolve()
+    if not (folder / MANIFEST).is_file():
+        return None
+    root = find_workspace_root(folder)
+    if root is None:
+        return None
+    ws = load_workspace(root)
+    if folder == root:
+        return ws, None
+    for member in ws.members:
+        if member.folder == folder:
+            return ws, member
+    if any(folder == e or e in folder.parents for e in ws.excluded):
+        return None
+    die("%s is below the workspace %s but is not one of its members: add it to `members`, "
+        "or to `exclude`" % (folder, ws.root / MANIFEST))
+
+
+def _describe(entry):
+    where = entry.get("path") or entry.get("url") or "?"
+    return "%s from %s" % (entry.get("version", "?"), where)
+
+
+def workspace_packages(ws):
+    """The `packages` of all members as one object, with each `path` made relative to the
+    root. A package that two members list differently is an error, with every such package
+    named."""
+    merged, first, clashes = {}, {}, []
+    for member in ws.members:
+        listed = member.data.get("packages", {})
+        if type(listed) is not dict:
+            die("`packages` of %s has to be an object" % member.manifest_path)
+        for name in sorted(listed):
+            entry = listed[name]
+            if type(entry) is not dict or type(entry.get("version")) is not str:
+                die("the entry for %r in `packages` of %s needs a `version` text"
+                    % (name, member.manifest_path))
+            entry = dict(entry)
+            if "path" in entry:
+                try:
+                    entry["path"] = Path(os.path.relpath(
+                        (member.folder / str(entry["path"])).resolve(), ws.root)).as_posix()
+                except ValueError:
+                    die("the `path` of %s in %s is on another drive than the workspace"
+                        % (name, member.manifest_path))
+            if name not in merged:
+                merged[name], first[name] = entry, member
+            elif merged[name] != entry:
+                clashes.append("%s: %s has %s, and %s has %s" % (
+                    name, first[name].label, _describe(merged[name]), member.label,
+                    _describe(entry)))
+    if clashes:
+        die("the members disagree about %d package(s); a workspace has one version of each, "
+            "as a program does:\n%s" % (len(clashes), "\n".join("  " + c for c in clashes)))
+    return merged
+
+
+def select_members(ws, current, args):
+    """The members that `--workspace`, `-p` and `--exclude` of ARGS name. With none of
+    them: the member that you are in, and at the root the `default-members`."""
+    def find(spec):
+        for member in ws.members:
+            if spec == member.name:
+                return member
+        for member in ws.members:
+            if spec == member.path:
+                return member
+        die("no member %s in the workspace %s; its members are: %s"
+            % (q(spec), ws.root, ", ".join(m.label for m in ws.members)))
+
+    if args.exclude and not args.workspace:
+        die("--exclude needs --workspace")
+    if args.workspace and args.package:
+        die("--workspace and --package cannot be used together")
+    if args.package:
+        chosen = list(dict.fromkeys(find(s) for s in args.package))
+    elif args.workspace:
+        left = {find(s) for s in args.exclude}
+        chosen = [m for m in ws.members if m not in left]
+    elif current is not None:
+        chosen = [current]
+    else:
+        chosen = list(ws.default)
+    if not chosen:
+        die("no member is left after --exclude")
+    return chosen
+
+
+def check_standalone_selection(folder, args):
+    """Outside a workspace, `--workspace` is the program itself, and `-p NAME` has to name
+    it; `--exclude` is as in a workspace."""
+    if args.exclude and not args.workspace:
+        die("--exclude needs --workspace")
+    if args.workspace and args.package:
+        die("--workspace and --package cannot be used together")
+    if args.workspace and args.exclude:
+        die("--exclude names no member: %s is not in a workspace" % Path(folder).resolve())
+    if args.package:
+        path = Path(folder) / MANIFEST
+        if not path.is_file():
+            die("-p needs a %s in %s" % (MANIFEST, Path(folder).resolve()))
+        name = _json_object(path).get("name")
+        for spec in args.package:
+            if spec != name:
+                die("no package %s here: %s is not in a workspace, and its package is %s"
+                    % (q(spec), Path(folder).resolve(),
+                       q(name) if type(name) is str else "not named"))
+
+
+def _workspace_graph(ws, current, archives):
+    """What `read_graph` gives for a workspace: the packages of all members as one list,
+    and each member's own direct dependencies. `root` is the member that you are in, or,
+    at the root of the workspace, all of the members' dependencies together."""
+    merged = workspace_packages(ws)
     problems = []
-    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
-              for n in sorted(packages)}
+    loaded = {n: _load_dependency(n, merged[n], ws.root, archives, problems)
+              for n in sorted(merged)}
+    nodes = _nodes(loaded, problems)
+    members = []
+    for member in ws.members:
+        data = member.data
+        package = _package_info(data, member.manifest_path) \
+            if "name" in data or "version" in data else None
+        own = data.get("packages", {})
+        members.append({"path": member.path, "name": member.name, "package": package,
+                        "manifest_path": _posix(member.manifest_path),
+                        "dependencies": _direct_edges(data, package, own, loaded,
+                                                      member.manifest_path)})
+    if current is not None:
+        mine = next(m for m in members if m["path"] == current.path)
+        root = {"manifest_path": mine["manifest_path"], "package": mine["package"],
+                "dependencies": mine["dependencies"]}
+    else:
+        together = {}
+        for member in members:
+            for edge in member["dependencies"]:
+                if edge["name"] not in together or together[edge["name"]]["req"] is None:
+                    together[edge["name"]] = edge
+        root = {"manifest_path": _posix(ws.root / MANIFEST), "package": None,
+                "dependencies": [together[n] for n in sorted(together)]}
+    return {"format_version": METADATA_FORMAT_VERSION, "root": root,
+            "workspace": {"root": _posix(ws.root), "members": members,
+                          "default_members": [m.path for m in ws.default]},
+            "packages": nodes, "problems": problems}
+
+
+def _nodes(loaded, problems):
+    """The packages of `loaded` (name to `_load_dependency`'s answer) as the nodes that
+    `metadata` prints: each with its crates and its dependencies, or None for both when
+    its own manifest is not here."""
     nodes = []
     for name, info in loaded.items():
         manifest = info.pop("manifest")
@@ -475,18 +807,42 @@ def read_graph(folder, archives=None):
             deps = _edges(requires, loaded)
         info.update(crates=crates, dependencies=deps)
         nodes.append(info)
+    return nodes
+
+
+def _direct_edges(data, package, names, loaded, where):
+    """The dependencies that the manifest `data` names itself: its `requires`, or, when
+    it has none, every package in `names` (a program that lists no `requires` needs all
+    of its packages)."""
+    requires = package["requires"] if package else data.get("requires")
+    if requires is None:
+        return [{"name": n, "req": None, "found": True, "compatible": None}
+                for n in sorted(names)]
+    if type(requires) is dict and all(type(v) is str for v in requires.values()):
+        return _edges(requires, loaded)
+    die("`requires` of %s has to be an object of version texts" % where)
+
+
+def read_graph(folder, archives=None):
+    """The package in FOLDER, and every package of its `packages`, as a dictionary
+    that `metadata` prints. Reads only local files. In a workspace, the graph of all of
+    its members (see `_workspace_graph`)."""
+    found = locate(folder or ".")
+    if found is not None:
+        return _workspace_graph(found[0], found[1], archives)
+    folder = Path(folder or ".")
+    data, manifest_path = _read_root_manifest(folder)
+    packages = data.get("packages", {})
+    if type(packages) is not dict:
+        die("`packages` of %s has to be an object" % manifest_path)
+    problems = []
+    loaded = {n: _load_dependency(n, packages[n], folder.resolve(), archives, problems)
+              for n in sorted(packages)}
+    nodes = _nodes(loaded, problems)
     package = None
     if "name" in data or "version" in data:
         package = _package_info(data, manifest_path)
-    requires = package["requires"] if package else data.get("requires")
-    if requires is None:
-        # A program that lists no `requires` needs all of its packages.
-        direct = [{"name": n, "req": None, "found": True, "compatible": None}
-                  for n in sorted(loaded)]
-    elif type(requires) is dict and all(type(v) is str for v in requires.values()):
-        direct = _edges(requires, loaded)
-    else:
-        die("`requires` of %s has to be an object of version texts" % manifest_path)
+    direct = _direct_edges(data, package, loaded, loaded, manifest_path)
     return {"format_version": METADATA_FORMAT_VERSION,
             "root": {"manifest_path": _posix(manifest_path), "package": package,
                      "dependencies": direct},
@@ -570,8 +926,24 @@ def tree_lines(graph, charset="utf8"):
 
 def cmd_tree(args):
     archives = Path(args.archives) if args.archives else None
+    charset = _tree_charset(args.charset)
+    found = locate(args.folder or ".")
+    if found is None:
+        check_standalone_selection(args.folder or ".", args)
+        graph = read_graph(args.folder, archives)
+        print("\n".join(tree_lines(graph, charset)))
+        return
+    chosen = {m.path for m in select_members(found[0], found[1], args)}
     graph = read_graph(args.folder, archives)
-    print("\n".join(tree_lines(graph, _tree_charset(args.charset))))
+    blocks = []
+    for member in graph["workspace"]["members"]:
+        if member["path"] in chosen:
+            one = {"root": {"manifest_path": member["manifest_path"],
+                            "package": member["package"],
+                            "dependencies": member["dependencies"]},
+                   "packages": graph["packages"]}
+            blocks.append("\n".join(tree_lines(one, charset)))
+    print("\n\n".join(blocks))
 
 
 # ---------------------------------------------------------------------------
@@ -595,8 +967,9 @@ def _lock_problems(lock):
     required package that is not listed, or listed with a version too old."""
     versions = {p["name"]: p["version"] for p in lock["packages"]}
     problems = []
-    holders = [("the program", lock["requires"])] + [
-        (p["name"], p["requires"]) for p in lock["packages"]]
+    holders = [("the program", lock["requires"])] if not lock.get("members") else []
+    holders += [("the member %s" % q(m["path"]), m["requires"]) for m in lock.get("members", [])]
+    holders += [(p["name"], p["requires"]) for p in lock["packages"]]
     for holder, requires in holders:
         for dep, want in sorted(requires.items()):
             if dep not in versions:
@@ -632,8 +1005,16 @@ def _lock_from_graph(graph, known, comparing):
                          "source": node["source"], "requires": requires})
     wanted = {e["name"]: e["req"] for e in graph["root"]["dependencies"]
               if e["req"] is not None}
-    return {"format_version": LOCK_FORMAT_VERSION, "requires": wanted,
-            "packages": packages}, unknown
+    lock = {"format_version": LOCK_FORMAT_VERSION, "requires": wanted}
+    if "workspace" in graph:
+        # One lock for the workspace: what each member requires, since there is no program.
+        lock["requires"] = {}
+        lock["members"] = [
+            {"path": m["path"], "requires": {e["name"]: e["req"] for e in m["dependencies"]
+                                             if e["req"] is not None}}
+            for m in sorted(graph["workspace"]["members"], key=lambda m: m["path"])]
+    lock["packages"] = packages
+    return lock, unknown
 
 
 def _read_lock(path):
@@ -650,7 +1031,10 @@ def _read_lock(path):
             "reads" % (path, LOCK_FORMAT_VERSION))
     if type(lock.get("packages")) is not list or type(lock.get("requires")) is not dict \
             or any(type(p) is not dict or type(p.get("name")) is not str
-                   for p in lock["packages"]):
+                   for p in lock["packages"]) \
+            or ("members" in lock and (type(lock["members"]) is not list or any(
+                type(m) is not dict or type(m.get("path")) is not str
+                or type(m.get("requires")) is not dict for m in lock["members"]))):
         die("%s is not a lock file that this command wrote; run `cargo rattle lock` to "
             "write it again" % path)
     return lock
@@ -664,6 +1048,17 @@ def _lock_differences(old, new):
         lines.append("the program's `requires` is %s in the lock, and %s in %s"
                      % (json.dumps(old["requires"], sort_keys=True),
                         json.dumps(new["requires"], sort_keys=True), MANIFEST))
+    old_members = {m["path"]: m for m in old.get("members", [])}
+    new_members = {m["path"]: m for m in new.get("members", [])}
+    for path in sorted(new_members.keys() - old_members.keys()):
+        lines.append("the member %s is in the workspace and not in the lock" % q(path))
+    for path in sorted(old_members.keys() - new_members.keys()):
+        lines.append("the member %s is in the lock and not in the workspace" % q(path))
+    for path in sorted(old_members.keys() & new_members.keys()):
+        if old_members[path]["requires"] != new_members[path]["requires"]:
+            lines.append("the member %s: `requires` is %s in the lock, and %s in its %s"
+                         % (q(path), json.dumps(old_members[path]["requires"], sort_keys=True),
+                            json.dumps(new_members[path]["requires"], sort_keys=True), MANIFEST))
     have = {p["name"]: p for p in old["packages"]}
     want = {p["name"]: p for p in new["packages"]}
     for name in sorted(want.keys() - have.keys()):
@@ -720,6 +1115,13 @@ def _fresh_lock(folder, archives, offline, fetch, known, comparing=False):
     return lock
 
 
+def lock_folder(folder):
+    """The folder that holds the lock file for FOLDER: the root of its workspace, or
+    FOLDER itself."""
+    found = locate(folder or ".")
+    return found[0].root if found is not None else Path(folder or ".").resolve()
+
+
 def _lock_text(lock):
     return json.dumps(lock, indent=2) + "\n"
 
@@ -729,7 +1131,7 @@ def check_locked(folder, archives):
     local files only: what an archive that is not here requires is taken from the
     lock, which its sha256 makes safe (an archive that is here is read, and has to
     agree)."""
-    path = Path(folder).resolve() / LOCK_FILE
+    path = lock_folder(folder) / LOCK_FILE
     old = _read_lock(path)
     if old is None:
         die("--locked needs %s, and there is none in %s; run `cargo rattle lock` first"
@@ -750,7 +1152,7 @@ def cmd_lock(args):
         path = check_locked(folder, archives)
         print("cargo rattle: %s is up to date" % path.name)
         return
-    path = folder.resolve() / LOCK_FILE
+    path = lock_folder(folder) / LOCK_FILE
     old = _read_lock(path) if (args.offline and path.is_file()) else None
     known = {p["name"]: p for p in old["packages"]} if old else None
     lock = _fresh_lock(folder, archives, args.offline, True, known)
@@ -857,10 +1259,17 @@ def cmd_vendor(args):
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die("--manifest-path has to be a %s that exists, not %s" % (MANIFEST, manifest_file))
     base = manifest_file.resolve().parent
-    data, _ = _read_root_manifest(base)
-    packages = data.get("packages", {})
-    if type(packages) is not dict:
-        die("`packages` of %s has to be an object" % manifest_file)
+    found = locate(base)
+    if found is not None:
+        # All members, one folder: the paths are those from the root of the workspace.
+        ws, members = found[0], found[0].members
+        packages, root = workspace_packages(ws), ws.root
+    else:
+        data, _ = _read_root_manifest(base)
+        packages, root = data.get("packages", {}), base
+        members = None
+        if type(packages) is not dict:
+            die("`packages` of %s has to be an object" % manifest_file)
     out = Path(args.path or VENDOR_FOLDER).resolve()
     archives = Path(args.archives) if args.archives else None
     offline = args.offline or args.frozen
@@ -876,7 +1285,7 @@ def cmd_vendor(args):
         elif type(entry) is not dict or type(entry.get("version")) is not str:
             problems.append((name, "the entry needs a `version` text"))
         elif "path" in entry:
-            folder = (base / str(entry["path"])).resolve()
+            folder = (root / str(entry["path"])).resolve()
             kept.append((name, entry, folder))
         elif type(entry.get("url")) is str and type(entry.get("sha256")) is str:
             todo.append((name, entry))
@@ -945,13 +1354,21 @@ def cmd_vendor(args):
 
     # What to put in the build's Rattle.json in place of `packages`: the entries
     # that were archives now name their folder. Bazel then fetches nothing.
-    try:
-        folders = {name: Path(os.path.relpath(out / name, base)).as_posix() for name in done}
-    except ValueError:
-        die("the vendor folder and %s are on different drives" % manifest_file)
-    snippet = {name: ({"version": entry["version"], "path": folders[name]} if name in done
-                      else entry) for name, entry in packages.items()}
-    print(json.dumps({"packages": snippet}, indent=2))
+    def snippet_for(listed, from_folder):
+        try:
+            where = {name: Path(os.path.relpath(out / name, from_folder)).as_posix()
+                     for name in done}
+        except ValueError:
+            die("the vendor folder and %s are on different drives" % manifest_file)
+        return {name: ({"version": entry["version"], "path": where[name]} if name in done
+                       else entry) for name, entry in listed.items()}
+
+    if members is None:
+        print(json.dumps({"packages": snippet_for(packages, base)}, indent=2))
+    else:
+        # One vendor folder for all members, and each member's own `packages` to change.
+        print(json.dumps({"members": {m.path: {"packages": snippet_for(
+            m.data.get("packages", {}), m.folder)} for m in members}}, indent=2))
     print("cargo rattle: vendored %d package(s) into %s; put the `packages` printed on "
           "stdout in place of the one in %s, and the build needs no network"
           % (len(done), out, manifest_file), file=sys.stderr)
@@ -2067,6 +2484,16 @@ def _read_flags(p):
                    "its sha256 is the one in the entry")
 
 
+def _select_flags(p):
+    p.add_argument("--workspace", action="store_true", help="in a workspace, all of its "
+                   "members")
+    p.add_argument("-p", "--package", action="append", default=[], metavar="NAME",
+                   help="in a workspace, this member, by its `name` or its path "
+                        "(repeatable)")
+    p.add_argument("--exclude", action="append", default=[], metavar="NAME",
+                   help="with --workspace, leave this member out (repeatable)")
+
+
 # ---------------------------------------------------------------------------
 # test: run a crate's tests, the way `cargo test` does. Rattle's one way to run
 # them is the Bazel rule `rattle_test` (rattle/bazel/rules.bzl), so this finds
@@ -2145,6 +2572,26 @@ def read_test_log(path):
     return None if counts is None else counts + (ignored,)
 
 
+def _test_scope(args, root):
+    """The start of the labels that the selected members' targets have, as a tuple, or None
+    for every target of the module. In a workspace (the folder that you are in is its root
+    or a member) only the selected members' folders are run, as `cargo test` runs only
+    those packages."""
+    here = Path.cwd().resolve()
+    found = locate(here)
+    if found is None:
+        check_standalone_selection(here, args)
+        return None
+    scope = []
+    for member in select_members(found[0], found[1], args):
+        try:
+            below = member.folder.relative_to(root).as_posix()
+        except ValueError:
+            die("the member %s is not inside the Bazel module at %s" % (q(member.path), root))
+        scope += ["//:", "//"] if below == "." else ["//%s:" % below, "//%s/" % below]
+    return tuple(scope)
+
+
 def cmd_test(args):
     """`cargo rattle test [FILTER] [--target LABEL] [--no-run] [--doc] [-- BAZEL-ARGS]`."""
     if args.doc:
@@ -2153,7 +2600,10 @@ def cmd_test(args):
     if root is None:
         die("no MODULE.bazel in %s or above it: run this inside a Bazel module with Rattle "
             "crates (the stack/ crates run with stack/rattle.sh instead)" % Path.cwd())
-    targets = list(args.target) or find_test_targets(root)
+    scope = _test_scope(args, root)
+    targets = list(args.target) or [
+        label for label in find_test_targets(root)
+        if scope is None or label.startswith(scope)]
     if args.filter:
         targets = [label for label in targets if args.filter in label]
     if not targets:
@@ -2984,6 +3434,420 @@ def cmd_bench(args):
 
 
 # ---------------------------------------------------------------------------
+# fuzz: `cargo fuzz`, for a package's `fuzz/fuzz_targets/`. Each `NAME.rt` (or `.rs`) is a whole
+# program, as `cargo fuzz`'s targets are, that reads ONE input from the file named by its first
+# argument (`std::env::args().nth(1)`, then `std::fs::read`), so that any input can be replayed by
+# hand. It is built once against the package's libraries (as a doc test is) and then run once for
+# each generated input. This fuzzer is black box: the compiler has no coverage counters (row
+# `tool-coverage`), so nothing here sees which code an input reached. What it can see is how the
+# program ended, and what it printed. A crash is a panic (_PANICKED), a signal, a Windows
+# exception, or a run over --timeout. An input joins the corpus only when the pair (how the
+# program ended, hash of its standard output) is new. The layout and names are `cargo fuzz`'s
+# (its book, "Tutorial": `fuzz/fuzz_targets/NAME.rs`, `fuzz/artifacts/NAME/crash-HASH`; the hash
+# here is SHA-1, as libFuzzer's).
+
+_FUZZ_TARGETS = ("fuzz", "fuzz_targets")
+_FUZZ_MAX_LEN = 4096  # libFuzzer's default for -max_len
+_FUZZ_TIMEOUT = 10  # seconds for one run (libFuzzer's default of 1200 is too long for a loop)
+_FUZZ_MOST_CORPUS = 2000  # no new corpus input after this many: output that echoes the input
+_FUZZ_TMIN_RUNS = 255  # cargo fuzz tmin's default number of attempts
+_FUZZ_WORK = ("target", "rattle-fuzz")  # where the programs and the input file go
+_FUZZ_MOST_STEPS = 4  # the most mutations stacked on one input
+_FUZZ_INTERESTING = (0, 1, 2, 3, 4, 7, 8, 9, 10, 15, 16, 31, 32, 33, 63, 64, 65, 100, 127, 128,
+                     129, 255, 256, 257, 511, 512, 1000, 1023, 1024, 4095, 4096, 10000, 32767,
+                     32768, 65535, 65536, 100000, 2**31 - 1, 2**31, 2**32 - 1, 2**32,
+                     2**63 - 1, 2**63, 2**64 - 1)
+_FUZZ_WINDOWS_EXCEPTION = 0xC0000000  # an NTSTATUS error code: the process died of an exception
+
+
+def fuzz_targets(package):
+    """[(name, file)] of `fuzz/fuzz_targets/NAME.rt` (and `.rs`), by name."""
+    folder = package.joinpath(*_FUZZ_TARGETS)
+    if not folder.is_dir():
+        return []
+    found = {}
+    for entry in sorted(folder.iterdir()):
+        if entry.is_file() and entry.suffix in (".rt", ".rs"):
+            if entry.stem in found:
+                die("two fuzz targets are named `%s`: %s and %s" % (entry.stem, found[entry.stem],
+                                                                    entry))
+            found[entry.stem] = entry
+    return sorted(found.items())
+
+
+# --- How a run ended.
+
+def fuzz_kind(status):
+    """"ok", "panic", "signal" (also a Windows exception), or "exit" for any other status.
+    Only the first is quiet, and "exit" is not a crash: a program may end with a status of its
+    own, say to refuse an input."""
+    if status == 0:
+        return "ok"
+    if status in _PANICKED:
+        return "panic"
+    if status < 0 or status >= _FUZZ_WINDOWS_EXCEPTION:
+        return "signal"
+    return "exit"
+
+
+def fuzz_crash_key(kind, status):
+    """What has to stay the same when a crash is shrunk: a panic is one thing, a timeout is one
+    thing, and a signal is the signal. None for a run that is not a crash."""
+    if kind in ("panic", "timeout"):
+        return kind
+    if kind == "signal":
+        return "signal %d" % status
+    return None
+
+
+def fuzz_run_input(program, folder, data, seconds):
+    """Run `program` on `data` (written to a file that is its first argument).
+    Returns (kind, status, digest of stdout, tail of stderr); kind is "timeout" over `seconds`."""
+    path = folder / "input"
+    path.write_bytes(data)
+    try:
+        done = subprocess.run([str(program), str(path)], cwd=folder, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds,
+                              check=False)
+    except subprocess.TimeoutExpired:
+        return "timeout", 0, "", ""
+    return (fuzz_kind(done.returncode), done.returncode,
+            hashlib.sha1(done.stdout or b"").hexdigest(),
+            (done.stderr or b"")[-2000:].decode("utf-8", "replace"))
+
+
+# --- The mutators: each takes bytes and returns bytes, and draws only from `rng`
+# (a random.Random), so that one seed gives one sequence.
+
+def mut_flip_bit(data, rng, max_len, corpus):
+    if not data:
+        return data
+    out = bytearray(data)
+    out[rng.randrange(len(out))] ^= 1 << rng.randrange(8)
+    return bytes(out)
+
+
+def mut_change_byte(data, rng, max_len, corpus):
+    if not data:
+        return data
+    out = bytearray(data)
+    at = rng.randrange(len(out))
+    out[at] = (out[at] + 1 + rng.randrange(255)) % 256  # never the same byte
+    return bytes(out)
+
+
+def mut_insert_bytes(data, rng, max_len, corpus):
+    room = max_len - len(data)
+    if room <= 0:
+        return data
+    count = 1 + rng.randrange(min(room, 16))
+    at = rng.randrange(len(data) + 1)
+    return data[:at] + bytes(rng.randrange(256) for _ in range(count)) + data[at:]
+
+
+def mut_delete_bytes(data, rng, max_len, corpus):
+    if not data:
+        return data
+    at = rng.randrange(len(data))
+    count = 1 + rng.randrange(min(len(data) - at, 16))
+    return data[:at] + data[at + count:]
+
+
+def mut_copy_inside(data, rng, max_len, corpus):
+    """Copy a piece of the input to another place in it (inserting or overwriting)."""
+    if not data:
+        return data
+    start = rng.randrange(len(data))
+    piece = data[start:start + 1 + rng.randrange(min(len(data) - start, 32))]
+    at = rng.randrange(len(data) + 1)
+    if rng.randrange(2) and len(data) + len(piece) <= max_len:
+        return data[:at] + piece + data[at:]
+    return (data[:at] + piece + data[at + len(piece):])[:max_len]
+
+
+def mut_splice(data, rng, max_len, corpus):
+    """The start of this input and the end of another one of the corpus."""
+    if not corpus:
+        return data
+    other = corpus[rng.randrange(len(corpus))]
+    cut = rng.randrange(len(data) + 1)
+    return (data[:cut] + other[rng.randrange(len(other) + 1):])[:max_len]
+
+
+def mut_interesting_integer(data, rng, max_len, corpus):
+    """Write a number from `_FUZZ_INTERESTING`, as 1, 2, 4 or 8 bytes in either byte order,
+    over the input (or at its end, growing it)."""
+    size = (1, 2, 4, 8)[rng.randrange(4)]
+    value = _FUZZ_INTERESTING[rng.randrange(len(_FUZZ_INTERESTING))] % (1 << (8 * size))
+    piece = value.to_bytes(size, "little" if rng.randrange(2) else "big")
+    at = rng.randrange(len(data) + 1)
+    return (data[:at] + piece + data[at + size:])[:max_len]
+
+
+FUZZ_MUTATORS = (mut_flip_bit, mut_change_byte, mut_insert_bytes, mut_delete_bytes,
+                 mut_copy_inside, mut_splice, mut_interesting_integer)
+
+
+def fuzz_mutate(data, corpus, rng, max_len):
+    """A new input: one to `_FUZZ_MOST_STEPS` mutators in a row. It always differs from `data`
+    unless nothing can change it (max_len 0)."""
+    for _ in range(8):
+        out = data
+        for _ in range(1 + rng.randrange(_FUZZ_MOST_STEPS)):
+            out = FUZZ_MUTATORS[rng.randrange(len(FUZZ_MUTATORS))](out, rng, max_len, corpus)
+        if out != data:
+            return out[:max_len]
+    if len(data) < max_len:
+        return data + bytes([rng.randrange(256)])
+    return mut_change_byte(data, rng, max_len, corpus)
+
+
+# --- The loop.
+
+def fuzz_loop(execute, seeds, rng, max_len, runs=None, until=None, clock=time.monotonic,
+              say=print, keep=lambda data: None):
+    """Run every seed once, then mutated inputs until `runs` executions, the time `until` (on
+    `clock`), or a crash. `execute(data)` returns (kind, status, digest, stderr). New inputs (a new
+    pair of kind and status, and digest) are passed to `keep`. Returns (crash, runs) where crash
+    is None or (data, kind, status, stderr)."""
+    corpus, seen, count = [], set(), 0
+    queue = list(seeds) or [b""]
+
+    def run(data):
+        nonlocal count
+        count += 1
+        kind, status, digest, text = execute(data)
+        if fuzz_crash_key(kind, status):
+            return (data, kind, status, text)
+        mark = (status, digest)
+        if mark not in seen and len(corpus) < _FUZZ_MOST_CORPUS:
+            seen.add(mark)
+            corpus.append(data)
+            keep(data)
+            say("#%d\tNEW\tcorp: %d\tlen: %d" % (count, len(corpus), len(data)))
+        elif count & (count - 1) == 0:
+            say("#%d\tpulse\tcorp: %d" % (count, len(corpus)))
+        return None
+
+    for data in queue:
+        found = run(data[:max_len])
+        if found:
+            return found, count
+    while (runs is None or count < runs) and (until is None or clock() < until):
+        base = corpus[rng.randrange(len(corpus))] if corpus else b""
+        found = run(fuzz_mutate(base, corpus, rng, max_len))
+        if found:
+            return found, count
+    return None, count
+
+
+def fuzz_shrink(data, crashes, attempts=_FUZZ_TMIN_RUNS):
+    """A smaller input than `data` for which `crashes(input)` is still true: first whole pieces
+    are cut out (halves, then quarters, and so on down to single bytes), then each byte that is
+    left is made 0 where it can be. Not more than `attempts` calls of `crashes`. The result is
+    never longer than `data`, and `data` itself if nothing works."""
+    best, left = bytes(data), [attempts]
+
+    def tries(candidate):
+        if left[0] <= 0:
+            return False
+        left[0] -= 1
+        return crashes(candidate)
+
+    size = max(1, len(best) // 2)
+    while best and left[0] > 0:
+        at, shrunk = 0, False
+        while at < len(best) and left[0] > 0:
+            if tries(best[:at] + best[at + size:]):
+                best, shrunk = best[:at] + best[at + size:], True
+            else:
+                at += size
+        if size > 1:
+            size //= 2
+        elif not shrunk:
+            break
+    for at in range(len(best)):
+        if best[at] != 0:
+            candidate = best[:at] + b"\0" + best[at + 1:]
+            if tries(candidate):
+                best = candidate
+    return best
+
+
+# --- The commands.
+
+def _fuzz_package():
+    package = package_root(Path.cwd().resolve())
+    if package is None:
+        die("no %s in %s or above it: fuzz targets belong to a package" % (MANIFEST, Path.cwd()))
+    return package
+
+
+def _fuzz_target(package, name):
+    targets = fuzz_targets(package)
+    for found, file in targets:
+        if found == name:
+            return file
+    die("no fuzz target named `%s` in %s (found: %s)"
+        % (name, package, ", ".join(n for n, _ in targets) or "none"))
+
+
+def _fuzz_build(package, name, file, args):
+    """Build the target; returns the program's path."""
+    crates = {n: (root, deps) for n, root, deps in doc_crates(package)}
+    compiler = find_compiler(args.compiler)
+    if compiler is None:
+        die("the fuzz target `%s` needs a compiler to build it: name a compiler package (`rattle` "
+            "and `std/`) with --compiler or $RATTLE_COMPILER" % name)
+    unknown = sorted({d for _, _, deps in doc_crates(package) for d in deps
+                      if d not in crates and d not in _DOC_LIBRARIES})
+    if unknown:
+        die("the package depends on %s, which is not a crate of this package or of the compiler's "
+            "std, so its fuzz targets cannot be built here" % ", ".join(unknown))
+    work = package.joinpath(*_FUZZ_WORK, name)
+    work.mkdir(parents=True, exist_ok=True)
+    program = work / "target.bin"
+    command = app_command(compiler, crates, sorted(crates), file, program)
+    try:
+        built = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, encoding="utf-8", errors="replace",
+                               timeout=_DOC_BUILD_SECONDS, check=False)
+    except subprocess.TimeoutExpired:
+        die("the build took more than %d seconds" % _DOC_BUILD_SECONDS)
+    if built.returncode != 0:
+        print("the fuzz target did not compile:\n" + _output_of(built))
+        sys.exit(FAILED)
+    return program
+
+
+def _fuzz_read_dir(folder, max_len):
+    if not folder.is_dir():
+        return []
+    return [f.read_bytes()[:max_len] for f in sorted(folder.iterdir()) if f.is_file()]
+
+
+def _fuzz_save(folder, prefix, data):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (prefix + hashlib.sha1(data).hexdigest())
+    path.write_bytes(data)
+    return path
+
+
+def _fuzz_report(package, name, path, kind, status, text):
+    shown = path.relative_to(package).as_posix()
+    what = {"panic": "the program panicked", "timeout": "the program ran too long",
+            "signal": "the program was killed (status %d)" % status}[kind]
+    print("\n==== %s ====" % what)
+    if text.strip():
+        print(text.rstrip())
+    print("Failing input written to %s" % shown)
+    print("\nReproduce with:\n\n\tcargo rattle fuzz run %s %s\n" % (name, shown))
+    print("Minimize test case with:\n\n\tcargo rattle fuzz tmin %s %s\n" % (name, shown))
+
+
+def cmd_fuzz_list(args):
+    for name, _ in fuzz_targets(_fuzz_package()):
+        print(name)
+
+
+def cmd_fuzz_run(args):
+    """`cargo rattle fuzz run TARGET [PATH...] [--runs N] [--max-total-time S] [--max-len N]
+    [--seed N] [--timeout S]`. A PATH that is a file is run once, alone, as cargo fuzz does; a
+    folder adds seed inputs. Exit 101 on a crash."""
+    package = _fuzz_package()
+    file = _fuzz_target(package, args.target)
+    if args.max_len < 1:
+        die("--max-len has to be at least 1")
+    if args.timeout <= 0:
+        die("--timeout has to be more than 0")
+    if args.runs is not None and args.runs < 0:
+        die("--runs cannot be negative")
+    program = _fuzz_build(package, args.target, file, args)
+    work = program.parent
+
+    def execute(data):
+        return fuzz_run_input(program, work, data, args.timeout)
+
+    files = [Path(p) for p in args.path if Path(p).is_file()]
+    folders = [Path(p) for p in args.path if not Path(p).is_file()]
+    for missing in [p for p in folders if not p.is_dir()]:
+        die("%s is neither a file nor a folder" % missing)
+    artifacts = package / "fuzz" / "artifacts" / args.target
+    if files:  # replay: no mutation, no new corpus
+        for one in files:
+            data = one.read_bytes()
+            kind, status, _, text = execute(data)
+            print("Running: %s (%d bytes): %s" % (one, len(data), kind))
+            if fuzz_crash_key(kind, status):
+                _fuzz_report(package, args.target, _fuzz_save(
+                    artifacts, "timeout-" if kind == "timeout" else "crash-", data),
+                    kind, status, text)
+                sys.exit(FAILED)
+        return
+    seed = args.seed if args.seed is not None else int(time.time() * 1000) % (1 << 32)
+    corpus_folder = package / "fuzz" / "corpus" / args.target
+    seeds = _fuzz_read_dir(corpus_folder, args.max_len)
+    for folder in folders:
+        seeds += _fuzz_read_dir(folder, args.max_len)
+    print("INFO: Seed: %d" % seed)
+    print("INFO: %d seed input%s in %s" % (len(seeds), "" if len(seeds) == 1 else "s",
+                                           corpus_folder.relative_to(package).as_posix()))
+    known = {hashlib.sha1(s).hexdigest() for s in seeds}
+    began = time.monotonic()
+
+    def keep(data):
+        if hashlib.sha1(data).hexdigest() not in known:
+            known.add(hashlib.sha1(data).hexdigest())
+            _fuzz_save(corpus_folder, "", data)
+
+    until = began + args.max_total_time if args.max_total_time is not None else None
+    try:
+        found, count = fuzz_loop(execute, seeds, random.Random(seed), args.max_len, args.runs,
+                                 until, keep=keep)
+    except KeyboardInterrupt:
+        print("\nINFO: interrupted")
+        sys.exit(130)
+    if found:
+        data, kind, status, text = found
+        _fuzz_report(package, args.target, _fuzz_save(
+            artifacts, "timeout-" if kind == "timeout" else "crash-", data), kind, status, text)
+        sys.exit(FAILED)
+    print("Done %d runs in %d second(s)" % (count, round(time.monotonic() - began)))
+
+
+def cmd_fuzz_tmin(args):
+    """`cargo rattle fuzz tmin TARGET FILE [--runs N] [--timeout S]`: write the smallest input
+    found that crashes the same way, to `fuzz/artifacts/TARGET/minimized-from-HASH`."""
+    package = _fuzz_package()
+    file = _fuzz_target(package, args.target)
+    if args.runs < 1:
+        die("--runs has to be at least 1")
+    if args.timeout <= 0:
+        die("--timeout has to be more than 0")
+    start = Path(args.file)
+    if not start.is_file():
+        die("%s is not a file" % start)
+    program = _fuzz_build(package, args.target, file, args)
+    data = start.read_bytes()
+
+    def outcome(candidate):
+        kind, status, _, _ = fuzz_run_input(program, program.parent, candidate, args.timeout)
+        return fuzz_crash_key(kind, status)
+
+    wanted = outcome(data)
+    if wanted is None:
+        die("%s does not crash the target (it ran and ended normally)" % start)
+    small = fuzz_shrink(data, lambda c: outcome(c) == wanted, args.runs)
+    folder = package / "fuzz" / "artifacts" / args.target
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("minimized-from-" + hashlib.sha1(data).hexdigest())
+    path.write_bytes(small)
+    shown = path.relative_to(package).as_posix()
+    print("Minimized from %d to %d bytes (%s):\n\n\t%s\n" % (len(data), len(small), wanted, shown))
+    print("Reproduce with:\n\n\tcargo rattle fuzz run %s %s\n" % (args.target, shown))
+
+
+# ---------------------------------------------------------------------------
 # update: take newer versions of the packages in `packages`, as `cargo update`
 # does. `Rattle.json` is the lock (rfcs/0000-packages.md, "Versions"), so the
 # command rewrites the `version`, `url` and `sha256` of the entries that move,
@@ -3159,18 +4023,74 @@ class _Known:
         return self.files[name]
 
 
+def _workspace_root_requires(graph):
+    """What the members of a workspace need together: for each package the greatest least
+    version that any member asks for, or die if two members ask for versions that no one
+    version meets."""
+    asked = {}
+    for member in graph["workspace"]["members"]:
+        for edge in member["dependencies"]:
+            if edge["req"] is not None:
+                asked.setdefault(edge["name"], {})[member["path"]] = edge["req"]
+    root = {}
+    for dep, who in sorted(asked.items()):
+        top = max(who.values(), key=lambda v: _number(v) if _VERS.fullmatch(v) else (-1,))
+        keeper = next(path for path, want in sorted(who.items()) if want == top)
+        for path, want in sorted(who.items()):
+            if _VERS.fullmatch(top) and _VERS.fullmatch(want) and not _same_line(top, want):
+                die("the members need %s in versions that no one version meets: %s asks for "
+                    "%s, and %s asks for %s" % (dep, q(path), want, q(keeper), top))
+        root[dep] = top
+    return root
+
+
+def _member_updates(ws, old_packages, new_packages, new_nodes):
+    """(path, new data) of each member whose `packages` the update changes: an entry that
+    moved is replaced, and a package that is new and that the member's packages need,
+    directly or not, is added."""
+    requires = {n["name"]: [d["name"] for d in n["dependencies"]] for n in new_nodes}
+    writes = []
+    for member in ws.members:
+        listed = member.data.get("packages", {})
+        if type(listed) is not dict:
+            continue
+        changed = dict(listed)
+        for name, entry in listed.items():
+            if "path" not in entry and new_packages.get(name) not in (None, old_packages[name]):
+                changed[name] = new_packages[name]
+        todo, reached = sorted(listed), set()
+        while todo:
+            name = todo.pop()
+            if name not in reached:
+                reached.add(name)
+                todo.extend(requires.get(name, []))
+        for name in sorted(reached - listed.keys()):
+            if name in new_packages and name not in old_packages:
+                changed[name] = new_packages[name]
+        if changed != listed:
+            writes.append((member.manifest_path, {**member.data, "packages": changed}))
+    return writes
+
+
 def plan_update(folder, index, names, precise, recursive):
-    """What `update` does to the program in FOLDER, as (data, lock, lines): the new
-    contents of Rattle.json and Rattle.lock.json as dictionaries, and the messages.
-    Reads the index and local files, and writes nothing."""
-    data, _ = _read_root_manifest(folder)
-    if not (folder / MANIFEST).is_file():
-        die("there is no %s in %s, and `update` has nothing to write to" % (MANIFEST, folder))
-    packages = data.get("packages", {})
-    if type(packages) is not dict:
-        die("`packages` of %s has to be an object" % MANIFEST)
+    """What `update` does to the program, or the workspace, in FOLDER, as (writes, lock,
+    lines): the manifests to write, each as (path, dictionary), the new Rattle.lock.json as
+    a dictionary, and the messages. Reads the index and local files, and writes nothing."""
+    found = locate(folder)
+    if found is not None:
+        ws = found[0]
+        data, packages = None, workspace_packages(ws)
+    else:
+        ws = None
+        data, _ = _read_root_manifest(folder)
+        if not (folder / MANIFEST).is_file():
+            die("there is no %s in %s, and `update` has nothing to write to"
+                % (MANIFEST, folder))
+        packages = data.get("packages", {})
+        if type(packages) is not dict:
+            die("`packages` of %s has to be an object" % MANIFEST)
     graph = read_graph(folder, None)
-    lock_path = folder / LOCK_FILE
+    lock_path = lock_folder(folder) / LOCK_FILE
     old_lock = _read_lock(lock_path)
     lines = []
     for name in names:
@@ -3235,7 +4155,11 @@ def plan_update(folder, index, names, precise, recursive):
         targets = _closure(targets, lambda n: [d for d in needs(n) if d in movable or d in fixed]
                            ) & movable.keys()
 
-    root = {e["name"]: e["req"] for e in graph["root"]["dependencies"] if e["req"] is not None}
+    if ws is not None:
+        root = _workspace_root_requires(graph)
+    else:
+        root = {e["name"]: e["req"] for e in graph["root"]["dependencies"]
+                if e["req"] is not None}
     resolver = _Resolver(known, root, movable, fixed, targets, pins)
     chosen = resolver.run()
 
@@ -3289,14 +4213,18 @@ def plan_update(folder, index, names, precise, recursive):
         new_nodes.append({"name": name, "version": entry["version"], "source": source,
                           "dependencies": [{"name": d, "req": requires[d]}
                                            for d in sorted(requires)]})
-    lock, _ = _lock_from_graph({"packages": new_nodes, "root": graph["root"]}, None, False)
+    shaped = {"packages": new_nodes, "root": graph["root"]}
+    if ws is not None:
+        shaped["workspace"] = graph["workspace"]
+    lock, _ = _lock_from_graph(shaped, None, False)
     problems = _lock_problems(lock)
     if problems:
         die("the updated packages would not meet their requirements; nothing was changed:\n%s"
             % "\n".join("  " + p for p in problems))
-    new_data = dict(data)
-    new_data["packages"] = new_packages
-    return new_data, lock, lines, new_packages != packages
+    if ws is not None:
+        return _member_updates(ws, packages, new_packages, new_nodes), lock, lines
+    return ([(folder / MANIFEST, {**data, "packages": new_packages})]
+            if new_packages != packages else []), lock, lines
 
 
 def cmd_update(args):
@@ -3304,24 +4232,23 @@ def cmd_update(args):
     if manifest_file.name != MANIFEST or not manifest_file.is_file():
         die("--manifest-path has to be a %s that exists, not %s" % (MANIFEST, manifest_file))
     folder = manifest_file.resolve().parent
-    names = list(dict.fromkeys(args.package))
+    names = list(dict.fromkeys(args.package + args.spec))
     if args.precise is not None and (len(names) != 1 or args.recursive):
         die("--precise needs exactly one NAME, and cannot be used with --recursive")
     if args.recursive and not names:
         die("--recursive needs at least one NAME: without one, every package is updated")
-    data, lock, lines, changed = plan_update(folder, IndexSource(args.index), names,
-                                             args.precise, args.recursive)
+    writes, lock, lines = plan_update(folder, IndexSource(args.index), names,
+                                      args.precise, args.recursive)
     for line in lines:
         print(line)
     if args.dry_run:
         print("cargo rattle: warning: not writing %s or %s, because of --dry-run"
               % (MANIFEST, LOCK_FILE))
         return
-    if changed:
-        (folder / MANIFEST).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8",
-                                       newline="\n")
-        print("cargo rattle: wrote %s" % MANIFEST)
-    path = folder / LOCK_FILE
+    for file, data in writes:
+        file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+        print("cargo rattle: wrote %s" % file.relative_to(lock_folder(folder)).as_posix())
+    path = lock_folder(folder) / LOCK_FILE
     text = _lock_text(lock)
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         print("cargo rattle: %s is unchanged (%d package(s))" % (LOCK_FILE, len(lock["packages"])))
@@ -3719,6 +4646,7 @@ def main():
                     "again is marked (*). A package whose own manifest is not on this "
                     "machine is shown as a leaf, and says so. Reads local files only.")
     _read_flags(p)
+    _select_flags(p)
     p.add_argument("--charset", choices=sorted(TREE_CHARS), help="the lines to draw "
                    "with (default: utf8 if the output can show it)")
     p.set_defaults(fn=cmd_tree)
@@ -3808,6 +4736,7 @@ def main():
                    help="run this test target (repeatable) instead of looking for them")
     p.add_argument("--no-run", action="store_true",
                    help="build the tests (which proves them if the crate is proved), do not run")
+    _select_flags(p)
     p.add_argument("--doc", action="store_true",
                    help="run only the doc tests: the examples in the `///` and `//!` comments of "
                         "the package's libraries (no Bazel)")
@@ -3843,6 +4772,39 @@ def main():
     p.set_defaults(fn=cmd_bench)
 
     p = sub.add_parser(
+        "fuzz", help="feed the fuzz targets generated inputs, as `cargo fuzz` does",
+        description="Fuzz the programs in fuzz/fuzz_targets/ of the package that you are in. "
+                    "Each reads one input from the file named by its first argument. The fuzzer "
+                    "is black box (the compiler has no coverage counters).")
+    fz = p.add_subparsers(dest="fuzz_cmd", required=True)
+    q = fz.add_parser("list", help="the names of the fuzz targets")
+    q.set_defaults(fn=cmd_fuzz_list)
+    q = fz.add_parser("run", help="run a target on generated inputs until one crashes it")
+    q.add_argument("target")
+    q.add_argument("path", nargs="*", help="a file: run it alone (a replay); a folder: more seed "
+                   "inputs")
+    q.add_argument("--runs", type=int, metavar="N", help="stop after N runs (default: go on)")
+    q.add_argument("--max-total-time", type=float, metavar="SECONDS", help="stop after this long")
+    q.add_argument("--max-len", type=int, default=_FUZZ_MAX_LEN, metavar="N",
+                   help="the longest input (default: %(default)s)")
+    q.add_argument("--seed", type=int, metavar="N", help="the same seed gives the same run, if "
+                   "the target is deterministic")
+    q.add_argument("--timeout", type=float, default=_FUZZ_TIMEOUT, metavar="SECONDS",
+                   help="one run that takes longer is a crash (default: %(default)s)")
+    q.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` "
+                   "(default: $RATTLE_COMPILER)")
+    q.set_defaults(fn=cmd_fuzz_run)
+    q = fz.add_parser("tmin", help="shrink a crashing input")
+    q.add_argument("target")
+    q.add_argument("file", help="the crashing input")
+    q.add_argument("--runs", type=int, default=_FUZZ_TMIN_RUNS, metavar="N",
+                   help="the most attempts (default: %(default)s)")
+    q.add_argument("--timeout", type=float, default=_FUZZ_TIMEOUT, metavar="SECONDS")
+    q.add_argument("--compiler", metavar="DIR", help="the folder with `rattle` and `std/` "
+                   "(default: $RATTLE_COMPILER)")
+    q.set_defaults(fn=cmd_fuzz_tmin)
+
+    p = sub.add_parser(
         "update", help="take newer versions of the packages, within their bounds",
         description="Move the packages in the `packages` of Rattle.json to the newest "
                     "version of the index that is compatible with the one in the entry "
@@ -3853,6 +4815,8 @@ def main():
                     "the index, and downloads no archive.")
     p.add_argument("package", nargs="*", metavar="NAME", help="update only these packages "
                    "(default: all)")
+    p.add_argument("-p", "--package", dest="spec", action="append", default=[],
+                   metavar="NAME", help="same as NAME (the spelling of `cargo update -p`)")
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read "
                    "(default: ./Rattle.json)")
     p.add_argument("--precise", metavar="VERSION", help="with one NAME, set the package to "
