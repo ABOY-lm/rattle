@@ -32,8 +32,8 @@ fn main() {
 
     let relu = dev.run_squared_relu(&a).expect("run_squared_relu");
     for i in 0..n {
-        let expected = if a[i] <= 0.0 { 0.0 } else { a[i] * a[i] };
-        assert!((relu[i] - expected).abs() < 1e-2, "squared_relu mismatch at {i}");
+        let expected = if a[i] <= 0.0 { 0.0_f32 } else { a[i] * a[i] };
+        assert_eq!(relu[i].to_bits(), expected.to_bits(), "squared_relu mismatch at {i}");
     }
     println!("squared_relu: {n} elements ok");
 }

@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use std::process::Command;
+
+fn parse_instructions(words: &[u32]) -> Vec<(u16, &[u32])> {
+    let mut out = Vec::new();
+    let mut i = 5usize;
+    while i < words.len() {
+        let word_count = (words[i] >> 16) as usize;
+        let opcode = (words[i] & 0xFFFF) as u16;
+        assert!(
+            word_count >= 1 && i + word_count <= words.len(),
+            "malformed SPIR-V instruction at word {i}: count={word_count}"
+        );
+        out.push((opcode, &words[i + 1..i + word_count]));
+        i += word_count;
+    }
+    out
+}
+
+#[test]
+fn spirv_headers_are_valid() {
+    for spv in [
+        emit_vector_add(64),
+        emit_saxpy(64),
+        emit_squared_relu(64),
+    ] {
+        assert!(spv.len() >= 10);
+        assert_eq!(spv[0], SPIRV_MAGIC);
+        assert_eq!(spv[1], SPIRV_VERSION_1_0);
+        assert_eq!(spv[4], 0);
+        assert!(spv[3] > 1);
+        assert_eq!(words_to_bytes(&spv).len(), spv.len() * 4);
+    }
+}
+
+#[test]
+fn spirv_instructions_and_decorations_are_valid() {
+    const OP_MEMBER_DECORATE: u16 = 72;
+    const DEC_OFFSET: u32 = 35;
+    const OP_U_LESS_THAN: u16 = 176;
+    const OP_F_ORD_GREATER_THAN: u16 = 186;
+    const OP_F_ORD_LESS_THAN_EQUAL: u16 = 188;
+    const OP_SELECTION_MERGE: u16 = 247;
+
+    let add_spv = emit_vector_add(64);
+    let saxpy_spv = emit_saxpy(64);
+    let relu_spv = emit_squared_relu(64);
+
+    for (name, spv) in [
+        ("vector_add", &add_spv),
+        ("saxpy", &saxpy_spv),
+        ("squared_relu", &relu_spv),
+    ] {
+        let insts = parse_instructions(spv);
+        assert!(
+            insts.iter().any(|&(op, args)| op == OP_U_LESS_THAN && args.len() == 4),
+            "{name} missing OpULessThan bounds guard"
+        );
+        assert!(
+            insts.iter().any(|&(op, _)| op == OP_SELECTION_MERGE),
+            "{name} missing OpSelectionMerge"
+        );
+    }
+
+    let relu_insts = parse_instructions(&relu_spv);
+    assert!(
+        relu_insts
+            .iter()
+            .any(|&(op, args)| op == OP_F_ORD_LESS_THAN_EQUAL && args.len() == 4),
+        "squared_relu missing OpFOrdLessThanEqual (188)"
+    );
+    assert!(
+        !relu_insts.iter().any(|&(op, _)| op == OP_F_ORD_GREATER_THAN),
+        "squared_relu must not use OpFOrdGreaterThan (186)"
+    );
+
+    let saxpy_insts = parse_instructions(&saxpy_spv);
+    assert!(
+        saxpy_insts.iter().any(|&(op, args)| {
+            op == OP_MEMBER_DECORATE && args.len() == 4 && args[1] == 1 && args[2] == DEC_OFFSET && args[3] == 4
+        }),
+        "saxpy missing push-constant member 1 Offset 4 decoration"
+    );
+}
+
+#[test]
+fn dispatch_limits_reject_oversized_inputs() {
+    let min_groups = 65_535u32;
+    let min_range = 128u32 * 1024 * 1024;
+    assert_eq!(runtime::check_dispatch_limits(1000, min_groups, min_range), Ok(16));
+    assert_eq!(
+        runtime::check_dispatch_limits((min_groups as usize) * (LOCAL_SIZE_X as usize), min_groups, min_range),
+        Ok(min_groups)
+    );
+    assert!(matches!(
+        runtime::check_dispatch_limits((min_groups as usize) * (LOCAL_SIZE_X as usize) + 1, min_groups, min_range),
+        Err(Error::InvalidInput(_))
+    ));
+    assert_eq!(
+        runtime::check_dispatch_limits(33_554_432, u32::MAX, min_range),
+        Ok(524_288)
+    );
+    assert!(matches!(
+        runtime::check_dispatch_limits(33_554_433, u32::MAX, min_range),
+        Err(Error::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn spirv_val_accepts_all_shaders_when_installed() {
+    let Ok(status) = Command::new("spirv-val").arg("--version").status() else {
+        return;
+    };
+    if !status.success() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("rattle_vulkan_spv_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, words) in [
+        ("vector_add.spv", emit_vector_add(LOCAL_SIZE_X)),
+        ("saxpy.spv", emit_saxpy(LOCAL_SIZE_X)),
+        ("squared_relu.spv", emit_squared_relu(LOCAL_SIZE_X)),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, words_to_bytes(&words)).unwrap();
+        let out = Command::new("spirv-val")
+            .arg("--target-env")
+            .arg("vulkan1.0")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "spirv-val failed for {name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn executes_compute_kernels_when_vulkan_available() {
+    let dev = match VulkanDevice::open() {
+        Ok(d) => d,
+        Err(Error::Unavailable(_)) => return,
+        Err(e) => panic!("unexpected Vulkan init error: {e}"),
+    };
+
+    // Empty buffers succeed without dispatch.
+    assert_eq!(dev.run_vector_add(&[], &[]).unwrap(), Vec::<f32>::new());
+    assert_eq!(dev.run_saxpy(2.0, &[], &[]).unwrap(), Vec::<f32>::new());
+    assert_eq!(dev.run_squared_relu(&[]).unwrap(), Vec::<f32>::new());
+
+    // Length mismatch errors.
+    assert!(matches!(
+        dev.run_vector_add(&[1.0], &[1.0, 2.0]),
+        Err(Error::InvalidInput(_))
+    ));
+    assert!(matches!(
+        dev.run_saxpy(2.0, &[1.0], &[1.0, 2.0]),
+        Err(Error::InvalidInput(_))
+    ));
+
+    // Non-multiple-of-64 length tests bounds guard.
+    let n = 1000usize;
+    let a: Vec<f32> = (0..n).map(|i| (i as f32) * 0.25 - 10.0).collect();
+    let b: Vec<f32> = (0..n).map(|i| (i as f32) * -0.5 + 3.0).collect();
+    let add_out = dev.run_vector_add(&a, &b).unwrap();
+    assert_eq!(add_out.len(), n);
+    for i in 0..n {
+        assert!((add_out[i] - (a[i] + b[i])).abs() < 1e-5, "vector_add mismatch at {i}");
+    }
+
+    let alpha = 2.5_f32;
+    let saxpy_out = dev.run_saxpy(alpha, &a, &b).unwrap();
+    assert_eq!(saxpy_out.len(), n);
+    for i in 0..n {
+        let expected = alpha * a[i] + b[i];
+        assert!((saxpy_out[i] - expected).abs() < 1e-4, "saxpy mismatch at {i}");
+    }
+
+    let pos_zero = 0.0_f32.to_bits();
+    let special = vec![-5.0_f32, -0.0, 0.0, 0.5, 3.0, f32::NAN, f32::NEG_INFINITY, f32::INFINITY];
+    let relu_out = dev.run_squared_relu(&special).unwrap();
+    assert_eq!(relu_out[0].to_bits(), pos_zero);
+    assert_eq!(relu_out[1].to_bits(), pos_zero);
+    assert_eq!(relu_out[2].to_bits(), pos_zero);
+    assert_eq!(relu_out[3].to_bits(), 0.25_f32.to_bits());
+    assert_eq!(relu_out[4].to_bits(), 9.0_f32.to_bits());
+    assert!(relu_out[5].is_nan());
+    assert_eq!(relu_out[6].to_bits(), pos_zero);
+    assert!(relu_out[7].is_infinite() && relu_out[7] > 0.0);
+}
