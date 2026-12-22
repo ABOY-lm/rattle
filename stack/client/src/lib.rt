@@ -289,6 +289,10 @@ impl Write for Conn {
 /// The connection for `url`: to `proxy` when there is one, else as `dial`.
 fn dial_via(url: &Url, proxy: Option<&Proxy>, options: &Options, deadline: Instant) -> Result<Conn, Error> {
     match proxy {
+        // Only `http://` goes through a proxy: for `https://` the request would have to be
+        // tunnelled with `CONNECT`, which is not here yet. Refused before anything is connected,
+        // so a secure request is never written to the proxy in clear text.
+        Some(_) if url.secure => Err(Error::BadUrl("an https:// URL through a proxy needs CONNECT, which is not here yet")),
         Some(p) => Ok(Conn::Plain(Within { stream: connect_to(p.host(), p.port(), deadline)?, deadline })),
         None => dial(url, options, deadline),
     }

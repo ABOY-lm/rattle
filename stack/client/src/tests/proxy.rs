@@ -339,3 +339,51 @@ fn send_via_with_a_proxy_that_is_not_there_is_a_connect_error() {
     let request = get("http://example.com/");
     assert!(matches!(send_via(&request, Some(&proxy), &options()), Err(Error::Connect(_))));
 }
+
+#[test]
+fn an_https_url_through_a_proxy_is_refused_before_anything_is_connected() {
+    // A fake proxy that must receive nothing: not even a connection.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let proxy = Proxy::new(&format!("127.0.0.1:{}", listener.local_addr().unwrap().port())).unwrap();
+    let request = get("https://example.com/secret");
+    let refused = Error::BadUrl("an https:// URL through a proxy needs CONNECT, which is not here yet");
+    assert_eq!(send_via(&request, Some(&proxy), &options()).unwrap_err(), refused);
+    assert_eq!(open_via(&request, Some(&proxy), &options()).err(), Some(refused));
+    // Even with the roots set, and with `Expect: 100-continue`.
+    let sure = Request::new("POST", "https://example.com/").unwrap().body(b"x").expect_continue();
+    assert_eq!(send_via(&sure, Some(&proxy), &options()).unwrap_err(), refused);
+    let nothing = listener.accept().map(|_| ()).map_err(|e| e.kind());
+    assert_eq!(nothing, Err(std::io::ErrorKind::WouldBlock), "the proxy was connected to");
+}
+
+#[test]
+fn no_proxy_is_chosen_for_an_https_url() {
+    let vars = env(&[("http_proxy", "proxy.example.com:8080")]);
+    assert_eq!(from_vars(&Url::parse("https://example.com/").unwrap(), &vars), None);
+    assert!(from_vars(&Url::parse("http://example.com/").unwrap(), &vars).is_some());
+}
+
+#[test]
+fn the_expect_continue_head_goes_to_the_proxy_in_absolute_form() {
+    let request = Request::new("POST", "http://example.com/up").unwrap().body(b"data").expect_continue();
+    let proxy = Proxy::with_authorization("proxy:8080", Some("Basic dXNlcjpwYXNz")).unwrap();
+    assert_eq!(
+        String::from_utf8(request.head_bytes_to(Some(&proxy))).unwrap(),
+        "POST http://example.com/up HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic dXNlcjpwYXNz\r\nExpect: 100-continue\r\nContent-Length: 4\r\nConnection: close\r\n\r\n"
+    );
+    assert_eq!(request.head_bytes_to(None), request.head_bytes());
+}
+
+#[test]
+fn the_expect_continue_head_goes_over_the_wire_to_the_proxy_in_absolute_form() {
+    let (address, thread) = fake_proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec());
+    let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
+    let request = Request::new("POST", "http://example.com/up").unwrap().body(b"data").expect_continue();
+    assert_eq!(send_via(&request, Some(&proxy), &options()).unwrap().status, 200);
+    let received = String::from_utf8(thread.join().unwrap()).unwrap();
+    assert_eq!(
+        received,
+        "POST http://example.com/up HTTP/1.1\r\nHost: example.com\r\nExpect: 100-continue\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata"
+    );
+}

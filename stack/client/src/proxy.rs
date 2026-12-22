@@ -107,10 +107,15 @@ pub fn from_env(url: &Url) -> Option<Proxy> {
 /// case, so the entries are matched by exact name rather than looked up.
 /// An empty `http_proxy` means no proxy, a `no_proxy` that names the host
 /// bypasses the proxy, and a proxy address that does not parse gives no
-/// proxy. The address is `host:port` with an optional `http://` prefix, the
+/// proxy. A secure (`https://`) URL gives no proxy, as it would need `CONNECT`. The address is `host:port` with an optional `http://` prefix, the
 /// form `http_proxy` commonly holds. `from_env` is this over the system
 /// environment.
 pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
+    // An `https://` URL would need `CONNECT`, which is not here yet: no proxy for it, so it is
+    // never written to a proxy in clear text.
+    if url.secure {
+        return None;
+    }
     let address = var(vars, "http_proxy")?;
     if address.is_empty() {
         return None;

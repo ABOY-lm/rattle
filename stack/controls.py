@@ -17619,6 +17619,16 @@ CONTROLS = [
     ("ws", "ws/src/blocking.rt",
      "if !matches!(part, Part::Close(_)) {", "if false {",
      "blocking::a_close_from_a_peer_that_is_gone_ends_the_messages_and_a_ping_from_it_is_an_error"),
+    # forward proxies (#1188): only http:// goes through one
+    ("client", "client/src/lib.rs",
+     "        Some(_) if url.secure => Err(Error::BadUrl(", "        Some(_) if false => Err(Error::BadUrl(",
+     "proxy::an_https_url_through_a_proxy_is_refused_before_anything_is_connected"),
+    ("client", "client/src/proxy.rs",
+     "    if url.secure {\n        return None;\n    }", "    if false {\n        return None;\n    }",
+     "proxy::no_proxy_is_chosen_for_an_https_url"),
+    ("client", "client/src/lib.rs",
+     "request.head_bytes_to(proxy) };", "request.head_bytes() };",
+     "proxy::the_expect_continue_head_goes_over_the_wire_to_the_proxy_in_absolute_form"),
 ]
 
 
