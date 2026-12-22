@@ -456,6 +456,7 @@ fn clauses(text: &str, tokens: &[Token], pairs: &[usize]) -> Vec<usize> {
                 }
                 next += 1;
             }
+            ran_out = next >= tokens.len();
         }
         // A clause of the header is known by now.
         at = ends[at].max(at) + 1;
