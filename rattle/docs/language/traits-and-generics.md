@@ -29,7 +29,7 @@ r[trait.operator]
 An operator is a trait of `std::ops`. `impl Add for V2` defines `+` on `V2`, with the result type in `type Output`.
 
 r[trait.dyn]
-`Box<dyn Trait>` and `&dyn Trait` hold a value of any type that has the trait, and a call picks the method at run time.
+`Box<dyn Trait>` holds a value of any type that has the trait, and a call picks the method at run time.
 
 ## Generics
 
@@ -63,7 +63,7 @@ r[generic.turbofish]
 A contract of a trait method is written after its signature, and a type's impl has to meet it.
 
 r[trait.proof-contract] differs
-A method in a trait may carry `requires` and `ensures`, and several clauses are joined. A clause is part of the trait, and not of one impl.
+A method in a trait may carry `ensures`, and several clauses are joined. A clause is part of the trait, and not of one impl.
 
 ```rattle from=rattle/tests/language/reference/traits/proved/src/main.rt
 trait Dice {
@@ -74,7 +74,7 @@ trait Dice {
 ```
 
 r[trait.proof-impl] differs
-Each impl proves that its method meets the trait's clauses. An impl whose method can return 7 here fails with a goal `impl-Dice-for-Always-roll-returns`, and the build proves nothing.
+Each impl proves that its method meets the trait's clauses, as `Always` does by returning 4.
 
 r[trait.proof-use] differs
 A generic function relies on the clauses of the trait that its bound names, and on nothing else about the type. So `two_rolls` below has no overflow goal: each roll is at most 6.

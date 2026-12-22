@@ -5,7 +5,7 @@ A struct groups named or numbered fields, and an enum is one of several shapes. 
 ## Structs
 
 r[struct.fields]
-A struct has named fields, numbered fields (`Meters(f64)`), or none (`struct Marker;`). A value of a named struct gives every field once, in any order. A missing field is refused with ``some fields are missing: `y` ``, and a name that is not a field with `` `Point` has no visible field `z` ``.
+A struct has named fields, numbered fields (`Meters(f64)`), or none (`struct Marker;`). A value of a named struct gives every field once, in any order. A missing field is refused with ``some fields are missing: `y` ``, and reading `p.z`, which is not a field, with `` `Point` has no visible field `z` ``.
 
 ```rattle from=rattle/tests/language/reference/structs/main.rt
 let p = Point { y: 2, x: 1 };
@@ -18,10 +18,10 @@ r[struct.shorthand]
 `Point { x, y }` takes each field from the variable of the same name.
 
 r[struct.update]
-`Struct { a: 1, ..base }` takes every field that it doesn't name from `base`. A field that is moved leaves `base` partly moved, and a read of such a field afterwards is refused with `error[moved-value]`. A `Copy` field, or one that was cloned, leaves `base` whole.
+`Struct { a: 1, ..base }` takes every field that it doesn't name from `base`. A field that is moved leaves `base` partly moved, and a read of such a field afterwards is refused with `error[moved-value]`. A `Copy` field is copied and leaves `base` whole, and so does taking the fields from a clone, as in `..base.clone()`.
 
 r[struct.mutable]
-A field can be assigned only through a place that is `mut`. Otherwise the compiler says `error[immutable-place]: this place isn't mutable`.
+A field of a variable that isn't `mut` can't be assigned. The compiler says `error[immutable-place]: this place isn't mutable`.
 
 r[struct.method]
 An `impl` block gives a struct associated functions and constants, and methods that take `self`, `&self` or `&mut self`. A method that needs `&mut self` is refused on a variable that isn't `mut`, with `error[immutable-place]: this place can't be borrowed as mutable`.
@@ -36,7 +36,7 @@ r[struct.destructure]
 A pattern can take a struct apart: `let Point { x: px, y: py } = value;`. [The page on patterns](let-and-patterns.md) has the rest.
 
 r[struct.eq]
-`#[derive(PartialEq)]`, `Debug` and `Clone` work as in Rust, and `==` on a struct compares the fields in order.
+`#[derive(PartialEq)]`, `Debug` and `Clone` work as in Rust, and `==` on a struct compares the fields.
 
 ## Enums
 
@@ -44,10 +44,10 @@ r[enum.variants]
 An enum value is one of its variants, which have no data, numbered fields, or named fields. A name that isn't a variant is refused with ``this type or trait has no member `Square` ``. A `match` has to cover every variant, as [the page on `match`](if-and-match.md) says.
 
 r[enum.discriminant]
-A variant without data casts to an integer with `as`. Its number is the one given with `=`, or the one after the variant before it, or 0 for the first.
+A variant of an enum whose variants all have no data casts to an integer with `as`. Its number is the one given with `=`, or the one after the variant before it, or 0 for the first.
 
 r[enum.copy]
-An enum is `Copy` only if it says `#[derive(Clone, Copy)]`. Then an assignment copies it, and the old name stays valid.
+An enum is `Copy` only if it derives `Clone, Copy` or has an `impl Copy`. Then an assignment copies it, and the old name stays valid.
 
 r[enum.empty]
 An enum with no variants has no value. A `match` on one needs no arm: `match e {}`.
@@ -55,7 +55,7 @@ An enum with no variants has no value. A `match` on one needs no arm: `match e {
 ## Contracts
 
 r[struct.proof] differs
-A contract can speak of a field as `value.field`. For a struct that a function changes through a `&mut`, `c.old.count` is the field at the call and `c.new.count` the field when the borrow ends. A type in a proved crate that holds a value which can't be dropped needs `#[derive(Drop)]`. Without it, a variable of the type that is still alive at the end of its function is refused with ``error[lost-value]``.
+A contract can speak of a field as `value.field`. For a struct that a function changes through a `&mut`, `c.old.count` is the field at the call and `c.new.count` the field when the borrow ends. A type in a proved crate can say `#[derive(Drop)]`, as `Counter` does.
 
 ```rattle from=rattle/tests/language/reference/structs/proved/src/main.rt
 #[total]
@@ -68,7 +68,7 @@ fn tick(c: &mut Counter)
 ```
 
 r[enum.proof] differs
-A proof can follow a `match` on an enum. Each arm has its own goals, and the arm's pattern variables are in scope in them.
+A proof can follow a `match` on an enum. Each arm has its own goal.
 
 ```rattle from=rattle/tests/language/reference/structs/proved/src/main.rt
 #[total]

@@ -50,6 +50,11 @@ fn grow(mut items: Vec<i32>) -> Vec<i32> {
     items
 }
 
+fn doubled(n: i32) -> i32 {
+    // reference: fn.move-in
+    n * 2
+}
+
 fn add_one(x: &mut i32) {
     // reference: fn.borrow
     *x += 1;
@@ -74,6 +79,8 @@ fn main() {
     let original = vec![1, 2, 3];
     let longer = grow(original);
     println!("{:?} {:?}", longer, swap((1, 2)));
+    let kept = 21;
+    println!("{} {}", doubled(kept), kept);
 
     // reference: fn.borrow
     let mut n = 1;

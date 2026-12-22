@@ -5,7 +5,7 @@ load("//tests:defs.bzl", "program_test")
 
 program_test(
     name = "modules",
-    srcs = ["main.rt", "helper.rt"],
+    srcs = ["main.rt", "helper.rt", "helper/deep.rt"],
     output = "main.stdout",
     root = "main.rt",
     deps = ["//library/std"],

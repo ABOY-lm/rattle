@@ -7,6 +7,9 @@ pub fn twice(x: u32) -> u32 {
     x * 2
 }
 
+// reference: module.file
+pub mod deep;
+
 pub mod inner {
     pub fn thrice(x: u32) -> u32 {
         x * 3

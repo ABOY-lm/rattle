@@ -32,6 +32,30 @@ fn next_items() {
     println!("{:?} {:?} {:?} {:?}", it.next(), it.next(), it.next(), it.next());
 }
 
+// An iterator that gives `Some` again after a `None`.
+struct Flicker(u32);
+
+impl Iterator for Flicker {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        self.0 += 1;
+        if self.0 % 2 == 0 {
+            None
+        } else {
+            Some(self.0)
+        }
+    }
+}
+
+fn after_none() {
+    // reference: iter.next
+    let mut f = Flicker(0);
+    println!("{:?} {:?} {:?} {:?}", f.next(), f.next(), f.next(), f.next());
+    let mut g = Flicker(0).fuse();
+    println!("{:?} {:?} {:?} {:?}", g.next(), g.next(), g.next(), g.next());
+}
+
 fn own_iterator() {
     // reference: iter.trait
     let all: Vec<u32> = Countdown(3).collect();
@@ -88,6 +112,16 @@ fn consumers_b() {
     let v = numbers();
     println!("{} {}", v.iter().any(|n| *n == 9), v.iter().all(|n| *n > 1));
     println!("{:?} {:?}", v.iter().position(|n| *n == 4), v.iter().find(|n| **n > 4));
+}
+
+fn consumers_partial() {
+    // reference: iter.consumers
+    let v = numbers();
+    let mut it = v.iter();
+    println!("{}", it.any(|n| *n == 4));
+    println!("{:?}", it.find(|n| **n == 5));
+    println!("{:?}", it.nth(0));
+    println!("{:?}", it.next());
 }
 
 fn consumers_c() {
@@ -165,6 +199,7 @@ fn for_loop() {
 
 fn main() {
     next_items();
+    after_none();
     own_iterator();
     laziness();
     adapters_a();
@@ -173,6 +208,7 @@ fn main() {
     adapters_d();
     consumers_a();
     consumers_b();
+    consumers_partial();
     consumers_c();
     collecting_a();
     collecting_b();

@@ -65,6 +65,25 @@ enum Level {
     High,
 }
 
+// A `Copy` that is written by hand.
+enum Hand {
+    Left,
+}
+
+impl Clone for Hand {
+    fn clone(&self) -> Hand {
+        *self
+    }
+}
+
+impl Copy for Hand {}
+
+impl std::fmt::Debug for Hand {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Left")
+    }
+}
+
 enum Never {}
 
 fn main() {
@@ -119,6 +138,11 @@ fn main() {
     let l = Level::Mid;
     let l2 = l;
     println!("{:?} {:?}", l, l2);
+
+    // reference: enum.copy
+    let h = Hand::Left;
+    let h2 = h;
+    println!("{:?} {:?}", h, h2);
 
     // reference: enum.empty
     let nothing: Result<u8, Never> = Ok(4);

@@ -5,28 +5,28 @@ Safe Rattle can't read freed memory, write past a slice, or race on a variable. 
 ## What needs `unsafe`
 
 r[unsafe.raw-create]
-A raw pointer, `*const T` or `*mut T`, is made from a reference or from `std::ptr::null()`, and making one is safe. `is_null` tests it, and two pointers compare by address.
+A raw pointer, `*const T` or `*mut T`, can be made from a reference or from `std::ptr::null()`, and making one is safe. `is_null` tests it, and two pointers compare by address.
 
 r[unsafe.deref]
-Reading or writing through a raw pointer needs an `unsafe` block. Without one the compiler says `this needs an `unsafe` block`.
+Reading or writing through a raw pointer needs an `unsafe` block, or the body of an `unsafe fn`. Without either the compiler says `this needs an `unsafe` block`.
 
 r[unsafe.fn]
 An `unsafe fn` can be called only inside an `unsafe` block or another `unsafe fn`, and the compiler says the same thing as for a dereference.
 
 r[unsafe.ptr-ops]
-`add`, `read` and `write` of a raw pointer move by items and not by bytes. `read` copies the value out, and `write` stores one without dropping the old one.
+`add` moves a raw pointer by items and not by bytes. `read` copies the value out, and `write` stores one without dropping the old one.
 
 r[unsafe.ptr-eq]
-Two raw pointers are equal when they hold the same address.
+Two raw pointers to a sized type are equal when they hold the same address.
 
 r[unsafe.cast]
-A reference casts to a raw pointer, and a raw pointer to another raw pointer type. A raw pointer doesn't cast to a float: ``` `*const i32` can't be cast to `f64` ```.
+A reference casts to a raw pointer, and a raw pointer to a raw pointer to another sized type. A raw pointer doesn't cast to a float: ``` `*const i32` can't be cast to `f64` ```.
 
 r[unsafe.static-mut]
-A `static mut` can be read and written only inside an `unsafe` block.
+A `static mut` can be read and written only inside an `unsafe` block or the body of an `unsafe fn`.
 
 r[unsafe.trait]
-An `unsafe trait` is implemented only by an `unsafe impl`, and an `unsafe impl` is written only for an `unsafe trait`. A mismatch is refused with ``an impl is `unsafe` exactly when its trait is, ...``.
+An `unsafe trait` is implemented only by an `unsafe impl`, and an `unsafe impl` is written only for an `unsafe trait`, apart from the `Drop` cases that the message names. A mismatch is refused with ``an impl is `unsafe` exactly when its trait is, ...``.
 
 r[unsafe.from-raw-parts]
 `std::slice::from_raw_parts(ptr, len)` makes a slice of `len` items that start at `ptr`.
@@ -52,4 +52,4 @@ unsafe fn double(x: u8) -> u8
 }
 ```
 
-A dereference of a raw pointer in a proved build has a goal that the tactic doesn't close. It is named after the function and the read, as `first-read-as_ptr-requires`, and the build says `by hand`: the author writes the proof in `proofs/`. A build with `--unproved` skips it, as the programs of this page do, and the program then has only the checks of a test.
+A dereference of a raw pointer in a proved build has a goal that the tactic doesn't close. The author writes the proof by hand in `proofs/`. A build with `--unproved` skips it, as the programs of this page do, and the program then has only the checks of a test.

@@ -11,7 +11,7 @@ r[int.literal]
 A literal that doesn't fit the type that it is given is refused, as in ``this number doesn't fit in `u8` ``.
 
 r[int.methods]
-The methods that name what happens at the edge do that, as in Rust. `wrapping_add` drops the high bits, `checked_add` gives `None`, `saturating_add` stops at the end of the range, and `overflowing_add` gives the wrapped value and whether it wrapped. `pow`, `abs`, `unsigned_abs` and their relatives with the same prefixes work alike.
+The methods that name what happens at the edge do that, as in Rust. `wrapping_add` drops the high bits, `checked_add` gives `None`, `saturating_add` stops at the end of the range, and `overflowing_add` gives the wrapped value and whether it wrapped. Versions with these prefixes exist for `mul`, `neg`, `abs` and `pow`, as `wrapping_mul` and `checked_pow` show, and `unsigned_abs` gives the absolute value as an unsigned integer.
 
 ```rattle from=rattle/tests/language/reference/integers/main.rt
 println!("{} {:?} {:?}", id(200u8).wrapping_add(100), id(200u8).checked_add(100), id(200u8).checked_add(10));
@@ -29,7 +29,7 @@ r[int.shift]
 ## Casts
 
 r[int.cast]
-In a module with `#![dialect(Rust)]`, `as` between integer types keeps the low bits, as [the guide](../REFERENCE.md#a-crate) says it does in any build that checks no proof: `300u32 as u8` is 44, `-1i32 as u32` is 4294967295, and `255u8 as i8` is -1. A `bool` or a `char` casts to an integer, and a `u8` casts to a `char`.
+In a module with `#![dialect(Rust)]`, `as` to an integer type that is as wide or narrower keeps the low bits, and `as` to a wider one keeps the value, as `-1i8 as i32` is -1. [The guide](../REFERENCE.md#a-crate) says the same of any build that checks no proof. For example `300u32 as u8` is 44, `-1i32 as u32` is 4294967295, and `255u8 as i8` is -1. A `bool` or a `char` casts to an integer, and a `u8` casts to a `char`.
 
 r[int.cast.float]
 A float cast to an integer rounds toward zero and saturates at the ends of the range, and a NaN becomes 0.
@@ -39,22 +39,22 @@ A float cast to an integer rounds toward zero and saturates at the ends of the r
 A panic ends the process with status 132 on Linux, and [the guide](../REFERENCE.md#a-panic-aborts) says what it prints. Nothing unwinds.
 
 r[int.overflow] differs
-`+`, `-` and `*` panic when the result doesn't fit its type, in every build. Rust checks only when debug assertions are on. The message names the operation, as in `attempt to add with overflow`.
+`+` and `-` panic when the result doesn't fit its type. Rust checks only when debug assertions are on.
 
 r[int.neg-overflow] differs
-`-x` panics for the smallest value of a signed type: `attempt to negate with overflow`.
+`-x` panics for `i32::MIN`, the smallest value of that signed type.
 
 r[int.shift-overflow] differs
-`<<` and `>>` panic when the amount is the width of the type or more: `attempt to shift left with overflow`.
+`<<` panics when the amount is the width of the type or more, as `1u8 << 8` does.
 
 r[int.shift-negative] differs
-The same panic happens when the amount is negative, as for `1u8 << -1i32`.
+A negative amount panics too, as for `1u8 << -1i32`.
 
 r[int.div-zero]
-`/` and `%` by zero panic: `attempt to divide by zero`, and `attempt to calculate the remainder with a divisor of zero`.
+`/` and `%` by zero panic.
 
 r[int.div-overflow]
-`/` of the smallest signed value by `-1` panics: `attempt to divide with overflow`.
+`/` and `%` of the smallest signed value by `-1` panic: `attempt to divide with overflow`, and `attempt to calculate the remainder with overflow`.
 
 ## Overflow in other modules
 
@@ -64,7 +64,7 @@ In a module with no dialect line, an operator that could overflow doesn't panic.
 | You write | You prove |
 |---|---|
 | `a + b`, `a - b`, `a * b`, `-a` | The result fits the type. |
-| `a / b`, `a % b` | `b` isn't zero, and the quotient fits. |
+| `a / b`, `a % b` | `b` isn't zero, and for a signed type the quotient fits. |
 | `a << n`, `a >> n` | `n` isn't negative, and is less than the width of `a`. |
 | `n as u8` | `n` fits in a `u8`. |
 

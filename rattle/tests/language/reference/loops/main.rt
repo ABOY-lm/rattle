@@ -120,6 +120,12 @@ fn main() {
     for x in 5..3 {
         println!("never {}", x);
     }
+    for x in 3..=3 {
+        println!("once {}", x);
+    }
+    for x in 5..=3 {
+        println!("never {}", x);
+    }
     for x in (0..10).step_by(4) {
         seen.push(x.to_string());
     }

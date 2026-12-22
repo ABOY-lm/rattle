@@ -37,7 +37,7 @@ r[let.irrefutable]
 The pattern of a plain `let` has to match every value of its type. Otherwise the compiler says `this pattern may not match`.
 
 r[let.else]
-`let PATTERN = value else { .. };` binds the names when the pattern matches, and runs the block when it doesn't. The names are in scope after the statement and not in the block. The block has to leave, by `return`, `break`, `continue` or a call that never returns. A block that can fall through is refused: ``expected `!`, found `()` ``.
+`let PATTERN = value else { .. };` binds the names when the pattern matches, and runs the block when it doesn't. The names are in scope after the statement. The block has to leave, as `return` does. A block that can fall through is refused: ``expected `!`, found `()` ``.
 
 ```rattle from=rattle/tests/language/reference/let/main.rt
 let Some(first) = text.chars().next() else {
@@ -51,10 +51,10 @@ r[pattern.destructure]
 A tuple, array, struct or enum pattern binds the names inside it to the parts of the value, to any depth. In a struct pattern, `field: name` binds `name`, and `field` alone binds a name of the same spelling.
 
 r[pattern.wildcard]
-`_` matches anything, binds nothing and moves nothing. After `let _ = kept;` the value is still in `kept`, and `let (first, _) = pair;` takes only the first part of `pair`.
+`_` matches anything, binds nothing and moves nothing. After `let _ = kept;` a `String` is still in `kept`, and `let (first, _) = pair;` takes only the first part of `pair`.
 
 r[pattern.rest]
-`..` stands for the rest of a tuple, a struct or a slice. In a slice pattern, `rest @ ..` binds the rest as a slice, and the slice may have the pattern's elements at either end.
+In a slice pattern, `..` stands for any number of elements, and `rest @ ..` binds them as a slice. The pattern's elements may stand at either end, as in `[first, .., last]` and `[_, rest @ ..]`.
 
 ```rattle from=rattle/tests/language/reference/let/main.rt
 match items {
@@ -65,10 +65,10 @@ match items {
 ```
 
 r[pattern.range]
-A range pattern matches the values between its ends. `a..=b` includes `b`, `a..b` leaves it out, and `..=b` and `a..` are open on one side. Integers and `char`s can be matched this way.
+A range pattern matches the values between its ends. `a..=b` includes `b`, `a..b` leaves it out, and `..=b` and `a..` are open on one side. An integer can be matched this way.
 
 r[pattern.alt]
-`|` joins patterns, and the first that matches is used. Each alternative has to bind the same names, and agree on which are `mut`. Otherwise the compiler says ``every alternative has to bind the same names, and agree on which are `mut` ``.
+`|` joins patterns, and the arm matches when one of them does. Each alternative has to bind the same names. When they don't, the compiler says ``every alternative has to bind the same names, and agree on which are `mut` ``.
 
 r[pattern.at]
 `name @ pattern` binds the whole value to `name` when the inner pattern matches. A guard after the pattern may use `name`.
@@ -84,13 +84,13 @@ match n {
 ```
 
 r[pattern.ref]
-`ref` and `ref mut` bind a reference to a part and move nothing. A pattern that matches through a reference, as `Some(inner)` does against `&opt`, binds each name as a reference with no `ref` written.
+`ref` binds a reference to a part and moves nothing. A pattern that matches through a reference, as `Some(inner)` does against `&opt` or `&mut number`, binds its name as a reference with no `ref` written.
 
 r[pattern.literal]
-A literal or a `const` can stand as a pattern, and matches the values equal to it. Integers, `char`s, `&str`s and `bool`s can be matched this way.
+A literal or a `const` can stand as a pattern, and matches the values equal to it. An integer or a `&str` can be matched this way, and a `const` can hold a tuple.
 
 r[pattern.twice]
-A name can be bound once in a pattern. A second binding is refused with `this name is bound twice`.
+Within one alternative of a pattern, a name can be bound once. A second binding is refused with `this name is bound twice`.
 
 r[pattern.linear] differs
 A type with no `Drop` has to be used up, and a `_` doesn't use a value up. So `let (_, number) = pair;` leaves the first part of `pair` to be dropped at the end of the function, which its type can't be, and the compiler refuses it with `error[lost-value]: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound`. The same holds for `let _ = token;`. [The guide to the language](../REFERENCE.md#a-type-is-linear-unless-it-has-drop) says how a type gets `Drop`, and how a pattern that names every field takes a value apart. In a module with `#![dialect(Rust)]` every type can be dropped, and this does not arise.

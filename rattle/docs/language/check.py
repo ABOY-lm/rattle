@@ -12,10 +12,12 @@ fails when
   * a statement has no test,
   * a test names a statement that no page has,
   * a statement is labelled twice, or its name isn't dotted lower case,
+  * a label has no sentence under it,
   * a fenced block `rattle from=PATH` has lines that PATH doesn't have, or
   * a test that names a statement has no expected output beside it (a `.stderr`
-    for a refusal in rattle/tests/errors, a BUILD.bazel for a program in
-    rattle/tests/language).
+    for a refusal in rattle/tests/errors; for a program in rattle/tests/language,
+    the BUILD.bazel of its own folder, or of the folder above `src`, `proofs` or
+    `specs`, and each file that the BUILD.bazel names as its `output`).
 
 Usage: python3 rattle/docs/language/check.py [--root DIR]
 
@@ -38,6 +40,7 @@ LABEL = re.compile(r"^r\[([^\]\s]*)\](?: +(differs))?\s*$")
 ANNOTATION = re.compile(r"^\s*(?://|--)\s*reference:\s*(.*?)\s*$")
 FENCE = re.compile(r"^(`{3,})(.*)$")
 SOURCE = re.compile(r"(?:^|\s)from=(\S+)")
+OUTPUT = re.compile(r'^\s*output\s*=\s*"([^"]+)"')
 SUFFIXES = (".rt", ".rs", ".antt")
 
 
@@ -80,6 +83,9 @@ def parse_page(path, text):
                 problems.append(f"{path}:{number}: `{name}` is labelled twice (first at line {statements[name][0]})")
             else:
                 statements[name] = (number, label.group(2) is not None)
+            following = text[number] if number < len(text) else ""
+            if not following.strip() or LABEL.match(following) or following.startswith(("#", "```")):
+                problems.append(f"{path}:{number}: `{name}` has no sentence under it")
         elif line.startswith("r[") and "]" in line:
             problems.append(f"{path}:{number}: a label has to be alone on its line, as `r[name]` or `r[name] differs`")
     if fence:
@@ -106,15 +112,25 @@ def annotations(root):
                     yield os.path.relpath(path, root).replace(os.sep, "/"), number, names
 
 
-def has_build_file(root, path):
-    """True if the folder of `path`, or one above it inside rattle/tests/language, has a BUILD.bazel."""
+def build_folder(root, path):
+    """The folder whose BUILD.bazel builds the test at `path`: its own, or its parent for src, proofs or specs."""
     folder = os.path.dirname(os.path.join(root, path))
-    stop = os.path.join(root, LANGUAGE_TESTS)
-    while folder.startswith(stop) and folder != stop:
-        if os.path.exists(os.path.join(folder, "BUILD.bazel")):
-            return True
+    if os.path.basename(folder) in ("src", "proofs", "specs"):
         folder = os.path.dirname(folder)
-    return False
+    return folder
+
+
+def has_build_file(root, path):
+    """True if the folder that builds the test at `path` has a BUILD.bazel."""
+    return os.path.exists(os.path.join(build_folder(root, path), "BUILD.bazel"))
+
+
+def missing_outputs(root, path):
+    """The files that the BUILD.bazel of the test at `path` names as `output = "..."` and that are not there."""
+    folder = build_folder(root, path)
+    lines = read_lines(os.path.join(folder, "BUILD.bazel")) or []
+    named = [m.group(1) for line in lines for m in [OUTPUT.search(line)] if m]
+    return [name for name in named if not os.path.exists(os.path.join(folder, name))]
 
 
 def without_marks(lines):
@@ -171,6 +187,9 @@ def check(root):
             elif path.startswith(LANGUAGE_TESTS + "/"):
                 if not has_build_file(root, path):
                     problems.append(f"{path}:{number}: the program has no BUILD.bazel in its folder")
+                else:
+                    for name in missing_outputs(root, path):
+                        problems.append(f"{path}:{number}: the program has no {name} beside its BUILD.bazel")
             else:
                 problems.append(f"{path}:{number}: a reference test belongs in {LANGUAGE_TESTS} or {ERROR_TESTS}")
 

@@ -5,13 +5,13 @@ A module groups items under a name, and `pub` decides which of them other module
 ## Modules
 
 r[module.inline]
-`mod name { .. }` declares a module in place. The items in it are private to it and the modules inside it, unless they say `pub`.
+`mod name { .. }` declares a module in place. A function, struct or constant in it is private to it and the modules inside it, unless it says `pub`.
 
 r[module.nested]
 A module may hold modules. `super::` names the module around, and `self::` the module itself.
 
 r[module.file]
-`mod name;` takes the module from a file `name.rt` beside the file that declares it. A module in a file may declare more modules inline, and reach them as `name::inner::item`. A file that isn't there is refused with ``can't read ./absent.rt: No such file or directory``.
+In the crate's root file, `mod name;` takes the module from `name.rt` beside it. In any other file `a.rt`, `mod b;` takes it from `a/b.rt`. A module in a file may declare more modules inline, and reach them as `name::inner::item`. A file that isn't there is refused with ``can't read ./absent.rt: No such file or directory``.
 
 r[module.pub-crate]
 `pub(crate)` makes an item visible in the whole crate, and nowhere else.
@@ -19,7 +19,7 @@ r[module.pub-crate]
 ## Privacy
 
 r[module.private]
-A private item or field is visible in the module that declares it and in the modules inside it. Another module that names it is refused with ``` `secret` is private ``` for a function, and `a field here is private` for a field, in a read or in a struct literal. A struct with a private field can be made only by a function of its own module.
+A private item or field is visible in the module that declares it and in the modules inside it. A module outside it that names it is refused with ``` `secret` is private ``` for a function, and `a field here is private` for a field, in a read or in a struct literal. A struct with a private field can be made only by code in its own module or one inside it.
 
 ## Paths and `use`
 

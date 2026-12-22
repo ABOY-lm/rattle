@@ -8,10 +8,10 @@ r[array.fixed]
 `[1, 2, 3]` is an array whose length is part of its type, `[i32; 3]`, and `[0u8; 4]` repeats one value. An array of another length is another type: `let a: [i32; 3] = [1, 2];` is refused with ``expected `[i32; 3]`, found `[i32; 2]` ``.
 
 r[array.index]
-`a[i]` reads the item at `i`, counting from 0. The index has to be a `usize`, and an `i32` is refused with ``expected `usize`, found `i32` ``.
+`a[i]` reads the item at `i`, counting from 0. A single index has to be a `usize`, and an `i32` is refused with ``expected `usize`, found `i32` ``.
 
 r[array.index-panics]
-In the Rust dialect, an index that is not below the length panics with `index out of bounds: the len is 3 but the index is 3`. Without it, the index has a goal to prove, as [the guide](../REFERENCE.md#operators-need-a-proof) says.
+In the Rust dialect, an index into a slice that is not below the length panics with a message such as `index out of bounds: the len is 3 but the index is 3`. Without it, the index has a goal to prove, as [the guide](../REFERENCE.md#operators-need-a-proof) says.
 
 ## Slices
 
@@ -22,7 +22,7 @@ r[slice.range]
 `a..b` excludes `b`, `a..=b` includes it, and either end may be left out. `&v[..0]` is an empty slice.
 
 r[slice.range-panics]
-A range that ends past the length, or starts after its end, panics in the Rust dialect. The message is `range out of bounds, or not on a char boundary`, which is shorter than rustc's.
+A range that ends past the length panics in the Rust dialect. The message is `range out of bounds, or not on a char boundary`, which is shorter than rustc's.
 
 r[slice.mut]
 `&mut v[2..]` lends a part for writing, and the rest stays untouched. A `&mut` of a variable that isn't `mut` is refused with ``error[immutable-place]: this place can't be borrowed as mutable``.
@@ -39,10 +39,10 @@ r[vec.push-pop]
 `push` adds an item at the end, and `pop` takes the last item out, as an `Option`. `pop` on an empty `Vec` gives `None`. A pushed value has to have the element type: ``expected `i32`, found `&str` ``.
 
 r[vec.insert-remove]
-`insert(i, x)` and `remove(i)` shift the items after `i`. `truncate` and `extend` change the length.
+`insert(i, x)` and `remove(i)` shift the items after `i`. `truncate` shortens a `Vec` and `extend` adds items at its end.
 
 r[vec.insert-remove-panics]
-`remove(i)` with `i` not below the length panics with ``removal index (is 3) should be < len (is 3)``.
+`remove(i)` with `i` not below the length panics with a message such as ``removal index (is 3) should be < len (is 3)``.
 
 r[vec.capacity]
 `with_capacity(n)` makes an empty `Vec` that has room for at least `n` items, and the capacity grows as needed.
@@ -54,7 +54,7 @@ r[vec.iterate]
 `for x in &v` borrows each item, and `for x in v` takes the items out and moves the `Vec`, so a later use of it is refused with `error[moved-value]`. A `push` inside a `for x in &v` is refused with `error[borrow-conflict]`.
 
 r[vec.eq]
-Two `Vec`s, or a `Vec` and an array, are equal when their items are equal in order, and they compare in lexicographic order.
+Two `Vec`s, or a `Vec` and an array, are equal when their items are equal in order, and two `Vec`s compare in lexicographic order.
 
 r[vec.2d]
 `vec![vec![0; 3]; 2]` makes a `Vec` of two separate rows.

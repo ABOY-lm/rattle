@@ -21,7 +21,7 @@ r[if.let]
 `if let PATTERN = value { .. } else { .. }` runs the first block, with the names bound, when the pattern matches. When it doesn't, the `else` block runs, if there is one.
 
 r[if.let-chain]
-A condition can join `let` patterns and `bool`s with `&&`. Each part runs only if the parts before it held, and its names are in scope in the parts after it and in the block. No edition has to switch this on.
+A condition can join `let` patterns and `bool`s with `&&`. The block runs only when every part holds, and the names of a `let` are in scope in the parts after it and in the block.
 
 ```rattle from=rattle/tests/language/reference/if_match/main.rt
 if let Some(x) = a && let Some(y) = b && x < y {
@@ -50,7 +50,7 @@ r[match.value]
 Every arm has the type of the `match`. An arm of another type is refused, as in ``expected `i32`, found `&str` ``.
 
 r[match.binding]
-A bare name as a pattern matches every value and binds it.
+A bare name as a pattern, one that is no `const` or variant, matches every value and binds it.
 
 r[match.guard]
 A guard, written `if condition` after the pattern, decides whether the arm is taken. The pattern's names are in scope in it. When the guard is false, the next arm is tried.
@@ -65,7 +65,7 @@ match shape {
 ```
 
 r[match.guard-changes]
-A guard can't change the value that the `match` applies to. The compiler refuses it with `error[guard-changes]: a guard or an index can't change what it applies to`.
+A guard can't assign to what the `match` applies to, as `slot = None` does in a guard on `match slot`. The compiler refuses it with `error[guard-changes]: a guard or an index can't change what it applies to`.
 
 r[match.guard-or] differs
 For now a guard is refused on a pattern that has two separate `|` alternatives which could each match in two ways, as in `((a, _) | (_, a), (b, _) | (_, b)) if a == b`. The message is `a guard isn't supported where two separate `|`s may each match twice`. Rust accepts it.

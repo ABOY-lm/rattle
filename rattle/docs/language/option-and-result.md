@@ -28,7 +28,7 @@ r[option.niche]
 An `Option` of a reference is as large as the reference, since `None` is the null address that a reference never has.
 
 r[option.unwrap-panics]
-`unwrap` on a `None` panics with ``called `Option::unwrap()` on a `None` value``. The panic ends the process with the status of an abort, as [the page on integers](integers.md) says of overflow.
+`unwrap` on a `None` panics. The panic ends the process with the status of an abort, as [the page on integers](integers.md) says of overflow.
 
 ## `Result`
 
@@ -39,18 +39,18 @@ r[result.methods]
 `map`, `map_err`, `unwrap_or_default`, `is_ok` and the others work as in Rust.
 
 r[result.collect]
-An iterator of `Result` values collects into a `Result` of a collection. It holds the first `Err` that the iterator gives.
+An iterator of `Result` values collects into a `Result` of a `Vec`. One `Err` among the items makes the result an `Err`.
 
 r[result.unwrap-panics]
-`expect(message)` on an `Err` panics with the message, a colon, and the error printed with `Debug`.
+`expect(message)` on an `Err` panics, and the program stops with the status of a panic.
 
 ## The `?` operator
 
 r[question.result]
-In a function that returns a `Result`, `value?` on a `Result` gives the `Ok` value, or returns the `Err` from the function at once. In a function that doesn't return a `Result` or an `Option`, it is refused, with ``expected `()`, found `Result<_, _>` `` in `main`.
+In a function that returns a `Result`, `value?` on a `Result` gives the `Ok` value, or returns the `Err` from the function at once. In a function that returns `()`, as `main` does, it is refused with ``expected `()`, found `Result<_, _>` ``.
 
 r[question.from]
-The `Err` of `?` goes through `From`. So the error type of the function needs a `From` impl for the error type of the operand, and `?` converts with it. When none exists, the compiler refuses the line with ``an associated type here isn't the type that is needed``.
+The `Err` of `?` goes through `From`. So the error type of the function needs a `From` impl for the error type of the operand, and `?` converts with it. When none exists, as for `?` on `text.parse()` in a function that returns `Result<i32, Mine>`, the compiler refuses the line with ``an associated type here isn't the type that is needed``.
 
 ```rattle from=rattle/tests/language/reference/results/main.rt
 impl From<ParseIntError> for AppError {
@@ -61,7 +61,7 @@ impl From<ParseIntError> for AppError {
 ```
 
 r[question.option]
-In a function that returns an `Option`, `value?` on an `Option` gives the `Some` value, or returns `None`. It can't be used on an `Option` in a function that returns a `Result`, or the other way: ``expected `Result<i32, String>`, found `Option<_>` ``.
+In a function that returns an `Option`, `value?` on an `Option` gives the `Some` value, or returns `None`. It can't be used on an `Option` in a function that returns a `Result`: ``expected `Result<i32, String>`, found `Option<_>` ``.
 
 ## Contracts
 
@@ -77,7 +77,7 @@ fn add3(a: u8, b: u8, c: u8) -> Option<u8> {
 ```
 
 r[question.proof] differs
-A `?` is a branch with an early `return`, and the proof follows both paths, so a `#[total]` function may use it. Each path has to meet the function's `ensures`, and the error path too.
+A `?` is a branch with an early `return`, and the proof follows both paths, so a `#[total]` function may use it.
 
 ```rattle from=rattle/tests/language/reference/results/proved/src/main.rt
 #[total]

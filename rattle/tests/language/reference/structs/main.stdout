@@ -14,4 +14,5 @@ Circle(2) 12
 Rect { w: 3, h: 4 } 12
 1 5 6
 Mid Mid
+Left Left
 4

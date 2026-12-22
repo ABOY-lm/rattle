@@ -24,7 +24,7 @@ r[while.let]
 ## `loop`
 
 r[loop.break-value]
-A `loop` runs until a `break`. `break value` gives the loop that value, and `break` alone gives `()`. All the `break`s of one loop agree on the type, and a value of another type is refused: ``expected `u8`, found `&str` ``.
+A `loop` runs until a `break`. `break value` gives the loop that value, and `break` alone gives `()`. The value of a `break` has the type that the loop is given, and a value of another type is refused: ``expected `u8`, found `&str` ``.
 
 r[loop.label]
 A label before a loop, written `'name: loop`, lets `break 'name` and `continue 'name` reach that loop from inside an inner one. A label that isn't in scope is refused with `there is no such label here`, and a `break` outside every loop with `there is no loop here to jump in`.
@@ -48,12 +48,12 @@ r[loop.continue]
 `continue` ends the pass and starts the next one. In a `for` it takes the next item.
 
 r[block.label]
-A block with a label, `'name: { .. }`, can be left early by `break 'name value`, and then has that value. Without a `break`, it has the value of its last expression.
+A block with a label, `'name: { .. }`, can be left early by `break 'name value`, and then has that value.
 
 ## `for`
 
 r[for.range]
-`for x in a..b` visits `a` up to but not including `b`, and `a..=b` includes `b`. When the start is not below the end, the body never runs. `step_by` and `rev` work as in Rust.
+`for x in a..b` visits `a` up to but not including `b`, and `a..=b` includes `b`. `a..b` is empty when `a` is not below `b`, and `a..=b` is empty only when `a` is above `b`, so `3..=3` runs once. `step_by` and `rev` work as in Rust.
 
 r[for.items]
 `for` takes any value that can become an iterator. An array gives its items, `&v` gives references to them, `&mut v` gives references that can change them, and an iterator such as `chars().enumerate()` gives what it yields, so the pattern may take a pair apart. A value that is no iterator is refused: ``i32 doesn't implement `IntoIterator` ``.
@@ -72,7 +72,7 @@ A `for` has the value `()`.
 A proof of a loop needs an invariant, a fact that holds at the start of every pass. A loop that has to end also needs a measure, a number that falls with each pass. They are not in the code. They go in `proofs/Invariants.antt`, in a record named after the function.
 
 r[while.invariant] differs
-A `while` is named `loop-` and the first variable that its body changes, so `loop-i` here. The invariant is `loop-i`, and the measure is `loop-i-measure`. In both, `now.i` is the variable at the start of a pass and `now.args.n` is an argument.
+A `while` is named `loop-` and the variable that its body changes, so `loop-i` here. The invariant is `loop-i`, and the measure is `loop-i-measure`. In both, `now.i` is the variable at the start of a pass and `now.args.n` is an argument.
 
 ```rattle from=rattle/tests/language/reference/loops/proved/src/main.rt
 fn countdown(n: u32) -> u32
@@ -106,7 +106,7 @@ first_multiple = record {
 ```
 
 r[for.invariant] differs
-A `for` over an iterator is named after its pattern variable, so `loop-x` for `for &x in readings`. The invariant sees `now.x-iterator`, the items that are left, and the proof needs no measure for an iterator that knows how many it has left.
+A `for` over a slice is named after its pattern variable, so `loop-x` for `for &x in readings`. The invariant sees `now.x-iterator`, the items that are left, and the proof needs no measure for a slice's iterator.
 
 ```antt from=rattle/tests/language/reference/loops/proved/proofs/Invariants.antt
 count_above = record {
@@ -114,4 +114,4 @@ count_above = record {
 }
 ```
 
-The first half of that invariant gives the function's `ensures` when the iterator is empty, and the second half shows that `count` doesn't overflow. When a name is wrong, or an invariant is missing, the build says which record and which fields it wants. [The guide](../REFERENCE.md#a-loop) has this function in full.
+The first half of that invariant gives the function's `ensures` when the iterator is empty, and the second half shows that `count` doesn't overflow. [The guide](../REFERENCE.md#a-loop) has this function in full.

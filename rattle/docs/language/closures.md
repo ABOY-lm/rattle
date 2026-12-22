@@ -30,7 +30,7 @@ A closure is `Copy` when everything that it holds is `Copy`, and then an assignm
 ## The three traits
 
 r[closure.fn-traits]
-Every closure has `FnOnce`. It has `FnMut` if it doesn't move a captured value out, and `Fn` if it also doesn't change one. A function pointer has all three. A closure that changes its captures, passed where `Fn` is needed, is refused with ``this closure changes what it captures, so it isn't `Fn` ``.
+Every closure has `FnOnce`. It has `FnMut` if it doesn't move a captured value out, and `Fn` if it also doesn't change one. A function name, as `pointer` in the program, can stand where `Fn` is needed. A closure that changes its captures, passed where `Fn` is needed, is refused with ``this closure changes what it captures, so it isn't `Fn` ``.
 
 r[closure.fn-once]
 A closure that moves a captured value out can be called once. A second call is refused with `error[moved-value]`.
@@ -58,7 +58,7 @@ let step = |x: u8| -> u8
 ```
 
 r[closure.proof-unconditional] differs
-A call of an unknown `F: Fn(u8) -> u8` has a goal for the `requires` of that closure, since the function can't know it. The goal is named after the function and the parameter, as `apply_small-f-requires`. A bound `+ Unconditional` says that the closure has no `requires`, which removes the goal.
+A function that calls an unknown `F: Fn(u8) -> u8` can't know the `requires` of that closure. A bound `+ Unconditional` says that the closure has no `requires`, so the call needs no goal for it.
 
 ```rattle from=rattle/tests/language/reference/closures/proved/src/main.rt
 fn apply_any<F: Fn(u8) -> u8 + Unconditional>(f: &F, x: u8) -> u8 {
@@ -67,7 +67,7 @@ fn apply_any<F: Fn(u8) -> u8 + Unconditional>(f: &F, x: u8) -> u8 {
 ```
 
 r[closure.proof-capture] differs
-A closure's body is proved for every value of what it captures. So a body that adds a captured `u8` to its argument has an overflow goal that no `requires` on the argument can close, and the build prints a counterexample such as `base` = 157 with an argument of 99. A body that handles the failure, as `checked_add` does, has no goal.
+A closure's body is proved for every value of what it captures. A body that handles the failure of an addition, as `checked_add` does, has no overflow goal.
 
 ```rattle from=rattle/tests/language/reference/closures/proved/src/main.rt
 let add = move |x: u8| x.checked_add(base);

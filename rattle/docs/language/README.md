@@ -29,7 +29,7 @@ A statement names its test by a comment in the test, `// reference: let.mut`, an
 |---|---|
 | A program and its expected output | [`rattle/tests/language/reference`](../../tests/language/reference), one folder for each page |
 | A program that proves its contracts | `proved/` in that folder |
-| A program that panics, with its exit status | a folder of its own, as in [`integers/overflow`](../../tests/language/reference/integers/overflow) |
+| A program that panics, with its exit status | a folder of its own, as in [`integers/overflow`](../../tests/language/reference/integers/overflow). The test compares the exit status and what the program prints, and not the text of the panic, which goes to standard error. A message on a page is what the compiler prints, and nothing checks it. |
 | A refusal and the exact message | [`rattle/tests/errors/reference`](../../tests/errors/reference) |
 
 A build that fails because a goal is not proved is not a test that can pass, since the tests of refusals only compile. So a statement about a goal has a program that proves it, and the page shows what the failing build prints without making that a statement.
@@ -41,7 +41,7 @@ python3 rattle/docs/language/check.py
 python3 -B -m unittest discover -s rattle/docs/language
 ```
 
-The first fails when a statement has no test, when a test names a statement that no page has, when a label is used twice or is badly written, when a `from=` block is not in its source, or when a test has no expected output beside it. It prints one line for each page. The second runs the script's own tests.
+The first fails when a statement has no test, when a test names a statement that no page has, when a label is used twice or is badly written, when a label has no sentence under it, when a `from=` block is not in its source, or when a test has no expected output beside it (a `.stderr`, a `BUILD.bazel` in the folder that builds it, and the `main.stdout` that the `BUILD.bazel` names). It prints one line for each page. The second runs the script's own tests.
 
 ## The pages
 

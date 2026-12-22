@@ -114,9 +114,30 @@ class CheckTest(unittest.TestCase):
         os.remove(os.path.join(self.tree.root, "rattle/tests/language/reference/let/BUILD.bazel"))
         self.assertIn("the program has no BUILD.bazel in its folder", self.messages())
 
-    def test_a_build_file_in_a_folder_above_is_enough_for_a_program_below(self):
+    def test_a_build_file_in_a_folder_above_is_not_enough_for_a_program_below(self):
+        self.tree.write("rattle/tests/language/reference/let/proved/main.rt", "// reference: let.mut\n")
+        self.assertIn("the program has no BUILD.bazel in its folder", self.messages())
+
+    def test_a_proof_crate_is_built_by_the_folder_above_its_src(self):
+        self.tree.write("rattle/tests/language/reference/let/proved/BUILD.bazel", "")
         self.tree.write("rattle/tests/language/reference/let/proved/src/main.rt", "// reference: let.mut\n")
         self.assertEqual(self.tree.check()[0], [])
+        os.remove(os.path.join(self.tree.root, "rattle/tests/language/reference/let/proved/BUILD.bazel"))
+        self.assertIn("the program has no BUILD.bazel in its folder", self.messages())
+
+    def test_a_program_needs_the_output_that_its_build_file_names(self):
+        self.tree.write("rattle/tests/language/reference/let/BUILD.bazel", 'program_test(\n    output = "main.stdout",\n)\n')
+        self.assertIn("the program has no main.stdout beside its BUILD.bazel", self.messages())
+        self.tree.write("rattle/tests/language/reference/let/main.stdout", "")
+        self.assertEqual(self.tree.check()[0], [])
+
+    def test_a_label_without_a_sentence_fails(self):
+        self.tree.page("let", "# let\n\nr[let.mut]\n\nr[let.late]\nSomething else.\n")
+        self.assertIn("`let.mut` has no sentence under it", self.messages())
+        self.tree.page("let", "# let\n\nr[let.mut]\nr[let.late]\nSomething else.\n")
+        self.assertIn("`let.mut` has no sentence under it", self.messages())
+        self.tree.page("let", "# let\n\nr[let.mut]\nA sentence.\n\nr[let.late]\n")
+        self.assertIn("`let.late` has no sentence under it", self.messages())
 
     def test_a_test_outside_the_two_folders_fails(self):
         self.tree.write("rattle/tests/first_programs/x/main.rt", "// reference: let.mut\n")

@@ -101,6 +101,7 @@ fn main() {
     println!("{:?}", seen.get("a"));
     println!("{}", Label(String::from("x")));
     println!("{} {}", helper::twice(4), helper::inner::thrice(4));
+    println!("{}", helper::deep::four());
 
     // reference: module.path
     println!("{}", crate::geometry::shapes::area(&square(3)));

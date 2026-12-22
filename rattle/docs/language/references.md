@@ -15,16 +15,16 @@ println!("{} {} {}", total(a), total(b), v.len());
 ```
 
 r[ref.mut]
-`&mut x` lends `x` for reading and writing, and no other reference to it can be alive then. A second borrow while the first is still used is refused with ``error[borrow-conflict]: this is mutably borrowed while it is already borrowed``, and the note points at the first borrow.
+`&mut x` lends `x` for reading and writing, and no other reference to it can be alive then. A second `&mut` borrow while the first is still used is refused with ``error[borrow-conflict]: this is mutably borrowed while it is already borrowed``, and the note points at the first borrow.
 
 r[ref.deref]
 `*r` is the place that `r` points to. It can be read, and it can be assigned if `r` is a `&mut`. `**r` goes through two references.
 
 r[ref.auto-deref]
-A method call and a field access follow references as far as they need to, so `rs.len()` works on a `&String` and on a `&&String`.
+A method call follows references as far as it needs to, so `rs.len()` works on a `&String` and `to_uppercase` on a `&&&String`.
 
 r[ref.reborrow]
-Passing a `&mut` variable to a function lends it again for the call, and the variable is usable after the call. So a function may use its `&mut` argument twice.
+A method call through a `&mut` variable lends it again for the call, and the variable is usable after the call. So a function may call methods on its `&mut` argument twice.
 
 ```rattle from=rattle/tests/language/reference/borrowing/main.rt
 fn bump_through(c: &mut Counter) -> u32 {
@@ -51,7 +51,7 @@ r[ref.equality]
 `==` on two references compares what they point to, and `std::ptr::eq` compares where they point.
 
 r[ref.slice]
-`&a[i..j]` borrows a part of an array, a vector or a string. A `&[T]` knows its length, and `&mut [T]` lends the same part for writing.
+`&a[i..j]` borrows a part of an array, and the `&[T]` that results knows its length.
 
 r[ref.swap]
 `std::mem::swap(&mut a, &mut b)` exchanges two places through their borrows.

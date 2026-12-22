@@ -7,7 +7,14 @@
 
 // reference: unsafe.fn
 unsafe fn read_at(p: *const i32, offset: usize) -> i32 {
+    // reference: unsafe.deref
     *p.add(offset)
+}
+
+unsafe fn bump() -> u32 {
+    // reference: unsafe.static-mut
+    COUNTER += 10;
+    COUNTER
 }
 
 // reference: unsafe.trait
@@ -70,6 +77,7 @@ fn main() {
         let seen = COUNTER;
         println!("{}", seen);
     }
+    println!("{}", unsafe { bump() });
 
     // reference: unsafe.trait
     let z: u32 = zero_of();

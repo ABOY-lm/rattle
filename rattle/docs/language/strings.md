@@ -17,7 +17,7 @@ r[string.utf8]
 Text is UTF-8. `len` is the number of bytes, and `chars().count()` the number of characters, so `"héllo"` has length 6 and 5 characters. `as_bytes` shows the bytes.
 
 r[string.escape]
-A literal has the escapes `\t`, `\n`, `\"`, `\\` and `\u{41}`. A raw literal, `r"..."` or `r#"..."#`, has none.
+A literal may use the escapes `\t`, `\n`, `\"`, `\\` and `\u{41}`. A raw literal, `r"..."` or `r#"..."#`, has none.
 
 r[string.multiline]
 A literal may span lines, and the line break is part of its text. A `\` at the end of a line skips the break and the spaces at the start of the next line.
@@ -31,7 +31,7 @@ r[string.concat]
 `a + &b` appends `b` to `a` and moves `a`, so `a` can't be used afterwards. The left operand has to be a `String`, and two `&str` can't be added: ``` `&str` doesn't implement `Add<&str>` ```. `format!` builds a new `String` and moves nothing.
 
 r[string.slice]
-`&s[a..b]` borrows the bytes from `a` up to `b`. A range has to fall on character boundaries, and one that doesn't, or that ends past the text, panics in the Rust dialect with `range out of bounds, or not on a char boundary`. A number can't index text: `s[0]` is refused.
+`&s[a..b]` borrows the bytes from `a` up to `b`. A range has to fall on character boundaries, and one that doesn't panics in the Rust dialect with `range out of bounds, or not on a char boundary`. A number can't index text: `s[0]` is refused.
 
 r[string.slice-panics]
 Cutting `"héllo"` at byte 2 falls inside the `é` and panics.
@@ -48,7 +48,7 @@ r[string.split]
 `split`, `split_whitespace`, `lines` and `split_once` cut text into borrowed pieces. `trim` removes spaces and line breaks at both ends. `split(',')` keeps empty pieces.
 
 r[string.parse]
-`parse::<T>()` reads a value and returns a `Result`. Nothing else may decide `T` for it: `"5".parse().unwrap()` is refused with `this needs a type annotation`.
+`parse::<T>()` reads a value and returns a `Result`. `T` has to be known, from `parse::<T>()` or from the type the result is given, and `"5".parse().unwrap()` with nothing to decide it is refused with `this needs a type annotation`.
 
 r[string.compare]
 `==` compares the text, also between a `String` and a `&str`, and `<` compares in byte order. `cmp` returns an `Ordering`.

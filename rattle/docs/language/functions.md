@@ -27,7 +27,7 @@ r[fn.recursion]
 A function may call itself. Each call has its own parameters.
 
 r[fn.move-in]
-A parameter that is passed by value takes the argument, and the caller can't use it again. A second use is refused with `error[moved-value]: this value may have been moved`.
+A parameter that is passed by value takes the argument, and unless its type is `Copy` the caller can't use it again. A second use is refused with `error[moved-value]: this value may have been moved`.
 
 r[fn.borrow]
 A parameter of the form `&mut T` lends the argument for the call, and the function's changes are the caller's afterwards.
@@ -37,7 +37,7 @@ A parameter of the form `&mut T` lends the argument for the call, and the functi
 A contract is written between the signature and the body. Its text in braces is a statement in AnTT about mathematical values, not code, and it is never run. A `u8` is a natural number in it, and `result` is the returned value.
 
 r[fn.requires] differs
-`requires { P }` is what each caller has to prove. A call that doesn't show `P` leaves the build with an open goal, and nothing is proved. The function's own body may assume `P`.
+`requires { P }` is what each caller has to prove. The function's own body may assume `P`.
 
 r[fn.ensures] differs
 `ensures { Q }` is what the function proves about its result, in terms of its arguments. `Q` holds whenever the function returns.
@@ -82,10 +82,10 @@ r[fn.total] differs
 `#[total]` says that the function does not panic and that it ends. The proof then has a goal for each place that could panic, such as an index or an operator, and each loop needs a measure. In the crate below, `first_or_zero` checks `is_empty` before it indexes, and so that goal is proved.
 
 r[fn.never-panics] differs
-`#[never_panics]` says that the function does not panic, but allows it to run for ever.
+`#[never_panics]` says that the function does not panic.
 
 r[fn.clauses-not-run] differs
-A build that checks no proof, as `cargo-rattle build` and `run` do, ignores every clause. A call that breaks a `requires` then still runs, and `ensures` is not checked. The compiler says that nothing was proved.
+A build that checks no proof, as `cargo-rattle build` and `run` do, ignores a `requires`. A call that breaks one then still runs.
 
 ```rattle from=rattle/tests/language/reference/functions/unproved/main.rt
 fn half(x: u8) -> u8
@@ -98,4 +98,4 @@ fn half(x: u8) -> u8
 
 Here `half(200)` prints 100.
 
-A function with no clause may panic and may not end, and it can do no IO unless it is `#[unconfined]`. [The guide](../REFERENCE.md#contracts) has the table of what each mark allows.
+[The guide](../REFERENCE.md#contracts) has the table of what each mark allows.
