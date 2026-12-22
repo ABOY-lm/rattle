@@ -6,7 +6,9 @@
 //! Never absorbs: reading the socket or the clock, which is `lib.rs`.
 //! The properties it keeps, tested in `tests.rs`: a head is accepted only
 //! when it is complete and well formed, and one over `max_head` bytes or
-//! `max_headers` fields is refused, never cut; the body length follows
+//! `max_headers` fields is refused, never cut; the answer's HTTP version,
+//! (1, 1) or (1, 0), is read from the status line by `version_of`; the
+//! body length follows
 //! RFC 9112 section 6.3: none for HEAD, 204 and 304, `Content-Length` when
 //! it is a single number, chunked when that is the only transfer coding,
 //! else the connection's end; a `Content-Length` beside `Transfer-Encoding`,
@@ -56,7 +58,7 @@ pub fn parse_head(input: &[u8], options: &Options) -> Result<Parsed, Error> {
     }
     let head = std::str::from_utf8(&input[..end - 4]).map_err(|_| Error::Malformed("the head is not UTF-8"))?;
     let mut lines = head.split("\r\n");
-    let status = status_line(lines.next().unwrap_or(""))?;
+    let (status, _) = status_line(lines.next().unwrap_or(""))?;
     let mut headers = Vec::new();
     for line in lines {
         if headers.len() == options.max_headers {
@@ -67,20 +69,38 @@ pub fn parse_head(input: &[u8], options: &Options) -> Result<Parsed, Error> {
     Ok(Parsed::Done(Head { status, headers }, end))
 }
 
+/// The HTTP version of a head that `parse_head` accepted: (1, 1) or
+/// (1, 0), from the status line. `parse_head` has already checked the
+/// line, so this cannot fail. The version is kept out of `Head` so that
+/// the public type keeps the shape its callers build literals with.
+pub(crate) fn version_of(head: &[u8]) -> (u8, u8) {
+    if head.starts_with(b"HTTP/1.0 ") {
+        (1, 0)
+    } else {
+        (1, 1)
+    }
+}
+
 fn plain(s: &str) -> bool {
     s.bytes().all(|b| (b >= b' ' || b == b'\t') && b != 0x7f)
 }
 
-fn status_line(line: &str) -> Result<u16, Error> {
+fn status_line(line: &str) -> Result<(u16, (u8, u8)), Error> {
     let bad = Error::Malformed("the status line");
-    let rest = line.strip_prefix("HTTP/1.1 ").or_else(|| line.strip_prefix("HTTP/1.0 ")).ok_or(bad)?;
+    let (rest, version) = if let Some(rest) = line.strip_prefix("HTTP/1.1 ") {
+        (rest, (1, 1))
+    } else if let Some(rest) = line.strip_prefix("HTTP/1.0 ") {
+        (rest, (1, 0))
+    } else {
+        return Err(bad);
+    };
     let (code, reason) = rest.split_at_checked(3).ok_or(bad)?;
     // A reason phrase may be empty, and some servers leave out the space too.
     if !code.bytes().all(|b| b.is_ascii_digit()) || !(reason.is_empty() || reason.starts_with(' ')) || !plain(reason) {
         return Err(bad);
     }
     let status: u16 = code.parse().map_err(|_| bad)?;
-    if status < 100 { Err(bad) } else { Ok(status) }
+    if status < 100 { Err(bad) } else { Ok((status, version)) }
 }
 
 fn field_line(line: &str) -> Result<(String, String), Error> {

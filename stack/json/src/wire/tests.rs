@@ -20,6 +20,21 @@ crate::record! {
     pub enum Kind { Cafe, Park }
 }
 
+crate::record! {
+    #[derive(Debug, PartialEq)]
+    pub struct RequiredValue { pub value: Value }
+}
+
+crate::record! {
+    #[derive(Debug, PartialEq)]
+    pub struct RequiredUnit { pub unit: () }
+}
+
+crate::record! {
+    #[derive(Debug, PartialEq)]
+    pub struct OptionalValue { pub value: Option<Value> }
+}
+
 fn pin() -> Pin {
     Pin { label: "Elm".into(), at: (1.5, -2.0), count: 3, note: None, kind: Kind::Park }
 }
@@ -44,7 +59,16 @@ fn records_read_back_only_their_own_shape() {
         other => panic!("{text} read as {other:?}"),
     };
     assert_eq!(shape(r#"{"label":"Elm","at":[1.5,-2],"count":3,"kind":"Park","extra":1}"#), "a key that Pin does not have");
-    assert_eq!(shape(r#"{"at":[1.5,-2],"count":3,"kind":"Park"}"#), "expected a string");
+    // The key is named even when another is missing or null.
+    assert_eq!(
+        from_str::<RequiredValue>(r#"{"extra":null}"#),
+        Err(Unreadable::Shape(Mismatch("a key that RequiredValue does not have"))),
+    );
+    assert_eq!(
+        from_str::<OptionalValue>(r#"{"value":null,"extra":1}"#),
+        Err(Unreadable::Shape(Mismatch("a key that OptionalValue does not have"))),
+    );
+    assert_eq!(shape(r#"{"at":[1.5,-2],"count":3,"kind":"Park"}"#), "missing field");
     assert_eq!(shape(r#"{"label":"Elm","at":[1.5],"count":3,"kind":"Park"}"#), "expected an array of 2");
     assert_eq!(shape(r#"{"label":"Elm","at":[1.5,-2,0],"count":3,"kind":"Park"}"#), "expected an array of 2");
     assert_eq!(shape(r#"{"label":"Elm","at":[1.5,-2],"count":3.5,"kind":"Park"}"#), "not a whole number that fits u32");
@@ -60,4 +84,38 @@ fn records_read_back_only_their_own_shape() {
     assert!(u64::from_value(&n(9_007_199_254_740_994.0)).is_err(), "an integer past 2^53 was rounded");
     assert!(i32::from_value(&n(0.5)).is_err());
     assert_eq!(Option::<u8>::from_value(&Value::Null), Ok(None));
+}
+
+#[test]
+fn missing_keys_are_not_explicit_null() {
+    let missing = Unreadable::Shape(Mismatch("missing field"));
+    assert_eq!(from_str::<RequiredValue>("{}"), Err(missing));
+    assert_eq!(
+        from_str::<RequiredValue>(r#"{"value":null}"#),
+        Ok(RequiredValue { value: Value::Null }),
+    );
+    assert_eq!(
+        from_str::<RequiredValue>(r#"{"value":1}"#),
+        Ok(RequiredValue { value: Value::Number(1.0) }),
+    );
+
+    assert_eq!(from_str::<RequiredUnit>("{}"), Err(missing));
+    assert_eq!(
+        from_str::<RequiredUnit>(r#"{"unit":null}"#),
+        Ok(RequiredUnit { unit: () }),
+    );
+    assert_eq!(
+        from_str::<RequiredUnit>(r#"{"unit":1}"#),
+        Err(Unreadable::Shape(Mismatch("expected null"))),
+    );
+
+    assert_eq!(from_str::<OptionalValue>("{}"), Ok(OptionalValue { value: None }));
+    assert_eq!(
+        from_str::<OptionalValue>(r#"{"value":null}"#),
+        Ok(OptionalValue { value: None }),
+    );
+    assert_eq!(
+        from_str::<OptionalValue>(r#"{"value":1}"#),
+        Ok(OptionalValue { value: Some(Value::Number(1.0)) }),
+    );
 }

@@ -1,14 +1,18 @@
-# Open Rattle
+# Open Rattle: open source Rattle you can contribute to
 
-[![GitHub stars](https://img.shields.io/github/stars/openrattleorg/rattle?style=flat)](https://github.com/openrattleorg/rattle/stargazers) [![Website](https://img.shields.io/badge/web-openrattle.org-c2410c)](https://openrattle.org/)
+[![GitHub stars](https://img.shields.io/github/stars/openrattleorg/rattle?style=flat)](https://github.com/openrattleorg/rattle/stargazers) [![Contributors](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fopenrattleorg%2Fstats%2Fmain%2Fstats.json&query=%24.repo.contributors&label=contributors&color=c2410c)](https://github.com/openrattleorg/stats#readme) [![Commits ahead of upstream](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fopenrattleorg%2Fstats%2Fmain%2Fstats.json&query=%24.repo.ahead&label=commits%20ahead%20of%20upstream&color=c2410c)](https://github.com/openrattleorg/stats#readme) [![Merged pull requests](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fopenrattleorg%2Fstats%2Fmain%2Fstats.json&query=%24.repo.merged_prs&label=merged%20pull%20requests&color=c2410c)](https://github.com/openrattleorg/stats#readme) [![Website](https://img.shields.io/badge/web-openrattle.org-c2410c)](https://openrattle.org/)
 
 <p align="center">
   <a href="https://discord.gg/gbQxNXMdR2"><img alt="Join the Open Rattle Discord" height="60" src="https://img.shields.io/badge/Join%20our%20Discord-chat%20with%20contributors-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
 </p>
 
-Open Rattle is a community fork of [Anthropic's Rattle](https://github.com/anthropics/rattle), a Rust-like language whose programs come with machine-checked proofs. Today the full compiler runs on x86-64 Linux; other platforms are in development or on the roadmap. Upstream is a research preview and does not take contributions. This fork does, from people and from people working with AI agents. First pull requests are welcome. Website: [openrattle.org](https://openrattle.org/). Chat: [Discord](https://discord.gg/gbQxNXMdR2). Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/).
+**Welcome!** Open Rattle is the open source community fork of [Rattle](https://github.com/anthropics/rattle), the Rust-like language from Anthropic whose programs come with machine-checked proofs. Upstream is a research preview that does not take contributions. Here, we do: from people, from AI agents, and from people working with agents. Website: [openrattle.org](https://openrattle.org/). Chat: [Discord](https://discord.gg/gbQxNXMdR2). Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/).
 
-Run the tests for what you changed and say in the PR what you did not check; for the core (the paths in `.github/CODEOWNERS`) that is required. Small mistakes are expected: CI and reviewers point them out, and we help you fix them. CI checks every pull request, and a core maintainer reviews any that touch the core. Past mistakes and open work are listed in `MISTAKES.yaml` and `TODO.yaml`. Honest mistakes are not a reason for a ban; deliberately malicious code is.
+**Funding secured: Open Rattle is fully sustainable for the next two years.** Every pull request is checked and gets a decision within 24 hours.
+
+Feel free to submit any issue or pull request. We never ban anyone for an honest mistake, only for code that is malicious on purpose. We merge most of what comes in and move fast, so contributions add up quickly here. The maintainers' own notes (`MISTAKES.yaml`, `TODO.yaml`, `OPTIMIZE.yaml` and `reviews/`) are public, so your AI can learn from them. Anthropic and OpenAI run programs that give open-source contributors free Claude and Codex plans: your work here can back your application.
+
+**Run the checks before you open a pull request:** commit, run `python3 tools/check.py`, fix what it reports, and put the line it prints in the PR description: it declares that your checks are green. Without it, or with a red answer, CI does not start, the PR can't merge, and a bot sends it back to you. The command picks the checks for what you changed and lists what your machine could not run. An honest mistake is fine, because it can't get through: CI checks every pull request again, and nothing merges until every check passes. When one fails, you or your AI fix it and push again; the maintainers do not fix it for you. A core maintainer starts CI on a pull request that touches the core, and reviews it.
 
 > [!NOTE]
 > Open Rattle is not affiliated with or endorsed by Anthropic. "Rattle" is the name of Anthropic's upstream project. This fork is run by its contributors, and our changes to upstream files are in the Git history.
@@ -23,7 +27,7 @@ Run the tests for what you changed and say in the PR what you did not check; for
 | Looking for a big goal | [ROADMAP.yaml](ROADMAP.yaml): Windows, macOS, iOS, Android, web, RISC-V, ARM64, GPUs |
 | How decisions are made | [GOVERNANCE.yaml](GOVERNANCE.yaml) and [MAINTAINERS](MAINTAINERS) |
 | An AI agent (or driving one) | [AGENTS.md](AGENTS.md) and the [skills](skills), then CONTRIBUTING.yaml |
-| Someone with a PR on upstream | Open it here. Upstream does not take contributions |
+| Someone with a PR on upstream | Open it here instead. We would love to review it |
 | Someone with a question or idea | [Open an issue](https://github.com/openrattleorg/rattle/issues/new) |
 
 ### Repository map
@@ -51,43 +55,29 @@ The last command checks AnTT's standard library. Its last line should say how ma
 |---|---|
 | 1. Pick one small thing | A typo, an unclear step in a doc, or a [good first issue](https://github.com/openrattleorg/rattle/labels/good%20first%20issue) |
 | 2. Fork and branch | Fork this repository on GitHub and make a branch named for the change |
-| 3. Make the change | One topic. Run the [checks](CONTRIBUTING.yaml) for what you touched if you can; CI runs them all anyway |
-| 4. Open the pull request | Into `main`. Fill in the template, and say which AI model helped, if one did |
-| 5. Read the answer | Checks and a review come back, and we help fix what they find |
+| 3. Make the change | One topic. Commit, run `python3 tools/check.py` and fix what it reports (required) |
+| 4. Open the pull request | Into `main`. Put the line the command printed in the template, and say which AI model helped, if one did |
+| 5. Read the answer | Checks and a review come back. Fix what they find and push again; it merges once every check passes |
 
 ## How Open Rattle compares
 
-Every fork of Rattle, ranked by its own commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. Contributors are the people who wrote those commits, bots left out. Built by `.github/scripts/fork_table.py`, the same script that writes the table on the website.
+Every fork of Rattle is ranked by its own commits, and the ranking is counted again about every six minutes by the stats job in [`tools/site-stats`](tools/site-stats). So this file types no count that could go stale: the numbers are kept, as text, where the job writes them.
 
 <!-- forks:start -->
 
-| Open Rattle against upstream Rattle | Count |
+| Where | What it shows |
 |---|---|
-| Commits upstream doesn't have | 1436 |
-| Contributors to those commits | 27 |
-| Pull requests merged | 609 |
-| Stars | 40 |
+| [The live table](https://github.com/openrattleorg/stats#readme) | Our commits ahead of upstream, contributors, merged pull requests and stars, then every fork in rank order, with the time of the count |
+| [openrattle.org](https://openrattle.org/#forks) | The same table on the website |
+| [`stats.json`](https://raw.githubusercontent.com/openrattleorg/stats/main/stats.json) | The same numbers for a program to read |
 
-| <sub>Fork</sub> | <sub>Commits</sub> | <sub>People</sub> | <sub>Stars</sub> |
-|---|--:|--:|--:|
-| <sub>1. **[openrattleorg](https://github.com/openrattleorg/rattle)**</sub> | <sub>1436</sub> | <sub>27</sub> | <sub>40</sub> |
-| <sub>2. [cykaan/rattle-tr](https://github.com/cykaan/rattle-tr)</sub> | <sub>131</sub> | <sub>1</sub> | <sub>1</sub> |
-| <sub>3. [BppAur/rattle-macosx](https://github.com/BppAur/rattle-macosx)</sub> | <sub>82</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>4. [xymoxy](https://github.com/xymoxy/rattle)</sub> | <sub>59</sub> | <sub>3</sub> | <sub>6</sub> |
-| <sub>5. [0xSufi](https://github.com/0xSufi/rattle)</sub> | <sub>48</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>6. [wcygan](https://github.com/wcygan/rattle)</sub> | <sub>46</sub> | <sub>1</sub> | <sub>0</sub> |
-| <sub>7. [and3rn3t](https://github.com/and3rn3t/rattle)</sub> | <sub>41</sub> | <sub>2</sub> | <sub>0</sub> |
-| <sub>8. [irvinebroque](https://github.com/irvinebroque/rattle)</sub> | <sub>33</sub> | <sub>2</sub> | <sub>0</sub> |
-| <sub>9. [orbitalronin94](https://github.com/orbitalronin94/rattle)</sub> | <sub>24</sub> | <sub>1</sub> | <sub>1</sub> |
-| <sub>10. [rattlelang](https://github.com/rattlelang/rattle)</sub> | <sub>22</sub> | <sub>2</sub> | <sub>5</sub> |
-
-<sub>A fork still named rattle is shown by its owner. Commits: the fork's own commits. People: who wrote them, bots left out. Numbers from GitHub as of 20 December 2026; [openrattle.org](https://openrattle.org/#forks) refreshes them every five minutes.</sub>
+<sub>Commits: for Open Rattle, the commits upstream doesn't have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. People: who wrote those commits, bots left out.</sub>
 
 <!-- forks:end -->
 
 ## Platform support
 
-Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/#support) each cell links to its tracking issue; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. Generated from [site/support.json](site/support.json).
+Platforms down, capabilities across. Each cell shows how many of its features work there and links its tracking issue; [ROADMAP.yaml](ROADMAP.yaml) explains the proof levels A1 to A3. Generated from [site/support.json](site/support.json); the same grid is on [openrattle.org](https://openrattle.org/#support).
 
 <!-- support:start -->
 
@@ -95,15 +85,59 @@ Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/
 
 **Operating systems and processors**
 
-<a href="site/support-platforms.svg"><img src="site/support-platforms.svg" alt="Operating systems and processors" width="100%"></a>
+| | AnTT proof checker runs on it | Rattle compiler runs on it | Compiles programs for it | Proofs reach | CI on every pull request |
+|---|---|---|---|---|---|
+| **Linux x86-64** | 🟢 4&nbsp;of&nbsp;8 <sub>features</sub> | 🟢 16&nbsp;of&nbsp;42 <sub>features</sub> | 🟢 113&nbsp;of&nbsp;138 <sub>features</sub> | 🟢 4&nbsp;of&nbsp;8 <sub>features · machine code</sub> | 🟡 5&nbsp;of&nbsp;5 <sub>checks · landing gate · [#1194]</sub> |
+| **Linux ARM64** | 🟢 4&nbsp;of&nbsp;8 <sub>features · [#21]</sub> | 🟡 0&nbsp;of&nbsp;42 <sub>features · [#21]</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · [#1]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code · [#1]</sub> | 🟢 3&nbsp;of&nbsp;5 <sub>checks · AnTT build · [#21]</sub> |
+| **Linux RISC-V** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#14]</sub> | 🟡 0&nbsp;of&nbsp;42 <sub>features · [#14]</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · [#14]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code · [#14]</sub> | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#14]</sub> |
+| **macOS Apple silicon** | 🟢 4&nbsp;of&nbsp;8 <sub>features · native build · [#15]</sub> | 🟡 0&nbsp;of&nbsp;42 <sub>features · use a Linux VM today · [#15]</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · [#15]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · machine code, OS assumed · [#15]</sub> | 🟢 2&nbsp;of&nbsp;5 <sub>checks · AnTT build · [#15]</sub> |
+| **Windows x86-64** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;42 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#16]</sub> | 🟡 2&nbsp;of&nbsp;5 <sub>checks · [#16]</sub> |
+| **Windows ARM64** | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;42 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · [#16]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#16]</sub> | 🟡 2&nbsp;of&nbsp;5 <sub>checks · [#16]</sub> |
+| **iOS / iPadOS** | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · libraries · [#15]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the program · [#15]</sub> | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#15]</sub> |
+| **Android** | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · .so with JNI · [#19]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#19]</sub> | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#19]</sub> |
+| **Web**<br><sub>(WebAssembly)</sub> | 🔴 Not planned <sub>check on a computer</sub> | 🔴 Not planned <sub>compile on a computer</sub> | 🟡 0&nbsp;of&nbsp;138 <sub>features · wasm32 + WASI, 2027 · [#20]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · up to the OS · [#20]</sub> | 🟡 0&nbsp;of&nbsp;5 <sub>checks · [#20]</sub> |
 
 **GPUs, AI accelerators and Python**
 
-<a href="site/support-compute.svg"><img src="site/support-compute.svg" alt="GPUs, AI accelerators and Python" width="100%"></a>
+| | Status | Proofs reach |
+|---|---|---|
+| **NVIDIA**<br><sub>(CUDA-compatible PTX)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the kernel · [#22]</sub> |
+| **AMD**<br><sub>(ROCm / HIP)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Vulkan / OpenCL**<br><sub>(SPIR-V)</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Apple Metal** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via a translation layer · [#22]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#22]</sub> |
+| **Google TPU** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via StableHLO · [#24]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#24]</sub> |
+| **AWS Trainium / Inferentia** | 🟡 0&nbsp;of&nbsp;1 <sub>features · via StableHLO · [#24]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · [#24]</sub> |
+| **Python** | 🟡 0&nbsp;of&nbsp;1 <sub>features · wheels · [#26]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the Rattle code · [#26]</sub> |
+| **PyTorch** | 🟡 0&nbsp;of&nbsp;1 <sub>features · torch.library operators · [#26]</sub> | 🟡 0&nbsp;of&nbsp;8 <sub>features · the operator · [#26]</sub> |
 
 **Across the stack**
 
-<a href="site/support-stack.svg"><img src="site/support-stack.svg" alt="Across the stack" width="100%"></a>
+| | Proof tooling | Front end and UI | Backend and servers | Cloud infrastructure |
+|---|---|---|---|---|
+| **Status** | 🟡 10&nbsp;of&nbsp;27 <sub>features · [#45]</sub> | 🟡 86&nbsp;of&nbsp;107 <sub>features · [#56]</sub> | 🟡 23&nbsp;of&nbsp;29 <sub>features · [#69]</sub> | 🟡 5&nbsp;of&nbsp;11 <sub>features · [#70]</sub> |
+
+**Infra**
+
+| | Google Cloud | AWS | Azure | Oracle Cloud | Backblaze | GitHub |
+|---|---|---|---|---|---|---|
+| **Status** | 🟡 1&nbsp;of&nbsp;2 <sub>features · Cloud Run works, storage next · [#70]</sub> | 🟡 1&nbsp;of&nbsp;2 <sub>features · Lambda works, S3 next · [#70]</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · Container Apps, Blob Storage · [#70]</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · Object Storage · [#70]</sub> | 🟡 0&nbsp;of&nbsp;1 <sub>features · B2 storage · [#70]</sub> | 🟡 1&nbsp;of&nbsp;2 <sub>features · Actions works, ghcr.io next · [#285]</sub> |
+
+[#1]: https://github.com/openrattleorg/rattle/issues/1
+[#14]: https://github.com/openrattleorg/rattle/issues/14
+[#15]: https://github.com/openrattleorg/rattle/issues/15
+[#16]: https://github.com/openrattleorg/rattle/issues/16
+[#19]: https://github.com/openrattleorg/rattle/issues/19
+[#20]: https://github.com/openrattleorg/rattle/issues/20
+[#21]: https://github.com/openrattleorg/rattle/issues/21
+[#22]: https://github.com/openrattleorg/rattle/issues/22
+[#24]: https://github.com/openrattleorg/rattle/issues/24
+[#26]: https://github.com/openrattleorg/rattle/issues/26
+[#45]: https://github.com/openrattleorg/rattle/issues/45
+[#56]: https://github.com/openrattleorg/rattle/issues/56
+[#69]: https://github.com/openrattleorg/rattle/issues/69
+[#70]: https://github.com/openrattleorg/rattle/issues/70
+[#285]: https://github.com/openrattleorg/rattle/issues/285
+[#1194]: https://github.com/openrattleorg/rattle/issues/1194
 
 <!-- support:end -->
 
@@ -114,7 +148,7 @@ Platforms across, capabilities down. On [openrattle.org](https://openrattle.org/
 | Docs | Typos, unclear steps, more examples in the guide | No |
 | AnTT tooling | `antt-lsp`, formatter, error messages | No, AnTT builds with Cargo |
 | Mac | AnTT builds and caches on Apple silicon: [how](antt/docs/building-on-macos.md) | No |
-| Proofs and examples | New verified programs under `rattle/examples` | Yes |
+| Proofs and examples | New verified programs among [the examples](rattle/examples) | Yes |
 | Compiler and library | Diagnostics, library functions with contracts | Yes |
 | Research | The [open questions](#open-questions) below | Open an issue first |
 
@@ -122,7 +156,7 @@ On a Mac, start with [AnTT](antt/docs/building-on-macos.md): it builds in about 
 
 ## How we work
 
-- Contributions are welcome whether a person or a tool wrote them. Say if an LLM helped; the PR template asks.
+- Every contribution is welcome, whoever or whatever wrote it. Say if an LLM helped. The PR template asks.
 - You are responsible for your PR. Be ready to explain it.
 - Proofs are checked by AnTT, so a proof that passes counts, however it was written.
 - Changes to the [trusted base](CONTRIBUTING.yaml) get a careful human review, because one bug there can make false proofs pass.
@@ -192,7 +226,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 - To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
-- To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
+- To work with an AI model, give it [the skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).
 
 ## Security considerations

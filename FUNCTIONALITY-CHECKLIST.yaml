@@ -49,10 +49,10 @@ meta:
   areas: [language, compiler, proofs, library, tooling, frontend, backend, cloud, platform, compute]
   columns: id / area / feature / rust / openrattle / origin / evidence / test_file / test_name / issue / reason / owner_decision / achieved_at
   checker: python3 -B .github/scripts/functionality_checklist.py --check
-  row_count: 346
+  row_count: 351
   openrattle_state_counts:
     "Yes": 242
-    "No": 95
+    "No": 100
     "Owner don't need it": 7
     "Owner added function": 1
     "Owner override": 0
@@ -1669,6 +1669,41 @@ rows:
     test_file: stack/metrics/src/tests.rs
     test_name: the_endpoints_work_over_a_real_socket
     achieved_at: 2026-12-19
+  - id: infra-google-cloud
+    area: cloud
+    feature: "Google Cloud: read and write Cloud Storage from a Rattle server"
+    rust: "google-cloud-rust"
+    openrattle: "No"
+    issue: 70
+    reason: "The Cloud Run deploy file works (cloud-deploy-templates); no storage client yet."
+  - id: infra-aws
+    area: cloud
+    feature: "AWS: read and write S3 with signed requests from a Rattle server"
+    rust: "aws-sdk-rust"
+    openrattle: "No"
+    issue: 70
+    reason: "The Lambda runtime works (cloud-serverless); no request signing or S3 client yet."
+  - id: infra-azure
+    area: cloud
+    feature: "Azure: a Container Apps deploy file, and read and write Blob Storage"
+    rust: "azure-sdk-for-rust"
+    openrattle: "No"
+    issue: 70
+    reason: "No Azure deploy file or storage client yet."
+  - id: infra-oracle
+    area: cloud
+    feature: "Oracle Cloud: read and write Object Storage"
+    rust: "object_store (S3-compatible API)"
+    openrattle: "No"
+    issue: 70
+    reason: "Needs the S3 client of infra-aws first; Oracle offers the same API."
+  - id: infra-backblaze
+    area: cloud
+    feature: "Backblaze: read and write B2 storage"
+    rust: "object_store (S3-compatible API)"
+    openrattle: "No"
+    issue: 70
+    reason: "Needs the S3 client of infra-aws first; B2 offers the same API."
 
   # ------------------------------------------------------------------
   # platform: where the tools run and what programs target
