@@ -58,9 +58,10 @@ jobs:
 
   audit:
     # A required check is matched by name, so a same-named job elsewhere could
-    # stand in for trusted-base: read what merged and who merged it
-    # (merge_audit.py; MISTAKES.yaml gate-run-from-the-pr).
-    name: audit merges of owner-only paths
+    # stand in for trusted-base: read what landed and who landed it
+    # (owner_audit.py; MISTAKES.yaml gate-run-from-the-pr). A landing can also
+    # edit this job, so land-pr.sh runs the same audit on the owner's machine.
+    name: audit landings on owner-only paths
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -72,9 +73,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
-      - name: Audit the last hour's merges
+      # The window is an hour and the job runs every ten minutes: the overlap is
+      # on purpose, so a late or lost run leaves no gap. A finding opens one issue.
+      - name: Audit the last hour's landings with the audit from before them
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 -B .github/scripts/merge_audit.py 60
+        run: |
+          before=$(git rev-list -1 --first-parent --before="1 hour ago" origin/main)
+          git show "$before:tools/maintainer/owner_audit.py" > "$RUNNER_TEMP/owner_audit.py" ||
+            cp tools/maintainer/owner_audit.py "$RUNNER_TEMP/owner_audit.py" # its first hour on main
+          python3 -I -B "$RUNNER_TEMP/owner_audit.py" "$before" origin/main --issue

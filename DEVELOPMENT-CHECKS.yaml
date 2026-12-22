@@ -22,7 +22,6 @@ scripts:
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   indexnow.py: Tells search engines which site pages changed.
-  merge_audit.py: Reports a merge of an owner-only path that the owner did not make.
   md_links.py: Fails a Markdown link to a repo file that is not there.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.
   model_declaration.py: Fails an AI disclosure that does not name the harness and the exact model.

@@ -6,7 +6,10 @@ enforcement:
   - test:.github/scripts/test_trusted_base.py::test_the_gate_runs_the_bases_script_on_the_prs_data
   - gate:.github/scripts/ci_controls.py
   - workflow:.github/workflows/trusted-base.yml
-  - test:.github/scripts/test_merge_audit.py::test_a_core_maintainer_merging_an_owner_path_is_reported
+  - test:.github/scripts/test_owner_audit.py::test_a_core_maintainer_landing_an_owner_path_is_reported
+  - test:.github/scripts/test_owner_audit.py::test_a_landing_cannot_hide_itself_with_its_own_codeowners
+  - test:.github/scripts/test_owner_audit.py::test_a_landing_cannot_hide_itself_with_its_own_rules
+  - test:.github/scripts/test_owner_audit.py::test_a_landing_audits_before_it_takes_main_in
   - workflow:.github/workflows/ci-sweep.yml
   workflow-lint-only-in-ci:
   - workflow:.github/workflows/antt.yml
@@ -300,8 +303,8 @@ lessons:
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
   gate-run-from-the-pr:
     cause: trusted-base.yml runs on pull_request, which runs the PR's own copy of the workflow, and a required check is matched by name, so a PR could edit that file (or add a job named trusted-base) and report a passing check; a core maintainer, who may merge past code-owner review, could then land the owner's paths (Mythos CI audit F-17, 21 Dec 2026)
-    prevention: The gate checks out the base with persist-credentials false and reads the PR only as git data; pull_request_target and org-required workflows are not available here (startup_failure, free plan), so ci-sweep audits every merge of an owner-only path for one of its CODEOWNERS owners as merger and opens an issue otherwise
-    guards: [.github/scripts/test_trusted_base.py test_the_gate_runs_the_bases_script_on_the_prs_data and test_merge_audit.py in the repo checks job, ci_controls.py controls on both, merge_audit.py in ci-sweep]
+    prevention: "The gate checks out the base with persist-credentials false and reads the PR only as git data; pull_request_target and org-required workflows are not available here (startup_failure, free plan), so tools/maintainer/owner_audit.py reads every landing on main and reports one on an owner-only path, or on the gate or the audit itself, that the owner did not make. It judges each landing by the CODEOWNERS and the rules from before it, and runs in two places: ci-sweep.yml, with the copy from before the landings, and land-pr.sh, with the owner's copy, on all that landed since the owner last took main in. What it cannot see: a landing that takes the audit out of ci-sweep.yml stops the first place, so only the owner's next land-pr.sh run reports it; a git pull of main by hand skips the second place for what it brings in; and it reports after the merge, it does not stop one"
+    guards: [.github/scripts/test_trusted_base.py test_the_gate_runs_the_bases_script_on_the_prs_data and test_owner_audit.py in the repo checks job, ci_controls.py controls on both, tools/maintainer/owner_audit.py in ci-sweep and in land-pr.sh]
   codeql-in-the-repo:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on

@@ -43,6 +43,14 @@ others=$(git for-each-ref --format='%(refname:short)' 'refs/heads/land-*' | grep
 
 git fetch -q origin main
 git fetch -q https://github.com/anthropics/rattle.git main:refs/upstream/main
+# Read what landed since the owner last took main in, with the owner's own copy of
+# the audit, before any of it is on this machine (MISTAKES: gate-run-from-the-pr).
+audit=$(mktemp)
+git show main:tools/maintainer/owner_audit.py > "$audit"
+GH_REPO=$repo python3 -I -B "$audit" main origin/main || {
+  rm -f "$audit"
+  echo "land-pr: somebody else landed the owner's paths; read those commits, then update main by hand and rerun" >&2; exit 1; }
+rm -f "$audit"
 git switch -q main && git merge -q --ff-only origin/main
 main_before=$(git rev-parse HEAD)
 git branch -D "land-$pr" >/dev/null 2>&1 || true
