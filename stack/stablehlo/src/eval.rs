@@ -477,8 +477,6 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
             } => {
                 let lv = &values[lhs.0];
                 let rv = &values[rhs.0];
-                let la = lv.data.as_floats()?;
-                let ra = rv.data.as_floats()?;
 
                 let lhs_free: Vec<usize> = (0..lv.ty.rank())
                     .filter(|a| !dims.lhs_batching.contains(a) && !dims.lhs_contracting.contains(a))
@@ -493,37 +491,77 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
                     contract_len *= d;
                 }
 
-                let mut out = vec![0.0_f64; n_out];
-                for (flat, slot) in out.iter_mut().enumerate() {
-                    let out_coords = unravel(flat, &out_ty.shape);
-                    let nb = dims.lhs_batching.len();
-                    let nl = lhs_free.len();
+                if out_ty.elem.is_float() {
+                    let la = lv.data.as_floats()?;
+                    let ra = rv.data.as_floats()?;
+                    let mut out = vec![0.0_f64; n_out];
+                    for (flat, slot) in out.iter_mut().enumerate() {
+                        let out_coords = unravel(flat, &out_ty.shape);
+                        let nb = dims.lhs_batching.len();
+                        let nl = lhs_free.len();
 
-                    let mut lc = vec![0usize; lv.ty.rank()];
-                    let mut rc = vec![0usize; rv.ty.rank()];
-                    for b in 0..nb {
-                        lc[dims.lhs_batching[b]] = out_coords[b];
-                        rc[dims.rhs_batching[b]] = out_coords[b];
-                    }
-                    for i in 0..nl {
-                        lc[lhs_free[i]] = out_coords[nb + i];
-                    }
-                    for i in 0..rhs_free.len() {
-                        rc[rhs_free[i]] = out_coords[nb + nl + i];
-                    }
-
-                    let mut acc = 0.0_f64;
-                    for k_flat in 0..contract_len {
-                        let kc = unravel(k_flat, &contract_shape);
-                        for (j, &k_val) in kc.iter().enumerate() {
-                            lc[dims.lhs_contracting[j]] = k_val;
-                            rc[dims.rhs_contracting[j]] = k_val;
+                        let mut lc = vec![0usize; lv.ty.rank()];
+                        let mut rc = vec![0usize; rv.ty.rank()];
+                        for b in 0..nb {
+                            lc[dims.lhs_batching[b]] = out_coords[b];
+                            rc[dims.rhs_batching[b]] = out_coords[b];
                         }
-                        acc += la[ravel(&lc, &lv.ty.shape)] * ra[ravel(&rc, &rv.ty.shape)];
+                        for i in 0..nl {
+                            lc[lhs_free[i]] = out_coords[nb + i];
+                        }
+                        for i in 0..rhs_free.len() {
+                            rc[rhs_free[i]] = out_coords[nb + nl + i];
+                        }
+
+                        let mut acc = 0.0_f64;
+                        for k_flat in 0..contract_len {
+                            let kc = unravel(k_flat, &contract_shape);
+                            for (j, &k_val) in kc.iter().enumerate() {
+                                lc[dims.lhs_contracting[j]] = k_val;
+                                rc[dims.rhs_contracting[j]] = k_val;
+                            }
+                            acc += la[ravel(&lc, &lv.ty.shape)] * ra[ravel(&rc, &rv.ty.shape)];
+                        }
+                        *slot = acc;
                     }
-                    *slot = acc;
+                    TensorData::Float(out)
+                } else {
+                    let la = lv.data.as_ints()?;
+                    let ra = rv.data.as_ints()?;
+                    let mut out = vec![0_i64; n_out];
+                    for (flat, slot) in out.iter_mut().enumerate() {
+                        let out_coords = unravel(flat, &out_ty.shape);
+                        let nb = dims.lhs_batching.len();
+                        let nl = lhs_free.len();
+
+                        let mut lc = vec![0usize; lv.ty.rank()];
+                        let mut rc = vec![0usize; rv.ty.rank()];
+                        for b in 0..nb {
+                            lc[dims.lhs_batching[b]] = out_coords[b];
+                            rc[dims.rhs_batching[b]] = out_coords[b];
+                        }
+                        for i in 0..nl {
+                            lc[lhs_free[i]] = out_coords[nb + i];
+                        }
+                        for i in 0..rhs_free.len() {
+                            rc[rhs_free[i]] = out_coords[nb + nl + i];
+                        }
+
+                        let mut acc = 0_i64;
+                        for k_flat in 0..contract_len {
+                            let kc = unravel(k_flat, &contract_shape);
+                            for (j, &k_val) in kc.iter().enumerate() {
+                                lc[dims.lhs_contracting[j]] = k_val;
+                                rc[dims.rhs_contracting[j]] = k_val;
+                            }
+                            let prod = la[ravel(&lc, &lv.ty.shape)]
+                                .wrapping_mul(ra[ravel(&rc, &rv.ty.shape)]);
+                            acc = acc.wrapping_add(prod);
+                        }
+                        *slot = acc;
+                    }
+                    TensorData::Int(out)
                 }
-                TensorData::Float(out)
             }
             Op::Reduce {
                 input,

@@ -293,5 +293,54 @@ module @matmul_mod {
         let mut b = Builder::new("m", "f");
         let _x = b.param(f32_ty(&[2]));
         assert!(b.build(ValueId(99)).is_err());
+
+        // Reject i1 on arithmetic, negate, dot_general, and reduce.
+        let i1_ty = TensorType::new(vec![2, 2], ElemType::I1);
+        let mut b = Builder::new("m", "f");
+        let p = b.param(i1_ty.clone());
+        let q = b.param(i1_ty.clone());
+        let bad = b.add(p, q);
+        assert!(b.build(bad).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let p = b.param(i1_ty.clone());
+        let bad = b.negate(p);
+        assert!(b.build(bad).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let p = b.param(i1_ty.clone());
+        let q = b.param(i1_ty.clone());
+        let bad = b.matmul(p, q);
+        assert!(b.build(bad).is_err());
+
+        let mut b = Builder::new("m", "f");
+        let p = b.param(i1_ty);
+        let init = b.constant(ConstantValue::SplatBool(false), TensorType::scalar(ElemType::I1));
+        let bad = b.reduce(p, init, vec![1], ReduceOp::Add);
+        assert!(b.build(bad).is_err());
+    }
+
+    #[test]
+    fn emits_and_evaluates_int_dot_and_empty_dense() {
+        let mut b = Builder::new("int_mm", "main");
+        let a = b.param(TensorType::new(vec![2, 3], ElemType::I64));
+        let c = b.param(TensorType::new(vec![3, 2], ElemType::I64));
+        let out = b.matmul(a, c);
+        let m = b.build(out).unwrap();
+        let mlir = emit_module(&m).unwrap();
+        assert!(mlir.contains("-> tensor<2x2xi64>"));
+        let av = TensorValue::i64(vec![2, 3], vec![1, 2, 3, 4, 5, 6]).unwrap();
+        let cv = TensorValue::i64(vec![3, 2], vec![7, 8, 9, 10, 11, 12]).unwrap();
+        let y = eval_module(&m, &[av, cv]).unwrap();
+        assert_eq!(y.as_ints().unwrap(), &[58, 64, 139, 154]);
+
+        let mut b_empty = Builder::new("empty_mod", "main");
+        let e = b_empty.constant(
+            ConstantValue::DenseF64(Vec::new()),
+            TensorType::new(vec![2, 0], ElemType::F32),
+        );
+        let m_empty = b_empty.build(e).unwrap();
+        let mlir_empty = emit_module(&m_empty).unwrap();
+        assert!(mlir_empty.contains("stablehlo.constant dense<> : tensor<2x0xf32>"));
     }
 }

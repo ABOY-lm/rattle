@@ -83,8 +83,12 @@ pub fn emit_module(module: &Module) -> Result<String, Error> {
                 let lit = match value {
                     ConstantValue::SplatF64(v) => format_float(*v)?,
                     ConstantValue::DenseF64(vals) => {
-                        let mut offset = 0usize;
-                        format_dense_nested(vals, &ty.shape, &mut offset)?
+                        if vals.is_empty() {
+                            String::new()
+                        } else {
+                            let mut offset = 0usize;
+                            format_dense_nested(vals, &ty.shape, &mut offset)?
+                        }
                     }
                     ConstantValue::SplatI64(v) => v.to_string(),
                     ConstantValue::SplatBool(v) => {

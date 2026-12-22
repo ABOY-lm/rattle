@@ -554,6 +554,22 @@ fn check_same_type<'a>(
     Ok(lt)
 }
 
+fn check_numeric_same_type<'a>(
+    types: &'a [TensorType],
+    lhs: ValueId,
+    rhs: ValueId,
+    op_name: &str,
+) -> Result<&'a TensorType, Error> {
+    let t = check_same_type(types, lhs, rhs, op_name)?;
+    if !t.elem.is_float() && !t.elem.is_integer() {
+        return Err(Error::new(format!(
+            "{op_name}: requires numeric (float or integer) tensor, got {}",
+            t.elem.mlir_name()
+        )));
+    }
+    Ok(t)
+}
+
 fn check_unique_axes(axes: &[usize], rank: usize, label: &str) -> Result<Vec<bool>, Error> {
     let mut seen = vec![false; rank];
     for &axis in axes {
@@ -624,13 +640,31 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
                 }
                 ty.clone()
             }
-            Op::Add { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "add")?.clone(),
-            Op::Subtract { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "subtract")?.clone(),
-            Op::Multiply { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "multiply")?.clone(),
-            Op::Divide { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "divide")?.clone(),
-            Op::Maximum { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "maximum")?.clone(),
-            Op::Minimum { lhs, rhs } => check_same_type(&types, *lhs, *rhs, "minimum")?.clone(),
-            Op::Negate { input } => lookup_type(&types, *input)?.clone(),
+            Op::Add { lhs, rhs } => check_numeric_same_type(&types, *lhs, *rhs, "add")?.clone(),
+            Op::Subtract { lhs, rhs } => {
+                check_numeric_same_type(&types, *lhs, *rhs, "subtract")?.clone()
+            }
+            Op::Multiply { lhs, rhs } => {
+                check_numeric_same_type(&types, *lhs, *rhs, "multiply")?.clone()
+            }
+            Op::Divide { lhs, rhs } => {
+                check_numeric_same_type(&types, *lhs, *rhs, "divide")?.clone()
+            }
+            Op::Maximum { lhs, rhs } => {
+                check_numeric_same_type(&types, *lhs, *rhs, "maximum")?.clone()
+            }
+            Op::Minimum { lhs, rhs } => {
+                check_numeric_same_type(&types, *lhs, *rhs, "minimum")?.clone()
+            }
+            Op::Negate { input } => {
+                let t = lookup_type(&types, *input)?;
+                if !t.elem.is_float() && !t.elem.is_integer() {
+                    return Err(Error::new(
+                        "negate requires a numeric (float or integer) tensor",
+                    ));
+                }
+                t.clone()
+            }
             Op::Exponential { input } => {
                 let t = lookup_type(&types, *input)?;
                 if !t.elem.is_float() {
@@ -830,6 +864,11 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
             } => {
                 let lt = lookup_type(&types, *lhs)?;
                 let rt = lookup_type(&types, *rhs)?;
+                if !lt.elem.is_float() && !lt.elem.is_integer() {
+                    return Err(Error::new(
+                        "dot_general requires numeric (float or integer) tensors",
+                    ));
+                }
                 if lt.elem != rt.elem {
                     return Err(Error::new(format!(
                         "dot_general element type mismatch ({} vs {})",
@@ -897,6 +936,11 @@ pub fn validate_module(module: &Module) -> Result<Vec<TensorType>, Error> {
             } => {
                 let it = lookup_type(&types, *input)?;
                 let nt = lookup_type(&types, *init)?;
+                if !it.elem.is_float() && !it.elem.is_integer() {
+                    return Err(Error::new(
+                        "reduce requires a numeric (float or integer) tensor",
+                    ));
+                }
                 if nt.rank() != 0 {
                     return Err(Error::new("reduce init value must be a rank-0 scalar"));
                 }
