@@ -764,3 +764,71 @@ fn the_signature_matches_the_request_as_it_is_sent() {
         assert!(field("authorization").ends_with(&format!("Signature={signature}")), "{key}: {sent}");
     }
 }
+
+#[test]
+fn session_token_is_redacted_and_signed() {
+    let base = example_credentials();
+    let temp = example_credentials().with_session_token("not-a-secret-sts-session-token");
+
+    let debug = format!("{temp:?}");
+    assert!(!debug.contains("not-a-secret-sts-session-token"), "session token leaked in Debug: {debug}");
+    assert!(!debug.contains("wJalrXUtnFEMI"), "secret key leaked in Debug: {debug}");
+    assert!(debug.contains("session_token"), "{debug}");
+    assert!(debug.contains("[redacted]"), "{debug}");
+
+    let d = example_date();
+    let headers = [Header::new("content-type", "application/x-amz-json-1.1")];
+    let signed_base = sigv4::sign(
+        &base,
+        "POST",
+        "/",
+        "",
+        &headers,
+        b"{}",
+        &d,
+        "us-east-1",
+        "secretsmanager",
+        "secretsmanager.us-east-1.amazonaws.com",
+    );
+    let signed_temp = sigv4::sign(
+        &temp,
+        "POST",
+        "/",
+        "",
+        &headers,
+        b"{}",
+        &d,
+        "us-east-1",
+        "secretsmanager",
+        "secretsmanager.us-east-1.amazonaws.com",
+    );
+    assert!(
+        signed_temp.authorization.contains(
+            "SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token"
+        ),
+        "{}",
+        signed_temp.authorization
+    );
+    assert_ne!(signed_base.authorization, signed_temp.authorization);
+
+    // Independently verify the signature includes x-amz-security-token in the canonical request.
+    let all_headers = [
+        Header::new("content-type", "application/x-amz-json-1.1"),
+        Header::new("host", "secretsmanager.us-east-1.amazonaws.com"),
+        Header::new("x-amz-content-sha256", &signed_temp.content_sha256),
+        Header::new("x-amz-date", &signed_temp.amz_date),
+        Header::new("x-amz-security-token", "not-a-secret-sts-session-token"),
+    ];
+    let (canonical, _) =
+        sigv4::canonical_request_for_test("POST", "/", "", &all_headers, &signed_temp.content_sha256);
+    let scope = format!("{}/us-east-1/secretsmanager/aws4_request", d.date_stamp());
+    let to_sign = sigv4::string_to_sign_for_test(&d, &scope, &canonical);
+    let key = sigv4::signing_key_for_test(temp.secret(), &d.date_stamp(), "us-east-1", "secretsmanager");
+    let expected_sig: String =
+        crypto::hmac_sha256(&key, to_sign.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        signed_temp.authorization.ends_with(&format!("Signature={expected_sig}")),
+        "{}",
+        signed_temp.authorization
+    );
+}
