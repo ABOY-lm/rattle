@@ -67,6 +67,14 @@ impl Element {
 
 /// The attributes whose value a browser follows or loads.
 const LINKS: [&str; 6] = ["href", "xlink:href", "src", "action", "formaction", "data"];
+/// Those in which an SVG animation gives a link another value.
+const ANIMATED: [&str; 4] = ["to", "from", "by", "values"];
+
+/// Whether the attribute `name` with this value would run as a script.
+pub(crate) fn runs_script(name: &str, value: &str) -> bool {
+    let is = |names: &[&str]| names.iter().any(|it| name.eq_ignore_ascii_case(it));
+    is(&LINKS) && is_script(value) || is(&ANIMATED) && value.split(';').any(is_script)
+}
 
 /// Whether a browser would run this link. As the URL standard says, it skips
 /// spaces and controls before a link, and tabs and line ends anywhere in it.
@@ -107,7 +115,7 @@ impl Node {
         if self.attrs.iter().any(|(n, _)| *n == name) {
             return Err(BuildError::DuplicateAttribute(name));
         }
-        if LINKS.iter().any(|link| name.eq_ignore_ascii_case(link)) && is_script(value) {
+        if runs_script(&name, value) {
             return Err(BuildError::ScriptUrl(name));
         }
         self.attrs.push((name, value.to_string()));

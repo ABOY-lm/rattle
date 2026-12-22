@@ -572,6 +572,15 @@ fn a_components_head_entries_go_and_come_with_it_and_the_last_title_wins() {
 }
 
 #[test]
+fn a_link_that_runs_a_script_in_the_head_is_left_out_and_ends_nothing() {
+    use crate::head;
+    for entry in [head::link("canonical", "javascript:x"), head::stylesheet("javascript:x"), head::script(" JavaScript:x")] {
+        let page = crate::render::render_to_string(&entry);
+        assert!(!page.to_ascii_lowercase().contains("javascript:"), "{page}");
+    }
+}
+
+#[test]
 fn head_values_cannot_leave_their_place() {
     use crate::head::{self, render_document};
     let document = render_document("en\"x", &page(vec![head::title("</title><script>"), head::meta("description", "\"><script>")]));
@@ -608,6 +617,9 @@ fn a_link_that_runs_a_script_is_refused() {
         assert_eq!(node("href", link), None, "{link:?}");
     }
     assert_eq!(node("title", "javascript:x"), None);
+    assert!(matches!(node("to", "javascript:x"), Some(BuildError::ScriptUrl(_))));
+    assert!(matches!(node("values", "/a; javascript:x"), Some(BuildError::ScriptUrl(_))));
+    assert_eq!(node("values", "0;1;0"), None);
 }
 
 #[test]
