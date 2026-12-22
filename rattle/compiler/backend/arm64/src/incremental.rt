@@ -1631,11 +1631,11 @@ impl Arm64Incremental {
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_PANIC {
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&runtime::emit_trap(1)));
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_panic()));
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_OVERFLOW {
                         let eidx = ephemeral_code.len();
-                        ephemeral_code.push(encode_plain_stub(&runtime::emit_trap(2)));
+                        ephemeral_code.push(encode_plain_stub(&runtime::emit_overflow()));
                         code_items.push((target, CodeSource::Ephemeral(eidx)));
                     } else if rt_id == RT_MAP_PAGES {
                         let buf = if is_linux {

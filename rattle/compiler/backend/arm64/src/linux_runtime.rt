@@ -11,7 +11,7 @@
 
 use crate::arm64::*;
 use crate::buf::*;
-use crate::runtime::rt_key;
+use crate::runtime::{emit_stack_size, rt_key};
 
 /// Return the 7 fixed base libc GOT imports for dynamic-PIE ARM64 Linux executables.
 ///
@@ -333,8 +333,6 @@ pub fn emit_wake() -> CodeBuf {
 pub fn emit_spawn() -> CodeBuf {
     // ABI: X0=entry_desc, X1=arg, X2=stack_size -> X0=1 (ok) or 0 (fail)
     let mut b = CodeBuf::new();
-    let have_stack = b.new_label();
-    let min_stack_ok = b.new_label();
     let skip_tls = b.new_label();
     let child_entry = b.new_label();
     let no_tls_free = b.new_label();
@@ -356,19 +354,8 @@ pub fn emit_spawn() -> CodeBuf {
     b.emit(mov_reg(X20, X1)); // arg
     b.emit(mov_reg(X21, X2)); // requested stack_size
 
-    // Default stack = 8 MiB, min = 2 MiB, max = 16 TiB, so that rounding up can't wrap.
+    emit_stack_size(&mut b, X21, fail_early);
     // Rounded up to 64 KiB + 64 KiB guard page.
-    b.cbnz(X21, have_stack);
-    b.load_imm(X21, 0x80_0000);
-    b.bind(have_stack);
-    b.load_imm(X9, 0x0000_1000_0000_0000);
-    b.emit(cmp_reg(X21, X9));
-    b.b_cond(Cond::Hi, fail_early);
-    b.load_imm(X9, 0x20_0000);
-    b.emit(cmp_reg(X21, X9));
-    b.b_cond(Cond::Hs, min_stack_ok);
-    b.emit(mov_reg(X21, X9));
-    b.bind(min_stack_ok);
 
     b.load_imm(X9, GUARD_BYTES.wrapping_sub(1));
     b.emit(add_reg(X21, X21, X9));
@@ -1372,8 +1359,6 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     let mut b = CodeBuf::new();
     let fail_early = b.new_label();
     let skip_tls = b.new_label();
-    let have_stack = b.new_label();
-    let min_stack_ok = b.new_label();
     let attr_fail = b.new_label();
     let create_fail = b.new_label();
     let fail_no_tls_free = b.new_label();
@@ -1427,19 +1412,8 @@ pub fn emit_spawn_dynamic() -> CodeBuf {
     b.emit(sub_reg(X24, X23, X9));
 
     b.bind(skip_tls);
-    // Default stack = 8 MiB, min = 2 MiB, max = 16 TiB (prevents 64 KiB rounding wrap to 0),
-    // rounded up to 64 KiB.
-    b.cbnz(X21, have_stack);
-    b.load_imm(X21, 0x80_0000);
-    b.bind(have_stack);
-    b.load_imm(X9, 0x0000_1000_0000_0000);
-    b.emit(cmp_reg(X21, X9));
-    b.b_cond(Cond::Hi, create_fail);
-    b.load_imm(X9, 0x20_0000);
-    b.emit(cmp_reg(X21, X9));
-    b.b_cond(Cond::Hs, min_stack_ok);
-    b.emit(mov_reg(X21, X9));
-    b.bind(min_stack_ok);
+    emit_stack_size(&mut b, X21, create_fail);
+    // Rounded up to 64 KiB.
     b.load_imm(X9, GUARD_BYTES.wrapping_sub(1));
     b.emit(add_reg(X21, X21, X9));
     b.load_imm(X9, !(GUARD_BYTES.wrapping_sub(1)));

@@ -505,6 +505,11 @@ pub fn svc(imm16: u32) -> u32 {
     0xD400_0001 | ((imm16 & 0xFFFF) << 5)
 }
 
+/// The undefined instruction: SIGILL, as x86's `ud2` gives.
+pub fn udf(imm16: u32) -> u32 {
+    imm16 & 0xFFFF
+}
+
 pub fn brk(imm16: u32) -> u32 {
     0xD420_0000 | ((imm16 & 0xFFFF) << 5)
 }

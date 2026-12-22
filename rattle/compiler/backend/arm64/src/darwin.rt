@@ -3,7 +3,7 @@
 
 //! Apple Silicon Darwin / libSystem.B.dylib imports, foreign dylib imports, and syscall table.
 
-pub const LIBSYSTEM_IMPORTS: [&str; 79] = [
+pub const LIBSYSTEM_IMPORTS: [&str; 95] = [
     "__exit",                                //  0
     "___error",                              //  1
     "_read",                                 //  2
@@ -83,6 +83,22 @@ pub const LIBSYSTEM_IMPORTS: [&str; 79] = [
     "_mkdir",                                // 76
     "_rmdir",                                // 77
     "_flock",                                // 78
+    "_symlink",                              // 79
+    "_link",                                 // 80
+    "_readlink",                             // 81
+    "_truncate",                             // 82
+    "_chown",                                // 83
+    "_fchown",                               // 84
+    "_lchown",                               // 85
+    "_umask",                                // 86
+    "_getppid",                              // 87
+    "_socketpair",                           // 88
+    "_sendmsg",                              // 89
+    "_recvmsg",                              // 90
+    "_futimens",                             // 91
+    "_utimensat",                            // 92
+    "_renameatx_np",                         // 93
+    "_signal",                               // 94
 ];
 
 pub const IMP_EXIT: u32 = 0;
@@ -161,6 +177,32 @@ pub const IMP_PWRITEV: u32 = 75;
 pub const IMP_MKDIR: u32 = 76;
 pub const IMP_RMDIR: u32 = 77;
 pub const IMP_FLOCK: u32 = 78;
+pub const IMP_SYMLINK: u32 = 79;
+pub const IMP_LINK: u32 = 80;
+pub const IMP_READLINK: u32 = 81;
+pub const IMP_TRUNCATE: u32 = 82;
+pub const IMP_CHOWN: u32 = 83;
+pub const IMP_FCHOWN: u32 = 84;
+pub const IMP_LCHOWN: u32 = 85;
+pub const IMP_UMASK: u32 = 86;
+pub const IMP_GETPPID: u32 = 87;
+pub const IMP_SOCKETPAIR: u32 = 88;
+pub const IMP_SENDMSG: u32 = 89;
+pub const IMP_RECVMSG: u32 = 90;
+pub const IMP_FUTIMENS: u32 = 91;
+pub const IMP_UTIMENSAT: u32 = 92;
+pub const IMP_RENAMEATX_NP: u32 = 93;
+pub const IMP_SIGNAL: u32 = 94;
+
+pub const F_GETFL: u32 = 3;
+
+/// How the value of a socket's option differs from Linux's.
+#[derive(Clone, Copy)]
+pub enum Form {
+    Same,
+    Truth,
+    Errno,
+}
 
 #[derive(Clone, Copy)]
 pub enum CallKind {
@@ -189,7 +231,26 @@ pub enum CallKind {
     SockaddrCall(u32, u32, u32),
     /// The import, and the registers that point to the address it writes and to its length.
     SockaddrResult(u32, u32, u32),
+    RecvfromNoAddress,
     Setsockopt(u32, u32),
+    Getsockopt(u32, u32, Form),
+    /// Whether the call has flags.
+    Accept(bool),
+    Socketpair,
+    Sendmsg,
+    Recvmsg,
+    Dup3,
+    Fcntl(u32),
+    Ioctl(u64),
+    TerminalSettings,
+    Statx,
+    Utimensat,
+    NoFlags(u32),
+    Linkat,
+    Renameat2,
+    Vectored(u32),
+    /// The import that takes an offset, and the one that uses the file's position.
+    Vectored2(u32, u32),
     Enosys,
 }
 
@@ -197,10 +258,10 @@ pub fn lookup_syscall(name: &str) -> CallKind {
     match name {
         "read" => CallKind::Direct(IMP_READ),
         "write" => CallKind::Direct(IMP_WRITE),
-        "readv" => CallKind::Direct(IMP_READV),
-        "writev" => CallKind::Direct(IMP_WRITEV),
-        "preadv" => CallKind::Direct(IMP_PREADV),
-        "pwritev" => CallKind::Direct(IMP_PWRITEV),
+        "readv" => CallKind::Vectored(IMP_READV),
+        "writev" => CallKind::Vectored(IMP_WRITEV),
+        "preadv" => CallKind::Vectored(IMP_PREADV),
+        "pwritev" => CallKind::Vectored(IMP_PWRITEV),
         "close" => CallKind::Direct(IMP_CLOSE),
         "lseek" => CallKind::Direct(IMP_LSEEK),
         "pread64" => CallKind::Direct(IMP_PREAD),
@@ -227,26 +288,27 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "unlink" => CallKind::Unlink,
         "unlinkat" => CallKind::Unlinkat,
         "rename" => CallKind::Rename,
-        "renameat" | "renameat2" => CallKind::Dirfd2(IMP_RENAMEAT),
+        "renameat" => CallKind::Dirfd2(IMP_RENAMEAT),
+        "renameat2" => CallKind::Renameat2,
         "flock" => CallKind::Flock,
         "access" => CallKind::Direct(IMP_ACCESS),
-        "faccessat" => CallKind::Dirfd(IMP_FACCESSAT),
+        "faccessat" => CallKind::NoFlags(IMP_FACCESSAT),
         "chmod" => CallKind::Direct(IMP_CHMOD),
         "fchmod" => CallKind::Direct(IMP_FCHMOD),
-        "fchmodat" => CallKind::Dirfd(IMP_FCHMODAT),
+        "fchmodat" => CallKind::NoFlags(IMP_FCHMODAT),
         "readlinkat" => CallKind::Dirfd(IMP_READLINKAT),
         "symlinkat" => CallKind::Symlinkat,
-        "linkat" => CallKind::Dirfd2(IMP_LINKAT),
+        "linkat" => CallKind::Linkat,
         "kill" => CallKind::Direct(IMP_KILL),
         "socket" => CallKind::Socket,
         "bind" => CallKind::SockaddrCall(IMP_BIND, 1, 2),
         "listen" => CallKind::Direct(IMP_LISTEN),
-        "accept" => CallKind::SockaddrResult(IMP_ACCEPT, 1, 2),
+        "accept" => CallKind::Accept(false),
+        "accept4" | "accept4_no_address" => CallKind::Accept(true),
         "connect" => CallKind::SockaddrCall(IMP_CONNECT, 1, 2),
         "shutdown" => CallKind::Direct(IMP_SHUTDOWN),
         "sendto" => CallKind::SockaddrCall(IMP_SENDTO, 4, 5),
         "recvfrom" => CallKind::SockaddrResult(IMP_RECVFROM, 4, 5),
-        "setsockopt" => CallKind::Direct(IMP_SETSOCKOPT),
         "setsockopt_reuseaddr" => CallKind::Setsockopt(0xffff, 0x0004),
         "setsockopt_reuseport" => CallKind::Setsockopt(0xffff, 0x0200),
         "setsockopt_keepalive" => CallKind::Setsockopt(0xffff, 0x0008),
@@ -255,22 +317,85 @@ pub fn lookup_syscall(name: &str) -> CallKind {
         "setsockopt_rcvbuf" => CallKind::Setsockopt(0xffff, 0x1002),
         "setsockopt_nodelay" => CallKind::Setsockopt(6, 1),
         "setsockopt_ipv6_v6only" => CallKind::Setsockopt(41, 27),
-        "getsockopt" => CallKind::Direct(IMP_GETSOCKOPT),
+        "setsockopt_rcvtimeo" => CallKind::Setsockopt(0xffff, 0x1006),
+        "setsockopt_sndtimeo" => CallKind::Setsockopt(0xffff, 0x1005),
+        "setsockopt_linger" => CallKind::Setsockopt(0xffff, 0x1080),
+        "setsockopt_keepidle" => CallKind::Setsockopt(6, 16),
+        "setsockopt_keepintvl" => CallKind::Setsockopt(6, 0x101),
+        "setsockopt_keepcnt" => CallKind::Setsockopt(6, 0x102),
+        "setsockopt_ip_ttl" => CallKind::Setsockopt(0, 4),
+        "setsockopt_ip_multicast_ttl" => CallKind::Setsockopt(0, 10),
+        "setsockopt_ip_multicast_loop" => CallKind::Setsockopt(0, 11),
+        "setsockopt_ip_add_membership" => CallKind::Setsockopt(0, 12),
+        "setsockopt_ip_drop_membership" => CallKind::Setsockopt(0, 13),
+        "setsockopt_ipv6_unicast_hops" => CallKind::Setsockopt(41, 4),
+        "setsockopt_ipv6_multicast_hops" => CallKind::Setsockopt(41, 10),
+        "setsockopt_ipv6_multicast_loop" => CallKind::Setsockopt(41, 11),
+        "setsockopt_ipv6_add_membership" => CallKind::Setsockopt(41, 12),
+        "setsockopt_ipv6_drop_membership" => CallKind::Setsockopt(41, 13),
+        "getsockopt_reuseaddr" => CallKind::Getsockopt(0xffff, 4, Form::Truth),
+        "getsockopt_reuseport" => CallKind::Getsockopt(0xffff, 0x200, Form::Truth),
+        "getsockopt_keepalive" => CallKind::Getsockopt(0xffff, 8, Form::Truth),
+        "getsockopt_broadcast" => CallKind::Getsockopt(0xffff, 32, Form::Truth),
+        "getsockopt_type" => CallKind::Getsockopt(0xffff, 0x1008, Form::Same),
+        "getsockopt_error" => CallKind::Getsockopt(0xffff, 0x1007, Form::Errno),
+        "getsockopt_rcvtimeo" => CallKind::Getsockopt(0xffff, 0x1006, Form::Same),
+        "getsockopt_sndtimeo" => CallKind::Getsockopt(0xffff, 0x1005, Form::Same),
+        "getsockopt_sndbuf" => CallKind::Getsockopt(0xffff, 0x1001, Form::Same),
+        "getsockopt_rcvbuf" => CallKind::Getsockopt(0xffff, 0x1002, Form::Same),
+        "getsockopt_linger" => CallKind::Getsockopt(0xffff, 0x1080, Form::Same),
+        "getsockopt_nodelay" => CallKind::Getsockopt(6, 1, Form::Truth),
+        "getsockopt_keepidle" => CallKind::Getsockopt(6, 16, Form::Same),
+        "getsockopt_keepintvl" => CallKind::Getsockopt(6, 0x101, Form::Same),
+        "getsockopt_keepcnt" => CallKind::Getsockopt(6, 0x102, Form::Same),
+        "getsockopt_ip_ttl" => CallKind::Getsockopt(0, 4, Form::Same),
+        "getsockopt_ip_multicast_ttl" => CallKind::Getsockopt(0, 10, Form::Same),
+        "getsockopt_ip_multicast_loop" => CallKind::Getsockopt(0, 11, Form::Same),
+        "getsockopt_ipv6_unicast_hops" => CallKind::Getsockopt(41, 4, Form::Same),
+        "getsockopt_ipv6_multicast_hops" => CallKind::Getsockopt(41, 10, Form::Same),
+        "getsockopt_ipv6_multicast_loop" => CallKind::Getsockopt(41, 11, Form::Same),
+        "getsockopt_ipv6_v6only" => CallKind::Getsockopt(41, 27, Form::Same),
         "getsockname" => CallKind::SockaddrResult(IMP_GETSOCKNAME, 1, 2),
         "getpeername" => CallKind::SockaddrResult(IMP_GETPEERNAME, 1, 2),
         "poll" => CallKind::Direct(IMP_POLL),
         "nanosleep" => CallKind::Direct(IMP_NANOSLEEP),
-        "fcntl" => CallKind::Direct(IMP_FCNTL),
-        "ioctl" => CallKind::Direct(IMP_IOCTL),
+        "fcntl_dupfd" => CallKind::Fcntl(0),
+        "fcntl_getfd" => CallKind::Fcntl(1),
+        "fcntl_setfd" => CallKind::Fcntl(2),
+        "fcntl_getfl" => CallKind::Fcntl(F_GETFL),
+        "fcntl_dupfd_cloexec" => CallKind::Fcntl(67),
+        "ioctl_fionbio" => CallKind::Ioctl(0x8004_667E),
+        "ioctl_fionread" => CallKind::Ioctl(0x4004_667F),
+        "ioctl_tiocoutq" => CallKind::Ioctl(0x4004_7473),
+        "ioctl_tiocgwinsz" => CallKind::Ioctl(0x4008_7468),
+        "ioctl_tcgets" => CallKind::TerminalSettings,
         "exit_group" => CallKind::Exit,
         "open" => CallKind::Open,
         "openat" => CallKind::Openat,
         "clock_gettime" => CallKind::Clock,
         "getrandom" => CallKind::Getrandom,
-        "pipe2" => CallKind::Pipe2,
+        "pipe" | "pipe2" => CallKind::Pipe2,
         "getcwd" => CallKind::Getcwd,
         "sched_getaffinity" => CallKind::SchedAffinity,
         "report" => CallKind::Report,
+        "symlink" => CallKind::Direct(IMP_SYMLINK),
+        "link" => CallKind::Direct(IMP_LINK),
+        "readlink" => CallKind::Direct(IMP_READLINK),
+        "truncate" => CallKind::Direct(IMP_TRUNCATE),
+        "chown" => CallKind::Direct(IMP_CHOWN),
+        "fchown" => CallKind::Direct(IMP_FCHOWN),
+        "lchown" => CallKind::Direct(IMP_LCHOWN),
+        "umask" => CallKind::Direct(IMP_UMASK),
+        "getppid" => CallKind::Direct(IMP_GETPPID),
+        "dup3" => CallKind::Dup3,
+        "socketpair" => CallKind::Socketpair,
+        "sendmsg" => CallKind::Sendmsg,
+        "recvmsg" => CallKind::Recvmsg,
+        "recvfrom_no_address" => CallKind::RecvfromNoAddress,
+        "statx" => CallKind::Statx,
+        "utimensat" => CallKind::Utimensat,
+        "preadv2" => CallKind::Vectored2(IMP_PREADV, IMP_READV),
+        "pwritev2" => CallKind::Vectored2(IMP_PWRITEV, IMP_WRITEV),
         _ => CallKind::Enosys,
     }
 }

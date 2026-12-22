@@ -492,9 +492,9 @@ fn emit_program(
                 };
                 code_items.push((key, buf));
             } else if key.id == RT_PANIC {
-                code_items.push((key, runtime::emit_trap(1)));
+                code_items.push((key, runtime::emit_panic()));
             } else if key.id == RT_OVERFLOW {
-                code_items.push((key, runtime::emit_trap(2)));
+                code_items.push((key, runtime::emit_overflow()));
             } else if key.id == RT_MAP_PAGES {
                 let buf = if is_linux {
                     linux_runtime::emit_map_pages()
