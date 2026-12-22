@@ -26,11 +26,22 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 /// which refuse an address that does not parse and a `Proxy-Authorization`
 /// value with a control byte other than TAB, or DEL, so nothing the caller
 /// gives can split the request written through it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Proxy {
     host: String,
     port: u16,
     authorization: Option<String>,
+}
+
+impl std::fmt::Debug for Proxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The authorization is a password: only whether there is one.
+        f.debug_struct("Proxy")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("authorization", &self.authorization.as_ref().map(|_| "..."))
+            .finish()
+    }
 }
 
 impl Proxy {
@@ -141,14 +152,15 @@ fn no_proxy_matches(no_proxy: &str, host: &str) -> bool {
 }
 
 /// Parses a proxy address `host:port`, or `[IPv6]:port`, each with an
-/// optional `http://` prefix (`http_proxy` commonly holds the address that
-/// way).
+/// optional `http://` prefix and one trailing `/` (`http_proxy` commonly holds
+/// the address that way).
 fn parse_address(address: &str) -> Result<(String, u16), Error> {
     let bad = Error::BadUrl("a proxy address is host:port");
     let address = match address.get(..7) {
         Some(prefix) if prefix.eq_ignore_ascii_case("http://") => &address[7..],
         _ => address,
     };
+    let address = address.strip_suffix('/').unwrap_or(address);
     let (host, port) = match address.strip_prefix('[') {
         Some(inner) => {
             let (ip, after) = inner.split_once(']').ok_or(bad)?;

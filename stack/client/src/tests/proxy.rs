@@ -33,10 +33,12 @@ fn a_proxy_address_is_a_host_and_a_port() {
     assert_eq!((p.host(), p.port()), ("proxy.example.com", 8080));
     let p = Proxy::new("HTTP://[::1]:8080").unwrap();
     assert_eq!((p.host(), p.port()), ("::1", 8080));
+    let p = Proxy::new("http://proxy:3128/").unwrap();
+    assert_eq!((p.host(), p.port()), ("proxy", 3128));
     for bad in [
         "", "proxy", "proxy:", ":8080", "proxy:0", "proxy:65536", "proxy:-1", "proxy:+80",
         "proxy:8a", "proxy:80:80", "ho st:8080", "proxy.example.com", "https://proxy:8080",
-        "http://proxy", "http://", "[::1]", "[::1]x:8080", "[::g]:8080", "[]:8080", "user@proxy:8080",
+        "http://proxy", "http://", "proxy:3128//", "proxy:3128/path", "[::1]", "[::1]x:8080", "[::g]:8080", "[]:8080", "user@proxy:8080",
     ] {
         assert!(matches!(Proxy::new(bad), Err(Error::BadUrl(_))), "{bad:?}");
     }
@@ -47,6 +49,14 @@ fn a_proxy_address_is_a_host_and_a_port() {
     ));
     // TAB is allowed inside a field value (RFC 9110), so it is not refused.
     assert!(Proxy::with_authorization("proxy:8080", Some("Basic a\tb")).is_ok());
+}
+
+#[test]
+fn debug_does_not_print_the_proxy_authorization() {
+    let proxy = Proxy::with_authorization("proxy:8080", Some("Basic dXNlcjpzZWNyZXQ=")).unwrap();
+    let shown = format!("{proxy:?}");
+    assert!(!shown.contains("dXNlcjpzZWNyZXQ="), "{shown}");
+    assert!(shown.contains("proxy") && shown.contains("8080") && shown.contains("Some"), "{shown}");
 }
 
 #[test]
