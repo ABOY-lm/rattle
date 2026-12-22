@@ -217,6 +217,28 @@ fn http_proxy_and_no_proxy_choose_the_proxy() {
 }
 
 #[test]
+fn http_proxy_may_carry_the_user_and_password_of_the_proxy() {
+    let url = Url::parse("http://example.com/").unwrap();
+    let through = |value: &str| from_vars(&url, &env(&[("http_proxy", value)]));
+    // base64 of `user:p@ss`: the password is percent-encoded in the address.
+    let proxy = through("http://user:p%40ss@proxy.corp:3128/").unwrap();
+    assert_eq!((proxy.host(), proxy.port(), proxy.authorization()), ("proxy.corp", 3128, Some("Basic dXNlcjpwQHNz")));
+    // No scheme, a name alone (empty password), an address in brackets.
+    assert_eq!(through("user:p%40ss@proxy.corp:3128"), Some(proxy));
+    assert_eq!(through("HTTP://a@proxy.corp:3128").unwrap().authorization(), Some("Basic YTo="));
+    assert_eq!(through("u:p@[::1]:3128").unwrap().host(), "::1");
+    // The credentials stay with the proxy: the request to the target does not have them, and never the password in clear.
+    let bytes = through("http://user:secret@proxy.corp:3128").unwrap();
+    assert!(!format!("{bytes:?}").contains("secret"));
+    // Credentials that are not text give no proxy, as an address that does not parse does. A line break in them
+    // is only encoded: it cannot split the request. A plain address has no credentials.
+    assert_eq!(through("u:%ff@proxy.corp:3128"), None);
+    let split = through("u:a%0d%0aX-Evil:%20b@proxy.corp:3128").unwrap();
+    assert!(split.authorization().unwrap().bytes().all(|b| b.is_ascii_alphanumeric() || b" +/=".contains(&b)));
+    assert_eq!(through("proxy.corp:3128").unwrap().authorization(), None);
+}
+
+#[test]
 fn only_the_exact_lowercase_names_are_read() {
     // On Windows the system lookup of a name ignores case, so `from_env`
     // matches the entries it lists by exact name instead of looking one up.

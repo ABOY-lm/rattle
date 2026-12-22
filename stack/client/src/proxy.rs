@@ -107,7 +107,7 @@ pub fn from_env(url: &Url) -> Option<Proxy> {
 /// case, so the entries are matched by exact name rather than looked up.
 /// An empty `http_proxy` means no proxy, a `no_proxy` that names the host
 /// bypasses the proxy, and a proxy address that does not parse gives no
-/// proxy. A secure (`https://`) URL gives no proxy, as it would need `CONNECT`. The address is `host:port` with an optional `http://` prefix, the
+/// proxy; a `user:password@` before the host (percent-encoded, as in a URL) becomes a `Basic` `Proxy-Authorization`. A secure (`https://`) URL gives no proxy, as it would need `CONNECT`. The address is `host:port` with an optional `http://` prefix, the
 /// form `http_proxy` commonly holds. `from_env` is this over the system
 /// environment.
 pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
@@ -125,7 +125,44 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
             return None;
         }
     }
-    Proxy::new(address).ok()
+    // The form of `http_proxy` for a proxy that asks who is calling: `http://user:password@host:port`.
+    // Without this it would not parse, and the request would go straight to the target, past the proxy.
+    let (credentials, address) = split_credentials(address);
+    let authorization = match credentials {
+        Some(credentials) => Some(basic(credentials)?),
+        None => None,
+    };
+    Proxy::with_authorization(&address, authorization.as_deref()).ok()
+}
+
+/// `address` without the `user:password@` before its host, and that part (still percent-encoded).
+fn split_credentials(address: &str) -> (Option<&str>, String) {
+    let at = match address.get(..7) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("http://") => 7,
+        _ => 0,
+    };
+    let (scheme, rest) = address.split_at(at);
+    let end = rest.find('/').unwrap_or(rest.len());
+    match rest[..end].rfind('@') {
+        Some(found) => (Some(&rest[..found]), format!("{scheme}{}", &rest[found + 1..])),
+        None => (None, address.to_string()),
+    }
+}
+
+/// The `Proxy-Authorization` value for `user:password`, each part percent-decoded, or `None` when they are not text.
+/// A name without a colon has an empty password.
+fn basic(credentials: &str) -> Option<String> {
+    let (user, password) = credentials.split_once(':').unwrap_or((credentials, ""));
+    let pair = format!("{}:{}", http::router::percent_decode(user)?, http::router::percent_decode(password)?);
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::from("Basic ");
+    for chunk in pair.as_bytes().chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (at, &byte)| n | u32::from(byte) << (16 - 8 * at));
+        for at in 0..4 {
+            out.push(if at <= chunk.len() { ALPHABET[(n >> (18 - 6 * at) & 63) as usize] as char } else { '=' });
+        }
+    }
+    Some(out)
 }
 
 /// The value of the variable `name` in the entries `vars`, matched by exact

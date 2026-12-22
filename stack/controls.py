@@ -17629,6 +17629,15 @@ CONTROLS = [
     ("client", "client/src/lib.rs",
      "request.head_bytes_to(proxy) };", "request.head_bytes() };",
      "proxy::the_expect_continue_head_goes_over_the_wire_to_the_proxy_in_absolute_form"),
+    ("client", "client/src/proxy.rs",
+     "http::router::percent_decode(password)?", "password.to_string()",
+     "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
+    ("client", "client/src/proxy.rs",
+     "if at <= chunk.len() {", "if at < chunk.len() {",
+     "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
+    ("client", "client/src/proxy.rs",
+     "Some(credentials) => Some(basic(credentials)?),", "Some(credentials) => { basic(credentials)?; None::<String> }",
+     "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
 ]
 
 
