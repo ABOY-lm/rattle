@@ -6,12 +6,13 @@
 
 `model` changes the model. Its first change makes each write durable at once, which would make any
 program safe. The others each drop an assumption, so none is in the model without a use.
-`replace` changes the program that replaces a file.
+`replace` changes the program that replaces a file, and `store` the calls of `Database::save`.
 
-    planted.py model|replace [ANTT]
+    planted.py model|replace|store [ANTT]
 """
 
 import concurrent.futures
+import json
 import os
 import pathlib
 import shutil
@@ -21,7 +22,6 @@ import tempfile
 
 ANTT = sys.argv[2] if len(sys.argv) > 2 else "antt"
 DISK = pathlib.Path(__file__).resolve().parent.parent
-LIBRARY = (DISK / "../../../antt/lib").resolve()
 
 WRITE = "with_file disk n (changed (disk.files n) (overwrite (content (disk.files n)) at bytes))"
 FLUSH = "act disk (sync_file n) = with_file disk n (settled (content (disk.files n)))"
@@ -55,17 +55,34 @@ REPLACE = [
      "[ sync_file (suc file), rename folder partial name, sync_folder folder ]"),
     ("no_fsync_of_the_folder", "replace_is_durable", TAIL, "[ sync_file file, rename folder partial name ]"),
 ]
-GROUPS = {"model": ("Disk", MODEL), "replace": ("Replace", REPLACE)}
+FLUSH_IT = 'called "fsync" [ descriptor ] [] 0,'
+CLOSE_IT = 'called "close" [ descriptor ] [] 0,'
+RENAME_IT = 'called "rename" [] [ partial_path, path ] 0,'
+ENDING = f"{FLUSH_IT} {CLOSE_IT}\n        {RENAME_IT}"
+STORE = [
+    ("no_sync_all", "ending_asks", ENDING, f"{CLOSE_IT} {RENAME_IT}"),
+    ("rename_before_sync_all", "ending_asks", ENDING, f"{RENAME_IT} {FLUSH_IT} {CLOSE_IT}"),
+]
+# The file that each group changes, and the libraries that are then checked.
+GROUPS = {
+    "model": ("src/Disk.antt", ["src", "tests/src"], MODEL),
+    "replace": ("src/Replace.antt", ["src", "tests/src"], REPLACE),
+    "store": ("calls/src/Program.antt", ["calls/src", "programs/src"], STORE),
+}
 
 
 def lay_out(copy):
-    shutil.copytree(DISK / "src", copy / "src")
-    shutil.copytree(DISK / "tests/src", copy / "tests/src")
-    for project in ["antt-project.json", "tests/antt-project.json"]:
-        text = (DISK / project).read_text()
-        for up in ["../../../../antt/lib", "../../../antt/lib"]:
-            text = text.replace(up, str(LIBRARY))
-        (copy / project).write_text(text)
+    """Copies the libraries of this folder. What they mount from elsewhere stays where it is."""
+    for project in DISK.rglob("antt-project.json"):
+        folder = project.parent
+        there = copy / folder.relative_to(DISK)
+        shutil.copytree(folder / "src", there / "src")
+        text = json.loads(project.read_text())
+        for name, path in text["mounts"].items():
+            mounted = (folder / path).resolve()
+            if not mounted.is_relative_to(DISK):
+                text["mounts"][name] = str(mounted)
+        (there / "antt-project.json").write_text(json.dumps(text))
 
 
 def check(folder):
@@ -73,27 +90,27 @@ def check(folder):
     return run.returncode, run.stdout + run.stderr
 
 
-def unchanged(work):
+def unchanged(libraries, work):
     copy = work / "unchanged/disk"
     lay_out(copy)
-    passed = all(check(copy / library)[0] == 0 for library in ["src", "tests/src"])
+    passed = all(check(copy / library)[0] == 0 for library in libraries)
     return passed, "accepted" if passed else "refused"
 
 
-def refused(module, change, work):
+def refused(path, libraries, change, work):
     name, lemma, old, new = change
     copy = work / name / "disk"
     lay_out(copy)
-    file = copy / f"src/{module}.antt"
+    file = copy / path
     text = file.read_text()
     if text.count(old) != 1:
-        return False, f"the rule stands {text.count(old)} times in {module}.antt"
+        return False, f"the rule stands {text.count(old)} times in {path}"
     file.write_text(text.replace(old, new))
     # A change that is no more than bad syntax shows nothing.
-    if module == "Disk" and check(file)[0] != 0:
+    if path == "src/Disk.antt" and check(file)[0] != 0:
         return False, "the changed model itself is refused"
     said = ""
-    for library in ["src", "tests/src"]:
+    for library in libraries:
         status, words = check(copy / library)
         said += words
         if status not in (0, 1) or ": Parse:" in words or ": Scope:" in words:
@@ -104,15 +121,15 @@ def refused(module, change, work):
 
 
 def main():
-    module, changes = GROUPS[sys.argv[1]]
+    path, libraries, changes = GROUPS[sys.argv[1]]
     with tempfile.TemporaryDirectory() as folder:
         work = pathlib.Path(folder)
         os.environ.setdefault("ANTT_CACHE_DIR", str(work / "cache"))
         os.environ["ANTT_NO_PROJECT_YAML"] = "1"
         # This one goes first and alone, and fills the cache for the others.
-        names, results = ["unchanged"], [unchanged(work)]
+        names, results = ["unchanged"], [unchanged(libraries, work)]
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
-            results += pool.map(lambda change: refused(module, change, work), changes)
+            results += pool.map(lambda change: refused(path, libraries, change, work), changes)
         names += [f"{change[0]}_refused" for change in changes]
     for name, (passed, why) in zip(names, results):
         print(f"{'ok  ' if passed else 'FAIL'} {name}: {why}")

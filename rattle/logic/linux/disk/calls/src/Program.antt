@@ -358,3 +358,34 @@ mod _ (paths : Paths) where
             (sym (run_both opened.disk (writes n 0 (pieces bytes counts)) last))
             (both_ask opened full _ (write_all descriptor bytes counts) ending
               (writes n 0 (pieces bytes counts)) last written.2 flushed)))
+
+  -- The first calls alone, for a program that stops there.
+  pub writing_asks :
+      (now : System) (partial_path : Bytes) (flags descriptor folder : ℕ) (partial : Name)
+      (bytes : Bytes) (counts : List ℕ)
+      → paths.folder partial_path ≡ none
+      → paths.place partial_path ≡ some (folder, partial)
+      → Creates flags
+      → Fit bytes counts
+      → let n : ℕ = created now.disk folder partial in
+        let actions : List Action = create folder partial ∷ writes n 0 (pieces bytes counts) in
+        (handles : Handles) × Asks now
+          (called "open" [ flags, 0o666 ] [ partial_path ] descriptor
+            ∷ write_all descriptor bytes counts)
+          actions
+          (record { disk = run now.disk actions; handles = handles })
+  writing_asks now partial_path flags descriptor folder partial bytes counts isnt_folder is creates
+        fit =
+      let n : ℕ = created now.disk folder partial in
+      let opened : System = record {
+        disk = act now.disk (create folder partial);
+        handles = with_handle now.handles descriptor (some (Handle.to_file n 0 false));
+      } in
+      let written =
+        write_all_asks opened descriptor n 0 bytes counts (rw (eqb_itself descriptor) refl) fit in
+      (written.0,
+        then_asks now (called "open" [ flags, 0o666 ] [ partial_path ] descriptor)
+          (write_all descriptor bytes counts) [ create folder partial ]
+          (writes n 0 (pieces bytes counts)) opened.handles _
+          (open_creates now partial_path flags descriptor folder partial isnt_folder is creates)
+          written.2)

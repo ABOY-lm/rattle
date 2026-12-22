@@ -408,6 +408,29 @@ mod _ (name partial : Name) (partial_isnt_name : same partial name ≡ false)
             [ sync_file n, rename folder partial name, sync_folder folder ])
           (new_after_the_folder synced n (flatten pieces) flushed.0 flushed.1 flushed.2)
 
+    -- A program that stops before the rename has changed nothing, however far it came.
+    pub no_rename_no_change : {old : Option Bytes} (disk : Disk) (pieces : List Bytes)
+        → Holds folder name partial old disk
+        → let actions : List Action =
+            create folder partial ∷ writes (created disk folder partial) 0 pieces in
+          AtEveryPoint (AfterCrash (Holds folder name partial old)) disk actions
+          × Holds folder name partial old (run disk actions)
+    no_rename_no_change {old} disk pieces holds =
+        let n : ℕ = created disk folder partial in
+        let opened : Disk = act disk (create folder partial) in
+        let written = all_writes old opened n [] 0 pieces refl (after_create disk holds) in
+        ((holds_after_a_crash disk holds, either opened (writes n 0 pieces) written.0),
+          written.1.holds)
+      where
+        either : (at : Disk) (actions : List Action)
+            → AtEveryPoint (AfterCrash (OldOrNew folder name partial old old)) at actions
+            → AtEveryPoint (AfterCrash (Holds folder name partial old)) at actions
+        either at [] it =
+            λ after crash. elim (it after crash) [ inl holds ↦ holds | inr holds ↦ holds ]
+        either at (action ∷ rest) it =
+            (λ after crash. elim (it.0 after crash) [ inl holds ↦ holds | inr holds ↦ holds ],
+              either (act at action) rest it.1)
+
     -- What a read gives.
     pub holds_reads : {value : Option Bytes} (disk : Disk)
         → Holds folder name partial value disk

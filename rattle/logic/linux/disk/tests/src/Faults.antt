@@ -8,7 +8,8 @@ from RattleDisk.Disk use
     Action, AfterCrash, AtEveryPoint, Bytes, Disk, create, read, rename, run, sync_file,
     sync_folder, write
 from RattleDisk.Lemmas use
-    all_may_be_lost, all_may_stay, at_a_point, crash_with_all, crash_with_none
+    all_may_be_lost, all_may_stay, at_a_point, crash_with_all, crash_with_names, crash_with_none,
+    only_names_may_stay
 from RattleDiskTests.Losses use start
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
@@ -56,3 +57,15 @@ unfolding crash_with_none
 fsync_of_another_is_unsafe safe = empty_is_neither _ refl (
     at_a_point (AfterCrash OldOrNewBytes) start fsync_of_another [] safe _
       (all_may_be_lost (run start fsync_of_another)))
+
+abbrev pub fsync_after_rename : List Action
+fsync_after_rename =
+    [ create 0 [ 2 ], write 1 0 [ 8, 9 ], rename 0 [ 2 ] [ 1 ], sync_file 1, sync_folder 0 ]
+
+pub fsync_after_rename_is_unsafe : IsSafe fsync_after_rename → ⊥
+unfolding crash_with_names
+fsync_after_rename_is_unsafe safe =
+    let before : List Action = [ create 0 [ 2 ], write 1 0 [ 8, 9 ], rename 0 [ 2 ] [ 1 ] ] in
+    empty_is_neither _ refl (
+      at_a_point (AfterCrash OldOrNewBytes) start before [ sync_file 1, sync_folder 0 ] safe _
+        (only_names_may_stay (run start before)))

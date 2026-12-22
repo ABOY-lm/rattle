@@ -140,3 +140,22 @@ all_may_be_lost disk = record {
   folders = λ n. refl;
   next = refl;
 }
+
+-- One that keeps the names and loses the bytes, as when a rename overtakes a write.
+unfoldable pub crash_with_names : (disk : Disk) → Disk
+crash_with_names disk = record disk {
+  files = λ n. settled (disk.files n).synced;
+  folders = λ n. record { synced = names_of (disk.folders n); later = [] };
+}
+
+pub only_names_may_stay : (disk : Disk) → Crash disk (crash_with_names disk)
+unfolding crash_with_names
+only_names_may_stay disk = record {
+  left_of = λ n. (disk.files n).synced;
+  survives = λ n. any_version_survives (disk.files n) _ (is_first_version _ (disk.files n).later);
+  files = λ n. refl;
+  names = λ n. names_of (disk.folders n);
+  kept = λ n. all_is_kept (disk.folders n).synced (disk.folders n).later;
+  folders = λ n. refl;
+  next = refl;
+}
