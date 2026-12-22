@@ -542,6 +542,12 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 
 The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/README.md) describe the libraries.
 
+### Warnings
+
+`rattle lint ROOT --crate-name NAME --output FILE` warns about a variable or a parameter that its function never uses (`unused_variables`), and about a private or `pub(crate)` item that the crate never uses (`dead_code`). No other step warns. It only parses the crate, so it needs no `--interface`. A name counts as used if its word is anywhere else in the function, or in the crate for an item, even in a string, a contract or a macro's arguments. So it misses some unused things, such as a variable that another one with its name hides. A use in a `proofs/` file doesn't count.
+
+`#[allow(..)]`, `#[warn(..)]`, `#[deny(..)]` and `#[forbid(..)]` set these lints for an item, a statement or a parameter, and with `#![..]` for a file or a module and the files below it. They also take `unused`, for both lints, and `warnings`. The step fails if it finds what a `deny` or a `forbid` is about. An `#[expect(..)]` is the same as an `allow`, and nothing says that it expects too much. A lint of any other name is ignored.
+
 ## What is missing
 
 - **Some of the language.** There is no `union`, `repr(packed)`, `repr(C)` on an enum with fields, 128-bit `repr` on an enum, `asm!` or `core::arch`, and no procedural macro or build script. `cargo rattle` packs crates into archives, but there is no full package manager with an index and dependency resolution yet. `GlobalAlloc`, `read_volatile`, `#[link]`, `extern "system"` and statics in `extern` blocks are refused too.

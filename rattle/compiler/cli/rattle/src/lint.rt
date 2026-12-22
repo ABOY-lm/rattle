@@ -1,0 +1,269 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Warns about what a crate has and never uses.
+//! It resolves nothing. A name counts as used wherever else its word is written, except in a comment, so
+//! each warning is meant to be right, and some unused things get none.
+
+mod levels;
+mod page;
+
+use base::{ItemId, Span};
+use cli::arguments::Arguments;
+use cli::steps::open_lazily;
+use cli::{disk, render};
+use levels::{Level, Lint, level_of};
+use page::{Entry, Page, Place, end_of, start_of};
+use pool::Pool;
+use std::collections::HashMap;
+use std::io::Write;
+use syntax::{
+    AnyNode, Attribute, Form, Function, Ident, Item, ItemKind, List, Parameter, PatternKind,
+    Scratch, TokenKind, Visibility,
+};
+
+#[derive(Drop)]
+struct Finding {
+    lint: Lint,
+    span: Span,
+    message: String,
+}
+
+#[never_panics]
+#[unconfined]
+pub fn run(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    let session = open_lazily(arguments, arguments.tests, pool)?;
+
+    let (mut pages, mut inherited) = (Vec::new(), HashMap::<ItemId, Vec<levels::Setting>>::new());
+    for module in session.modules() {
+        if let Some(&(span, _)) = module.file().file().errors().first() {
+            return Err(unread(module.path(), module.source(), span));
+        }
+        pages.push(Page::new(module, &mut inherited));
+    }
+
+    let (mut report, mut warnings, mut errors) = (String::new(), 0usize, 0usize);
+    let mut scratch = Scratch::new();
+    for (position, page) in pages.iter().enumerate() {
+        // Nothing here says whether a file that only a macro's text declares is the crate's.
+        if !session.is_declared(position) {
+            continue;
+        }
+        let mut findings = dead_items(page, &pages);
+        for entry in &page.items {
+            if let ItemKind::Function(function) = entry.item.kind()
+                && !entry.item.is_asm()
+            {
+                add_unused_variables(page, entry.item, function, &mut scratch, &mut findings)?;
+            }
+        }
+        findings.sort_by_key(|it| it.span.start());
+
+        for it in &findings {
+            let settings = page.settings_at(start_of(it.span));
+            let label = match level_of(it.lint, &settings) {
+                Level::Allow => continue,
+                Level::Warn => {
+                    warnings = warnings.saturating_add(1);
+                    "warning"
+                }
+                Level::Deny | Level::Forbid => {
+                    errors = errors.saturating_add(1);
+                    "error"
+                }
+            };
+            report.push_str(&format!("{label}: {} [{}]\n", it.message, it.lint.name()));
+            let module = page.module;
+            report.push_str(&render::excerpt(module.path(), module.source(), it.span, None));
+            report.push('\n');
+        }
+    }
+
+    if errors > 0 {
+        return Err(render::with_count(&report, errors));
+    }
+    if warnings > 0 {
+        let noun = if warnings == 1 { "warning" } else { "warnings" };
+        report.push_str(&format!("found {warnings} {noun}\n"));
+        let outcome = std::io::stderr().write_all(report.as_bytes());
+        outcome.map_err(|error| format!("error: can't print the warnings: {error}"))?;
+    }
+    disk::write(arguments.output, report.as_bytes())
+}
+
+#[never_panics]
+fn unread(path: &str, source: &base::SourceFile, span: Span) -> String {
+    render::diagnostic(
+        path,
+        source,
+        span,
+        "this doesn't parse, so `lint` can't read it, and `interface` or `object` says why",
+    )
+}
+
+#[never_panics]
+fn dead_items(page: &Page<'_>, pages: &[Page<'_>]) -> Vec<Finding> {
+    let mut found = Vec::new();
+    for &entry in &page.items {
+        let Some((what, name)) = private_name(entry) else {
+            continue;
+        };
+        let (name, span) = (name.bare(), name.span());
+        if name.starts_with('_') || name == "main" {
+            continue;
+        }
+
+        let mut uses = 0usize;
+        for it in pages {
+            uses = uses.saturating_add(it.count(name));
+        }
+        if uses <= page.count_in(name, entry.item.span()) {
+            found.push(Finding {
+                lint: Lint::DeadCode,
+                span,
+                message: format!("{what} `{name}` is never used"),
+            });
+        }
+    }
+    found
+}
+
+/// It gives `None` if something outside the crate's text may use the item.
+#[never_panics]
+fn private_name(entry: Entry<'_>) -> Option<(&'static str, Ident<'_>)> {
+    let Entry { item, place } = entry;
+    if place == Place::Fixed
+        || matches!(item.visibility(), Visibility::Public)
+        || !are_harmless(item.attributes())
+    {
+        return None;
+    }
+    match item.kind() {
+        ItemKind::Function(it) => Some(("function", it.name())),
+        ItemKind::Struct(it) => Some(("struct", it.name())),
+        ItemKind::Enum(it) => Some(("enum", it.name())),
+        ItemKind::Trait(it) => Some(("trait", it.name())),
+        ItemKind::TypeAlias { name, .. } => Some(("type alias", name)),
+        ItemKind::Const { name, .. } => Some(("constant", name)),
+        ItemKind::Static { name, .. } => Some(("static", name)),
+        _ => None,
+    }
+}
+
+/// Any other attribute may export an item, or have the compiler find it.
+#[never_panics]
+fn are_harmless(attributes: List<'_, Attribute<'_>>) -> bool {
+    for index in 0..attributes.len() {
+        let Some(attribute) = attributes.get(index) else {
+            return false;
+        };
+        let name = attribute.name().as_str();
+        if !syntax::is_contract_attribute(name)
+            && !matches!(name, "cold" | "derive" | "doc" | "inline" | "must_use" | "repr")
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Those are its parameters, and what each pattern in its body binds.
+#[never_panics]
+fn add_unused_variables(
+    page: &Page<'_>,
+    item: Item<'_>,
+    function: Function<'_>,
+    scratch: &mut Scratch,
+    findings: &mut Vec<Finding>,
+) -> Result<(), String> {
+    let Some(text) = function.body() else {
+        return Ok(());
+    };
+    let start = text.span().start();
+    let body = match syntax::parse_body_text(text, scratch) {
+        Ok(body) => body,
+        Err((span, _)) => {
+            let module = page.module;
+            return Err(unread(
+                module.path(),
+                module.source(),
+                Span::new(start.saturating_add(span.start()), span.len()),
+            ));
+        }
+    };
+
+    let mut names = Vec::new();
+    let parameters = function.parameters();
+    for index in 0..parameters.len() {
+        if let Some(Parameter::Pattern { pattern, .. }) = parameters.get(index) {
+            match pattern.kind() {
+                PatternKind::Path(path) => names.extend(path.as_ident().map(|it| it.span())),
+                PatternKind::Binding { name, .. } => names.push(name.span()),
+                _ => {}
+            }
+        }
+    }
+    for it in bound_in(body.root()) {
+        names.push(Span::new(start.saturating_add(it.start()), it.len()));
+    }
+
+    let source = page.module.source().as_str();
+    for span in names {
+        let Some(written) = source.get(start_of(span)..end_of(span)) else {
+            continue;
+        };
+        let name = written.strip_prefix("r#").unwrap_or(written);
+        if may_be_variable(name)
+            && page.has_at(name, start_of(span))
+            && page.count_in(name, item.span()) == 1
+        {
+            findings.push(Finding {
+                lint: Lint::UnusedVariables,
+                span,
+                message: format!("unused variable: `{name}`"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A name with a capital may be a constant's or a variant's, and one with `_` says that it is unused.
+#[never_panics]
+fn may_be_variable(name: &str) -> bool {
+    name != "self" && matches!(name.as_bytes().first(), Some(b'a'..=b'z'))
+}
+
+/// Each name in a pattern there, except in a macro's call or an inner item.
+#[never_panics]
+fn bound_in(root: AnyNode<'_>) -> Vec<Span> {
+    let (mut found, mut pending) = (Vec::new(), vec![(root, false)]);
+    while let Some((node, is_pattern)) = pending.pop() {
+        let (form, children) = (node.form(), node.children());
+        if is_pattern && form == Form::Token && node.token() == TokenKind::Identifier {
+            found.push(node.span());
+        }
+        for index in 0..children.len() {
+            if let Some(child) = children.get(index) {
+                let binds = (is_pattern && form == Form::List) || has_pattern_at(form, index);
+                pending.push((child, binds));
+            }
+        }
+    }
+    found
+}
+
+/// Whether that child is a pattern, a list of them or a binding's name.
+#[never_panics]
+fn has_pattern_at(form: Form, index: usize) -> bool {
+    match form {
+        Form::AtPattern | Form::OrPattern | Form::SlicePattern | Form::TuplePattern => true,
+        Form::Arm | Form::Let | Form::LetStatement | Form::Parameter => index == 0,
+        Form::FieldPattern
+        | Form::For
+        | Form::ReferencePattern
+        | Form::StructPattern
+        | Form::VariantPattern => index == 1,
+        Form::Binding => index == 3,
+        _ => false,
+    }
+}

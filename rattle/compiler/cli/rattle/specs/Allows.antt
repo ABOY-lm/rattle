@@ -134,6 +134,7 @@ allowances = [
   ("inputs::impl-Inputs::check",
       calls_named [ "close", "fstat", "newfstatat", "openat", "read", "statx" ]),
   ("interpret::run", calls_named [ "close", "fstat", "openat", "read", "write" ]),
+  ("lint::run", unrestricted),
   ("notes", calls_named [ "write" ]),
   ("print_usage", unrestricted),
   ("proofs::begin_logic", unrestricted),

@@ -19,6 +19,7 @@ mod hosted;
 mod ids;
 mod inputs;
 mod interpret;
+mod lint;
 mod notes;
 mod proofs;
 mod proved;
@@ -96,6 +97,7 @@ fn run() -> Result<(), String>
 
     match arguments.step {
         Step::Expand => expand::run(&arguments, &pool),
+        Step::Lint => lint::run(&arguments, &pool),
         Step::Logic => proofs::logic(&arguments),
         Step::Contracts => proofs::contracts(&arguments, &pool),
         Step::Theorem => proofs::theorem(&arguments, &pool),

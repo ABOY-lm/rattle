@@ -1,0 +1,219 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The lints, and the `#[allow(..)]` and the like that set them.
+//! The compiler proper erases these attributes, so they are read from the text here.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lint {
+    UnusedVariables,
+    DeadCode,
+}
+
+impl Lint {
+    #[never_panics]
+    pub fn name(self) -> &'static str {
+        match self {
+            Lint::UnusedVariables => "unused_variables",
+            Lint::DeadCode => "dead_code",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// An `expect` counts as this. These lints miss some of what rustc's find, so one with nothing to
+    /// expect isn't reported.
+    Allow,
+    Warn,
+    Deny,
+    Forbid,
+}
+
+/// What a lint's name in an attribute stands for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    One(Lint),
+    /// Both lints.
+    Unused,
+    /// Whatever would warn.
+    Warnings,
+}
+
+#[derive(Clone, Copy)]
+pub struct Setting {
+    subject: Subject,
+    level: Level,
+}
+
+/// The later a setting comes, the closer it is to the code. None can undo a `forbid`.
+#[never_panics]
+pub fn level_of(lint: Lint, settings: &[Setting]) -> Level {
+    let (mut own, mut of_warnings) = (Level::Warn, Level::Warn);
+    for it in settings {
+        let changed = match it.subject {
+            Subject::One(one) if one != lint => continue,
+            Subject::One(_) | Subject::Unused => &mut own,
+            Subject::Warnings => &mut of_warnings,
+        };
+        if *changed != Level::Forbid {
+            *changed = it.level;
+        }
+    }
+    if own == Level::Warn { of_warnings } else { own }
+}
+
+#[derive(Drop)]
+pub struct Attribute {
+    pub start: usize,
+    pub end: usize,
+    pub is_inner: bool,
+    pub settings: Vec<Setting>,
+}
+
+/// Every attribute that sets a lint, in the text's order.
+#[never_panics]
+pub fn attributes_in(text: &str) -> Vec<Attribute> {
+    let (mut found, mut position) = (Vec::new(), 0usize);
+    while position < text.len() {
+        let (start, token) = token_from(text, position);
+        position = start.saturating_add(token.len().max(1));
+        if token == "#"
+            && let Some(attribute) = attribute_at(text, start)
+        {
+            position = attribute.end.max(position);
+            if !attribute.settings.is_empty() {
+                found.push(attribute);
+            }
+        }
+    }
+    found
+}
+
+/// The start of the first token from there that is in no outer attribute.
+#[never_panics]
+pub fn after_attributes(text: &str, position: usize) -> usize {
+    let (mut start, mut token) = token_from(text, position);
+    while token == "#"
+        && let Some(attribute) = attribute_at(text, start)
+        && !attribute.is_inner
+        && attribute.end > start
+    {
+        (start, token) = token_from(text, attribute.end);
+    }
+    start
+}
+
+/// Where the statement, field, arm or parameter that starts there ends.
+#[never_panics]
+pub fn end_of_part(text: &str, start: usize) -> usize {
+    let is_let = token_from(text, start).1 == "let";
+    let (mut position, mut depth) = (start, 0usize);
+    while position < text.len() {
+        let (at, token) = token_from(text, position);
+        position = at.saturating_add(token.len().max(1));
+        match token {
+            "(" | "[" | "{" => depth = depth.saturating_add(1),
+            ")" | "]" | "}" if depth == 0 => return at,
+            ")" | "]" => depth = depth.saturating_sub(1),
+            "}" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && !is_let && token_from(text, position).1 != "else" {
+                    return position;
+                }
+            }
+            ";" | "," if depth == 0 => return position,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// The token is empty where none starts.
+#[never_panics]
+pub fn token_from(text: &str, position: usize) -> (usize, &str) {
+    match syntax::token_after(text, position) {
+        (start, Some((_, token))) => (start, token),
+        (start, None) => (start, ""),
+    }
+}
+
+/// A `#` is there. In a `cfg_attr` only an `allow` or an `expect` counts, whatever its condition.
+#[never_panics]
+fn attribute_at(text: &str, start: usize) -> Option<Attribute> {
+    let (mut at, mut token) = token_from(text, start.saturating_add(1));
+    let is_inner = token == "!";
+    if is_inner {
+        (at, token) = token_from(text, at.saturating_add(1));
+    }
+    if token != "[" {
+        return None;
+    }
+
+    let mut position = at.saturating_add(1);
+    let is_conditional = token_from(text, position).1 == "cfg_attr";
+    let (mut settings, mut depth, mut open) = (Vec::new(), 1usize, None);
+    let (mut before, mut last) = ("", "[");
+    while depth > 0 {
+        let (at, token) = token_from(text, position);
+        if token.is_empty() {
+            return None;
+        }
+        position = at.saturating_add(token.len());
+
+        match token {
+            "(" => {
+                open = level_named(last).filter(
+                    |level| before == "[" || (is_conditional && *level == Level::Allow),
+                );
+                depth = depth.saturating_add(1);
+            }
+            "[" | "{" => depth = depth.saturating_add(1),
+            ")" | "," if open.is_some() => {
+                // A `clippy::` lint, or a `reason = ".."`, has something else before its last token.
+                if matches!(before, "(" | ",")
+                    && let Some(level) = open
+                    && let Some(subject) = subject_named(last)
+                {
+                    settings.push(Setting { subject, level });
+                }
+                if token == ")" {
+                    open = None;
+                    depth = depth.saturating_sub(1);
+                }
+            }
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        (before, last) = (last, token);
+    }
+    Some(Attribute {
+        start,
+        end: position,
+        is_inner,
+        settings,
+    })
+}
+
+#[never_panics]
+fn level_named(word: &str) -> Option<Level> {
+    match word {
+        "allow" | "expect" => Some(Level::Allow),
+        "warn" => Some(Level::Warn),
+        "deny" => Some(Level::Deny),
+        "forbid" => Some(Level::Forbid),
+        _ => None,
+    }
+}
+
+/// It gives `None` for a lint that only another tool has.
+#[never_panics]
+fn subject_named(word: &str) -> Option<Subject> {
+    match word {
+        "unused_variables" => Some(Subject::One(Lint::UnusedVariables)),
+        "dead_code" => Some(Subject::One(Lint::DeadCode)),
+        "unused" => Some(Subject::Unused),
+        "warnings" => Some(Subject::Warnings),
+        _ => None,
+    }
+}

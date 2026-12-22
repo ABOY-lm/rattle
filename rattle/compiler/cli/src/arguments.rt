@@ -26,6 +26,9 @@ steps:
   link OBJECT...          write an executable that runs the crate's main
   interpret MIR...        interpret the crate's main, print its output and write how it ended
   expand ROOT             write what the crate's macros write outside its bodies, for a reader
+  lint ROOT               warn about variables and private items that the crate never uses, print the
+                          warnings and write them too; `#[allow(..)]`, `#[deny(..)]` and the like
+                          set each lint, and a denied one fails the step
   logic                   check the logic into a folder, for the steps below
   contracts ROOT          check the crate's specs/, and write what other crates' proofs rely on
   theorem ROOT            check the crate's proofs/ and any --spec, and write its theorem
@@ -180,6 +183,7 @@ pub enum Step {
     Link,
     Interpret,
     Expand,
+    Lint,
     Logic,
     Contracts,
     Theorem,
@@ -533,6 +537,7 @@ impl<'a> Arguments<'a> {
             | Step::Mir
             | Step::Bodies
             | Step::Expand
+            | Step::Lint
             | Step::Contracts
             | Step::Theorem
             | Step::TestList => true,
@@ -560,6 +565,7 @@ impl<'a> Arguments<'a> {
             | Step::Mir
             | Step::Bodies
             | Step::Expand
+            | Step::Lint
             | Step::TestList => true,
             Step::Object => matches!(self.level(), Level::Baseline | Level::O3),
             Step::Export
@@ -861,6 +867,7 @@ fn writes_unproved(step: Step) -> bool {
         | Step::Export
         | Step::Interpret
         | Step::Expand
+        | Step::Lint
         | Step::Logic
         | Step::Contracts
         | Step::Theorem
@@ -895,6 +902,7 @@ fn parse_step(word: &str) -> Result<Step, String> {
         "link" => Ok(Step::Link),
         "interpret" => Ok(Step::Interpret),
         "expand" => Ok(Step::Expand),
+        "lint" => Ok(Step::Lint),
         "logic" => Ok(Step::Logic),
         "contracts" => Ok(Step::Contracts),
         "theorem" => Ok(Step::Theorem),

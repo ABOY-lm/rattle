@@ -1,0 +1,189 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! One file of the crate, as the lints see it.
+
+use super::levels::{Setting, after_attributes, attributes_in, end_of_part, token_from};
+use base::{ItemId, Span};
+use driver::Module;
+use std::collections::HashMap;
+use syntax::{Item, ItemKind, Walk, Words};
+
+#[derive(Drop)]
+pub struct Page<'a> {
+    pub module: &'a Module,
+    pub items: Vec<Entry<'a>>,
+    /// Where the token with each word starts. A word may be a string's or a contract's, and none is a
+    /// comment's.
+    words: HashMap<&'a str, Vec<usize>>,
+    /// Each is inside another or beside it, and an outer one comes first.
+    regions: Vec<Region>,
+    /// What the files above this one set.
+    outside: Vec<Setting>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Entry<'a> {
+    pub item: Item<'a>,
+    pub place: Place,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Module,
+    /// An `impl` of no trait.
+    Impl,
+    /// A trait, an `impl` of one, or an `extern` block. Something else decides which names it has.
+    Fixed,
+}
+
+#[derive(Drop)]
+struct Region {
+    start: usize,
+    end: usize,
+    settings: Vec<Setting>,
+}
+
+impl<'a> Page<'a> {
+    /// `inherited` has what each file sets for the files below it, and gets what this one does. So a file
+    /// comes after the one that declares it.
+    #[never_panics]
+    pub fn new(module: &'a Module, inherited: &mut HashMap<ItemId, Vec<Setting>>) -> Self {
+        let text = written(module);
+        let mut page = Page {
+            module,
+            items: Vec::new(),
+            words: words_in(text),
+            regions: Vec::new(),
+            outside: inherited.remove(&module.id()).unwrap_or_default(),
+        };
+
+        let (mut walk, mut files) = (Walk::new(
+            module.file().file().items(),
+            (module.id(), Place::Module),
+        ), Vec::new());
+        while let Some(item) = walk.next() {
+            let &(id, place) = walk.context();
+            page.items.push(Entry { item, place });
+            match item.kind() {
+                ItemKind::Module { name, items } => {
+                    let inner = id.child(name.as_str());
+                    match items {
+                        Some(items) => walk.enter(items, (inner, Place::Module)),
+                        None => files.push((inner, start_of(name.span()))),
+                    }
+                }
+                ItemKind::Impl(it) if it.trait_path().is_none() => {
+                    walk.enter(it.members(), (id, Place::Impl));
+                }
+                ItemKind::Impl(it) => walk.enter(it.members(), (id, Place::Fixed)),
+                ItemKind::Trait(it) => walk.enter(it.members(), (id, Place::Fixed)),
+                ItemKind::Extern { items, .. } => walk.enter(items, (id, Place::Fixed)),
+                _ => {}
+            }
+        }
+
+        page.add_regions(text);
+        for (id, declared_at) in files {
+            inherited.insert(id, page.settings_at(declared_at));
+        }
+        page
+    }
+
+    #[never_panics]
+    fn add_regions(&mut self, text: &str) {
+        // An item starts at its first attribute that isn't erased, and an erased one may come before.
+        let mut bounds = Vec::new();
+        for it in &self.items {
+            let span = it.item.span();
+            bounds.push((after_attributes(text, start_of(span)), end_of(span)));
+        }
+
+        for attribute in attributes_in(text) {
+            let (mut start, mut end) = (attribute.start, text.len());
+            if attribute.is_inner {
+                start = 0;
+                for &(first, last) in &bounds {
+                    if first <= attribute.start && attribute.start < last {
+                        (start, end) = (first, last);
+                    }
+                }
+            } else {
+                let first = after_attributes(text, attribute.end);
+                end = match bounds.iter().find(|it| it.0 == first) {
+                    Some(&(_, last)) => last,
+                    None => end_of_part(text, first),
+                };
+            }
+            self.regions.push(Region {
+                start,
+                end,
+                settings: attribute.settings.clone(),
+            });
+        }
+        self.regions.sort_by_key(|it| usize::MAX.saturating_sub(it.end.saturating_sub(it.start)));
+    }
+
+    /// The outermost come first.
+    #[never_panics]
+    pub fn settings_at(&self, position: usize) -> Vec<Setting> {
+        let mut settings = self.outside.clone();
+        for region in &self.regions {
+            if region.start <= position && position < region.end {
+                settings.extend_from_slice(region.settings.as_slice());
+            }
+        }
+        settings
+    }
+
+    #[never_panics]
+    pub fn count(&self, word: &str) -> usize {
+        self.words.get(word).map_or(0, |all| all.len())
+    }
+
+    #[never_panics]
+    pub fn count_in(&self, word: &str, span: Span) -> usize {
+        let Some(all) = self.words.get(word) else {
+            return 0;
+        };
+        all.iter().filter(|&&at| start_of(span) <= at && at < end_of(span)).count()
+    }
+
+    /// Whether the word is what the file has there.
+    #[never_panics]
+    pub fn has_at(&self, word: &str, position: usize) -> bool {
+        self.words.get(word).is_some_and(|all| all.contains(&position))
+    }
+}
+
+#[never_panics]
+pub fn start_of(span: Span) -> usize {
+    span.start() as usize
+}
+
+#[never_panics]
+pub fn end_of(span: Span) -> usize {
+    start_of(span).saturating_add(span.len() as usize)
+}
+
+/// The file with the attributes that the compiler erases. Only a file's first line may be cut, so
+/// each position from its end is the same.
+#[never_panics]
+fn written(module: &Module) -> &str {
+    let (read, kept) = (module.text_as_read(), module.source().as_str());
+    read.get(read.len().saturating_sub(kept.len())..).unwrap_or(kept)
+}
+
+#[never_panics]
+fn words_in(text: &str) -> HashMap<&str, Vec<usize>> {
+    let (mut found, mut position) = (HashMap::<&str, Vec<usize>>::new(), 0usize);
+    while position < text.len() {
+        let (start, token) = token_from(text, position);
+        position = start.saturating_add(token.len().max(1));
+        let mut words = Words::of(token);
+        while let Some(word) = words.next() {
+            found.entry(word).or_default().push(start);
+        }
+    }
+    found
+}
