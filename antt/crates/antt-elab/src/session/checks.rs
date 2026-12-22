@@ -1955,8 +1955,17 @@ fn check_modules_once(
             _ = met.texts.set(graph.texts_read(&idle, resolve));
         }
     }
-    have_stayed(&table, &graph.below).inspect_err(|_| {
-        (opts.cache.iter()).for_each(|cache| _ = below::remove_the_parts(&cache.dir));
+    have_stayed(&table, &graph.below).map_err(|refused| {
+        let Some(cache) = &opts.cache else {
+            return refused;
+        };
+        match below::remove_the_parts(&cache.dir) {
+            Ok(()) => refused,
+            Err(e) => SessionRefused::NotApart(format!(
+                "{refused}. The parts that this check wrote cannot be moved away either ({e}), and a check above would read them: remove {}",
+                cache.dir.join(below::CARRIED).display()
+            )),
+        }
     })?;
     // (Nothing reads these now, and the `imports` below need the room. Threads are worth starting only for a large graph.)
     let done = std::mem::take(&mut graph.done);
