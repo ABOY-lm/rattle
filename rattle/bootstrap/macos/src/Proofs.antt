@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
 
--- Formal machine-checked proofs in AnTT for the native macOS ARM64 / Mach-O backend.
+-- Formal machine-checked proofs in AnTT for the Stage 0 RattleMacOS ARM64 / Mach-O backend (the pure-Rattle ARM64 backend is unproved).
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌
 from Rattle.link.types use Bss, Data, Pointers, Rodata, Tables, Text, ThreadLocals

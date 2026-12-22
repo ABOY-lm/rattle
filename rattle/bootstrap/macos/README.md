@@ -22,7 +22,7 @@ python3 -B rattle/bootstrap/macos/rebuild_local.py -j 8
 
 `rebuild_local.py` starts from the `rattle` and `libantt_facade.dylib` in `build/`, and needs `antt` (`cargo build --release --manifest-path antt/Cargo.toml`). `prepare_std.py` caches the compiled standard library crates in `build/arm64-library/`, keyed by the compiler and the library sources.
 
-## Self-Hosted Fixed-Point Verification
+## Self-Hosted Fixed-Point Check
 
 Each stage compiles the next compiler binary natively on Apple Silicon. Stage 1 (`bootstrap`, 76 crates) and Stage 2 (first full 210-crate `rattle`, built by Stage 1's AnTT-compiled code) naturally have distinct hashes; the self-hosting fixed point is reached when `rattle` compiles itself twice (**Stage 3 == Stage 4**) and produces bit-for-bit identical Mach-O binaries:
 
@@ -92,7 +92,7 @@ mkdir -p build/ray_tracer
 | **Pure-Rattle ARM64 Mach-O Backend ([`compiler/backend/arm64/`](../../compiler/backend/arm64/))** | Native `arm64` | 10 `#![never_panics]` modules (`arm64.rt`, `buf.rt`, `data.rt`, `darwin.rt`, `emit.rt`, `lib.rt`, `macho.rt`, `ops.rt`, `runtime.rt`, `sha256.rt`): direct AArch64 ISA encoding, 8–128-bit & wide/carrying/saturating/atomic/SIMD/float ops, 78 `libSystem.B.dylib` imports, Darwin AAPCS64 FFI adapters, deterministic 16 KiB Mach-O + `LC_DYLD_CHAINED_FIXUPS` + `LC_UUID` + embedded SHA-256 ad-hoc `LC_CODE_SIGNATURE` (`CS_ADHOC \| CS_LINKER_SIGNED`). |
 | **Embedded AnTT Formal Prover (`build/libantt_facade.dylib`)** | Native `arm64` | Native `aarch64-apple-darwin` dynamic library exporting all 141 `_rattle_shim_*` symbols (`@loader_path/libantt_facade.dylib`). Checks all 42 formal AnTT logic libraries in ~5s, proves contracts/theorems in <1s, rejects false contracts with counterexamples, and writes signed Mach-O or ELF programs via `verdict`. An ARM64 verdict covers the program at the MIR level; no theorem covers the ARM64 code made from it, and `verdict` prints a note that says so. |
 | **Standalone AnTT & Aeneas `proved` Kernel (`antt/`)** | Native `arm64` | Builds and runs on macOS with no change from this port. [`raw.rs`](../../../antt/kernels/proved/store/src/raw.rs) already translates Linux's `mmap` flags and `madvise` advice for macOS, and pages it gives back read as zero. |
-| **Stage 0 Formal Backend (`RattleMacOS`, [`src/`](src/))** | Verified | 19 pure-AnTT modules + 20 machine-checked formal theorems ([`src/Proofs.antt`](src/Proofs.antt)), independently verified by `antt-core --kernel proved` (`axioms: none`). |
+| **Stage 0 Formal Backend (`RattleMacOS`, [`src/`](src/))** | Verified | 19 pure-AnTT modules + 19 machine-checked formal theorems ([`src/Proofs.antt`](src/Proofs.antt)), checked by `antt check` in the self-test and rechecked by `antt-core --kernel proved` through `rattle-macos verify` (no axioms are used). |
 
 > **Other monorepo component (`x86-model/`):** The repository's third top-level directory, [`x86-model/`](../../../x86-model/README.md) (the Lean 4 formal x86-64 processor and Linux process model used by upstream x86-64 proofs — not used by the ARM64 macOS backend), also builds natively on Apple Silicon with Lean 4.33.1 (`lake build` on `@x86`, `@x86-user`, and `@x86-demo`).
 
@@ -126,7 +126,7 @@ mkdir -p build/ray_tracer
 ./build/rattle interpret --crate-name operations --output build/ops.out \
   build/stage4/core.mir build/verify/operations.mir
 
-# Rebuild Stage 3 -> Stage 4 and re-verify byte-for-byte fixed-point self-hosting (~2 min)
+# Rebuild Stage 3 -> Stage 4 and re-check byte-for-byte fixed-point self-hosting (~2 min)
 ./rattle/bootstrap/macos/rattle-macos self-host -j 8
 ```
 
@@ -136,12 +136,12 @@ mkdir -p build/ray_tracer
 - Apple Silicon Mac (`arm64` macOS)
 - Xcode Command Line Tools (`xcode-select --install`) — only needed for building the Rust `libantt_facade.dylib` (`install_name_tool` + `codesign`) and signing the initial Stage 0 `stage1/bootstrap` binary; binaries emitted by `rattle` itself are self-signed in pure Rattle
 - Rust toolchain matching [`antt/rust-toolchain.toml`](../../../antt/rust-toolchain.toml) (`rustup` automatically selects `nightly-2026-08-15` inside `antt/`)
-- Python 3.10+
+- Python 3.9 or later (the `python3` that ships with macOS works)
 
 ### Full Bootstrap (Stage 0 → Stage 1 → Stage 2 → Stage 3 == Stage 4)
 
 ```sh
-# 1. Build native macOS AnTT (`antt` and Aeneas-verified `antt-core`)
+# 1. Build native macOS AnTT (`antt` and `antt-core`, which runs the Aeneas-verified `proved` kernel)
 cargo build --release --manifest-path antt/Cargo.toml
 
 # 2. Generate AnTT mounts and computed Rattle compiler sources

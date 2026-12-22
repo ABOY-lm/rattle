@@ -215,7 +215,7 @@ fn check_fs_stat_dir_and_legacy_syscalls() -> Result<(), u8> {
     // mkdir (legacy -> mkdirat)
     if linux::mkdir(dir_z, 0o755) != 0 { return Err(50); }
 
-    let payload = b"Rattle aarch64-linux static-PIE ELF64 verified!\n";
+    let payload = b"Rattle aarch64-linux static-PIE ELF64 works!\n";
     fs::write(file_a, payload).map_err(|_| 51u8)?;
 
     // chmod + access (legacy -> fchmodat / faccessat)
