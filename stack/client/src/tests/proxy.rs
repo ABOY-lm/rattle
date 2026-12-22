@@ -255,6 +255,23 @@ fn no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets() {
 }
 
 #[test]
+fn a_no_proxy_entry_may_name_a_port() {
+    let through = |url: &str, no_proxy: &str| {
+        from_vars(&Url::parse(url).unwrap(), &env(&[("http_proxy", "proxy.corp:3128"), ("no_proxy", no_proxy)]))
+    };
+    assert_eq!(through("http://localhost:8080/", "localhost:8080"), None);
+    assert!(through("http://localhost:9090/", "localhost:8080").is_some(), "another port of the host");
+    assert!(through("http://localhost/", "localhost:8080").is_some(), "the default port is 80");
+    assert_eq!(through("http://localhost/", "localhost:80"), None);
+    assert_eq!(through("http://a.example.com:81/", ".example.com:81"), None);
+    assert!(through("http://a.example.com:82/", ".example.com:81").is_some());
+    assert_eq!(through("http://[::1]:8080/", "[::1]:8080"), None);
+    assert!(through("http://[::1]:8081/", "[::1]:8080").is_some());
+    assert!(through("http://localhost:8080/", "localhost:abc").is_some(), "a port that is no number names nothing");
+    assert!(through("http://other:8080/", "localhost:8080").is_some());
+}
+
+#[test]
 fn only_the_exact_lowercase_names_are_read() {
     // On Windows the system lookup of a name ignores case, so `from_env`
     // matches the entries it lists by exact name instead of looking one up.

@@ -121,7 +121,7 @@ pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
         return None;
     }
     if let Some(no_proxy) = var(vars, "no_proxy") {
-        if no_proxy_matches(no_proxy, &url.host) {
+        if no_proxy_matches(no_proxy, &url.host, url.port) {
             return None;
         }
     }
@@ -178,18 +178,23 @@ fn var<'a>(vars: &'a [(String, String)], name: &str) -> Option<&'a str> {
 /// plain item names the host exactly, so an entry never bypasses the proxy
 /// for a subdomain the caller did not name; only a leading dot does that.
 /// This is narrower than curl, where `example.com` also covers its
-/// subdomains. An item with a port matches nothing.
-fn no_proxy_matches(no_proxy: &str, host: &str) -> bool {
+/// subdomains. An item `host:port` names that port of the host only.
+fn no_proxy_matches(no_proxy: &str, host: &str, port: u16) -> bool {
     let host = host.to_lowercase();
     no_proxy.split(',').any(|item| {
         let item = item.trim().to_lowercase();
         if item == "*" {
             return true;
         }
+        // `host:port` names that port only; a port that is not a number names none.
+        let (item, only) = split_port(&item);
+        if only.is_some_and(|only| only != port) {
+            return false;
+        }
         // `*.example.com` names a domain as `.example.com` does.
         let item = match item.strip_prefix("*.") {
             Some(rest) => format!(".{rest}"),
-            None => item,
+            None => item.to_string(),
         };
         if let Some(suffix) = item.strip_prefix('.') {
             return host == suffix || host.ends_with(&format!(".{suffix}"));
@@ -197,6 +202,19 @@ fn no_proxy_matches(no_proxy: &str, host: &str) -> bool {
         // An IPv6 address is in brackets in the list, and has none in the host.
         host == item || host.contains(':') && item == format!("[{host}]")
     })
+}
+
+/// An item of `no_proxy` without its `:port`, and that port (`Some(0)`, which no URL has, when it is not a number).
+/// A bare IPv6 address has several colons and no port.
+fn split_port(item: &str) -> (&str, Option<u16>) {
+    let colon = match item.strip_prefix('[') {
+        Some(_) => item.rfind(']').and_then(|close| item[close..].find(':').map(|at| close + at)),
+        None => item.find(':').filter(|&at| item[at + 1..].find(':').is_none()),
+    };
+    match colon {
+        Some(at) => (&item[..at], Some(item[at + 1..].parse().unwrap_or(0))),
+        None => (item, None),
+    }
 }
 
 /// Parses a proxy address `host:port`, or `[IPv6]:port`, each with an

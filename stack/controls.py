@@ -17644,6 +17644,12 @@ CONTROLS = [
     ("client", "client/src/proxy.rs",
      "host.contains(':') && item", "host.contains('#') && item",
      "proxy::no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets"),
+    ("client", "client/src/proxy.rs",
+     "if only.is_some_and(|only| only != port) {", "if only.is_some_and(|only| only != port && false) {",
+     "proxy::a_no_proxy_entry_may_name_a_port"),
+    ("client", "client/src/proxy.rs",
+     "Some(item[at + 1..].parse().unwrap_or(0))", "Some(item[at + 1..].parse().unwrap_or(8080))",
+     "proxy::a_no_proxy_entry_may_name_a_port"),
 ]
 
 
