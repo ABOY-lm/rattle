@@ -150,6 +150,7 @@ file_at disk folder name = names_of (disk.folders folder) name
 abbrev pub created : Disk → (folder : ℕ) → Name → ℕ
 created disk folder name = elim (file_at disk folder name) [ some n ↦ n | none ↦ disk.next ]
 
+-- A7: a new file whose name stays is there, starts empty, and has a number of its own.
 abbrev pub make : Disk → (folder : ℕ) → Name → Disk
 make disk folder name =
     record (with_folder disk folder (record (disk.folders folder) {
