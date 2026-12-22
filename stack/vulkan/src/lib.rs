@@ -39,7 +39,7 @@ mod tests {
         if !status.success() {
             return;
         }
-        let dir = std::env::temp_dir().join("rattle_vulkan_spv_test");
+        let dir = std::env::temp_dir().join(format!("rattle_vulkan_spv_test_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, words) in [
             ("vector_add.spv", emit_vector_add(LOCAL_SIZE_X)),
@@ -60,6 +60,7 @@ mod tests {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

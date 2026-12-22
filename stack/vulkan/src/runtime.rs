@@ -15,6 +15,8 @@ use crate::spirv::{emit_saxpy, emit_squared_relu, emit_vector_add};
 pub const LOCAL_SIZE_X: u32 = 64;
 
 const VK_SUCCESS: i32 = 0;
+const VK_ERROR_INITIALIZATION_FAILED: i32 = -3;
+const VK_ERROR_INCOMPATIBLE_DRIVER: i32 = -9;
 const VK_API_VERSION_1_0: u32 = 1 << 22;
 
 const VK_STRUCTURE_TYPE_APPLICATION_INFO: u32 = 0;
@@ -595,6 +597,8 @@ type FnAllocateCommandBuffers = unsafe extern "system" fn(
     *const VkCommandBufferAllocateInfo,
     *mut VkCommandBuffer,
 ) -> i32;
+type FnFreeCommandBuffers =
+    unsafe extern "system" fn(VkDevice, VkCommandPool, u32, *const VkCommandBuffer);
 type FnBeginCommandBuffer =
     unsafe extern "system" fn(VkCommandBuffer, *const VkCommandBufferBeginInfo) -> i32;
 type FnCmdBindPipeline = unsafe extern "system" fn(VkCommandBuffer, u32, VkPipeline);
@@ -654,6 +658,7 @@ pub struct VulkanDevice {
     allocate_descriptor_sets: FnAllocateDescriptorSets,
     update_descriptor_sets: FnUpdateDescriptorSets,
     allocate_command_buffers: FnAllocateCommandBuffers,
+    free_command_buffers: FnFreeCommandBuffers,
     begin_command_buffer: FnBeginCommandBuffer,
     cmd_bind_pipeline: FnCmdBindPipeline,
     cmd_bind_descriptor_sets: FnCmdBindDescriptorSets,
@@ -722,9 +727,13 @@ impl VulkanDevice {
 
         let mut instance: VkInstance = ptr::null_mut();
         // SAFETY: valid create info struct and output pointer.
-        check("vkCreateInstance", unsafe {
-            create_instance(&inst_info, ptr::null(), &mut instance)
-        })?;
+        let rc = unsafe { create_instance(&inst_info, ptr::null(), &mut instance) };
+        if rc == VK_ERROR_INCOMPATIBLE_DRIVER || rc == VK_ERROR_INITIALIZATION_FAILED {
+            return Err(Error::Unavailable(format!(
+                "no compatible Vulkan ICD/driver (VkResult {rc})"
+            )));
+        }
+        check("vkCreateInstance", rc)?;
 
         let destroy_instance: FnDestroyInstance = {
             let p = load_inst_fn(get_inst, instance, c"vkDestroyInstance")?;
@@ -998,6 +1007,12 @@ impl VulkanDevice {
                     device,
                     c"vkAllocateCommandBuffers",
                     FnAllocateCommandBuffers
+                ),
+                free_command_buffers: load_dev_fn!(
+                    get_dev_proc,
+                    device,
+                    c"vkFreeCommandBuffers",
+                    FnFreeCommandBuffers
                 ),
                 begin_command_buffer: load_dev_fn!(
                     get_dev_proc,
@@ -1352,57 +1367,63 @@ impl VulkanDevice {
                     (self.allocate_command_buffers)(self.device, &cb_alloc, &mut cmd)
                 })?;
 
-                let begin_info = VkCommandBufferBeginInfo {
-                    s_type: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-                    p_next: ptr::null(),
-                    flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-                    p_inheritance_info: ptr::null(),
-                };
-                check("vkBeginCommandBuffer", unsafe {
-                    (self.begin_command_buffer)(cmd, &begin_info)
-                })?;
-                let groups = n_u32.div_ceil(LOCAL_SIZE_X);
+                let run_res = (|| -> Result<Vec<f32>, Error> {
+                    let begin_info = VkCommandBufferBeginInfo {
+                        s_type: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                        p_next: ptr::null(),
+                        flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+                        p_inheritance_info: ptr::null(),
+                    };
+                    check("vkBeginCommandBuffer", unsafe {
+                        (self.begin_command_buffer)(cmd, &begin_info)
+                    })?;
+                    let groups = n_u32.div_ceil(LOCAL_SIZE_X);
+                    unsafe {
+                        (self.cmd_bind_pipeline)(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+                        (self.cmd_bind_descriptor_sets)(
+                            cmd,
+                            VK_PIPELINE_BIND_POINT_COMPUTE,
+                            pipeline_layout,
+                            0,
+                            1,
+                            &dset,
+                            0,
+                            ptr::null(),
+                        );
+                        (self.cmd_push_constants)(
+                            cmd,
+                            pipeline_layout,
+                            VK_SHADER_STAGE_COMPUTE_BIT,
+                            0,
+                            push_bytes.len() as u32,
+                            push_bytes.as_ptr() as *const c_void,
+                        );
+                        (self.cmd_dispatch)(cmd, groups, 1, 1);
+                    }
+                    check("vkEndCommandBuffer", unsafe { (self.end_command_buffer)(cmd) })?;
+
+                    let submit_info = VkSubmitInfo {
+                        s_type: VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                        p_next: ptr::null(),
+                        wait_semaphore_count: 0,
+                        p_wait_semaphores: ptr::null(),
+                        p_wait_dst_stage_mask: ptr::null(),
+                        command_buffer_count: 1,
+                        p_command_buffers: &cmd,
+                        signal_semaphore_count: 0,
+                        p_signal_semaphores: ptr::null(),
+                    };
+                    check("vkQueueSubmit", unsafe {
+                        (self.queue_submit)(self.queue, 1, &submit_info, 0)
+                    })?;
+                    check("vkQueueWaitIdle", unsafe { (self.queue_wait_idle)(self.queue) })?;
+
+                    self.read_buffer_f32(&buffers[buffers.len() - 1], out_len)
+                })();
                 unsafe {
-                    (self.cmd_bind_pipeline)(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-                    (self.cmd_bind_descriptor_sets)(
-                        cmd,
-                        VK_PIPELINE_BIND_POINT_COMPUTE,
-                        pipeline_layout,
-                        0,
-                        1,
-                        &dset,
-                        0,
-                        ptr::null(),
-                    );
-                    (self.cmd_push_constants)(
-                        cmd,
-                        pipeline_layout,
-                        VK_SHADER_STAGE_COMPUTE_BIT,
-                        0,
-                        push_bytes.len() as u32,
-                        push_bytes.as_ptr() as *const c_void,
-                    );
-                    (self.cmd_dispatch)(cmd, groups, 1, 1);
+                    (self.free_command_buffers)(self.device, self.command_pool, 1, &cmd);
                 }
-                check("vkEndCommandBuffer", unsafe { (self.end_command_buffer)(cmd) })?;
-
-                let submit_info = VkSubmitInfo {
-                    s_type: VK_STRUCTURE_TYPE_SUBMIT_INFO,
-                    p_next: ptr::null(),
-                    wait_semaphore_count: 0,
-                    p_wait_semaphores: ptr::null(),
-                    p_wait_dst_stage_mask: ptr::null(),
-                    command_buffer_count: 1,
-                    p_command_buffers: &cmd,
-                    signal_semaphore_count: 0,
-                    p_signal_semaphores: ptr::null(),
-                };
-                check("vkQueueSubmit", unsafe {
-                    (self.queue_submit)(self.queue, 1, &submit_info, 0)
-                })?;
-                check("vkQueueWaitIdle", unsafe { (self.queue_wait_idle)(self.queue) })?;
-
-                self.read_buffer_f32(&buffers[buffers.len() - 1], out_len)
+                run_res
             })();
 
             unsafe {
