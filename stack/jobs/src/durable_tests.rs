@@ -428,3 +428,77 @@ fn a_queue_left_by_a_dead_process_can_be_opened() {
     assert_eq!(status.code(), Some(7));
     assert_eq!(Durable::open(&path).unwrap().pending(), 1);
 }
+
+#[test]
+fn a_released_job_is_taken_again_without_a_failure() {
+    let dir = tempdir("release-taken");
+    let path = dir.join("queue.log");
+    let mut q = Durable::open(&path).unwrap();
+    let id = q.enqueue("kind", b"payload", 1).unwrap();
+    q.enqueue("later", b"", 1).unwrap();
+    assert!(matches!(q.release(id), Err(Error::NoJob)), "not taken yet");
+    q.take().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    q.release(id).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let job = q.take().unwrap();
+    assert_eq!((job.id, job.failed), (id, 0));
+    q.done(id).unwrap();
+    assert!(matches!(q.release(id), Err(Error::NoJob)), "already done");
+    assert!(matches!(q.release(99), Err(Error::NoJob)));
+}
+
+#[test]
+fn a_forgotten_dead_job_stays_gone() {
+    let dir = tempdir("forget");
+    let path = dir.join("queue.log");
+    let mut q = Durable::open(&path).unwrap();
+    let dead = q.enqueue("dead", b"x", 1).unwrap();
+    let waiting = q.enqueue("waiting", b"y", 1).unwrap();
+    assert!(matches!(q.forget(waiting), Err(Error::NoJob)), "not dead");
+    q.take().unwrap();
+    assert!(matches!(q.forget(dead), Err(Error::NoJob)), "taken, not dead");
+    q.fail(dead).unwrap();
+    q.forget(dead).unwrap();
+    assert!(q.dead().is_empty());
+    assert!(matches!(q.forget(dead), Err(Error::NoJob)));
+    drop(q);
+    let mut q = Durable::open(&path).unwrap();
+    assert!(q.dead().is_empty());
+    assert_eq!(q.pending(), 1);
+    q.compact().unwrap();
+    drop(q);
+    let mut q = Durable::open(&path).unwrap();
+    assert!(q.dead().is_empty());
+    assert_eq!(q.enqueue("next", b"", 1).unwrap(), waiting + 1);
+}
+
+#[test]
+fn a_forget_record_for_a_job_that_is_not_dead_is_refused() {
+    let dir = tempdir("forget-bad");
+    let path = dir.join("queue.log");
+    for records in [
+        [enqueue_record(1, 1, "a", b""), mark_record(5, 1)].concat(),
+        [enqueue_record(1, 1, "a", b""), mark_record(2, 1), mark_record(5, 1)].concat(),
+        mark_record(5, 1),
+    ] {
+        std::fs::write(&path, &records).unwrap();
+        assert!(matches!(Durable::open(&path), Err(Error::Corrupt)));
+    }
+}
+
+#[test]
+fn a_long_tail_of_zeros_is_cut_off() {
+    let dir = tempdir("zeros");
+    let path = dir.join("queue.log");
+    let record = enqueue_record(1, 1, "a", b"");
+    let zeros = vec![0u8; 3 * MAX_PAYLOAD];
+    std::fs::write(&path, [record.clone(), zeros.clone()].concat()).unwrap();
+    let q = Durable::open(&path).unwrap();
+    assert_eq!(q.pending(), 1);
+    drop(q);
+    assert_eq!(std::fs::read(&path).unwrap(), record);
+    // One byte that is not zero, however far, is damage.
+    std::fs::write(&path, [record, zeros, vec![1]].concat()).unwrap();
+    assert!(matches!(Durable::open(&path), Err(Error::Corrupt)));
+}

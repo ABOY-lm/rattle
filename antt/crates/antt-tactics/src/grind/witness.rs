@@ -50,9 +50,12 @@ enum RecordInto<'a> {
 
 impl RecordInto<'_> {
     fn outer_st(&self) -> St {
-        match self {
-            RecordInto::Outer { it, .. } => *it,
-            RecordInto::Parent { parent, .. } => parent.outer_st(),
+        let mut into: &RecordInto<'_> = self;
+        loop {
+            match into {
+                RecordInto::Outer { it, .. } => return *it,
+                RecordInto::Parent { parent, .. } => into = parent,
+            }
         }
     }
 }
@@ -738,45 +741,49 @@ impl Search<'_, '_, '_> {
     }
 
     fn later_for_into(&mut self, into: &RecordInto<'_>, rec_val: Val) -> Vec<Later> {
-        match into {
-            RecordInto::Outer { it, done } => self.later(*it, &done.values, rec_val),
-            RecordInto::Parent {
-                parent,
-                holes,
-                done,
-                head,
-                labels,
-                ..
-            } => {
-                let j = done.values.len();
-                let vals: Vec<Val> = (0..holes.len())
-                    .map(|i| {
-                        if i < j {
-                            done.values[i]
-                        } else if i == j {
-                            rec_val
-                        } else {
-                            holes[i]
-                        }
-                    })
-                    .collect();
-                let parent_val = self.tc.m.record_value(*labels, &vals);
-                let mut todo = Vec::new();
-                let tele = self.tc.m.tele(*head, FIELDS);
-                for m in (j + 1..tele.len()).rev() {
-                    self.toil(1);
-                    let x = (m - 1 - j) as u32;
-                    if self.tc.m.terms.mentions(tele[m], x, x + 1) {
-                        let earlier = |_: &mut _, i| vals[i];
-                        let ty = self.tc.m.entry_type(*head, FIELDS, m, earlier);
-                        todo.push((self.stated(ty), true, 0));
+        // a loop, since records can lie in records as deep as the text says
+        let (mut into, mut rec_val, mut found) = (into, rec_val, Vec::new());
+        while let RecordInto::Parent {
+            parent,
+            holes,
+            done,
+            head,
+            labels,
+            ..
+        } = into
+        {
+            let j = done.values.len();
+            let vals: Vec<Val> = (0..holes.len())
+                .map(|i| {
+                    if i < j {
+                        done.values[i]
+                    } else if i == j {
+                        rec_val
+                    } else {
+                        holes[i]
                     }
+                })
+                .collect();
+            let parent_val = self.tc.m.record_value(*labels, &vals);
+            let mut todo = Vec::new();
+            let tele = self.tc.m.tele(*head, FIELDS);
+            for m in (j + 1..tele.len()).rev() {
+                self.toil(1);
+                let x = (m - 1 - j) as u32;
+                if self.tc.m.terms.mentions(tele[m], x, x + 1) {
+                    let earlier = |_: &mut _, i| vals[i];
+                    let ty = self.tc.m.entry_type(*head, FIELDS, m, earlier);
+                    todo.push((self.stated(ty), true, 0));
                 }
-                let mut found = self.expand_later(todo);
-                found.extend(self.later_for_into(parent, parent_val));
-                found
             }
+            found.extend(self.expand_later(todo));
+            into = parent;
+            rec_val = parent_val;
         }
+        if let RecordInto::Outer { it, done } = into {
+            found.extend(self.later(*it, &done.values, rec_val));
+        }
+        found
     }
 
     fn later_in_record(

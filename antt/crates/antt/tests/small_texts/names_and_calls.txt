@@ -2361,12 +2361,10 @@ f57 x = x
 abbrev f58 : (x y : unfold s in Vec ℕ s) → P _ x y → ℕ
 f58 x y p = zero
 
--- rejected NotYetSupported unfold-in-uses-a-recursive-call
 abbrev f59 : ℕ → ℕ
 f59 zero = zero
 f59 (suc n) = unfold s in f59 n
 
--- rejected NotYetSupported unfold-in-uses-a-recursive-call
 abbrev f60 : ℕ → ℕ
 f60 zero = zero
 f60 (suc n) = let m = f60 n in unfold s in m

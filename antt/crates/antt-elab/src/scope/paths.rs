@@ -491,7 +491,7 @@ impl<'a, 't> Scoper<'a, 't> {
             }
             let begins = self.path_read(name, span)?;
             if let Begins::Modules(table, rest) = &begins
-                && self.begins_an_operator((name, self.text(t), span), (table, rest))?
+                && self.begins_an_operator((name, span), (table, rest))?
             {
                 return Ok(Named::Part);
             }

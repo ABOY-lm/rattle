@@ -12,6 +12,7 @@
 //!   tag 2 (done):    u64le id
 //!   tag 3 (failed):  u64le id
 //!   tag 4 (next id): u64le id, written by `compact` so ids are not reused
+//!   tag 5 (forget): u64le id of a dead job
 //! ```
 //!
 //! Every record is written and fsynced before the call that added it
@@ -22,7 +23,9 @@
 //! length tells a damaged length from a record cut short. A job not marked done is
 //! handed out again, so delivery is at-least-once: a job taken and not
 //! resolved comes back after a restart. A job that fails `max_attempts`
-//! times is dead and stays on the dead list. `compact` rewrites the file
+//! times is dead and stays on the dead list until `forget` removes it.
+//! `release` puts a taken job back without counting a failure; the file
+//! does not record what is taken, so it writes nothing. `compact` rewrites the file
 //! with the jobs not done and renames the new file over the old one; if it
 //! is interrupted the old file is still there and the leftover new file is
 //! ignored on the next open. One process at a time is enforced with a lock
@@ -261,6 +264,36 @@ impl Durable {
         self.entries.iter().map(|e| e.job.kind.len() + e.job.payload.len()).sum()
     }
 
+    /// Puts a taken job back without counting a failure, for a worker that
+    /// cannot run it now or has gone away. It keeps its place: `take` hands
+    /// it out before the jobs enqueued after it. The id must be one `take` handed
+    /// out and not yet resolved, else `Error::NoJob`. Nothing is written:
+    /// the file does not record what is taken.
+    pub fn release(&mut self, id: u64) -> Result<(), Error> {
+        if self.broken {
+            return Err(broken_error());
+        }
+        let index = self.taken(id)?;
+        self.entries[index].state = State::Pending;
+        Ok(())
+    }
+
+    /// Removes a dead job from the dead list and fsyncs the record, so it
+    /// does not come back after a restart. The id must be a dead job's,
+    /// else `Error::NoJob`. Its bytes stay in the file until `compact`.
+    pub fn forget(&mut self, id: u64) -> Result<(), Error> {
+        if self.broken {
+            return Err(broken_error());
+        }
+        let index = match find(&self.entries, id) {
+            Some(index) if self.entries[index].state == State::Dead => index,
+            _ => return Err(Error::NoJob),
+        };
+        self.append(&mark_body(5, id))?;
+        self.entries.remove(index);
+        Ok(())
+    }
+
     /// How many jobs are waiting to be taken, not counting the ones in
     /// flight or dead.
     pub fn pending(&self) -> usize {
@@ -409,7 +442,8 @@ fn enqueue_body(job: &Job) -> Vec<u8> {
     body
 }
 
-/// The body of a done (tag 2), failed (tag 3) or next id (tag 4) record.
+/// The body of a done (tag 2), failed (tag 3), next id (tag 4) or forget
+/// (tag 5) record.
 fn mark_body(tag: u8, id: u64) -> Vec<u8> {
     let mut body = Vec::with_capacity(9);
     body.push(tag);
@@ -492,16 +526,40 @@ fn apply(entries: &mut Vec<Entry>, last_id: &mut u64, body: &[u8]) -> Result<(),
             *last_id = next_id - 1;
             Ok(())
         }
+        5 => {
+            if body.len() != 9 {
+                return Err(Error::Corrupt);
+            }
+            let id = u64::from_le_bytes([body[1], body[2], body[3], body[4], body[5], body[6], body[7], body[8]]);
+            match find(entries, id) {
+                Some(index) if entries[index].state == State::Dead => {
+                    entries.remove(index);
+                    Ok(())
+                }
+                _ => Err(Error::Corrupt),
+            }
+        }
         _ => Err(Error::Corrupt),
     }
 }
 
 /// Whether `bytes` and all the rest of the file are zeros, as a file that
-/// grew in a crash before its data was written.
+/// grew in a crash before its data was written. The tail may be any length:
+/// it is read in pieces.
 fn only_zeros_left(file: &mut File, bytes: &[u8]) -> Result<bool, Error> {
-    let mut rest = Vec::new();
-    file.take(MAX_BODY as u64 + 1).read_to_end(&mut rest)?;
-    Ok(rest.len() <= MAX_BODY && bytes.iter().chain(rest.iter()).all(|&b| b == 0))
+    if bytes.iter().any(|&b| b != 0) {
+        return Ok(false);
+    }
+    let mut piece = [0u8; 8192];
+    loop {
+        let read = read_up_to(file, &mut piece)?;
+        if piece[..read].iter().any(|&b| b != 0) {
+            return Ok(false);
+        }
+        if read < piece.len() {
+            return Ok(true);
+        }
+    }
 }
 
 /// Replays the file: the entries in id order, the next id and how many bytes

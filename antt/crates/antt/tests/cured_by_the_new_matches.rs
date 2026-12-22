@@ -98,7 +98,8 @@ control c = ?
     assert!(control.get("computed").is_some(), "{control}");
 }
 
-/// A known fault: the call two constructors down got a vaguer refusal than the call one down.
+/// A known fault: the call two constructors down got a vaguer refusal than the call one down. (A form is now lifted over a
+/// call's result, so both are admitted; one that the form's own binder reaches is refused, alike however deep the call.)
 #[test]
 fn an_unfold_over_a_recursive_call_gets_one_refusal_however_deep_the_call() {
     let text = format!(
@@ -107,14 +108,23 @@ fn an_unfold_over_a_recursive_call_gets_one_refusal_however_deep_the_call() {
 zero + m = m
 suc n + m = suc (n + m)
 
-t : ℕ → ℕ
-t zero = zero
-t (suc zero) = zero
-t (suc (suc n)) = unfold ◌+◌ in (zero + t n)
+t : ℕ → ℕ → ℕ
+t zero = λ m. m
+t (suc zero) = λ m. m
+t (suc (suc n)) = unfold ◌+◌ in λ m. zero + t n m
 
-u : ℕ → ℕ
-u zero = zero
-u (suc n) = unfold ◌+◌ in (zero + u n)
+u : ℕ → ℕ → ℕ
+u zero = λ m. m
+u (suc n) = unfold ◌+◌ in λ m. zero + u n m
+
+lifted_t : ℕ → ℕ
+lifted_t zero = zero
+lifted_t (suc zero) = zero
+lifted_t (suc (suc n)) = unfold ◌+◌ in (zero + lifted_t n)
+
+lifted_u : ℕ → ℕ
+lifted_u zero = zero
+lifted_u (suc n) = unfold ◌+◌ in (zero + lifted_u n)
 "
     );
     let report = report("unfold", &[("Lib.antt", &text)], &[], "Lib.antt");
@@ -124,6 +134,10 @@ u (suc n) = unfold ◌+◌ in (zero + u n)
         two_down.1.contains("uses the result of a recursive call"),
         "{two_down:?}"
     );
+    for name in ["lifted_t", "lifted_u"] {
+        let d = declaration(&report, name);
+        assert_eq!(d["status"], "admitted", "{d}");
+    }
 }
 
 /// A known fault: at a record with numbered fields the refusal was in poorer words than at one with named fields.
