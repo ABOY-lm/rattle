@@ -3,11 +3,18 @@
 
 //! SQL text to a `Statement`. Pure.
 //!
-//! The statements: CREATE TABLE, DROP TABLE, INSERT, SELECT (WHERE, ORDER
-//! BY, LIMIT and OFFSET, `count(*)`), UPDATE, DELETE, BEGIN, COMMIT and
-//! ROLLBACK, one per call, an ending `;` allowed. Keywords and names are
-//! case-insensitive; a name is kept in lowercase. Values from the program
-//! go in as `?` parameters, never into the text.
+//! The statements: CREATE TABLE, DROP TABLE, INSERT, SELECT (WHERE, GROUP
+//! BY, HAVING, ORDER BY, LIMIT and OFFSET, `count(*)`, `count(expr)` and
+//! the aggregates `sum`, `avg`, `min` and `max` in the SELECT list, HAVING
+//! and ORDER BY), UPDATE, DELETE, BEGIN, COMMIT and ROLLBACK, one per call,
+//! an ending `;` allowed. Keywords and names are case-insensitive; a name is
+//! kept in lowercase. Values from the program go in as `?` parameters, never
+//! into the text.
+//!
+//! `group` and `having` are reserved words and cannot be names. The
+//! aggregate names `sum`, `avg`, `min` and `max` are not reserved: they are
+//! read as functions only when `(` follows, and stay usable as column or
+//! table names otherwise, as `count` already is.
 
 use crate::value::{Type, Value};
 
@@ -108,6 +115,15 @@ pub enum Op {
     Concat,
 }
 
+/// An aggregate function over the rows of a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agg {
+    Sum,
+    Avg,
+    Min,
+    Max,
+}
+
 /// An expression.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
@@ -120,6 +136,11 @@ pub enum Expr {
     /// `IS NULL`, or `IS NOT NULL` when the flag is set.
     IsNull(Box<Expr>, bool),
     Binary(Op, Box<Expr>, Box<Expr>),
+    /// `sum`, `avg`, `min` or `max` over one expression, per group.
+    Agg(Agg, Box<Expr>),
+    /// `count(*)` when `None`, or `count(expr)` counting the rows where
+    /// `expr` is not NULL, when `Some`.
+    Count(Option<Box<Expr>>),
 }
 
 /// A column in CREATE TABLE.
@@ -145,7 +166,7 @@ pub enum Statement {
     CreateTable { name: String, columns: Vec<ColumnDef>, if_not_exists: bool },
     DropTable { name: String, if_exists: bool },
     Insert { table: String, columns: Option<Vec<String>>, rows: Vec<Vec<Expr>> },
-    Select { table: String, picks: Vec<Pick>, filter: Option<Expr>, order: Vec<(Expr, bool)>, limit: Option<Expr>, offset: Option<Expr> },
+    Select { table: String, picks: Vec<Pick>, filter: Option<Expr>, group: Vec<Expr>, having: Option<Expr>, order: Vec<(Expr, bool)>, limit: Option<Expr>, offset: Option<Expr> },
     Update { table: String, set: Vec<(String, Expr)>, filter: Option<Expr> },
     Delete { table: String, filter: Option<Expr> },
     Begin,
@@ -158,6 +179,8 @@ struct Parser {
     at: usize,
     params: usize,
     depth: usize,
+    /// Whether the expression being parsed may call an aggregate.
+    agg: bool,
 }
 
 impl Parser {
@@ -215,28 +238,67 @@ impl Parser {
     }
 
     fn expr(&mut self) -> Result<Expr, String> {
+        // At the top level of a clause the depth is 0; nested calls (a
+        // parenthesized subexpression, an aggregate argument) are checked
+        // by the enclosing top-level call instead.
+        let top_level = self.depth == 0;
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
         }
         let out = self.or();
         self.depth -= 1;
+        let expr = out?;
+        // The `self.depth = start` resets in the operator-chain functions
+        // forget the depth of an already-built left subtree, so the tree
+        // itself is measured here: a chain of operators around a deeply
+        // nested subtree is deeper than either part alone.
+        if top_level && expr_depth(&expr) > MAX_DEPTH {
+            return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+        }
+        Ok(expr)
+    }
+
+    /// An expression where an aggregate call is allowed: the SELECT list,
+    /// HAVING and ORDER BY. Everywhere else a call is an error.
+    fn agg_expr(&mut self) -> Result<Expr, String> {
+        self.agg = true;
+        let out = self.expr();
+        self.agg = false;
         out
     }
 
     fn or(&mut self) -> Result<Expr, String> {
+        let start = self.depth;
         let mut left = self.and()?;
+        // Every operator nests the expression one deeper, so the depth limit
+        // counts a chain of operators as well as parentheses.
         while self.eat_word("or") {
-            left = Expr::Binary(Op::Or, Box::new(left), Box::new(self.and()?));
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+            }
+            let right = self.and()?;
+            left = Expr::Binary(Op::Or, Box::new(left), Box::new(right));
         }
+        self.depth = start;
         Ok(left)
     }
 
     fn and(&mut self) -> Result<Expr, String> {
+        let start = self.depth;
         let mut left = self.not()?;
+        // Every operator nests the expression one deeper, so the depth limit
+        // counts a chain of operators as well as parentheses.
         while self.eat_word("and") {
-            left = Expr::Binary(Op::And, Box::new(left), Box::new(self.not()?));
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+            }
+            let right = self.not()?;
+            left = Expr::Binary(Op::And, Box::new(left), Box::new(right));
         }
+        self.depth = start;
         Ok(left)
     }
 
@@ -274,30 +336,50 @@ impl Parser {
     }
 
     fn additive(&mut self) -> Result<Expr, String> {
+        let start = self.depth;
         let mut left = self.multiplicative()?;
+        // Every operator nests the expression one deeper, so the depth limit
+        // counts a chain of operators as well as parentheses.
         loop {
             let op = match self.peek() {
                 Some(Token::Symbol("+")) => Op::Add,
                 Some(Token::Symbol("-")) => Op::Sub,
                 Some(Token::Symbol("||")) => Op::Concat,
-                _ => return Ok(left),
+                _ => break,
             };
             self.at += 1;
-            left = Expr::Binary(op, Box::new(left), Box::new(self.multiplicative()?));
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+            }
+            let right = self.multiplicative()?;
+            left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
+        self.depth = start;
+        Ok(left)
     }
 
     fn multiplicative(&mut self) -> Result<Expr, String> {
+        let start = self.depth;
         let mut left = self.unary()?;
+        // Every operator nests the expression one deeper, so the depth limit
+        // counts a chain of operators as well as parentheses.
         loop {
             let op = match self.peek() {
                 Some(Token::Symbol("*")) => Op::Mul,
                 Some(Token::Symbol("/")) => Op::Div,
-                _ => return Ok(left),
+                _ => break,
             };
             self.at += 1;
-            left = Expr::Binary(op, Box::new(left), Box::new(self.unary()?));
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                return Err(format!("an expression nests deeper than {MAX_DEPTH}"));
+            }
+            let right = self.unary()?;
+            left = Expr::Binary(op, Box::new(left), Box::new(right));
         }
+        self.depth = start;
+        Ok(left)
     }
 
     fn unary(&mut self) -> Result<Expr, String> {
@@ -318,6 +400,33 @@ impl Parser {
                 Ok(Expr::Param(self.params - 1))
             }
             Some(Token::Word(w)) if w == "null" => Ok(Expr::Value(Value::Null)),
+            Some(Token::Word(w))
+                if matches!(w.as_str(), "sum" | "avg" | "min" | "max" | "count")
+                    && matches!(self.peek(), Some(Token::Symbol("("))) =>
+            {
+                if !self.agg {
+                    return Err("an aggregate is not allowed here".into());
+                }
+                let name = w.clone();
+                self.symbol("(")?;
+                if name == "count" && self.eat("*") {
+                    self.symbol(")")?;
+                    return Ok(Expr::Count(None));
+                }
+                let inner = self.expr()?;
+                self.symbol(")")?;
+                if name == "count" {
+                    Ok(Expr::Count(Some(Box::new(inner))))
+                } else {
+                    let agg = match name.as_str() {
+                        "sum" => Agg::Sum,
+                        "avg" => Agg::Avg,
+                        "min" => Agg::Min,
+                        _ => Agg::Max,
+                    };
+                    Ok(Expr::Agg(agg, Box::new(inner)))
+                }
+            }
             Some(Token::Word(w)) if !KEYWORDS.contains(&w.as_str()) => Ok(Expr::Column(w)),
             Some(Token::Symbol("(")) => {
                 let inner = self.expr()?;
@@ -401,12 +510,22 @@ impl Parser {
                         return Ok(Pick::All);
                     }
                     if p.is_word("count") && p.tokens.get(p.at + 1) == Some(&Token::Symbol("(")) {
-                        p.at += 2;
-                        p.symbol("*")?;
-                        p.symbol(")")?;
-                        return Ok(Pick::Count);
+                        // `count(*)` picked on its own is `Pick::Count`; next to
+                        // an operator it is an ordinary aggregate expression.
+                        let alone = match p.tokens.get(p.at + 4) {
+                            Some(Token::Symbol(",")) => true,
+                            Some(Token::Word(w)) => w == "from",
+                            _ => false,
+                        };
+                        if alone
+                            && p.tokens.get(p.at + 2) == Some(&Token::Symbol("*"))
+                            && p.tokens.get(p.at + 3) == Some(&Token::Symbol(")"))
+                        {
+                            p.at += 4;
+                            return Ok(Pick::Count);
+                        }
                     }
-                    let expr = p.expr()?;
+                    let expr = p.agg_expr()?;
                     let label = if p.eat_word("as") {
                         p.name()?
                     } else if let Expr::Column(name) = &expr {
@@ -419,11 +538,17 @@ impl Parser {
                 self.word("from")?;
                 let table = self.name()?;
                 let filter = if self.eat_word("where") { Some(self.expr()?) } else { None };
+                let mut group = Vec::new();
+                if self.eat_word("group") {
+                    self.word("by")?;
+                    group = self.list(Parser::expr)?;
+                }
+                let having = if self.eat_word("having") { Some(self.agg_expr()?) } else { None };
                 let mut order = Vec::new();
                 if self.eat_word("order") {
                     self.word("by")?;
                     order = self.list(|p| {
-                        let expr = p.expr()?;
+                        let expr = p.agg_expr()?;
                         let descending = if p.eat_word("desc") {
                             true
                         } else {
@@ -440,7 +565,7 @@ impl Parser {
                         offset = Some(self.expr()?);
                     }
                 }
-                Ok(Statement::Select { table, picks, filter, order, limit, offset })
+                Ok(Statement::Select { table, picks, filter, group, having, order, limit, offset })
             }
             "update" => {
                 let table = self.name()?;
@@ -467,16 +592,41 @@ impl Parser {
     }
 }
 
-/// Words that can't be names.
-const KEYWORDS: [&str; 30] = [
-    "and", "as", "asc", "begin", "by", "commit", "create", "delete", "desc", "drop", "exists", "from", "if", "insert", "into",
-    "is", "key", "limit", "not", "null", "offset", "or", "order", "primary", "rollback", "select", "set", "table", "update",
-    "values",
+/// The depth of an expression tree: a leaf is 1 deep, and each constructor
+/// adds one. Iterative, so a deep tree cannot overflow the call stack; the
+/// parser's `MAX_DEPTH` bounds the result, so evaluation and dropping of an
+/// accepted expression never recurse deeper than that bound.
+fn expr_depth(expr: &Expr) -> usize {
+    let mut max_depth = 0;
+    let mut stack = vec![(expr, 1)];
+    while let Some((e, d)) = stack.pop() {
+        max_depth = max_depth.max(d);
+        match e {
+            Expr::Value(_) | Expr::Param(_) | Expr::Column(_) | Expr::Count(None) => {}
+            Expr::Not(inner) | Expr::Neg(inner) | Expr::IsNull(inner, _) => stack.push((inner, d + 1)),
+            Expr::Binary(_, a, b) => {
+                stack.push((a, d + 1));
+                stack.push((b, d + 1));
+            }
+            Expr::Agg(_, inner) => stack.push((inner, d + 1)),
+            Expr::Count(Some(inner)) => stack.push((inner, d + 1)),
+        }
+    }
+    max_depth
+}
+
+/// Words that can't be names. `group` and `having` are reserved; the
+/// aggregate names `sum`, `avg`, `min` and `max` are not — they are read as
+/// functions only when `(` follows.
+const KEYWORDS: [&str; 32] = [
+    "and", "as", "asc", "begin", "by", "commit", "create", "delete", "desc", "drop", "exists", "from", "group", "having",
+    "if", "insert", "into", "is", "key", "limit", "not", "null", "offset", "or", "order", "primary", "rollback",
+    "select", "set", "table", "update", "values",
 ];
 
 /// One statement and how many `?` it has.
 pub fn parse(sql: &str) -> Result<(Statement, usize), String> {
-    let mut parser = Parser { tokens: lex(sql)?, at: 0, params: 0, depth: 0 };
+    let mut parser = Parser { tokens: lex(sql)?, at: 0, params: 0, depth: 0, agg: false };
     let statement = parser.statement()?;
     parser.eat(";");
     if parser.at < parser.tokens.len() {

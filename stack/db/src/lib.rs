@@ -12,14 +12,18 @@
 //! ```
 //!
 //! Owns: the values (`value`), SQL text to a statement (`parse`), running
-//! it on the tables in memory (`engine`), the file's bytes (`file`), and
-//! the file on the disk with its commits (`store`). Never absorbs: a
-//! server or a network protocol (the `postgres` crate speaks to one).
+//! it on the tables in memory (`engine`), the aggregates and GROUP BY
+//! (`aggregate`), the file's bytes (`file`), and the file on the disk with
+//! its commits (`store`). Never absorbs: a server or a network protocol
+//! (the `postgres` crate speaks to one).
 //!
-//! The properties it keeps, tested in `tests.rs`:
+//! The properties it keeps, tested in `tests.rs`, `aggregate_tests.rs`,
+//! `analysis_tests.rs`, `having_tests.rs`, `expr_tests.rs` and `review_tests.rs`:
 //! - SQL is CREATE TABLE (INTEGER and TEXT columns, PRIMARY KEY, NOT
-//!   NULL), DROP TABLE, INSERT, SELECT (WHERE, ORDER BY, LIMIT, OFFSET,
-//!   `count(*)`), UPDATE and DELETE; anything else, and anything after the
+//!   NULL), DROP TABLE, INSERT, SELECT (WHERE, GROUP BY, HAVING, ORDER
+//!   BY, LIMIT, OFFSET, `count(*)`, `count(expr)` and the aggregates
+//!   `sum`, `avg`, `min` and `max` in the SELECT list, HAVING and ORDER
+//!   BY), UPDATE and DELETE; anything else, and anything after the
 //!   statement, is an error;
 //! - values from the program go in only as `?` parameters, one for each,
 //!   and are data however they read;
@@ -28,6 +32,17 @@
 //! - NULL is unknown: a comparison with it is unknown and WHERE keeps only
 //!   rows whose condition is true; overflow and division by zero are
 //!   errors, never a wrong number;
+//! - `group` and `having` are reserved words; the aggregate names `sum`,
+//!   `avg`, `min` and `max` are read as functions only when `(` follows
+//!   and stay usable as names otherwise;
+//! - an aggregate skips NULLs and gives NULL over an empty group, `sum`
+//!   and `avg` need numbers, add up in `i128` so the row order does not
+//!   matter, and report an overflow only when the final result does not
+//!   fit i64; `count(expr)` counts the rows where it is not NULL; in a
+//!   GROUP BY query a column named outside an aggregate must be a
+//!   grouping column or the whole expression must be a GROUP BY
+//!   expression, every column a SELECT names must exist in the table,
+//!   and HAVING keeps the groups whose condition is true;
 //! - a statement is all or nothing, and a transaction too: a failed
 //!   statement changes nothing, and ROLLBACK forgets every change since
 //!   BEGIN;
@@ -39,10 +54,23 @@
 //! memory: it fits an app's own data, not a data warehouse. One process
 //! at a time opens a file.
 
+pub mod aggregate;
 pub mod engine;
 pub mod file;
 pub mod parse;
 pub mod store;
 pub mod value;
+#[cfg(test)]
+mod aggregate_tests;
+#[cfg(test)]
+mod analysis_tests;
+#[cfg(test)]
+mod depth_tests;
+#[cfg(test)]
+mod expr_tests;
+#[cfg(test)]
+mod having_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod tests;
