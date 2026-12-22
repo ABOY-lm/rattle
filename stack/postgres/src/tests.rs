@@ -676,7 +676,8 @@ fn notices_and_a_server_error_are_taken_at_any_point_of_signing_in() {
 // ---- one answer ----
 
 fn limits() -> Limits {
-    Limits { max_rows: 3, max_bytes: 100 }
+    // 100 bytes of values, and the cost of the two cells that hold them.
+    Limits { max_rows: 3, max_bytes: 100 + 2 * crate::exchange::CELL_BYTES }
 }
 
 fn feed(exchange: &mut Exchange, messages: Vec<Backend>) -> Result<Outcome, Error> {
@@ -804,6 +805,24 @@ fn rows_and_bytes_over_the_limits_are_refused() {
     e.on_message(row(&[&"y".repeat(60)])).unwrap();
     e.on_message(row(&[&"y".repeat(40)])).unwrap();
     assert!(matches!(e.on_message(row(&["z"])), Err(Error::TooLarge(_))));
+}
+
+#[test]
+fn values_that_hold_nothing_still_count() {
+    // A row of NULLs and empty values is a few bytes on the wire and 24 bytes a value in memory.
+    let start = vec![Backend::ParseComplete, Backend::BindComplete, columns(&["a"; 100])];
+    let mut e = Exchange::new(Limits { max_rows: 1000, max_bytes: 10 * crate::exchange::CELL_BYTES * 100 });
+    feed(&mut e, start).unwrap();
+    for _ in 0..10 {
+        e.on_message(Backend::DataRow(vec![None; 100])).unwrap();
+    }
+    assert!(matches!(e.on_message(Backend::DataRow(vec![None; 100])), Err(Error::TooLarge(_))));
+    let mut e = Exchange::new(Limits { max_rows: 1000, max_bytes: 10 * crate::exchange::CELL_BYTES * 100 });
+    feed(&mut e, vec![Backend::ParseComplete, Backend::BindComplete, columns(&["a"; 100])]).unwrap();
+    for _ in 0..10 {
+        e.on_message(Backend::DataRow(vec![Some(vec![]); 100])).unwrap();
+    }
+    assert!(matches!(e.on_message(Backend::DataRow(vec![Some(vec![]); 100])), Err(Error::TooLarge(_))));
 }
 
 #[test]

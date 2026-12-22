@@ -243,7 +243,8 @@ pub struct Options {
     pub max_message: usize,
     /// The most rows in one answer.
     pub max_rows: usize,
-    /// The most bytes of values in one answer.
+    /// The most bytes of values in one answer, each value counted as its bytes and `exchange::CELL_BYTES`
+    /// (24) more, so a row of NULLs is not free.
     pub max_result_bytes: usize,
     /// The most PBKDF2 iterations we do for a server (PostgreSQL's default is 4096).
     pub max_iterations: u32,
@@ -273,7 +274,7 @@ impl Default for Options {
             cancel_timeout: Duration::ZERO,
             max_message: 16 * 1024 * 1024,
             max_rows: 1_000_000,
-            max_result_bytes: 64 * 1024 * 1024,
+            max_result_bytes: 256 * 1024 * 1024,
             max_iterations: 600_000,
             max_notifications: 1000,
             max_notification_bytes: 64 * 1024 * 1024,
