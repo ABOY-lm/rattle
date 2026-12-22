@@ -439,3 +439,12 @@ fn a_type_of_a_million_pointers_is_refused_not_walked() {
         assert!(written.left_out.iter().any(|(_, reason)| reason.contains("more")), "{:?}", written.left_out);
     }
 }
+
+#[test]
+fn a_hundred_thousand_structs_that_point_to_each_other_are_written() {
+    // Each type needs the next, so writing the first walks all of them.
+    let mut header: String = (0..100_000).map(|at| format!("struct s{at} {{ struct s{} *next; }};\n", at + 1)).collect();
+    header.push_str("struct s100000 { int x; };\nvoid f(struct s0 *p);\n");
+    let text = rattle(&header);
+    assert!(text.contains("pub fn f(p: *mut s0);"), "{}", &text[..200]);
+}
