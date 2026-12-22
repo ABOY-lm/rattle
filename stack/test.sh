@@ -84,6 +84,7 @@ CRATES=(
   "serverless:serverless:http,json,server,client"
   "gpu-core:gpu_core:"
   "gpu:gpu:gpu_core"
+  "monitoring:monitoring:crypto,datetime,json,client,object_store"
 )
 
 # A typo must not report success without running any tests.

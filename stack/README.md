@@ -78,6 +78,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`migrate`](migrate/README.md) | Schema migrations for `db` and `postgres`: a list of numbered SQL scripts, applied once each in a transaction of its own, checked by checksum, one process at a time | `crypto`, `postgres`, `db` | [#281](https://github.com/openrattleorg/rattle/issues/281) |
 | [`orm`](orm/README.md) | An ORM: tables as structs, and typed queries like those of Rust's Diesel instead of SQL strings, for `db`, `postgres` or a database you add yourself. The code that writes the SQL is proved | `postgres`, `db` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`cargo-rattle`](cargo-rattle/README.md) | The package manager's command half: `pack`, `add`, `lock`, `vendor`, `publish`, `search`, `update`, `test`, `bench`, `install` and more, with [a guide](cargo-rattle/GUIDE.md) (a Python script for now; tests in `tests/`) | | [#513](https://github.com/openrattleorg/rattle/pull/513) |
+| [`monitoring`](monitoring/README.md) | Cloud logs and metrics ingestion for Google Cloud Monitoring, AWS CloudWatch and Azure Monitor | `crypto`, `datetime`, `json`, `client`, `object-store` | [#37](https://github.com/rattle-foundation/rattle/issues/37) |
 
 `cloud` is build files, not a Rust crate, so `test.sh` doesn't list it. [`playground`](playground/README.md) is the Try it page: a few programs with their recorded results. [`rattledb`](rattledb/README.md) is the design of our own database, with no code yet.
 

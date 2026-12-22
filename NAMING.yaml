@@ -66,6 +66,7 @@ words:
   - {"word": "migrate", "meaning": "Schema migrations (the word sqlx and Diesel use for the command)"}
   - {"word": "models", "meaning": "AI models, which answer a prompt"}
   - {"word": "native", "meaning": "Implemented directly without a browser runtime, as in ui-native"}
+  - {"word": "monitoring", "meaning": "Cloud logs and metrics ingestion"}
   - {"word": "no", "meaning": "Not, as in `no-panic` (no panic)"}
   - {"word": "number", "meaning": "Numbers, including large integers and exact decimals"}
   - {"word": "notes", "meaning": "The example notes app"}
