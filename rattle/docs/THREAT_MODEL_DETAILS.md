@@ -352,7 +352,6 @@ No case that we tried gets a verdict, but some stop only because proofs don't su
 - A signature can lose a lifetime in an associated type whose value goes through another impl.
 - A reference to a closure, an async block, a returned `impl Trait` or its associated type is taken to be no longer than its function's lifetimes, though such a type can outlive them. So a closure or an impl that takes one at every lifetime can make any borrow `'static`.
 - An impl can meet a bound on an associated type by way of itself. So any type can pass as `Copy` or `Send`, and calling that bound's method traps.
-- A lifetime that is only in a named impl, as in `S<N<'a>>`, can decide an impl's associated type or a function's result, though nothing checks it. That can make any borrow `'static`.
 - A borrowed constant whose type names an `async` block is laid out without the function's type parameters, if only a variable that is never assigned names them. Safe code can then read past it.
 - A `const` block whose type names a closure is checked as if its function's type parameters had no size. So repeating a crafted one can give two `Vec`s one buffer.
 - The dialect lends `&mut` to an unmarked field of a pinned value, so safe code can move a field that unsafe code pinned by hand. It also pins a variable or a field for a method that takes `Pin<&mut Self>`, and safe code can still change its parts afterward.

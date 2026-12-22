@@ -62,7 +62,7 @@ pub from Rattle.traits.crate.invariants.Check.Constrained {𝓁} use
     check-constrained-check_constrained, check-constrained-has_known_arguments,
     check-constrained-has_known_lifetimes, check-constrained-mark_arguments,
     check-constrained-mark_lifetimes, check-constrained-mark_parameters,
-    check-constrained-mark_value
+    check-constrained-mark_up_to_lifetimes, check-constrained-mark_value
 pub from Rattle.traits.crate.invariants.Check.Fallbacks {𝓁} use
     check-fallbacks-check_not_from, check-fallbacks-may_be_later_type
 pub from Rattle.traits.crate.invariants.Check.Methods {𝓁} use
