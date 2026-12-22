@@ -9,7 +9,7 @@ use crate::sources::Sources;
 use base::{IdVec, Name};
 use cli::arguments::Arguments;
 use cli::disk::Summed;
-use cli::steps;
+use cli::{disk, paths, steps};
 use driver::Session;
 use encoding::stored_checksum;
 use pool::Pool;
@@ -19,7 +19,7 @@ type Checksums = IdVec<(), (Name, u64)>;
 
 type Pair = (Checksums, Checksums);
 
-pub type StoredInputs = ((Pair, Pair), (Pair, IdVec<(), Name>));
+pub type StoredInputs = ((Pair, Pair), (Pair, (IdVec<(), Name>, IdVec<(), Name>)));
 
 /// A step that is `--untracked` records nothing of its own.
 #[derive(Drop)]
@@ -32,6 +32,8 @@ pub struct Inputs {
     beside: Checksums,
     /// The paths at which a file would make the crate fail to load.
     missing: IdVec<(), Name>,
+    /// The absolute path that the step wrote its file at, if it recorded anything.
+    written_at: IdVec<(), Name>,
     /// This and the next two are by crate.
     options: Checksums,
     read_interfaces: Checksums,
@@ -56,6 +58,7 @@ impl Inputs {
             antt_files: Checksums::new(),
             beside: Checksums::new(),
             missing: IdVec::new(),
+            written_at: IdVec::new(),
             options: Checksums::new(),
             read_interfaces: Checksums::new(),
             own_interfaces: Checksums::new(),
@@ -172,6 +175,53 @@ impl Inputs {
         Ok(())
     }
 
+    /// Call this last, with the path of the file that these are about to be stored in.
+    #[never_panics]
+    #[unconfined]
+    pub fn set_written_at(&mut self, path: &str) -> Result<(), String> {
+        self.written_at = IdVec::new();
+        if !self.files.as_slice().is_empty() || !self.antt_files.as_slice().is_empty() {
+            self.written_at.push(Name::new(&disk::absolute(path)?));
+        }
+        Ok(())
+    }
+
+    /// Fails if the proof was copied along with its sources, and those have changed since. A path that was
+    /// recorded as absolute still leads to the original's sources, which say nothing of the copy's.
+    #[never_panics]
+    #[unconfined]
+    fn check_copy(&self, proof: &str) -> Result<(), String> {
+        let Some(written_at) = self.written_at.as_slice().first() else {
+            return Ok(());
+        };
+        let now_at = disk::absolute(proof)?;
+        let Some((old, new)) = paths::copied_roots(written_at.as_str(), &now_at) else {
+            return Ok(());
+        };
+
+        let (files, antt_files) = (self.files.as_slice(), self.antt_files.as_slice());
+        for (path, recorded) in files.iter().chain(antt_files) {
+            if let Some(copy) = paths::moved(path.as_str(), old, new)
+                && matches!(std::fs::read(&copy), Ok(bytes) if checksum(&bytes) != *recorded)
+            {
+                return Err(format!(
+                    "error: {proof} is out of date, since it was made from {}, and {copy} beside this copy of it differs",
+                    path.as_str()
+                ));
+            }
+        }
+        for path in self.missing.as_slice() {
+            if let Some(copy) = paths::moved(path.as_str(), old, new)
+                && std::fs::metadata(&copy).is_ok_and(|it| it.is_file())
+            {
+                return Err(format!(
+                    "error: {proof} is out of date, since {copy} is a second file for its module"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Fails if a file has changed, or if this step has other options for the crate. `proof` is the path
     /// of the file that these were stored in.
     #[never_panics]
@@ -195,6 +245,8 @@ impl Inputs {
                 ));
             }
         }
+
+        self.check_copy(proof)?;
 
         for (krate, recorded) in self.options.as_slice() {
             let krate = krate.as_str();
@@ -231,6 +283,7 @@ impl Inputs {
             antt_files,
             beside,
             missing,
+            written_at,
             options,
             read_interfaces,
             own_interfaces,
@@ -239,19 +292,21 @@ impl Inputs {
         let by_crate = (read_interfaces, own_interfaces);
         (
             ((files, options), by_crate),
-            ((antt_files, beside), missing),
+            ((antt_files, beside), (missing, written_at)),
         )
     }
 
     #[never_panics]
     pub fn from_stored(stored: StoredInputs) -> Self {
-        let (((files, options), by_crate), ((antt_files, beside), missing)) = stored;
+        let (((files, options), by_crate), ((antt_files, beside), at)) = stored;
+        let (missing, written_at) = at;
         let (read_interfaces, own_interfaces) = by_crate;
         Inputs {
             files,
             antt_files,
             beside,
             missing,
+            written_at,
             options,
             read_interfaces,
             own_interfaces,

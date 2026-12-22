@@ -753,10 +753,11 @@ fn logic_of(arguments: &Arguments<'_>, files: Vec<Files>) -> Result<Logic, Strin
 fn write_before<T: Encode + Drop>(
     known: &KnownLogic,
     path: &str,
-    inputs: Inputs,
+    mut inputs: Inputs,
     value: T,
     interface: &[u8],
 ) -> Result<(), String> {
+    inputs.set_written_at(path)?;
     let checksum = interface
         .get(..CHECKSUM_BYTES)
         .unwrap_or(interface)

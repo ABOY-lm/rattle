@@ -387,6 +387,14 @@ pub fn remove_old(path: &str) -> Result<(), String> {
     }
 }
 
+/// The path as it reads from the root, without a look at the file.
+#[unconfined]
+pub fn absolute(path: &str) -> Result<String, String> {
+    let whole = std::path::absolute(path)
+        .map_err(|error| format!("error: can't find the current folder: {error}"))?;
+    Ok(whole.to_string_lossy().into_owned())
+}
+
 /// Also removes the list of axioms that a verdict left beside it.
 #[unconfined]
 pub fn remove_old_output(path: &str) -> Result<(), String> {
