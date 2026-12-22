@@ -239,6 +239,22 @@ fn http_proxy_may_carry_the_user_and_password_of_the_proxy() {
 }
 
 #[test]
+fn no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets() {
+    let through = |url: &str, no_proxy: &str| {
+        from_vars(&Url::parse(url).unwrap(), &env(&[("http_proxy", "proxy.corp:3128"), ("no_proxy", no_proxy)]))
+    };
+    // `*.example.com` is `.example.com`: the domain and what is under it, and nothing that only ends alike.
+    assert_eq!(through("http://www.example.com/", "*.example.com"), None);
+    assert_eq!(through("http://example.com/", "a, *.example.com"), None);
+    assert!(through("http://evilexample.com/", "*.example.com").is_some());
+    assert!(through("http://other.org/", "*.example.com").is_some());
+    // The host of `http://[::1]:8080/` is `::1`; the list writes `[::1]`, as a URL does.
+    assert_eq!(through("http://[::1]:8080/", "localhost,[::1]"), None);
+    assert!(through("http://[::2]:8080/", "localhost,[::1]").is_some());
+    assert!(through("http://127.0.0.1/", "[::1]").is_some());
+}
+
+#[test]
 fn only_the_exact_lowercase_names_are_read() {
     // On Windows the system lookup of a name ignores case, so `from_env`
     // matches the entries it lists by exact name instead of looking one up.

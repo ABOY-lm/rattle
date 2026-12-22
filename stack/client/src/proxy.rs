@@ -173,7 +173,7 @@ fn var<'a>(vars: &'a [(String, String)], name: &str) -> Option<&'a str> {
 }
 
 /// Whether `host` is named by `no_proxy`, a comma-separated list: `*` matches
-/// everything, an item starting with `.` matches that domain and its
+/// everything, an item starting with `.` or `*.` matches that domain and its
 /// subdomains, any other item matches the host exactly (ignoring case). A
 /// plain item names the host exactly, so an entry never bypasses the proxy
 /// for a subdomain the caller did not name; only a leading dot does that.
@@ -186,10 +186,16 @@ fn no_proxy_matches(no_proxy: &str, host: &str) -> bool {
         if item == "*" {
             return true;
         }
+        // `*.example.com` names a domain as `.example.com` does.
+        let item = match item.strip_prefix("*.") {
+            Some(rest) => format!(".{rest}"),
+            None => item,
+        };
         if let Some(suffix) = item.strip_prefix('.') {
             return host == suffix || host.ends_with(&format!(".{suffix}"));
         }
-        host == item
+        // An IPv6 address is in brackets in the list, and has none in the host.
+        host == item || host.contains(':') && item == format!("[{host}]")
     })
 }
 

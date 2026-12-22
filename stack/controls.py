@@ -17638,6 +17638,12 @@ CONTROLS = [
     ("client", "client/src/proxy.rs",
      "Some(credentials) => Some(basic(credentials)?),", "Some(credentials) => { basic(credentials)?; None::<String> }",
      "proxy::http_proxy_may_carry_the_user_and_password_of_the_proxy"),
+    ("client", "client/src/proxy.rs",
+     'strip_prefix("*.")', 'strip_prefix("*!")',
+     "proxy::no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets"),
+    ("client", "client/src/proxy.rs",
+     "host.contains(':') && item", "host.contains('#') && item",
+     "proxy::no_proxy_knows_a_star_before_a_domain_and_an_address_in_brackets"),
 ]
 
 
