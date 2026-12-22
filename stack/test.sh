@@ -86,6 +86,7 @@ CRATES=(
   "gpu:gpu:gpu_core"
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
   "stablehlo:stablehlo:"
+  "vulkan:vulkan:"
 )
 
 # A typo must not report success without running any tests.
