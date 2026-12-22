@@ -12,7 +12,7 @@
 # core.rtc, core.rtg and core.rts for each of its seven crates), as the unofficial packages of the compiler
 # ship them. Nothing is proved: every build is --unproved, so run this in a sandbox and trust no result as a
 # theorem. No Bazel and no network. STACK_OUT names the folder for the outputs (default: a new one).
-# STACK_JOBS (default 4) is how many crates run their tests side by side, STACK_TEST_TIMEOUT (default 60)
+# STACK_JOBS (a positive integer, default 4) is how many crates run their tests side by side, STACK_TEST_TIMEOUT (default 60)
 # the seconds that one test may take.
 #
 # For each crate, in the order of test.sh: its library, then its tests, then each test in a process of its
@@ -85,6 +85,12 @@ for crate in "$@"; do
   exit 2
 done
 want=" $* "
+
+jobs_limit=${STACK_JOBS:-4}
+if ! [ "$jobs_limit" -gt 0 ] 2>/dev/null; then
+  echo "rattle.sh: STACK_JOBS must be a positive integer" >&2
+  exit 2
+fi
 
 rattle=$package/rattle
 std=$package/std
@@ -219,7 +225,7 @@ for spec in "${CRATES[@]}"; do
   selected "$folder" || continue
   run_crate "$folder" "$name" "$deps" &
   # a few at a time
-  while [ "$(jobs -rp | wc -l)" -ge "${STACK_JOBS:-4}" ]; do wait -n; done
+  while [ "$(jobs -rp | wc -l)" -ge "$jobs_limit" ]; do wait -n; done
 done
 wait
 

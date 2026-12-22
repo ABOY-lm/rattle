@@ -10,7 +10,7 @@ let router = Files::new("public", "/static")?.mount(Router::new());
 server::serve(std::net::TcpListener::bind("127.0.0.1:8080")?, router)?;
 ```
 
-`GET /static/app.css` sends `public/app.css`. `Files::new(folder, prefix)` takes `""` for the whole site or a prefix such as `/static`. `serve_dotfiles(true)` turns the dotfile rule off. `mount` routes `GET` for the prefix and up to 16 names below it. `respond(&request)` is the same without a router, for a caller that wants to route itself.
+`GET /static/app.css` sends `public/app.css`. `Files::new(folder, prefix)` takes `""` for the whole site or a prefix such as `/static`; a prefix that starts with `//` or `/\` is refused. `serve_dotfiles(true)` turns the dotfile rule off. `mount` routes `GET` for the prefix and up to 16 names below it. `respond(&request)` is the same without a router, for a caller that wants to route itself.
 
 The decisions are pure, in modules that never see the file system or the clock, and the part that touches the disk is small:
 
@@ -22,6 +22,7 @@ The decisions are pure, in modules that never see the file system or the clock, 
 | `range` | Which bytes a `Range` field asks for (section 14) |
 | `mime` | The content type from the extension |
 | `plan` | Status, fields and which bytes of the file, from a request and the file's length and time |
+| `location` | Where the redirect from `/folder` to `/folder/` points: the same path with a slash added, the query kept, every control character, space, `#`, backslash and non-ASCII byte sent as `%XX` |
 | `serve` | Finds and opens the file, sends it in pieces. The only module with I/O |
 
 ## What it answers
@@ -35,7 +36,7 @@ The decisions are pure, in modules that never see the file system or the clock, 
 | A range that starts past the end, or `bytes=-0` | 416 with `Content-Range: bytes */20` |
 | Several ranges, a malformed one, another unit, `Range` on `HEAD` | The whole file, 200 (section 14.2 lets a server ignore `Range`). Several ranges would need a multipart answer, and overlapping ones are a known way to make a server work hard |
 | Any other method | 405 with `Allow: GET, HEAD` from `respond`. Through `mount`, only `GET` is routed, so `server` answers 405 with `Allow: GET` |
-| A path that ends in `/` | The `index.html` below it. A folder without one is 404, never listed. `/folder` without the slash is 404, with no redirect |
+| A path that ends in `/` | The `index.html` below it. A folder without one is 404, never listed. `/folder` without the slash is 404 by default; with `redirect(true)` it answers 301 to `/folder/` when the folder has an `index.html` |
 | A folder, a device, something that does not resolve | 404. A file the process may not read is 403 |
 
 A `Range` is checked after the conditions (a 304 or 412 wins over it), and only for `GET`.
@@ -83,9 +84,13 @@ By the last extension, in any case. Text types say `charset=utf-8`; the files ar
 
 `Files::new(..)?.immutable(true)` is for a folder that [`assets`](../assets/README.md) wrote, where each name holds the hash of its bytes. Every 200, 206 and 304 for a file then says `Cache-Control: public, max-age=31536000, immutable` (RFC 8246), so a browser keeps it a year and does not ask again on reload. An error, a refusal or a 404 never says it: a missing file may appear with the next build. Do not turn it on for a folder whose files change under the same name.
 
+## Redirects from /folder to /folder/
+
+`Files::new(..)?.redirect(true)` answers a request for `/folder` (no trailing slash) with a 301 to `/folder/` when the folder holds an `index.html`. The query is kept, and the location is the same path with a slash added, with every control character, space, `#`, backslash and non-ASCII byte sent as `%XX`: `#` starts a fragment (RFC 3986 section 3.5) and a client would cut the target there, a backslash is not a URI character (RFC 3986 section 2.3) and a client reads it as a slash, and the controls are the bytes `Response::header` refuses in a value, so the field can always be sent. A `%` is never encoded, so an escape already in the path stays as it is; a prefix that starts with `//` or `/\` is refused, so the location can never point outside the site (never `//host` — a client reads a backslash as a slash, so `/\host` would be the same). A folder without an index, or the default without the option, answers 404 for the slash-less form. A path whose decoded form already ends in a slash (a raw `%2f`) already is the slash form: it names the `index.html` file and is answered like the slash form, never redirected to a double slash.
+
 ## Not here
 
-Compression and pre-compressed files, `Cache-Control` for an ordinary folder (set none: a browser may then cache for a tenth of the age that `Last-Modified` shows, and revalidates with the tag; `immutable(true)` below is for a folder whose names change with their bytes), multipart `Range` answers, a directory listing, and redirects from `/folder` to `/folder/`. A middleware crate ([#276](https://github.com/openrattleorg/rattle/issues/276)) is the place for the first two.
+Compression and pre-compressed files, `Cache-Control` for an ordinary folder (set none: a browser may then cache for a tenth of the age that `Last-Modified` shows, and revalidates with the tag; `immutable(true)` below is for a folder whose names change with their bytes), multipart `Range` answers, and a directory listing. A middleware crate ([#276](https://github.com/openrattleorg/rattle/issues/276)) is the place for the first two.
 
 ## Checklist row
 
@@ -101,6 +106,7 @@ Compression and pre-compressed files, `Cache-Control` for an ordinary folder (se
 | `Range` | `ranges_pick_the_bytes_the_standard_says`, `several_ranges_bad_ranges_and_other_units_get_the_whole_file`, `numbers_that_overflow_do_not_wrap_or_panic`, `one_range_is_206_with_content_range_and_an_unsatisfiable_one_416`, `range_is_for_get_only_and_comes_after_the_preconditions` |
 | Large files | `a_file_is_sent_in_pieces_and_never_read_whole`, `a_file_that_shrinks_while_it_is_sent_is_an_error_and_one_that_grows_is_cut_at_its_length`, `a_file_that_shrinks_on_the_wire_gives_fewer_bytes_than_its_length_and_a_closed_connection` |
 | `immutable(true)` | `an_immutable_folder_says_so_on_each_answer_with_the_file_and_only_there` |
+| Redirects | `a_folder_with_an_index_redirects_to_its_slash_form_when_redirect_is_on`, `the_redirect_keeps_the_query_and_never_points_outside_the_site`, `the_redirect_works_under_a_prefix`, `redirect_does_not_reveal_a_hidden_folder`, `redirect_does_not_follow_a_link_that_leads_out`, `a_prefix_starting_with_two_slashes_is_refused`, `a_prefix_starting_with_a_slash_and_a_backslash_is_refused`, `a_hash_in_the_path_is_encoded_in_the_location`, `a_hash_in_the_query_is_encoded_in_the_location`, `a_query_that_could_end_its_line_is_encoded_in_the_location`, `a_prefix_with_a_control_is_encoded_in_the_location`, `a_backslash_in_the_query_and_in_a_prefix_is_encoded_in_the_location`, `a_space_and_non_ascii_in_the_path_are_encoded_in_the_location`, `a_path_that_decodes_to_a_trailing_slash_is_not_redirected`, `the_prefix_itself_is_not_redirected` |
 | The whole, over a real socket | `files_are_served_over_a_real_socket_with_etag_range_and_conditions` |
 
 ```sh

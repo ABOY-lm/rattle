@@ -1452,7 +1452,8 @@ CONTROLS = [
      "a_file_that_shrinks_while_it_is_sent_is_an_error_and_one_that_grows_is_cut_at_its_length"),
     ("files", "files/src/serve.rs",
      "real.strip_prefix(&self.root) else { return Err(404) };", "real.strip_prefix(&self.root) else { return Ok(real) };",
-     "a_link_that_leads_out_of_the_folder_is_not_followed_and_one_that_stays_in_is"),
+     ("a_link_that_leads_out_of_the_folder_is_not_followed_and_one_that_stays_in_is",
+      "redirect::a_folder_whose_index_is_a_link_out_is_not_redirected")),
     ("files", "files/src/serve.rs",
      "if hides && !self.dotfiles {", "if hides && !self.dotfiles && false {",
      "a_link_inside_the_folder_cannot_reach_a_hidden_file"),
@@ -2617,7 +2618,7 @@ CONTROLS = [
      "match last.checked_add(1) {", "match last.checked_add(0) {",
      "a_step_that_was_used_is_not_taken_again"),
     ("auth", "auth/src/otp.rs",
-     "None => return Ok(None),", "None => first = 0,",
+     "None => return Ok(None),", "None => {}",
      "a_step_that_was_used_is_not_taken_again"),
     ("auth", "auth/src/otp.rs",
      "if window > MAX_WINDOW {", "if window > MAX_WINDOW + 1 {",
@@ -2739,6 +2740,15 @@ CONTROLS = [
      "let own = self.finish();\n        ct::eq(&own, tag)",
      "let own = self.finish();\n        ct::eq(&own[..tag.len().min(TAG_LEN_SHA1)], &tag[..tag.len().min(TAG_LEN_SHA1)])",
      "hmac_sha1_in_pieces_and_verify_wants_the_whole_tag"),
+    ("db", "db/src/join.rs",
+     "if found.next().is_some() {", "if found.next().is_some() && name.is_empty() {",
+     "names_are_checked_even_when_no_row_is_read"),
+    ("db", "db/src/join.rs",
+     "table.rows.iter().filter(|row| row[new] != Value::Null)", "table.rows.iter()",
+     "null_never_matches"),
+    ("db", "db/src/join.rs",
+     "if spent > MAX_JOIN_WORK {", "if spent == usize::MAX {",
+     "a_join_is_bounded_in_work_width_and_number"),
     ("db", "db/src/engine.rs",
      "(Some(false), _) | (_, Some(false)) => Some(false),", "(Some(false), Some(false)) => Some(false),",
      "null_is_unknown_and_where_keeps_only_true"),
@@ -5383,7 +5393,8 @@ CONTROLS = [
      'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit'),
     ('server', 'server/src/lib.rs',
      '                if let Handle::Task(gate) = &conn.handle {\n                    gate.nudge();\n                }\n', '                let _ = conn;\n',
-     ('asynch::an_idle_kept_connection_is_closed_at_once_not_after_the_timeout', 'asynch::a_stop_ends_every_waiting_connection_whatever_their_number', 'asynch::two_thousand_idle_connections_and_active_requests_are_served_by_a_fixed_number_of_threads', 'asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted')),
+     # With one idle connection the stop can come before its task waits again; it then sees the stop unwoken.
+     ('?asynch::an_idle_kept_connection_is_closed_at_once_not_after_the_timeout', 'asynch::a_stop_ends_every_waiting_connection_whatever_their_number', 'asynch::two_thousand_idle_connections_and_active_requests_are_served_by_a_fixed_number_of_threads', '?asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted')),
     ('server', 'server/src/lib.rs',
      '        for conn in &state.conns {\n            conn.cut();\n        }\n        let report', '        let report',
      ('asynch::what_never_ends_is_cut_off_at_the_deadline_and_counted', 'asynch::switched_connections_have_their_own_limit_and_do_not_count_in_the_connection_limit', 'switch::a_stop_cuts_a_switched_connection_at_its_deadline')),
@@ -5451,9 +5462,24 @@ CONTROLS = [
 
 
 def tests_of(control):
-    """The tests that a control must make fail: one name, or a tuple of names where
+    """The tests that a control may make fail: one name, or a tuple of names where
     the tests of two modules watch the same behavior."""
-    return (control[4],) if isinstance(control[4], str) else control[4]
+    names = (control[4],) if isinstance(control[4], str) else control[4]
+    return tuple(name.removeprefix("?") for name in names)
+
+
+def must_fail(control):
+    """The tests of a control that must fail every time. A name written "?name" may
+    pass now and then, where the broken code still wins a race on a busy runner;
+    at least one name of a control has no "?"."""
+    names = (control[4],) if isinstance(control[4], str) else control[4]
+    return [name for name in names if not name.startswith("?")]
+
+
+def as_named(control, failed):
+    """True when every test that must fail did, and none failed that is not named."""
+    must = must_fail(control)
+    return bool(must) and set(must) <= set(failed) <= set(tests_of(control))
 
 
 def run(control, work, clean):
@@ -5469,15 +5495,22 @@ def run(control, work, clean):
     out = os.path.join(work, ".out")
     shutil.rmtree(out, ignore_errors=True)
     try:
-        result = subprocess.run(
-            [os.path.join(work, "test.sh"), crate],
-            env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0]),
-            capture_output=True, text=True, timeout=600)
+        for last in (False, True):
+            try:
+                result = subprocess.run(
+                    [os.path.join(work, "test.sh"), crate],
+                    env=dict(os.environ, STACK_OUT=out, STACK_REUSE=clean, STACK_DIRTY=path.split("/")[0]),
+                    capture_output=True, text=True, timeout=600)
+                break
+            except subprocess.TimeoutExpired:
+                # One more try, for a busy runner; then it counts as a failure, and the other controls still run.
+                if last:
+                    return "errored: the tests took more than 600 seconds, twice"
     finally:
         with open(source, "w") as f:
             f.write(text)
     log = result.stdout + result.stderr
-    failed = re.findall(r"^(\w+::)?tests::(\w+(?:::\w+)*) --- FAILED$", log, re.M)
+    failed = re.findall(r"^(\w+::)?(?:\w+_)?tests::(\w+(?:::\w+)*) --- FAILED$", log, re.M)
     if not failed:
         built = "test result:" in log
         return "undetected: every test passed" if built else "errored: did not build\n" + log[-2000:]
@@ -5486,9 +5519,16 @@ def run(control, work, clean):
     # lives (a change in lib.rs can be caught by a module's tests).
     own = os.path.splitext(os.path.basename(path))[0] + "::"
     failed = [name for module, name in failed if module in ("", own) or name in tests]
-    if sorted(failed) != sorted(tests):
-        return "errored: wanted only %s to fail, got %s" % (", ".join(tests), failed)
+    if not as_named(control, failed):
+        return "errored: wanted only %s to fail, got %s%s" % (", ".join(tests), failed, why(log, set(failed) - set(tests)))
     return None
+
+
+def why(log, names):
+    """What each of the tests NAMES said when it failed, so that one that fails
+    only now and then can be understood from the log of the run it failed in."""
+    said = re.findall(r"^---- (?:\w+::)?(?:\w+_)?tests::(\w+(?:::\w+)*) stdout ----\n(.*?)(?=^---- |^failures:$|\Z)", log, re.M | re.S)
+    return "".join("\n%s said:\n%s" % (name, text.strip()[:2000]) for name, text in said if name in names)
 
 
 IGNORED = {"darwin": {"an_answer_sent_before_the_body_was_read_still_counts"}}

@@ -117,7 +117,14 @@ impl<'a> LineIndex<'a> {
             return self.text.len();
         }
         let start = self.starts[line];
-        let end = self.starts.get(line + 1).map_or(self.text.len(), |&e| e);
+        let mut end = self.starts.get(line + 1).map_or(self.text.len(), |&e| e);
+        let b = self.text.as_bytes();
+        if end > start && b[end - 1] == b'\n' {
+            end -= 1;
+        }
+        if end > start && b[end - 1] == b'\r' {
+            end -= 1;
+        }
         let (mut from, mut units) = (start, 0);
         if end - start > STEP {
             let marks = self.marks();
@@ -131,7 +138,7 @@ impl<'a> LineIndex<'a> {
             }
         }
         for (i, c) in self.text[from..end].char_indices() {
-            if units >= character as usize || c == '\n' {
+            if units >= character as usize {
                 return from + i;
             }
             units += c.len_utf16();

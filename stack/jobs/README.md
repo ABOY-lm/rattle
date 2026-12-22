@@ -1,12 +1,13 @@
 # jobs
 
-Background jobs and scheduled tasks in plain Rust: a pool of worker threads with retries, and cron times in a time zone. Tracking: [#284](https://github.com/openrattleorg/rattle/issues/284).
+Background jobs and scheduled tasks in plain Rust: a pool of worker threads with retries, cron times in a time zone, and a queue kept on one append-only file so jobs survive restarts. Tracking: [#284](https://github.com/openrattleorg/rattle/issues/284).
 
 | Module | What | Notes |
 |---|---|---|
 | `queue` | `Queue`, `Job`, `Failed` | `Queue::new(workers)`; `push`, `wait_idle`, `done`, `take_failed`, `shutdown` |
 | `cron` | `Cron`, `CronError` | `Cron::parse("*/15 9-17 * * mon-fri")`; `next_after(t, &zone)`; `matches(date, hour, minute)` |
 | `schedule` | `Scheduler`, `Running`, `system_clock` | `add(cron, now, make_job)`; `due(now)` gives the jobs due; `spawn(queue, clock)` runs it on a thread |
+| `durable` | `Durable`, `Job`, `Error` | `Durable::open(path)`; `enqueue`, `take`, `done`, `fail`, `release`, `dead`, `forget`, `compact` |
 
 ```rust
 let queue = Arc::new(Queue::new(4));
@@ -33,12 +34,22 @@ Times are wall-clock times in the scheduler's zone (see [`datetime`](../datetime
 
 `due(now)` returns the job of each task whose time has come, in the order the tasks were added, and moves each to its first time after `now`. A task asleep past several of its times (the machine slept) runs once, not once per missed time. The thread from `spawn` reads its clock every second; `Running::stop` (or dropping it) stops it.
 
+## Durable queue
+
+`durable` keeps a queue on one append-only file, so jobs survive restarts. A job is a kind and a byte payload given to `enqueue`, with a bound on how many times it may fail. The file holds one record per event — enqueue, done, failed and forget — each with a length, its complement and a checksum, and every record is fsynced before the call that added it returns.
+
+On `Durable::open` the file is replayed: a torn last record (the file ends in the middle of it) or a tail of zeros after the last one, as a crash during a write can leave, is cut off the file, and any other damage is refused. A job not marked done is handed out again, so delivery is at-least-once: a job taken and not resolved comes back after a restart. A job that fails `max_attempts` times is dead and stays on the dead list (`dead`) until `forget` removes it. `release` puts a taken job back without counting a failure, for a worker that cannot run it now; it writes nothing, since the file does not record what is taken.
+
+`compact` rewrites the file with the jobs not done and the next id and renames the new file over the old one; if it is interrupted, the old file is still there and the leftover new file is ignored on the next open.
+
+Only one opener at a time: the system holds a lock on `<path>.lock`, and a second opener gets `Error::Locked`. The lock goes away with the process, so a queue left by a crash or a power cut opens again. The `.lock` file stays; do not remove it while the queue may be in use. A done job is freed from memory at once, but its records stay in the file until `compact`, so call it now and then. Limits: payloads up to `MAX_PAYLOAD` (1 MiB), kinds up to `MAX_KIND` (4 KiB), and `MAX_PENDING` (1000) jobs not done and not dead.
+
 ## What it does not do
 
-- **Keep jobs across restarts** or share one queue between machines: the queue lives in memory. A database is the place for a durable queue.
+- **Share one queue between machines**: `queue` lives in memory and `durable` allows one process at a time. A database is the place for that.
 - **Async jobs**: a job is a plain function on a worker thread.
 - **Seconds or years** in cron times, and `@reboot`.
 
 ## Tests
 
-`stack/test.sh jobs`. They check cron times against fixed answers and against a minute-by-minute scan across both clock changes of a year in New York, a zone changing at 00:30 and one half an hour off, refused times; a queue of 50 jobs on 3 workers with a job that fails three times and its doubling waits, one that fails every try and once panics, shutdown with a job running, jobs waiting and one waiting for a retry; and a scheduler, by `due` and on its thread with a clock the test moves.
+`stack/test.sh jobs`. They check cron times against fixed answers and against a minute-by-minute scan across both clock changes of a year in New York, a zone changing at 00:30 and one half an hour off, refused times; a queue of 50 jobs on 3 workers with a job that fails three times and its doubling waits, one that fails every try and once panics, shutdown with a job running, jobs waiting and one waiting for a retry; and a scheduler, by `due` and on its thread with a clock the test moves. The `durable` tests replay the file across restarts, truncate it at every byte of its last record, refuse corruption earlier in it, enforce the limits, run jobs to the dead list and forget them, release taken ones, cut off long tails of zeros, compact, and hold the lock against a second opener.

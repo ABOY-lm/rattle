@@ -17,10 +17,14 @@
 //! `count(*)` counts the rows of a group, `count(expr)` counts the rows
 //! where `expr` is not NULL, and HAVING keeps the groups whose condition
 //! is true.
+//!
+//! `JOIN ... ON` builds one table from several before any of that (see
+//! `join`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::aggregate;
+use crate::join::{self, Exprs};
 use crate::parse::{ColumnDef, Expr, Op, Pick, Statement};
 use crate::value::Value;
 
@@ -190,6 +194,11 @@ fn keeps(filter: &Option<Expr>, table: &Table, scope: Scope, params: &[Value]) -
     }
 }
 
+/// Whether `expr` is true on `row` of `table`: the `ON` of a join.
+pub(crate) fn holds(expr: &Expr, table: &Table, row: &[Value], params: &[Value]) -> Result<bool, String> {
+    Ok(eval(expr, table, Scope::Row(row), params)?.truth()? == Some(true))
+}
+
 fn count(expr: &Option<Expr>, table: &Table, params: &[Value], what: &str) -> Result<Option<usize>, String> {
     let Some(expr) = expr else { return Ok(None) };
     match eval(expr, table, Scope::None, params)? {
@@ -223,7 +232,8 @@ fn column_names(table: &Table, picks: &[Pick]) -> Vec<String> {
     let mut columns = Vec::new();
     for pick in picks {
         match pick {
-            Pick::All => columns.extend(table.columns.iter().map(|c| c.name.clone())),
+            // A joined column is `q.col` inside; its name outside is `col`.
+            Pick::All => columns.extend(table.columns.iter().map(|c| c.name.rsplit('.').next().unwrap_or(&c.name).to_string())),
             Pick::Expr(_, label) => columns.push(label.clone()),
             Pick::Count => columns.push("count".into()),
         }
@@ -316,8 +326,20 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
             }
             Ok(Output { changed, ..Output::default() })
         }
-        Statement::Select { table: name, picks, filter, group, having, order, limit, offset } => {
-            let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
+        Statement::Select { table: name, alias, joins, picks, filter, group, having, order, limit, offset } => {
+            // The names are rewritten first, so what follows sees one table
+            // and plain names whether or not the query joins or qualifies.
+            let mut exprs = Exprs { picks: picks.clone(), filter: filter.clone(), group: group.clone(), having: having.clone(), order: order.clone() };
+            let joined;
+            let table = if joins.is_empty() {
+                let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
+                join::plain(name, alias.as_deref(), table, &mut exprs)?;
+                table
+            } else {
+                joined = join::joined(tables, name, alias.as_deref(), joins, &mut exprs, params)?;
+                &joined
+            };
+            let Exprs { picks, filter, group, having, order } = &exprs;
             let mut rows: Vec<&[Value]> = Vec::new();
             for row in &table.rows {
                 let row: &[Value] = row;
