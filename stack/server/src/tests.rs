@@ -5,6 +5,7 @@ use crate::{fallible, handle, parse_more, run, serve, Call, Failure, Handler, Li
 use http::request::{parse, Parsed, Refused, MAX_HEAD};
 use http::response::Response;
 use http::router::Router;
+use std::cell::RefCell;
 use std::io::{Cursor, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
@@ -1568,6 +1569,35 @@ fn a_client_that_reads_slowly_cannot_hold_a_response_or_a_streamed_piece_past_th
     let mut client = Slow::new(GET_BIG, usize::MAX, 1000, Duration::from_millis(1));
     serve_slow(&mut client, &big(), Duration::from_secs(30)).unwrap();
     assert!(client.output.len() > 40_000);
+}
+
+/// The socket is told what is left of the one deadline, not the whole time again: a call that moved some bytes used
+/// part of it. (So an answer in one piece is one `put`, and the socket gets all that is left.)
+#[test]
+fn the_socket_is_given_only_what_is_left_after_each_piece() {
+    let never = AtomicBool::new(false);
+    let timeout = Duration::from_secs(30);
+    let pause = Duration::from_millis(2);
+    let chunked = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n14\r\nabcdefghijabcdefghij\r\n0\r\n\r\n";
+    let length = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 20\r\n\r\nabcdefghijabcdefghij";
+    for request in [chunked, length] {
+        let (reads, writes) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let (read, write) = (|left| reads.borrow_mut().push(left), |left| writes.borrow_mut().push(left));
+        let mut client = Slow::new(request.as_bytes(), 10, 10, pause);
+        let life = Life { stopping: &never, set_timeout: Some(&read), set_write_timeout: Some(&write), timeout, peer: None, can_switch: false, prior_knowledge: false, reserve: None };
+        let began = Instant::now();
+        run(&mut client, &big(), &life).map(drop).unwrap();
+        let took = began.elapsed();
+        // The ticks of the wait for the first byte come before the request.
+        let reads: Vec<Duration> = reads.into_inner().into_iter().filter(|left| *left > crate::IDLE_TICK).collect();
+        for (what, given) in [("read", reads), ("write", writes.into_inner())] {
+            assert!(given.len() > 5, "{what}: {given:?}");
+            assert!(given[0] <= timeout, "{what}: {given:?}");
+            // Between two calls lies one piece, which took about `pause` (a sleep may end a little early).
+            assert!(given.windows(2).all(|two| two[1] + pause / 2 <= two[0]), "{what}: {given:?}");
+            assert!(given[given.len() - 1] + took >= timeout, "{what}: less than what is left, {given:?}");
+        }
+    }
 }
 
 #[test]
