@@ -7,9 +7,9 @@
 `model` changes the model. Its first change makes each write durable at once, which would make any
 program safe. The others each drop an assumption, so none is in the model without a use.
 `replace` changes the program that replaces a file, `store` the calls of `Database::save`,
-and `log` and `compact` those of the job queue's file.
+`log` and `compact` those of the job queue's file, and `replay` how that file is read.
 
-    planted.py model|replace|store|log|compact [ANTT]
+    planted.py model|replace|store|log|compact|replay [ANTT]
 """
 
 import concurrent.futures
@@ -75,12 +75,27 @@ COMPACT = [
     ("compact_renames_before_sync_all", "replace_is_old_or_new", TAIL,
      "[ rename folder partial name, sync_file file, sync_folder folder ]"),
 ]
+AT_THE_END = "(cond (eqb (length rest) n) ends damaged)"
+REPLAY = [
+    ("refuses_a_torn_body", "full_length", AT_THE_END, "damaged"),
+    ("refuses_a_torn_length", "long_record", "&& (leb (length rest) max_body && not (holds_a_record rest))",
+     "&& false"),
+    ("cuts_at_the_first_bad_sum", "a_wrong_sum_before_more", AT_THE_END, "ends"),
+    ("cuts_at_the_first_bad_record", "damage_is_refused", "    | damaged ↦ corrupt\n",
+     "    | damaged ↦ done state kept\n"),
+    ("no_complement", "whole_header",
+     "eqb e (255 - a) && (eqb f (255 - b) && (eqb g (255 - c) && eqb h (255 - d)))",
+     "true && (true && (true && true))"),
+    ("keeps_the_torn_tail", "after_a_crash", "    | ends ↦ done state kept\n",
+     "    | ends ↦ done state (kept + length bytes)\n"),
+]
 # The file that each group changes, and the libraries that are then checked.
 GROUPS = {
     "model": ("src/Disk.antt", ["src", "tests/src"], MODEL),
     "replace": ("src/Replace.antt", ["src", "tests/src"], REPLACE),
     "log": ("programs/src/Log.antt", ["programs/src"], LOG),
     "compact": ("src/Replace.antt", ["src", "programs/src"], COMPACT),
+    "replay": ("programs/src/Replay.antt", ["programs/src"], REPLAY),
     "store": ("calls/src/Program.antt", ["calls/src", "programs/src"], STORE),
 }
 

@@ -41,15 +41,28 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P2 | Once those calls have returned, the new bytes are there after any later crash. | `replace_is_durable` and `holds_after_a_crash` in `src/Replace.antt` | A1 to A7 |
 | P3 | A crash during an `fsync` leaves nothing that a crash before it couldn't. | `flushing_a_file_allows_no_more` and `flushing_a_folder_allows_no_more` in `src/Lemmas.antt` | |
 | P4 | The calls of a trace, with any number of short writes, ask the disk for just the steps of P1. | `replace_asks` in `calls/src/Program.antt` | |
-| P5 | `Database::save` in `stack/db`: after a crash at any point, `open` gives the old tables or the new ones, and the new ones once all the calls have returned. | `save_is_safe` and `keeps_opens` in `programs/src/Store.antt` | A1 to A7 |
-| P6 | A `save` that stops at a write keeps the old tables. | `a_failed_save_keeps_the_old` in `programs/src/Store.antt` | A1 to A5, A7 |
+| P5 | `Database::save` in `stack/db`: after a crash at any point, `open` gives the old tables or the new ones. Once `save` has returned `Ok`, it gives the new ones after any later crash. | `save_is_safe` and `keeps_opens` in `programs/src/Store.antt` | A1 to A7 |
+| P6 | A `save` that stops at a write keeps the old tables. One that fails at the folder, after the rename, leaves the old tables or the new ones. | `a_failed_save_keeps_the_old` and `an_error_at_the_folder` in `programs/src/Store.antt` | A1 to A5, A7 |
 | P7 | `append` in `stack/jobs`: after a crash at any point the synced bytes are whole. Behind them is at most the record on its way, with each byte its own or zero. Once `append` has returned, the record is synced. | `append_is_safe` in `programs/src/Log.antt` | A1 to A5 |
-| P8 | When `open` cuts the file back to the synced bytes, just those stay, and a crash during the cut does no harm. | `cut_is_safe` in `programs/src/Log.antt` | A1 to A5 |
+| P8 | What `open` does to the file, to cut a torn record off or to flush a whole one, leaves just the whole records, synced. A crash during it does no harm. | `cut_is_safe` and `flush_of_a_whole_one_is_safe` in `programs/src/Log.antt` | A1 to A5 |
 | P9 | `compact` is old or new, and new once it has returned. | `compact_is_old_or_new` in `programs/src/Log.antt` | A1 to A7 |
+| P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one. It doesn't refuse the file. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
+| P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
 
-P5 has premises beyond the rules. The folder is opened and its `fsync` succeeds. `decode` undoes `encode`, which the crate tests. And the partial file isn't the database's own file under another name.
+P5 has premises beyond the rules. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
 
-P7 to P9 are about bytes. What `open` makes of a torn record isn't claimed here.
+P10 has two premises about the record that was on its way:
+
+- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits, so this isn't so for every payload.
+- The payload holds no bytes that are a whole record by themselves (`HoldsNone`). If it does, and the crash also tore the record's length, `open` refuses the file. It can't tell such a payload from a record that was synced.
+
+## What `open` gives up
+
+`stack/jobs` cuts a last record that isn't whole. A last record that was synced, and that a bad disk damaged later, looks the same, and is cut too. The only sign of it is the number of bytes that `cut_bytes` gives after `open`. A damaged record with a whole one after it is refused.
+
+After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk.
+
+On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs` means that the file is flushed and in place, and a power cut may still undo the rename.
 
 ## What is only tested
 
@@ -57,8 +70,11 @@ P7 to P9 are about bytes. What `open` makes of a torn record isn't claimed here.
 |---|---|---|
 | T1 | A process killed at 24 points while it commits: its tables are then the last ones that it reported, or those with one more row. | `stack/db/src/crash_tests.rs` |
 | T2 | A process killed at 24 points while it adds jobs and compacts: no job that it reported is lost. | `a_kill_loses_no_job_that_was_added` in `stack/jobs/src/durable_tests.rs` |
-| T3 | A log cut at any byte of its last record, or with zeros behind it, opens with the records before. | `a_torn_last_record_is_dropped_at_every_truncation` and `a_long_tail_of_zeros_is_cut_off` in `stack/jobs/src/durable_tests.rs` |
-| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place. | `tests/planted.py` |
+| T3 | A log cut at any byte of its last record, or with zeros behind it or in its last record, opens with the records before. | `a_torn_last_record_is_dropped_at_every_truncation`, `a_long_tail_of_zeros_is_cut_off` and `a_last_record_with_any_bytes_zero_is_cut` in `stack/jobs/src/durable_tests.rs` |
+| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. | `tests/planted.py` |
+| T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
+| T6 | After a flush that fails, a queue answers no more calls. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
+| T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
 
 A killed process isn't a power cut: the system keeps what was written, flushed or not. T1 and T2 test the order of the calls, and not the disk. No test here cuts the power, or replays what a real file system wrote.
 
