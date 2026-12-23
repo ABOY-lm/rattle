@@ -113,7 +113,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 
 - **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, which only a proof checks.
 - **A reference is `Drop`,** so calling your own `fn drop(self)` through one finds `Drop::drop`, and is refused.
-- **Where the library lacks a usual method,** your trait's method of that name runs. ([`missing_method_lookup`](missing_method_lookup/src/main.rt))
+- **Where the library lacks a rare method,** your trait's method of that name runs. ([`missing_method_lookup`](missing_method_lookup/src/main.rt))
 - **Where it lacks a usual impl,** lookup passes over an impl that needs it. For example, a `String` isn't `Deref` or `Index<RangeFull>`.
 - **Importing `Deref` doesn't bring `DerefStr` or `DerefSlice`.** So if `S`'s target is text or a slice, `deref` on a `&S` gives that `&S`. ([`deref_str_lookup`](deref_str_lookup/src/main.rt))
 - **A literal takes its type from the impls that fit here,** even in a call through the trait. So where a blanket impl is passed over, the literal may get another impl's type and not `i32`.
