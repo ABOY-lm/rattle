@@ -1,0 +1,744 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Translates the PTX that Rattle's `emit_ptx` writes into a SPIR-V compute shader. **Nothing here is proved.**
+//!
+//! It reads that subset only, not PTX in general, and refuses a kernel with anything else; none is translated in part.
+//!
+//! - Registers are variables of the function; pointers are 64-bit numbers, turned into `PhysicalStorageBuffer`
+//!   pointers at each load and store.
+//! - Parameters are a push constant block with one member every 8 bytes, in their order.
+//! - The thread's own memory (`values`) is an array of 32-bit words. An address in it has to be known where it is
+//!   used, which is how `emit_ptx` spills a parameter.
+//! - Control flow is one loop around an `OpSwitch` over the basic blocks, so any jump is allowed.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The threads of a workgroup along x, which the launch has to agree with (PTX's `%ntid.x`).
+pub const WORKGROUP_SIZE: u32 = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsupported(pub String);
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn no<T>(what: impl Into<String>) -> Result<T, Unsupported> {
+    Err(Unsupported(what.into()))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Ty {
+    Bool,
+    U32,
+    U64,
+    F32,
+    F64,
+}
+
+struct Line {
+    guard: Option<(bool, String)>,
+    op: String,
+    args: Vec<String>,
+}
+
+struct Kernel {
+    params: Vec<(Ty, String)>,
+    registers: Vec<(Ty, String)>,
+    local_words: u32,
+    blocks: Vec<Vec<Line>>,
+    labels: HashMap<String, usize>,
+}
+
+/// The names of the kernels of a PTX module.
+pub fn kernels(ptx: &str) -> Vec<String> {
+    ptx.lines()
+        .filter_map(|l| l.strip_prefix(".visible .entry "))
+        .map(|l| l.split('(').next().unwrap_or("").trim().to_string())
+        .collect()
+}
+
+fn register_type(text: &str) -> Result<Ty, Unsupported> {
+    Ok(match text {
+        ".pred" => Ty::Bool,
+        ".u32" | ".s32" | ".b32" => Ty::U32,
+        ".u64" | ".s64" | ".b64" => Ty::U64,
+        ".f32" => Ty::F32,
+        ".f64" => Ty::F64,
+        other => return no(format!("the type {other}")),
+    })
+}
+
+fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
+    let head = format!(".visible .entry {name}(");
+    let Some(start) = ptx.find(&head) else {
+        return no(format!("there is no kernel {name}"));
+    };
+    let text = &ptx[start + head.len()..];
+    let Some((parameters, rest)) = text.split_once("\n{\n") else {
+        return no("a kernel with no body");
+    };
+    let Some((body, _)) = rest.split_once("\n}\n") else {
+        return no("a body that does not end");
+    };
+    let mut kernel = Kernel {
+        params: Vec::new(),
+        registers: Vec::new(),
+        local_words: 0,
+        blocks: vec![Vec::new()],
+        labels: HashMap::new(),
+    };
+    for p in parameters.trim_end().trim_end_matches(')').split(',') {
+        let words: Vec<&str> = p.split_whitespace().collect();
+        match words.as_slice() {
+            [] => {}
+            [".param", ty, name] => kernel.params.push((register_type(ty)?, name.to_string())),
+            _ => return no(format!("the parameter `{}`", p.trim())),
+        }
+    }
+    let mut ended = false;
+    for raw in body.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if let Some(label) = line.strip_suffix(':') {
+            if !kernel.blocks.last().is_some_and(Vec::is_empty) {
+                kernel.blocks.push(Vec::new());
+            }
+            kernel.labels.insert(label.to_string(), kernel.blocks.len() - 1);
+            ended = false;
+            continue;
+        }
+        let line = line.trim_end_matches(';');
+        if let Some(rest) = line.strip_prefix(".reg ") {
+            // `.reg .u64 %rd<23>`: %rd0 to %rd22
+            let Some((ty, rest)) = rest.split_once(' ') else { return no(line) };
+            let Some((prefix, count)) = rest.trim().strip_suffix('>').and_then(|r| r.split_once('<')) else {
+                return no(line);
+            };
+            let count: u32 = count.parse().map_err(|_| Unsupported(line.to_string()))?;
+            let ty = register_type(ty)?;
+            kernel.registers.extend((0..count).map(|n| (ty, format!("{prefix}{n}"))));
+            continue;
+        }
+        if line.starts_with(".local ") {
+            // `.local .align 8 .b8 values[24]`
+            let size = line.split_once("values[").and_then(|(_, n)| n.trim_end_matches(']').parse::<u32>().ok());
+            let Some(size) = size else { return no(line) };
+            kernel.local_words = size.div_ceil(4);
+            continue;
+        }
+        if line.starts_with('.') {
+            return no(line);
+        }
+        let (guard, line) = match line.strip_prefix('@') {
+            Some(rest) => {
+                let Some((pred, rest)) = rest.split_once(' ') else { return no(line) };
+                let negated = pred.starts_with('!');
+                (Some((negated, pred.trim_start_matches('!').to_string())), rest)
+            }
+            None => (None, line),
+        };
+        let (op, args) = line.split_once(' ').unwrap_or((line, ""));
+        let args: Vec<String> = args.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+        if guard.is_some() && op != "bra" {
+            return no(format!("a guarded `{op}`"));
+        }
+        if ended {
+            // Nothing reaches this without a label.
+            continue;
+        }
+        let jumps = op == "bra";
+        ended = (jumps && guard.is_none()) || op == "ret" || op == "trap";
+        if let Some(block) = kernel.blocks.last_mut() {
+            block.push(Line { guard, op: op.to_string(), args });
+        }
+        if jumps {
+            kernel.blocks.push(Vec::new());
+        }
+    }
+    Ok(kernel)
+}
+
+// ---- SPIR-V ----
+
+/// The sections of a module that grow while the body is written, and the numbers given out.
+struct Module {
+    next: u32,
+    annotations: Vec<u32>,
+    globals: Vec<u32>,
+    body: Vec<u32>,
+    types: HashMap<String, u32>,
+    constants: BTreeMap<(u32, u64), u32>,
+}
+
+fn put(into: &mut Vec<u32>, opcode: u32, operands: &[u32]) {
+    into.push(((operands.len() as u32 + 1) << 16) | opcode);
+    into.extend_from_slice(operands);
+}
+
+impl Module {
+    fn id(&mut self) -> u32 {
+        self.next += 1;
+        self.next
+    }
+
+    /// A type, written once: `opcode` and its operands after the result.
+    fn ty(&mut self, opcode: u32, operands: &[u32]) -> u32 {
+        let key = format!("{opcode}{operands:?}");
+        if let Some(&id) = self.types.get(&key) {
+            return id;
+        }
+        let id = self.id();
+        let mut all = vec![id];
+        all.extend_from_slice(operands);
+        put(&mut self.globals, opcode, &all);
+        self.types.insert(key, id);
+        id
+    }
+
+    fn scalar(&mut self, ty: Ty) -> u32 {
+        match ty {
+            Ty::Bool => self.ty(20, &[]),
+            Ty::U32 => self.ty(21, &[32, 0]),
+            Ty::U64 => self.ty(21, &[64, 0]),
+            Ty::F32 => self.ty(22, &[32]),
+            Ty::F64 => self.ty(22, &[64]),
+        }
+    }
+
+    fn pointer(&mut self, class: u32, to: u32) -> u32 {
+        self.ty(32, &[class, to])
+    }
+
+    fn constant(&mut self, ty: Ty, bits: u64) -> u32 {
+        let t = self.scalar(ty);
+        if let Some(&id) = self.constants.get(&(t, bits)) {
+            return id;
+        }
+        let id = self.id();
+        match ty {
+            Ty::Bool => put(&mut self.globals, if bits != 0 { 41 } else { 42 }, &[t, id]),
+            Ty::U32 | Ty::F32 => put(&mut self.globals, 43, &[t, id, bits as u32]),
+            Ty::U64 | Ty::F64 => put(&mut self.globals, 43, &[t, id, bits as u32, (bits >> 32) as u32]),
+        }
+        self.constants.insert((t, bits), id);
+        id
+    }
+
+    /// An instruction of the body with a result of type `ty`.
+    fn value(&mut self, opcode: u32, ty: u32, operands: &[u32]) -> u32 {
+        let id = self.id();
+        let mut all = vec![ty, id];
+        all.extend_from_slice(operands);
+        put(&mut self.body, opcode, &all);
+        id
+    }
+
+    fn emit(&mut self, opcode: u32, operands: &[u32]) {
+        put(&mut self.body, opcode, operands);
+    }
+}
+
+struct Translation<'a> {
+    m: Module,
+    kernel: &'a Kernel,
+    registers: HashMap<String, (Ty, u32)>,
+    /// Registers that hold an address in `values`, known where it is used. Forgotten at each block.
+    local_addresses: HashMap<String, u32>,
+    /// Registers that ever held one: their variable was never written, so nothing else may read or write them.
+    held_addresses: HashSet<String>,
+    local: u32,
+    push: u32,
+    workgroup: u32,
+    invocation: u32,
+    pc: u32,
+    glsl: u32,
+}
+
+/// The type that an instruction's suffix names, for its operands.
+fn suffix(op: &str) -> Result<Ty, Unsupported> {
+    register_type(&format!(".{}", op.rsplit('.').next().unwrap_or("")))
+}
+
+impl Translation<'_> {
+    fn hold(&mut self, register: &str, offset: u32) {
+        self.local_addresses.insert(register.to_string(), offset);
+        self.held_addresses.insert(register.to_string());
+    }
+
+    fn register(&self, name: &str) -> Result<(Ty, u32), Unsupported> {
+        self.registers.get(name).copied().ok_or_else(|| Unsupported(format!("the operand `{name}`")))
+    }
+
+    /// The value of an operand, as a `want`.
+    fn read(&mut self, operand: &str, want: Ty) -> Result<u32, Unsupported> {
+        let special = match operand {
+            "%ctaid.x" => Some(self.workgroup),
+            "%tid.x" => Some(self.invocation),
+            "%ntid.x" => return Ok(self.m.constant(Ty::U32, u64::from(WORKGROUP_SIZE))),
+            _ => None,
+        };
+        if let Some(variable) = special {
+            let t = self.m.scalar(Ty::U32);
+            let vector = self.m.ty(23, &[t, 3]);
+            let whole = self.m.value(61, vector, &[variable]);
+            return Ok(self.m.value(81, t, &[whole, 0]));
+        }
+        if self.held_addresses.contains(operand) {
+            return no("an address in the thread's memory that is kept or passed on");
+        }
+        if operand.starts_with('%') {
+            let (ty, variable) = self.register(operand)?;
+            let t = self.m.scalar(ty);
+            let value = self.m.value(61, t, &[variable]);
+            return self.cast(value, ty, want);
+        }
+        let bits = match want {
+            Ty::F32 => operand.strip_prefix("0f").and_then(|h| u64::from_str_radix(h, 16).ok()),
+            Ty::F64 => operand.strip_prefix("0d").and_then(|h| u64::from_str_radix(h, 16).ok()),
+            Ty::U32 | Ty::U64 => operand
+                .trim_end_matches('U')
+                .parse::<i128>()
+                .ok()
+                .map(|n| if want == Ty::U32 { u64::from(n as u32) } else { n as u64 }),
+            Ty::Bool => None,
+        };
+        match bits {
+            Some(bits) => Ok(self.m.constant(want, bits)),
+            None => no(format!("the number `{operand}`")),
+        }
+    }
+
+    /// The same bits as another type of the same width.
+    fn cast(&mut self, value: u32, from: Ty, to: Ty) -> Result<u32, Unsupported> {
+        let width = |t| match t {
+            Ty::U32 | Ty::F32 => 32,
+            Ty::U64 | Ty::F64 => 64,
+            Ty::Bool => 1,
+        };
+        if from == to {
+            Ok(value)
+        } else if width(from) == width(to) {
+            let t = self.m.scalar(to);
+            Ok(self.m.value(124, t, &[value]))
+        } else {
+            no("an operand of another width than its instruction")
+        }
+    }
+
+    fn write(&mut self, name: &str, value: u32, ty: Ty) -> Result<(), Unsupported> {
+        let (into, variable) = self.register(name)?;
+        if self.held_addresses.contains(name) {
+            return no("a register that holds an address in the thread's memory and a value too");
+        }
+        let value = self.cast(value, ty, into)?;
+        self.m.emit(62, &[variable, value]);
+        Ok(())
+    }
+
+    /// The word of `values` at `offset`, as a pointer.
+    fn word(&mut self, offset: u32) -> Result<u32, Unsupported> {
+        if offset % 4 != 0 || offset / 4 >= self.kernel.local_words {
+            return no("an access to the thread's memory that is not a whole word inside it");
+        }
+        let t = self.m.scalar(Ty::U32);
+        let p = self.m.pointer(7, t);
+        let index = self.m.constant(Ty::U32, u64::from(offset / 4));
+        Ok(self.m.value(65, p, &[self.local, index]))
+    }
+
+    /// A pointer of the device's memory to a `ty` at the address in `register`.
+    fn global(&mut self, register: &str, ty: Ty) -> Result<u32, Unsupported> {
+        let address = self.read(register, Ty::U64)?;
+        let t = self.m.scalar(ty);
+        let p = self.m.pointer(5349, t);
+        Ok(self.m.value(120, p, &[address]))
+    }
+
+    fn load_store(&mut self, line: &Line) -> Result<(), Unsupported> {
+        let ty = suffix(&line.op)?;
+        if ty == Ty::Bool {
+            return no(line.op.as_str());
+        }
+        let is_load = line.op.starts_with("ld.");
+        let [a, b] = line.args.as_slice() else { return no(line.op.as_str()) };
+        let (value, address) = if is_load { (a, b) } else { (b, a) };
+        let Some(address) = address.strip_prefix('[').and_then(|x| x.strip_suffix(']')) else {
+            return no(format!("the address `{address}`"));
+        };
+        let size: u32 = if matches!(ty, Ty::U32 | Ty::F32) { 4 } else { 8 };
+        if line.op.starts_with("ld.param.") {
+            let Some(at) = self.kernel.params.iter().position(|p| p.1 == address) else {
+                return no(format!("the parameter `{address}`"));
+            };
+            let declared = self.kernel.params[at].0;
+            let t = self.m.scalar(declared);
+            let p = self.m.pointer(9, t);
+            let index = self.m.constant(Ty::U32, at as u64);
+            let pointer = self.m.value(65, p, &[self.push, index]);
+            let loaded = self.m.value(61, t, &[pointer]);
+            return self.write(value, loaded, declared);
+        }
+        if let Some(&offset) = self.local_addresses.get(address) {
+            let u = self.m.scalar(Ty::U32);
+            if is_load {
+                let low_pointer = self.word(offset)?;
+                let low = self.m.value(61, u, &[low_pointer]);
+                if size == 4 {
+                    return self.write(value, low, Ty::U32);
+                }
+                let high_pointer = self.word(offset + 4)?;
+                let high = self.m.value(61, u, &[high_pointer]);
+                let pair = self.m.ty(23, &[u, 2]);
+                let both = self.m.value(80, pair, &[low, high]);
+                let wide = self.m.scalar(Ty::U64);
+                let joined = self.m.value(124, wide, &[both]);
+                return self.write(value, joined, Ty::U64);
+            }
+            if size == 4 {
+                let v = self.read(value, Ty::U32)?;
+                let at = self.word(offset)?;
+                self.m.emit(62, &[at, v]);
+            } else {
+                let v = self.read(value, Ty::U64)?;
+                let pair = self.m.ty(23, &[u, 2]);
+                let both = self.m.value(124, pair, &[v]);
+                for half in 0..2 {
+                    let part = self.m.value(81, u, &[both, half]);
+                    let at = self.word(offset + 4 * half)?;
+                    self.m.emit(62, &[at, part]);
+                }
+            }
+            return Ok(());
+        }
+        // `Aligned`, and the size, which `PhysicalStorageBuffer` accesses have to say.
+        let pointer = self.global(address, ty)?;
+        if is_load {
+            let t = self.m.scalar(ty);
+            let loaded = self.m.value(61, t, &[pointer, 2, size]);
+            self.write(value, loaded, ty)
+        } else {
+            let v = self.read(value, ty)?;
+            self.m.emit(62, &[pointer, v, 2, size]);
+            Ok(())
+        }
+    }
+
+    fn compare(&mut self, line: &Line) -> Result<(), Unsupported> {
+        let ty = suffix(&line.op)?;
+        let signed = line.op.ends_with(".s32") || line.op.ends_with(".s64");
+        let kind = line.op.split('.').nth(1).unwrap_or("");
+        let opcode = match (ty, kind) {
+            (Ty::U32 | Ty::U64, "eq") => 170,
+            (Ty::U32 | Ty::U64, "ne") => 171,
+            (Ty::U32 | Ty::U64, "gt") => 172 + u32::from(signed),
+            (Ty::U32 | Ty::U64, "ge") => 174 + u32::from(signed),
+            (Ty::U32 | Ty::U64, "lt") => 176 + u32::from(signed),
+            (Ty::U32 | Ty::U64, "le") => 178 + u32::from(signed),
+            _ => return no(line.op.as_str()),
+        };
+        let [to, a, b] = line.args.as_slice() else { return no(line.op.as_str()) };
+        let (a, b) = (self.read(a, ty)?, self.read(b, ty)?);
+        let t = self.m.scalar(Ty::Bool);
+        let result = self.m.value(opcode, t, &[a, b]);
+        self.write(to, result, Ty::Bool)
+    }
+
+    fn instruction(&mut self, line: &Line) -> Result<(), Unsupported> {
+        let op = line.op.as_str();
+        let family = op.split('.').next().unwrap_or("");
+        match family {
+            "ld" | "st" if !op.contains(".shared") => self.load_store(line),
+            "setp" => self.compare(line),
+            "cvta" if op == "cvta.local.u64" => {
+                let [to, from] = line.args.as_slice() else { return no(op) };
+                match self.local_addresses.get(from).copied() {
+                    Some(offset) => {
+                        self.hold(to, offset);
+                        Ok(())
+                    }
+                    None => no(op),
+                }
+            }
+            "mov" => {
+                let [to, from] = line.args.as_slice() else { return no(op) };
+                let offset = if from == "values" { Some(0) } else { self.local_addresses.get(from).copied() };
+                if let Some(offset) = offset {
+                    self.hold(to, offset);
+                    return Ok(());
+                }
+                let ty = if op == "mov.pred" { Ty::Bool } else { suffix(op)? };
+                let v = self.read(from, ty)?;
+                self.write(to, v, ty)
+            }
+            "add" if op == "add.u64" && line.args.len() == 3 && self.local_addresses.contains_key(&line.args[1]) => {
+                let by: u32 = line.args[2].parse().map_err(|_| Unsupported("a variable index into the thread's memory".into()))?;
+                let at = self.local_addresses[&line.args[1]] + by;
+                self.hold(&line.args[0], at);
+                Ok(())
+            }
+            "cvt" => {
+                let [to, from] = line.args.as_slice() else { return no(op) };
+                let (into, out_of, convert) = match op {
+                    "cvt.u64.u32" => (Ty::U64, Ty::U32, 113),
+                    "cvt.u32.u64" => (Ty::U32, Ty::U64, 113),
+                    "cvt.s64.s32" => (Ty::U64, Ty::U32, 114),
+                    _ => return no(op),
+                };
+                let v = self.read(from, out_of)?;
+                // `OpSConvert` and `OpUConvert` take the signedness from the opcode, not from the type.
+                let t = self.m.scalar(into);
+                let result = self.m.value(convert, t, &[v]);
+                self.write(to, result, into)
+            }
+            "selp" => {
+                let ty = suffix(op)?;
+                let [to, a, b, p] = line.args.as_slice() else { return no(op) };
+                let (a, b, p) = (self.read(a, ty)?, self.read(b, ty)?, self.read(p, Ty::Bool)?);
+                let t = self.m.scalar(ty);
+                let result = self.m.value(169, t, &[p, a, b]);
+                self.write(to, result, ty)
+            }
+            "not" => {
+                let [to, a] = line.args.as_slice() else { return no(op) };
+                let (ty, opcode) = if op == "not.pred" { (Ty::Bool, 168) } else { (suffix(op)?, 200) };
+                let a = self.read(a, ty)?;
+                let t = self.m.scalar(ty);
+                let result = self.m.value(opcode, t, &[a]);
+                self.write(to, result, ty)
+            }
+            "add" | "sub" | "mul" | "div" | "rem" | "and" | "or" | "xor" | "shl" | "shr" => self.binary(line),
+            _ => no(format!("the instruction `{op}`")),
+        }
+    }
+
+    fn binary(&mut self, line: &Line) -> Result<(), Unsupported> {
+        let op = line.op.as_str();
+        let [to, a, b] = line.args.as_slice() else { return no(op) };
+        let ty = if op.ends_with(".pred") { Ty::Bool } else { suffix(op)? };
+        let signed = op.ends_with(".s32") || op.ends_with(".s64");
+        let float = matches!(ty, Ty::F32 | Ty::F64);
+        let family = op.split('.').next().unwrap_or("");
+        let shift = matches!(family, "shl" | "shr");
+        let opcode = match (family, ty) {
+            ("add", Ty::F32 | Ty::F64) if op.starts_with("add.rn.") => 129,
+            ("sub", Ty::F32 | Ty::F64) if op.starts_with("sub.rn.") => 131,
+            ("mul", Ty::F32 | Ty::F64) if op.starts_with("mul.rn.") => 133,
+            ("add", Ty::U32 | Ty::U64) => 128,
+            ("sub", Ty::U32 | Ty::U64) => 130,
+            ("mul", Ty::U32 | Ty::U64) if op.starts_with("mul.lo.") => 132,
+            // PTX gives no trap for a zero divisor, and `emit_ptx` writes no division that can have one.
+            ("div", Ty::U32 | Ty::U64) => if signed { 135 } else { 134 },
+            ("rem", Ty::U32 | Ty::U64) => if signed { 138 } else { 137 },
+            ("or", Ty::Bool) => 166,
+            ("and", Ty::Bool) => 167,
+            ("xor", Ty::Bool) => 165,
+            ("or", _) => 197,
+            ("xor", _) => 198,
+            ("and", _) => 199,
+            ("shr", _) => if signed { 195 } else { 194 },
+            ("shl", _) => 196,
+            _ => return no(op),
+        };
+        let a = self.read(a, ty)?;
+        // A shift's amount is 32 bits wide whatever is shifted.
+        let b = self.read(b, if shift { Ty::U32 } else { ty })?;
+        let t = self.m.scalar(ty);
+        let mut result = self.m.value(opcode, t, &[a, b]);
+        if shift {
+            // PTX gives 0 (or the sign) for an amount of the width or more; SPIR-V leaves it undefined.
+            if signed {
+                return no("a signed shift");
+            }
+            let width = if ty == Ty::U64 { 64 } else { 32 };
+            let limit = self.m.constant(Ty::U32, width);
+            let b2 = self.read(&line.args[2], Ty::U32)?;
+            let boolean = self.m.scalar(Ty::Bool);
+            let inside = self.m.value(176, boolean, &[b2, limit]);
+            let zero = self.m.constant(ty, 0);
+            result = self.m.value(169, t, &[inside, result, zero]);
+        }
+        if float {
+            // `NoContraction`: each operation rounds by itself, as `.rn` says.
+            put(&mut self.m.annotations, 71, &[result, 42]);
+        }
+        self.write(to, result, ty)
+    }
+}
+
+/// Translates the kernel `name` of a PTX module into a SPIR-V 1.5 module with the entry point `main`.
+pub fn translate(ptx: &str, name: &str) -> Result<Vec<u32>, Unsupported> {
+    let kernel = parse(ptx, name)?;
+    let mut m = Module {
+        next: 0,
+        annotations: Vec::new(),
+        globals: Vec::new(),
+        body: Vec::new(),
+        types: HashMap::new(),
+        constants: BTreeMap::new(),
+    };
+    let glsl = m.id();
+    let main = m.id();
+    let u32t = m.scalar(Ty::U32);
+    let vector = m.ty(23, &[u32t, 3]);
+    let input = m.pointer(1, vector);
+    let (workgroup, invocation) = (m.id(), m.id());
+    put(&mut m.globals, 59, &[input, workgroup, 1]);
+    put(&mut m.globals, 59, &[input, invocation, 1]);
+    put(&mut m.annotations, 71, &[workgroup, 11, 26]); // BuiltIn WorkgroupId
+    put(&mut m.annotations, 71, &[invocation, 11, 27]); // BuiltIn LocalInvocationId
+
+    // The push constant block: a member every 8 bytes.
+    let mut push = 0;
+    if !kernel.params.is_empty() {
+        let members: Vec<u32> = kernel.params.iter().map(|(ty, _)| m.scalar(*ty)).collect();
+        let block = m.id();
+        let mut operands = vec![block];
+        operands.extend(&members);
+        put(&mut m.globals, 30, &operands);
+        put(&mut m.annotations, 71, &[block, 2]); // Block
+        for at in 0..members.len() as u32 {
+            put(&mut m.annotations, 72, &[block, at, 35, 8 * at]); // Offset
+        }
+        let p = m.pointer(9, block);
+        push = m.id();
+        put(&mut m.globals, 59, &[p, push, 9]);
+    }
+
+    let void = m.ty(19, &[]);
+    let function_type = m.ty(33, &[void]);
+    let entry = m.id();
+    m.emit(54, &[void, main, 0, function_type]);
+    m.emit(248, &[entry]);
+
+    // Every variable of a function is declared in its first block.
+    let mut registers = HashMap::new();
+    for (ty, register) in &kernel.registers {
+        let t = m.scalar(*ty);
+        let p = m.pointer(7, t);
+        let variable = m.value(59, p, &[7]);
+        registers.insert(register.clone(), (*ty, variable));
+    }
+    let mut local = 0;
+    if kernel.local_words > 0 {
+        let length = m.constant(Ty::U32, u64::from(kernel.local_words));
+        let array = m.ty(28, &[u32t, length]);
+        let p = m.pointer(7, array);
+        local = m.value(59, p, &[7]);
+    }
+    let p = m.pointer(7, u32t);
+    let pc = m.value(59, p, &[7]);
+
+    let mut t = Translation {
+        m,
+        kernel: &kernel,
+        registers,
+        local_addresses: HashMap::new(),
+        held_addresses: HashSet::new(),
+        local,
+        push,
+        workgroup,
+        invocation,
+        pc,
+        glsl,
+    };
+
+    let end = t.m.constant(Ty::U32, kernel.blocks.len() as u64);
+    let zero = t.m.constant(Ty::U32, 0);
+    let bool_type = t.m.scalar(Ty::Bool);
+    let (header, check, dispatch, after, latch, done) =
+        (t.m.id(), t.m.id(), t.m.id(), t.m.id(), t.m.id(), t.m.id());
+    let cases: Vec<u32> = kernel.blocks.iter().map(|_| t.m.id()).collect();
+    let default = t.m.id();
+    t.m.emit(62, &[t.pc, zero]);
+    t.m.emit(249, &[header]);
+    t.m.emit(248, &[header]);
+    t.m.emit(246, &[done, latch, 0]); // OpLoopMerge
+    t.m.emit(249, &[check]);
+    t.m.emit(248, &[check]);
+    let now = t.m.value(61, u32t, &[t.pc]);
+    let running = t.m.value(176, bool_type, &[now, end]); // OpULessThan
+    t.m.emit(250, &[running, dispatch, done]);
+    t.m.emit(248, &[dispatch]);
+    t.m.emit(247, &[after, 0]); // OpSelectionMerge
+    let mut operands = vec![now, default];
+    for (at, &label) in cases.iter().enumerate() {
+        operands.extend([at as u32, label]);
+    }
+    t.m.emit(251, &operands); // OpSwitch
+
+    for (at, block) in kernel.blocks.iter().enumerate() {
+        t.m.emit(248, &[cases[at]]);
+        t.local_addresses.clear();
+        let mut next = Some(t.m.constant(Ty::U32, at as u64 + 1));
+        for line in block {
+            match line.op.as_str() {
+                "bra" => {
+                    let [label] = line.args.as_slice() else { return no("bra") };
+                    let Some(&target) = kernel.labels.get(label) else { return no(format!("the label {label}")) };
+                    let target = t.m.constant(Ty::U32, target as u64);
+                    let value = match &line.guard {
+                        None => target,
+                        Some((negated, predicate)) => {
+                            let p = t.read(predicate, Ty::Bool)?;
+                            let fall = t.m.constant(Ty::U32, at as u64 + 1);
+                            let (yes, other) = if *negated { (fall, target) } else { (target, fall) };
+                            t.m.value(169, u32t, &[p, yes, other])
+                        }
+                    };
+                    next = Some(value);
+                }
+                // A `trap` ends the thread here; a launch is not told of it.
+                "ret" | "trap" => next = Some(end),
+                _ => t.instruction(line)?,
+            }
+        }
+        if let Some(value) = next {
+            t.m.emit(62, &[t.pc, value]);
+        }
+        t.m.emit(249, &[after]);
+    }
+    t.m.emit(248, &[default]);
+    t.m.emit(62, &[t.pc, end]);
+    t.m.emit(249, &[after]);
+    t.m.emit(248, &[after]);
+    t.m.emit(249, &[latch]);
+    t.m.emit(248, &[latch]);
+    t.m.emit(249, &[header]);
+    t.m.emit(248, &[done]);
+    t.m.emit(253, &[]); // OpReturn
+    t.m.emit(56, &[]); // OpFunctionEnd
+
+    let Translation { m, glsl, .. } = t;
+    let mut words = vec![crate::spirv::SPIRV_MAGIC, 0x0001_0500, 0, m.next + 1, 0];
+    // Shader, Int64, Float64, PhysicalStorageBufferAddresses
+    for capability in [1, 11, 10, 5347] {
+        put(&mut words, 17, &[capability]);
+    }
+    let text = |s: &str| {
+        let mut bytes = s.as_bytes().to_vec();
+        bytes.resize(bytes.len() / 4 * 4 + 4, 0);
+        bytes.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>()
+    };
+    let mut import = vec![glsl];
+    import.extend(text("GLSL.std.450"));
+    put(&mut words, 11, &import);
+    put(&mut words, 14, &[5348, 1]); // PhysicalStorageBuffer64, GLSL450
+    // From SPIR-V 1.4, the entry point lists every global variable that it uses.
+    let mut entry_point = vec![5, main]; // GLCompute
+    entry_point.extend(text("main"));
+    entry_point.extend([workgroup, invocation]);
+    if push != 0 {
+        entry_point.push(push);
+    }
+    put(&mut words, 15, &entry_point);
+    put(&mut words, 16, &[main, 17, WORKGROUP_SIZE, 1, 1]); // LocalSize
+    words.extend(&m.annotations);
+    words.extend(&m.globals);
+    words.extend(&m.body);
+    Ok(words)
+}

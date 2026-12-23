@@ -2,6 +2,7 @@
 
 //! Pure-Rust SPIR-V 1.0 compute shader emitter and dynamic Vulkan 1.0 launcher.
 
+pub mod ptx;
 pub mod runtime;
 pub mod spirv;
 
@@ -12,3 +13,5 @@ pub use spirv::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ptx_tests;
