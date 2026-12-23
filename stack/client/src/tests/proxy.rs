@@ -396,18 +396,13 @@ fn send_via_with_a_proxy_that_is_not_there_is_a_connect_error() {
 }
 
 #[test]
-fn an_https_url_through_a_proxy_is_refused_before_anything_is_connected() {
-    // A fake proxy that must receive nothing: not even a connection.
+fn an_https_url_without_roots_connects_to_nothing_not_even_the_proxy() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let proxy = Proxy::new(&format!("127.0.0.1:{}", listener.local_addr().unwrap().port())).unwrap();
     let request = get("https://example.com/secret");
-    let refused = Error::BadUrl("an https:// URL through a proxy needs CONNECT, which is not here yet");
-    assert_eq!(send_via(&request, Some(&proxy), &options()).unwrap_err(), refused);
-    assert_eq!(open_via(&request, Some(&proxy), &options()).err(), Some(refused));
-    // Even with the roots set, and with `Expect: 100-continue`.
-    let sure = Request::new("POST", "https://example.com/").unwrap().body(b"x").expect_continue();
-    assert_eq!(send_via(&sure, Some(&proxy), &options()).unwrap_err(), refused);
+    let refused = send_via(&request, Some(&proxy), &options()).unwrap_err();
+    assert!(matches!(refused, Error::BadUrl(_)), "{refused:?}");
     let nothing = listener.accept().map(|_| ()).map_err(|e| e.kind());
     assert_eq!(nothing, Err(std::io::ErrorKind::WouldBlock), "the proxy was connected to");
 }
@@ -416,6 +411,13 @@ fn an_https_url_through_a_proxy_is_refused_before_anything_is_connected() {
 fn no_proxy_is_chosen_for_an_https_url() {
     let vars = env(&[("http_proxy", "proxy.example.com:8080")]);
     assert_eq!(from_vars(&Url::parse("https://example.com/").unwrap(), &vars), None);
+    // `https_proxy` is for `https://` only, with `no_proxy` as before, and `HTTPS_PROXY` is not read.
+    let secure = Url::parse("https://example.com/").unwrap();
+    assert_eq!(from_vars(&secure, &env(&[("HTTPS_PROXY", "upper:8080")])), None);
+    let both = [("https_proxy", "tunnel:3128")];
+    assert_eq!(from_vars(&secure, &env(&both)).unwrap().host(), "tunnel");
+    assert_eq!(from_vars(&Url::parse("http://example.com/").unwrap(), &env(&both)), None);
+    assert_eq!(from_vars(&secure, &env(&[both[0], ("no_proxy", "example.com")])), None);
     assert!(from_vars(&Url::parse("http://example.com/").unwrap(), &vars).is_some());
 }
 

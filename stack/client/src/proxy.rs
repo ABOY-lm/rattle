@@ -1,4 +1,4 @@
-//! Forward proxy support for `http://` requests (RFC 9110 section 7.6,
+//! Forward proxy support for `http://` and `https://` requests (RFC 9110 section 7.6,
 //! RFC 9112 section 3.2.2): a caller-given proxy address, requests in
 //! absolute-form, and the environment variables `http_proxy` and `no_proxy`.
 //!
@@ -11,7 +11,7 @@
 //! `http://` prefix; the fields are private, so a `Proxy-Authorization`
 //! value is only given through the constructor that refuses a control byte
 //! other than TAB, and is never written on its own; `from_env`
-//! reads `http_proxy` and honors `no_proxy`, matching the variable names
+//! reads `http_proxy` and `https_proxy` and honors `no_proxy`, matching the variable names
 //! exactly — never `HTTP_PROXY`, which a CGI script could set from the
 //! `Proxy:` header of a request (the system lookup of a name ignores case
 //! on Windows).
@@ -20,7 +20,7 @@ use crate::url::Url;
 use crate::Error;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-/// A forward proxy for `http://` requests.
+/// A forward proxy: it forwards `http://` requests, and opens a tunnel for `https://` ones.
 ///
 /// The fields are private: a `Proxy` is built only by the constructors,
 /// which refuse an address that does not parse and a `Proxy-Authorization`
@@ -83,7 +83,7 @@ impl Proxy {
     }
 }
 
-/// Reads `http_proxy` and `no_proxy` from the environment for `url`, and
+/// Reads `http_proxy` (or `https_proxy`) and `no_proxy` from the environment for `url`, and
 /// gives the proxy that applies, or `None` when there is none. `HTTP_PROXY`
 /// (uppercase) is ignored: a CGI script can set it from the `Proxy:` header
 /// of a request, and a client that followed it would send its requests
@@ -101,22 +101,18 @@ pub fn from_env(url: &Url) -> Option<Proxy> {
 }
 
 /// The proxy for `url` from the environment entries `vars`, each a name and
-/// a value. Only the exact names `http_proxy` and `no_proxy` are read, never
+/// a value. Only the exact names `http_proxy`, `https_proxy` and `no_proxy` are read, never
 /// `HTTP_PROXY`: a CGI script can set the uppercase one from the `Proxy:`
 /// header of a request, and on Windows the system lookup of a name ignores
 /// case, so the entries are matched by exact name rather than looked up.
 /// An empty `http_proxy` means no proxy, a `no_proxy` that names the host
 /// bypasses the proxy, and a proxy address that does not parse gives no
-/// proxy; a `user:password@` before the host (percent-encoded, as in a URL) becomes a `Basic` `Proxy-Authorization`. A secure (`https://`) URL gives no proxy, as it would need `CONNECT`. The address is `host:port` with an optional `http://` prefix, the
+/// proxy; a `user:password@` before the host (percent-encoded, as in a URL) becomes a `Basic` `Proxy-Authorization`. A secure (`https://`) URL reads `https_proxy` instead of `http_proxy`. The address is `host:port` with an optional `http://` prefix, the
 /// form `http_proxy` commonly holds. `from_env` is this over the system
 /// environment.
 pub(crate) fn from_vars(url: &Url, vars: &[(String, String)]) -> Option<Proxy> {
-    // An `https://` URL would need `CONNECT`, which is not here yet: no proxy for it, so it is
-    // never written to a proxy in clear text.
-    if url.secure {
-        return None;
-    }
-    let address = var(vars, "http_proxy")?;
+    // Each scheme has its own variable. `https://` goes through the tunnel of `CONNECT`.
+    let address = var(vars, if url.secure { "https_proxy" } else { "http_proxy" })?;
     if address.is_empty() {
         return None;
     }

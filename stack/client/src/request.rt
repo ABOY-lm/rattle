@@ -99,6 +99,12 @@ impl Request {
         self.write_head(None, true)
     }
 
+    /// `head_bytes` through `proxy`, when there is one: the target in
+    /// absolute-form, and `Proxy-Authorization` when the proxy has one.
+    pub fn head_bytes_to(&self, proxy: Option<&Proxy>) -> Vec<u8> {
+        self.write_head(proxy, true)
+    }
+
     /// Like `head_bytes`, without `Connection: close`, for a connection the
     /// pool keeps open.
     pub fn head_bytes_keep_alive(&self) -> Vec<u8> {
@@ -160,6 +166,21 @@ impl Request {
         bytes.extend_from_slice(&self.body);
         bytes
     }
+}
+
+/// The `CONNECT` request that asks `proxy` for a tunnel to the host of `url`. The port is always written
+/// (RFC 9112 section 3.2.3), and only the proxy reads this.
+pub(crate) fn connect_bytes(url: &Url, proxy: &Proxy) -> Vec<u8> {
+    let authority = match url.host.contains(':') {
+        true => format!("[{}]:{}", url.host, url.port),
+        false => format!("{}:{}", url.host, url.port),
+    };
+    let mut out = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
+    if let Some(authorization) = proxy.authorization() {
+        out.push_str(&format!("Proxy-Authorization: {authorization}\r\n"));
+    }
+    out.push_str("\r\n");
+    out.into_bytes()
 }
 
 /// RFC 9110 `token` characters, used by methods and field names.
