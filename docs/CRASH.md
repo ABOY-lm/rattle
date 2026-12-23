@@ -53,14 +53,14 @@ P5 has premises beyond the rules. `decode` undoes `encode`, which the crate test
 
 P10 has two premises about the record that was on its way:
 
-- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits, so this isn't so for every payload.
+- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits. For a record of more than a few dozen bytes some torn body has the checksum that stands before it: a record of 82 bytes, with a 60-byte payload, has 245 such tears among the 2^40 that were tried. `Detects` is then false for that record, and P10 says nothing about it. What holds for a real record is a chance, about 2^-32 for each way that a crash can tear it, and no proof here covers that.
 - The payload holds no bytes that are a whole record by themselves (`HoldsNone`). If it does, and the crash also tore the record's length, `open` refuses the file. It can't tell such a payload from a record that was synced.
 
 ## What `open` gives up
 
 `stack/jobs` cuts a last record that isn't whole. A last record that was synced, and that a bad disk damaged later, looks the same, and is cut too. The only sign of it is the number of bytes that `cut_bytes` gives after `open`. A damaged record with a whole one after it is refused.
 
-After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk.
+After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk. Records added behind it can then make a later `open` refuse the file, for a hole stands in front of them. After such an error restart the process; PostgreSQL treats a failed `fsync` as fatal for this reason ([PgFsync]).
 
 On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs` means that the file is flushed and in place, and a power cut may still undo the rename.
 
@@ -97,3 +97,4 @@ Bazel checks the libraries too: `bazel test //logic/linux/disk/...` in `rattle/`
 [Pillai]: https://files.usenix.org/s3fs-public/cdn/osdi14-paper-pillai.pdf
 [Bornholt]: https://doi.org/10.1145/2954680.2872406
 [Ts'o]: https://lists.openwall.net/linux-kernel/2022/09/01/1102
+[PgFsync]: https://wiki.postgresql.org/wiki/Fsync_Errors
