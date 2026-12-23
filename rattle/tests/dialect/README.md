@@ -133,7 +133,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **Lookup ignores lifetimes,** so on an `S<fn(&u8)>` it takes the method of `impl<T> S<fn(T)>`, and the call is then refused. So it is with a `dyn Fn`.
 - **A `dyn A` in a bound on `A`'s own associated type or parameter is another type,** if `A` has a supertrait, which that one lacks. So under `trait A: N { type K: Takes<Box<dyn A<K = u8>>>; }` its `TypeId` differs, a trait's method can run in place of an inherent one, and an impl of `Takes` for that box is refused.
 - **A `dyn` that repeats its trait's binding is another type.** Under `trait Bytes: Iterator<Item = u8>`, an impl for `Box<dyn Bytes>` doesn't cover a `Box<dyn Bytes<Item = u8>>`.
-- **A `*mut T` doesn't find a method of `*const T`.**
+- **A `*mut T` doesn't find a method of `*const T`.** ([`mut_ptr_lookup`](mut_ptr_lookup/src/main.rt))
 - **An impl for a function pointer applies to some functions' names,** such as an `unsafe fn`'s.
 - **A constructor has a new type each time that it is used as a value.** So on `P(Some::<u8>, Some::<u8>)`, lookup passes over `impl<T> P<T, T>`.
 - **A pinned pointer's `as_mut`, `as_ref` and `set` come before your trait's,** unless that takes the pointer by value.
