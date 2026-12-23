@@ -213,9 +213,16 @@ fn low_with(axiom: Option<&str>) -> (&'static str, String) {
     ("Low", format!("{TWO}{}", axiom.unwrap_or_default()))
 }
 
+/// Whether the module `name` of a run was loaded from the file that an earlier check wrote.
+fn from_its_file(run: &LibraryChecked, name: &str) -> bool {
+    (run.module(name)).is_some_and(|m| m.origin.taken_from_its_file().is_some())
+}
+
 /// A facade that passes `Low` on whole, over a cache: `Low` changes and only `Low` is checked again
 /// (which rewrites its file), then the facade is asked. Its list is never older than what `Low` has now,
-/// whether `Low` gains an axiom or loses it, and whether that axiom is public or not.
+/// whether `Low` gains an axiom or loses it, and whether that axiom is public or not. Each case asserts
+/// how it got there: `Low` is checked again (not loaded) and the facade is loaded, so the list that is
+/// right is the one that a load makes over the new `Low`, and not one that a new check made.
 #[test]
 fn a_facade_names_what_its_whole_module_has_now_when_only_that_module_was_checked_again() {
     let face = ("Face", "pub use Low as L\n".to_string());
@@ -239,22 +246,36 @@ fn a_facade_names_what_its_whole_module_has_now_when_only_that_module_was_checke
             faults.push(format!("case {at}: the first check lists {listed:?}"));
         }
         // only `Low` is checked again: its file is written anew
-        let _ = run(&texts(after), &["Low"], Some(&room.0));
+        let only_low = run(&texts(after), &["Low"], Some(&room.0));
+        if from_its_file(&only_low, "Low") {
+            faults.push(format!("case {at}: Low was not checked again"));
+        }
         if between {
             let _ = run(&texts(after), &["Face"], Some(&room.0));
         }
         let last = run(&texts(after), &["Face"], Some(&room.0));
         let face = last.module("Face").expect("reported");
+        // (the point of the test: the facade's list was not made again, it comes with the file that the
+        // first check wrote, over the new file of `Low`)
+        for name in ["Face", "Low"] {
+            if !from_its_file(&last, name) {
+                faults.push(format!("case {at}: {name} was checked again, not loaded"));
+            }
+        }
         let listed = names(&face.rests_on);
         if listed != expect {
             faults.push(format!(
-                "case {at}: the facade lists {listed:?} and not {expect:?} (from its file: {})",
-                face.origin.taken_from_its_file().is_some()
+                "case {at}: the facade lists {listed:?} and not {expect:?}"
             ));
         }
         if (face.verdict() == Verdict::Accepted) != expect.is_empty() {
             faults.push(format!("case {at}: the verdict is {:?}", face.verdict()));
         }
     }
-    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
