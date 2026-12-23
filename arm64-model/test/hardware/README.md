@@ -70,6 +70,8 @@ No Sail specification or code is used.
 
 One boundary case in that source is worth keeping separate. In
 `control-01163`, `ret` (word `d65f03c0`) branches to X30 with a tagged
-address. The recorded PC is `0x0000200000000808`. The model copies X30
-verbatim and returns `0x2a00200000000808`. The replay compares PCs exactly,
-without masking the top byte. The 35 cases use untagged targets.
+address. The recorded PC is `0x0000200000000808`. The model clears the top
+byte of a `RET` target and keeps the tag in X30. This case is not in
+`cases.tsv`, because `record.sh` pins its digest; it lives in
+`test/A64Test/RetTag.lean`. The replay compares PCs exactly, without masking
+the top byte. The 35 cases use untagged targets.

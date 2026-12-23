@@ -15,7 +15,9 @@ namespace A64
 Choices of this cut, all deliberate: an LDR from an unmapped address reads
 as zero, and a STR always writes its map, because no faults are modelled
 yet; `step` yields `none` when the fetch misses or the word does not
-decode. Register 31 is XZR or SP by field (see `State`): SP is the base of
+decode. `RET` clears the top byte of its target, as Linux does with
+top-byte ignore; every other PC write is relative to an untagged PC.
+Register 31 is XZR or SP by field (see `State`): SP is the base of
 LDR, STR, LDP and STP, `rd` of AND, ORR and EOR immediate, `rd` and `rn` of ADD and
 SUB immediate and extended register,
 and `rn` of ADDS and SUBS immediate and extended register, whose
@@ -93,13 +95,17 @@ def extendReg (w : Word) (option : Fin 8) (amt : Nat) : Word :=
 /-- PC after a non-branch instruction: the next word. -/
 def nextPc (s : State) : State := { s with pc := s.pc + BitVec.ofNat 64 4 }
 
+/-- Clear bits 63 to 56 of an address, as Linux does for a branch target
+with top-byte ignore enabled. -/
+def clearTopByte (w : Word) : Word := w &&& 0x00FFFFFFFFFFFFFF
+
 /-- Run one instruction. Every instruction moves PC on, except the branch
 forms, which set it to their target when taken. -/
 def exec (s : State) (i : Instr) : State :=
   match i with
   | .b imm => { s with pc := branchTarget s.pc imm }
   | .bl imm => writeReg { s with pc := branchTarget s.pc imm } 30 (s.pc + 4)
-  | .ret rn => { s with pc := readReg s rn }
+  | .ret rn => { s with pc := clearTopByte (readReg s rn) }
   | .addImm rd rn imm => writeRegSP (nextPc s) rd (readRegSP s rn + BitVec.ofNat 64 imm)
   | .subImm rd rn imm => writeRegSP (nextPc s) rd (readRegSP s rn - BitVec.ofNat 64 imm)
   | .addReg rd rn rm amt =>

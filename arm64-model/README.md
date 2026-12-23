@@ -16,7 +16,8 @@ has no dependencies beyond Lean core. Tracking issue:
   scaled by 8), so `stp x29, x30, [sp, #-16]!` and `ldp x29, x30, [sp],
   #16`; the CONSTRAINED UNPREDICTABLE encodings (writeback onto `Rt` or
   `Rt2`, `LDP` into one register twice) do not decode
-- `B`, `BL`, `RET`
+- `B`, `BL`, `RET`; `RET` ignores bits 63 to 56 of its target, as Linux
+  does with top-byte ignore (the tag stays in the source register)
 - `ADDS`/`SUBS`, immediate and register (LSL only), which set NZCV;
   `CMP` and `CMN` are these with `Rd = 31`
 - `AND`/`ORR`/`EOR`/`ANDS`, shifted register (LSL only); `MOV Xd, Xm`
