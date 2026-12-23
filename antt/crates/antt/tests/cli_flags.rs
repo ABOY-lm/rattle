@@ -287,6 +287,26 @@ fn a_word_that_is_no_command_is_named() {
     }
 }
 
+/// A help word after `--version` prints the whole usage text, as it does before it: `--version` is no command, so it has no help of its own.
+#[test]
+fn a_help_word_after_version_prints_the_usage() {
+    for args in [
+        &["--version", "--help"][..],
+        &["--version", "-h"][..],
+        &["--version", "extra", "--help"][..],
+    ] {
+        let o = antt(args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
+        assert!(o.stdout.starts_with(b"usage: antt check"), "{args:?}");
+        assert!(err.is_empty(), "{args:?}: {err}");
+    }
+    // (with no help word, what follows `--version` is still an error)
+    let o = antt(&["--version", "extra"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(o.stdout.is_empty());
+}
+
 /// Which command takes which flag. Each command is given one flag and a file that does not exist: a
 /// flag that it takes leaves it to complain of the file, and any other is a usage error.
 #[test]
