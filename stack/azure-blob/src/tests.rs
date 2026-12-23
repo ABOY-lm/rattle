@@ -9,8 +9,10 @@ use crate::error::{Error, ServerError};
 use crate::shared_key::{self, Key, Request};
 use crate::store::{Config, MAX_BODY, MAX_NAME, Store};
 use crate::{base64, sas};
+use client::{Options, Roots};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 /// Base64 of "open rattle: a key for tests only".
@@ -216,18 +218,69 @@ fn a_configuration_that_cannot_work_is_refused() {
         assert!(matches!(Store::new(config(endpoint)), Err(Error::BadConfig(_))), "{endpoint:?}");
     }
     for account in ["", "ab", "My", "a/b", "abc-def", &"a".repeat(25)] {
-        let mut config = config("http://host");
+        let mut config = config("https://host");
         config.account = account.to_string();
         assert!(matches!(Store::new(config), Err(Error::BadConfig(_))), "{account:?}");
     }
     for container in ["", "ab", "Photos", "a/b", "-ab", "ab-", "a--b", "..", "$other", &"a".repeat(64)] {
-        let mut config = config("http://host");
+        let mut config = config("https://host");
         config.container = container.to_string();
         assert!(matches!(Store::new(config), Err(Error::BadName(_))), "{container:?}");
     }
-    let mut config = config("http://host");
+    let mut config = config("https://host");
     config.container = "$web".to_string();
     assert!(Store::new(config).is_ok());
+}
+
+#[test]
+fn plain_http_is_for_a_loopback_host_only() {
+    for endpoint in [
+        "http://myaccount.blob.core.windows.net",
+        "http://10.0.0.5:10000/myaccount",
+        "http://0.0.0.0:10000",
+        "http://localhost.example.com",
+        "http://127.0.0.1.example.com",
+        "http://[2001:db8::1]",
+    ] {
+        assert!(matches!(Store::new(config(endpoint)), Err(Error::BadConfig(_))), "{endpoint:?}");
+    }
+    for endpoint in ["http://localhost:10000", "http://127.0.0.2", "http://[::1]:10000/a", "https://10.0.0.5"] {
+        assert!(Store::new(config(endpoint)).is_ok(), "{endpoint:?}");
+    }
+}
+
+#[test]
+fn an_https_endpoint_gets_tls_and_no_request_in_the_clear() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("https://{}", listener.local_addr().unwrap());
+
+    // Without roots to trust, nothing is even connected.
+    listener.set_nonblocking(true).unwrap();
+    let error = Store::new(config(&endpoint)).unwrap().get("cat.jpg", NOW).unwrap_err();
+    assert!(matches!(error, Error::Client(why) if why.contains("Options.tls")), "{error}");
+    assert!(listener.accept().is_err());
+    listener.set_nonblocking(false).unwrap();
+
+    // With them, the first bytes are a TLS handshake record, and the peer
+    // that doesn't answer it gets nothing else.
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut received = vec![0; 5];
+        stream.read_exact(&mut received).unwrap();
+        let mut record = vec![0; usize::from(u16::from_be_bytes([received[3], received[4]]))];
+        stream.read_exact(&mut record).unwrap();
+        received.extend(record);
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let _ = stream.read_to_end(&mut received);
+        received
+    });
+    let options = Options { tls: Some(Arc::new(Roots::new())), ..Options::default() };
+    let store = Store::with_options(config(&endpoint), options).unwrap();
+    assert!(matches!(store.put("cat.jpg", b"a cat", "image/jpeg", NOW), Err(Error::Client(_))));
+    let received = server.join().unwrap();
+    assert_eq!(&received[..2], &[0x16, 0x03]);
+    let text = String::from_utf8_lossy(&received);
+    assert!(!text.contains("SharedKey") && !text.contains("x-ms-") && !text.contains("a cat"), "{text}");
 }
 
 #[test]

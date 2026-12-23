@@ -4,6 +4,11 @@
 //! is the account's `BlobEndpoint`, which for the Azurite emulator has the
 //! account as a path: `http://127.0.0.1:10000/devstoreaccount1`.
 //!
+//! An `https://` endpoint is reached over TLS 1.3 by `client`, which needs the
+//! roots to trust in `Options.tls`. `http://` is taken for a loopback host
+//! only (`localhost`, `127.0.0.0/8` or `[::1]`), so that a signed request
+//! never crosses a network in the clear.
+//!
 //! Before anything is sent, a container name is checked against what the
 //! service allows, and a blob name must be at most `MAX_NAME` bytes, with no
 //! control character and no empty, `.` or `..` segment, which a server or a
@@ -13,9 +18,11 @@ use crate::error::{Error, ServerError};
 use crate::shared_key::{self, Key};
 use crate::{VERSION, sas};
 use client::request::Request;
+use client::url::Url;
 use client::{Options, Response};
 use datetime::DateTime;
 use datetime::zone::Offset;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The longest blob name, in bytes. The service's limit is 1024 characters.
 pub const MAX_NAME: usize = 1024;
@@ -36,8 +43,8 @@ const LAST: i64 = 253_402_300_799;
 /// Where the blobs are and who asks.
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// `http://` or `https://`, a host, and a path if the account is part of
-    /// it. `client` doesn't speak TLS yet, so `https://` only serves links.
+    /// `https://`, or `http://` for a loopback host, then the host, and a
+    /// path if the account is part of it.
     pub endpoint: String,
     pub account: String,
     pub key: Key,
@@ -72,6 +79,10 @@ impl Store {
         }
         if !after.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_:/[]".contains(&b)) {
             return Err(Error::BadConfig("the endpoint has a query or a byte that a host and path don't"));
+        }
+        let url = Url::parse(endpoint).map_err(|_| Error::BadConfig("the endpoint is not a valid URL"))?;
+        if !url.secure && !is_loopback(&url.host) {
+            return Err(Error::BadConfig("an http:// endpoint is for a loopback host only; use https://"));
         }
         let base = after.find('/').map_or(String::new(), |at| after[at..].to_string());
         let account = &config.account;
@@ -124,16 +135,16 @@ impl Store {
 
         let response = client::send(&request, &self.options).map_err(|e| {
             Error::Client(match e {
-                client::Error::BadUrl(_) => "the URL is not valid",
+                // Such as: an https:// URL needs `Options.tls`.
+                client::Error::BadUrl(why) => why,
                 client::Error::BadRequest(_) => "the request is not valid",
                 client::Error::Connect(_) => "could not connect",
                 client::Error::Timeout => "timed out",
                 client::Error::Io(_) => "the connection failed",
                 client::Error::Malformed(_) => "the answer is malformed",
                 client::Error::TooLarge(_) => "the answer is too large",
-                // A client that speaks TLS has one more kind.
-                #[allow(unreachable_patterns)]
-                _ => "the connection could not be secured",
+                client::Error::Tunnel(_) => "the proxy refused the tunnel",
+                client::Error::Tls(_) => "the connection could not be secured",
             })
         })?;
         if (200..300).contains(&response.status) { Ok(response) } else { Err(refusal(&response)) }
@@ -185,6 +196,13 @@ impl Store {
         let host = &self.config.endpoint[..self.config.endpoint.len() - self.base.len()];
         Ok(format!("{host}{path}?{query}"))
     }
+}
+
+/// Whether `host`, without the brackets of IPv6, is this machine.
+fn is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+        || host.parse::<Ipv6Addr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Percent-encodes all but letters, digits, `-._~` and, in a path, `/`.
