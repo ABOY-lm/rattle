@@ -207,3 +207,54 @@ fn a_library_passed_on_whole_whose_child_passes_a_module_on_still_lists_nothing(
     assert_eq!(names(&face.rests_on), Vec::<String>::new());
     assert_eq!(face.verdict(), Verdict::Accepted);
 }
+
+/// The two texts of `Low`: with the axiom `a` (public or not), and without any.
+fn low_with(axiom: Option<&str>) -> (&'static str, String) {
+    ("Low", format!("{TWO}{}", axiom.unwrap_or_default()))
+}
+
+/// A facade that passes `Low` on whole, over a cache: `Low` changes and only `Low` is checked again
+/// (which rewrites its file), then the facade is asked. Its list is never older than what `Low` has now,
+/// whether `Low` gains an axiom or loses it, and whether that axiom is public or not.
+#[test]
+fn a_facade_names_what_its_whole_module_has_now_when_only_that_module_was_checked_again() {
+    let face = ("Face", "pub use Low as L\n".to_string());
+    let (none, public, private) = (None, Some("axiom pub a : Two\n"), Some("axiom a : Two\n"));
+    // (before, after, whether the facade is asked in between the two, what the facade lists after)
+    let cases = [
+        (none, public, false, &["Low.a"][..]),
+        (none, public, true, &["Low.a"]),
+        (none, private, true, &["Low.a"]),
+        (public, none, true, &[]),
+        (public, private, true, &["Low.a"]),
+    ];
+    let mut faults = Vec::new();
+    for (at, (before, after, between, expect)) in cases.into_iter().enumerate() {
+        let room = super::axioms::Room::new(&format!("passed-on-changed-{at}"));
+        let texts = |low| vec![low_with(low), face.clone()];
+        let first = run(&texts(before), &["Face"], Some(&room.0));
+        let listed = names(&first.module("Face").expect("reported").rests_on);
+        let started: &[&str] = if before.is_some() { &["Low.a"] } else { &[] };
+        if listed != started {
+            faults.push(format!("case {at}: the first check lists {listed:?}"));
+        }
+        // only `Low` is checked again: its file is written anew
+        let _ = run(&texts(after), &["Low"], Some(&room.0));
+        if between {
+            let _ = run(&texts(after), &["Face"], Some(&room.0));
+        }
+        let last = run(&texts(after), &["Face"], Some(&room.0));
+        let face = last.module("Face").expect("reported");
+        let listed = names(&face.rests_on);
+        if listed != expect {
+            faults.push(format!(
+                "case {at}: the facade lists {listed:?} and not {expect:?} (from its file: {})",
+                face.origin.taken_from_its_file().is_some()
+            ));
+        }
+        if (face.verdict() == Verdict::Accepted) != expect.is_empty() {
+            faults.push(format!("case {at}: the verdict is {:?}", face.verdict()));
+        }
+    }
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
