@@ -153,7 +153,7 @@ In either dialect, a call takes the first method that fits, by Rattle's types an
 - **A recursive call's `impl Trait` result stays hidden,** so an inherent method that needs its real type is passed over.
 - **`#![no_std]` hides nothing,** so `sort` and `sqrt` still come first, and your trait's `to_string` can be ambiguous.
 - **A `&mut dyn Fn(..)` that binds lifetimes is `Fn`,** so a blanket impl over `Fn` can come before your impl for it, or for a `&` or a `Box` of it. A wrapper's method that asks for `Fn` likewise comes before a trait's. On a `&mut`, a `Box` or a guard of a `dyn Fn` or `dyn FnMut` that binds lifetimes, a blanket impl over any of the call traits also comes before an `impl<T: ?Sized>` for that pointer, or your impl for a `&` of the `dyn`.
-- **`std::io` has a `read` and a `write`,** so those names are ambiguous under globs of both `io` and `fs`.
+- **`std::io` has a `read` and a `write`,** so those names are ambiguous under globs of both `io` and `fs`. ([`io_fs_lookup`](io_fs_lookup/src/main.rt))
 - **`std::vec` has unchecked functions, such as `at` and `extend_from_own`.** `use std::vec::*` in a function hides your own of those names, so an unproved build can read out of bounds. So can a glob of `alloc::vec`, `core::slot`, `core::slice`, `std::alloc`, `std::io` or `std::os::linux`, which have such functions too. With `SliceIndex` in scope, by name or by a glob, its `index` and `get` come before your trait's, and `index` checks no bound.
 
 ## Macros
