@@ -15,6 +15,15 @@
    keeps the newest 100 notes, and a wrong password stops the program at the
    start. Without it, that part is skipped and says so. It adds one user and
    about 106 notes to the database it is given.
+5. With `PGSSLMODE=verify-full` and `PGSSLROOTCERT` as well (a server that
+   does TLS, and the root of its certificate), part 4 runs over TLS, and the
+   program refuses a root that is not the server's, a host name that the
+   certificate is not for, and the weaker modes. `stack/guide/test-tls.sh`
+   makes such a server in a container and runs this. With `GUIDE_OTHER_ROOT`
+   (another root, PEM) and `GUIDE_SERVER_ENDS_IDLE` (set when the server ends
+   idle sessions within 30 seconds, `idle_session_timeout`) it also checks
+   that the app goes on after the server ended its idle session, as a hosted
+   database does when it sleeps; that check waits 35 seconds.
 
 Run: python3 -B stack/guide/test.py
 """
@@ -178,7 +187,7 @@ def own_build(out, work):
 
 def memory(program):
     """Part 3."""
-    env = {k: v for k, v in os.environ.items() if k != "PGHOST"}
+    env = {k: v for k, v in os.environ.items() if k not in ("PGHOST", "PGSSLMODE", "PGSSLROOTCERT")}
     app = Program([program], {**env, "GUIDE_PLAIN_HTTP": "1"}).wait()
     try:
         check(app.get("/api/notes")[0::2] == (200, '{"notes":[]}'), "the list is not empty")
@@ -249,6 +258,48 @@ def postgres(program):
     print("ok: part 4, PostgreSQL")
 
 
+def tls(program):
+    """Part 4 over TLS: what the program refuses."""
+    if os.environ.get("PGSSLMODE") != "verify-full" or "PGSSLROOTCERT" not in os.environ:
+        print("skipped: part 4 over TLS (set PGSSLMODE=verify-full and PGSSLROOTCERT as well)")
+        return
+
+    def refused(env, *words):
+        run = subprocess.run([program, f"127.0.0.1:{free_port()}"], env={**os.environ, "GUIDE_PLAIN_HTTP": "1", **env},
+                             capture_output=True, text=True, timeout=60)
+        check(run.returncode == 1, f"{env} was not refused: {run.stderr}")
+        check(all(word in run.stderr for word in words), f"{env}: the refusal does not say {words}: {run.stderr}")
+        check(os.environ.get("PGPASSWORD", "\0") not in run.stderr, "the password is in the message")
+        return run.stderr
+
+    refused({"PGSSLMODE": "require"}, "PGSSLMODE=require is not supported", "verify-full")
+    refused({"PGSSLMODE": "disable"}, "PGSSLMODE=disable is not supported")
+    refused({"PGSSLROOTCERT": ""}, "needs PGSSLROOTCERT")
+    refused({"PGSSLROOTCERT": "/nonexistent/root.pem"}, "cannot read /nonexistent/root.pem")
+    # the name checked is PGHOST: the certificate names localhost, not this address
+    refused({"PGHOST": "127.0.0.1"}, "certificate")
+    other = os.environ.get("GUIDE_OTHER_ROOT")
+    if other:
+        refused({"PGSSLROOTCERT": other}, "certificate")
+    print("ok: part 4 over TLS, the refusals")
+
+
+def idle(program):
+    """A database that sleeps ends the app's idle session: the next request must still be answered."""
+    if "PGHOST" not in os.environ or "GUIDE_SERVER_ENDS_IDLE" not in os.environ:
+        print("skipped: the idle session (set GUIDE_SERVER_ENDS_IDLE for a server that ends idle sessions)")
+        return
+    app = Program([program], {**os.environ, "GUIDE_PLAIN_HTTP": "1"}).wait()
+    try:
+        check(app.get("/api/notes")[0] == 200, "the list failed before anything")
+        time.sleep(35)
+        check(app.get("/api/notes")[0] == 200, "the first request after the server ended the idle session failed")
+        check(app.get("/api/notes")[0] == 200, "the second request failed")
+    finally:
+        app.stop()
+    print("ok: the app goes on after the server ended its idle session")
+
+
 def main():
     check_text()
     with tempfile.TemporaryDirectory() as tmp:
@@ -259,6 +310,8 @@ def main():
         program = own_build(out, tmp)
         memory(program)
         postgres(program)
+        tls(program)
+        idle(program)
 
 
 if __name__ == "__main__":
