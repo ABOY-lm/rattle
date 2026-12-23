@@ -27,6 +27,8 @@ The model doesn't cover:
 - ext4 with `data=writeback`, where old blocks may show up in a file;
 - file systems other than ext4 and xfs on a local disk;
 - a disk that says that a flush is done when it isn't;
+- a disk that harms the bytes beside those it is writing. An `append` writes the sector again that holds the last synced bytes, and by A2 they stay as they are. SQLite calls this [powersafe overwrite][psow];
+- the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. Neither `stack/db` nor `stack/jobs` does that, so make the folder, and flush the one above, before the first `Ok` has to count;
 - a `write` or an `fsync` that fails (the model has no answer then, so nothing is claimed);
 - a rename from one folder to another, a file with two names, a file written by two programs;
 - bytes that go bad later.
@@ -49,11 +51,15 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one, and doesn't refuse the file, if no torn body has the checksum of the record (`Detects`, below). That does not hold for most records of more than a few dozen bytes, so for a real record this is a chance of about 2^-32 per way of tearing, and not a proof. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
 | P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
 
-P5 has premises beyond the rules. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
+P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
+
+The theorems look at the disk before and after each call, and not during one. A crash during a call is covered all the same: for an `fsync` by the point before it (P3), and for any other call by the point after it, since each byte is then the old one or the new one, the size lies between the two, and a change of names is whole (A3). That last part is read off the model, and no lemma says it.
+
+P5 has premises beyond the rules. The old file and its name are on the disk already (`Keeps old`). That is so after a `save` that returned `Ok`, and when there never was a file. It isn't so for a file that was just copied there, or when a process was killed between the rename and the flush of the folder: `Database::open` flushes nothing, where `Durable::open` flushes the file and the folder. A power cut during the next `save` may then leave something older than what `open` read, or a copy that isn't whole and is refused. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
 
 P10 has two premises about the record that was on its way:
 
-- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits. For a record of more than a few dozen bytes some torn body has the checksum that stands before it: a record of 82 bytes, with a 60-byte payload, has 245 such tears among the 2^40 that were tried. `Detects` is then false for that record, and P10 says nothing about it. What holds for a real record is a chance, about 2^-32 for each way that a crash can tear it, and no proof here covers that.
+- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits. For a record of more than a few dozen bytes some torn body has the checksum that stands before it: a record of 82 bytes, with a 60-byte payload, has 245 such tears among the 2^40 that were tried. `Detects` is then false for that record, and P10 says nothing about it. For the short ones it can be tried out: of the records with the tags 2 to 5 (`done`, `failed`, the next id, `forget`) and an id up to 2,000,000, it is true for each. What holds for a real record is a chance, about 2^-32 for each way that a crash can tear it, and no proof here covers that.
 - The payload holds no bytes that are a whole record by themselves (`HoldsNone`). If it does, and the crash also tore the record's length, `open` refuses the file. It can't tell such a payload from a record that was synced.
 
 ## What `open` gives up
@@ -75,6 +81,7 @@ On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs`
 | T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
 | T6 | After a flush that fails, a queue answers no more calls. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
 | T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
+| T8 | After a commit that says it may not be durable, the file has the new tables and the handle the old ones. Until a write has gone through whole, every COMMIT, every statement outside BEGIN that changes something, and every ROLLBACK writes its tables, even when nothing changed in memory, and says `Ok` only when that write went through. A ROLLBACK that can't write ends the transaction and gives an error. | `a_commit_after_a_commit_that_may_not_be_durable_writes_the_file`, `a_commit_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_statement_after_one_that_may_not_be_durable_writes_the_file`, `a_statement_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_rollback_after_a_commit_that_may_not_be_durable_undoes_the_file`, `a_rollback_that_cant_undo_the_file_says_so_and_ends_the_transaction` and `a_write_that_goes_through_ends_the_rewriting` in `stack/db/src/crash_tests.rs` |
 
 A killed process isn't a power cut: the system keeps what was written, flushed or not. T1 and T2 test the order of the calls, and not the disk. No test here cuts the power, or replays what a real file system wrote.
 
@@ -98,3 +105,4 @@ Bazel checks the libraries too: `bazel test //logic/linux/disk/...` in `rattle/`
 [Bornholt]: https://doi.org/10.1145/2954680.2872406
 [Ts'o]: https://lists.openwall.net/linux-kernel/2022/09/01/1102
 [PgFsync]: https://wiki.postgresql.org/wiki/Fsync_Errors
+[psow]: https://www.sqlite.org/psow.html
