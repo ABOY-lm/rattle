@@ -3,21 +3,17 @@
 
 #![dialect(Rust)]
 
-use std::pin::Pin;
-
 trait Ext {
-    unsafe fn get_unchecked_mut(self) -> &'static str;
+    fn as_mut_str(&mut self) -> &'static str;
 }
 
-impl<'a> Ext for Pin<&'a mut i32> {
-    unsafe fn get_unchecked_mut(self) -> &'static str {
+impl Ext for String {
+    fn as_mut_str(&mut self) -> &'static str {
         "trait"
     }
 }
 
 fn main() {
-    let mut x = 1i32;
-    let p = Pin::new(&mut x);
-    let r = unsafe { p.get_unchecked_mut() };
-    println!("{}", r);
+    let mut s = String::from("std");
+    println!("{}", s.as_mut_str());
 }
