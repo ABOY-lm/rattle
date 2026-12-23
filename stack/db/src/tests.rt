@@ -7,11 +7,11 @@ use crate::engine::{self, Output, Table, Tables};
 use crate::file::{self, MAGIC};
 use crate::parse::{self, ColumnDef, MAX_DEPTH};
 use crate::print::print;
-use crate::store::Database;
+use crate::store::{Database, folder_of};
 use crate::value::{Type, Value};
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn int(n: i64) -> Value {
@@ -690,4 +690,12 @@ fn an_answer_is_printed_a_row_a_line_and_only_a_reader_that_has_gone_is_no_error
             assert_eq!(print(&output, &mut full).unwrap_err().kind(), ErrorKind::StorageFull, "full after {left} bytes");
         }
     }
+}
+
+/// A path with no folder part is in the folder that the process runs in.
+#[test]
+fn a_bare_path_is_in_the_folder_dot() {
+    assert_eq!(folder_of(Path::new("x.db")), Path::new("."));
+    assert_eq!(folder_of(Path::new("a/x.db")), Path::new("a"));
+    assert_eq!(folder_of(Path::new("/x.db")), Path::new("/"));
 }

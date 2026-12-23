@@ -62,7 +62,8 @@
 //!   BEGIN;
 //! - what committed is in the file when `execute` returns, and is there
 //!   when it opens again; a file that is cut short or damaged anywhere is
-//!   refused whole, and a failed commit leaves the old file.
+//!   refused whole, and a commit that fails before its rename leaves
+//!   the old file, and one that can't flush the folder says so (`store`).
 //!
 //! Each commit writes the whole file, and the whole database is held in
 //! memory: it fits an app's own data, not a data warehouse. One process
