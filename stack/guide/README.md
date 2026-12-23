@@ -35,7 +35,7 @@ What it keeps is listed at the top of `src/lib.rs`, and each line has a test in 
 ## Tests
 
 ```sh
-stack/test.sh guide                 # 22 tests over the real routes and server::handle
+stack/test.sh guide                 # 23 tests over the real routes and server::handle
 python3 -B stack/controls.py guide  # a planted bug for each guard
 python3 -B stack/guide/test.py      # the guide against the real program; set PGHOST... to include PostgreSQL
 stack/guide/test-tls.sh             # the same against a PostgreSQL with TLS in a container (docker, openssl)

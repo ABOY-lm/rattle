@@ -12,9 +12,11 @@ const SCHEMA: [&str; 2] = [
     "CREATE TABLE IF NOT EXISTS notes (id bigserial PRIMARY KEY, text text NOT NULL)",
 ];
 
-/// A connection that nobody has used for this long is tried with `SELECT 1`
-/// before the next statement. A hosted database that scales to zero ends
-/// idle sessions, and a statement is better not the first thing to find out.
+/// A connection that nobody has used for this long is not used again: the next
+/// statement opens a new one. A hosted database that scales to zero ends idle
+/// sessions, and a statement is better not the first thing to find out. Asking
+/// the old one first (`SELECT 1`) would not do: where a firewall dropped it
+/// without a word, the question waits for the whole limit of a statement.
 const IDLE: Duration = Duration::from_secs(30);
 
 /// One connection, opened again when it is no longer usable (the server
@@ -40,11 +42,8 @@ impl Database {
     }
 
     fn connection(&mut self) -> Result<&mut Connection, StoreError> {
-        let idle = self.used.elapsed() > IDLE;
-        if let Some(connection) = self.connection.as_mut() {
-            if idle && connection.query("SELECT 1", &[]).is_err() {
-                self.connection = None;
-            }
+        if self.used.elapsed() > IDLE {
+            self.connection = None;
         }
         self.used = Instant::now();
         if !self.connection.as_ref().is_some_and(Connection::is_usable) {
@@ -106,16 +105,16 @@ impl Store for Database {
 /// roots in that file and the name in `PGHOST`; with neither variable the
 /// connection is plain, as before. Anything else is refused with a sentence
 /// that says what to change, so a setting is never quietly weaker than it
-/// looks. That includes `PGCHANNELBINDING=require` (the word in the connection
+/// looks. That includes a `PGSSLMODE` that is set and empty, which `psql`
+/// refuses too, and `PGCHANNELBINDING=require` (the word in the connection
 /// strings of some hosts): the client does no channel binding, so it says so
 /// and does not connect.
 pub fn config_from(
     var: &dyn Fn(&str) -> Option<String>,
     read: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Option<Config>, String> {
-    let set = |name: &str| var(name).filter(|value| !value.is_empty());
-    let (mode, root) = (set("PGSSLMODE"), set("PGSSLROOTCERT"));
-    match set("PGCHANNELBINDING").as_deref() {
+    let (mode, root) = (var("PGSSLMODE"), var("PGSSLROOTCERT").filter(|file| !file.is_empty()));
+    match var("PGCHANNELBINDING").as_deref() {
         None | Some("disable" | "prefer") => {}
         Some("require") => {
             return Err("PGCHANNELBINDING=require is not supported: this client does no channel binding (SCRAM-SHA-256-PLUS). Leave it out: PGSSLMODE=verify-full checks the server's certificate and name".into());

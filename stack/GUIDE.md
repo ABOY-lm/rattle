@@ -936,9 +936,9 @@ mod tests;
 
 ### PostgreSQL: `database.rs`
 
-The same `Store`, on a `postgres::Connection`. Values go beside the SQL as `$1`, `$2`, never inside it, so no input can change what a statement does. Adding a note and trimming the table to the newest 100 happen in one transaction. If the connection breaks (the server restarted, a statement took too long, a hosted server ended an idle session), the next call opens a new one, and a connection that nobody has used for 30 seconds is tried with `SELECT 1` first, so that a request does not have to be the one that finds out.
+The same `Store`, on a `postgres::Connection`. Values go beside the SQL as `$1`, `$2`, never inside it, so no input can change what a statement does. Adding a note and trimming the table to the newest 100 happen in one transaction. If the connection breaks (the server restarted, a statement took too long, a hosted server ended an idle session), the next call opens a new one, and a connection that nobody has used for 30 seconds is closed and opened again, so that a request does not have to be the one that finds out.
 
-`config_from` reads the variables that `psql` does. TLS is on only for `PGSSLMODE=verify-full` with `PGSSLROOTCERT=FILE`: the certificate has to lead to a root in that file and be for `PGHOST`. Any other `PGSSLMODE`, a missing or unreadable file, and a file with no certificate in it are refused with a sentence that says what to change, so the app never connects with less checking than the variables ask for. So is `PGCHANNELBINDING=require`, which some connection strings carry: the client does no channel binding, and says so instead of ignoring the word. With neither variable the connection is plain, as in the first way of part 4.
+`config_from` reads the variables that `psql` does. TLS is on only for `PGSSLMODE=verify-full` with `PGSSLROOTCERT=FILE`: the certificate has to lead to a root in that file and be for `PGHOST`. Any other `PGSSLMODE` (an empty one too), a missing or unreadable file, and a file with no certificate in it are refused with a sentence that says what to change, so the app never connects with less checking than the variables ask for. So is `PGCHANNELBINDING=require`, which some connection strings carry: the client does no channel binding, and says so instead of ignoring the word. With neither variable the connection is plain, as in the first way of part 4.
 
 <!-- file: stack/guide/src/database.rs -->
 ```rust
@@ -956,9 +956,11 @@ const SCHEMA: [&str; 2] = [
     "CREATE TABLE IF NOT EXISTS notes (id bigserial PRIMARY KEY, text text NOT NULL)",
 ];
 
-/// A connection that nobody has used for this long is tried with `SELECT 1`
-/// before the next statement. A hosted database that scales to zero ends
-/// idle sessions, and a statement is better not the first thing to find out.
+/// A connection that nobody has used for this long is not used again: the next
+/// statement opens a new one. A hosted database that scales to zero ends idle
+/// sessions, and a statement is better not the first thing to find out. Asking
+/// the old one first (`SELECT 1`) would not do: where a firewall dropped it
+/// without a word, the question waits for the whole limit of a statement.
 const IDLE: Duration = Duration::from_secs(30);
 
 /// One connection, opened again when it is no longer usable (the server
@@ -984,11 +986,8 @@ impl Database {
     }
 
     fn connection(&mut self) -> Result<&mut Connection, StoreError> {
-        let idle = self.used.elapsed() > IDLE;
-        if let Some(connection) = self.connection.as_mut() {
-            if idle && connection.query("SELECT 1", &[]).is_err() {
-                self.connection = None;
-            }
+        if self.used.elapsed() > IDLE {
+            self.connection = None;
         }
         self.used = Instant::now();
         if !self.connection.as_ref().is_some_and(Connection::is_usable) {
@@ -1050,16 +1049,16 @@ impl Store for Database {
 /// roots in that file and the name in `PGHOST`; with neither variable the
 /// connection is plain, as before. Anything else is refused with a sentence
 /// that says what to change, so a setting is never quietly weaker than it
-/// looks. That includes `PGCHANNELBINDING=require` (the word in the connection
+/// looks. That includes a `PGSSLMODE` that is set and empty, which `psql`
+/// refuses too, and `PGCHANNELBINDING=require` (the word in the connection
 /// strings of some hosts): the client does no channel binding, so it says so
 /// and does not connect.
 pub fn config_from(
     var: &dyn Fn(&str) -> Option<String>,
     read: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Option<Config>, String> {
-    let set = |name: &str| var(name).filter(|value| !value.is_empty());
-    let (mode, root) = (set("PGSSLMODE"), set("PGSSLROOTCERT"));
-    match set("PGCHANNELBINDING").as_deref() {
+    let (mode, root) = (var("PGSSLMODE"), var("PGSSLROOTCERT").filter(|file| !file.is_empty()));
+    match var("PGCHANNELBINDING").as_deref() {
         None | Some("disable" | "prefer") => {}
         Some("require") => {
             return Err("PGCHANNELBINDING=require is not supported: this client does no channel binding (SCRAM-SHA-256-PLUS). Leave it out: PGSSLMODE=verify-full checks the server's certificate and name".into());
@@ -1202,7 +1201,7 @@ $ stack/rattle.sh PACKAGE guide
   guide: built
 == results
 crate          library   tests                      passed/failed
-guide          ok        ran                        22/0
+guide          ok        ran                        23/0
 rattle.sh: everything is as listed (outputs: /tmp/w/rt)
 ```
 

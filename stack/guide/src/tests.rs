@@ -452,8 +452,8 @@ fn with_no_tls_variables_the_connection_is_plain_as_before() {
     let config = pg_config(&base).unwrap().unwrap();
     assert_eq!((config.host.as_str(), config.port, config.user.as_str(), config.database.as_deref()), ("db.test", 6543, "ann", Some("notes")));
     assert!(config.tls.is_none());
-    // empty values are not set, as libpq reads them
-    let empty = pg_config(&[("PGHOST", "db.test"), ("PGUSER", "ann"), ("PGSSLMODE", ""), ("PGSSLROOTCERT", "")]).unwrap().unwrap();
+    // an empty file name is none, as libpq reads it
+    let empty = pg_config(&[("PGHOST", "db.test"), ("PGUSER", "ann"), ("PGSSLROOTCERT", "")]).unwrap().unwrap();
     assert!(empty.tls.is_none());
     assert!(pg_config(&[("PGHOST", "db.test")]).unwrap_err().contains("PGUSER"));
     assert!(pg_config(&[("PGHOST", "db.test"), ("PGUSER", "ann"), ("PGPORT", "x")]).unwrap_err().contains("PGPORT"));
@@ -474,20 +474,24 @@ fn channel_binding_that_is_required_is_refused_in_words_and_the_other_words_are_
     let with = |value: &str| pg_config(&[&base[..], &[("PGCHANNELBINDING", value)]].concat());
     let error = with("require").unwrap_err();
     assert!(error.contains("no channel binding") && error.contains("verify-full"), "{error}");
-    for fine in ["disable", "prefer", ""] {
+    for fine in ["disable", "prefer"] {
         assert!(with(fine).unwrap().is_some(), "{fine}");
     }
-    assert!(with("always").unwrap_err().contains("not one of disable, prefer, require"));
+    for other in ["always", ""] {
+        assert!(with(other).unwrap_err().contains("not one of disable, prefer, require"), "{other}");
+    }
 }
 
 #[test]
 fn any_other_tls_setting_is_refused_with_what_to_change() {
     let base = [("PGHOST", "db.test"), ("PGUSER", "ann")];
     let with = |extra: &[(&str, &str)]| pg_config(&[&base[..], extra].concat()).unwrap_err();
-    for mode in ["require", "prefer", "allow", "verify-ca", "disable", "Verify-Full"] {
+    for mode in ["require", "prefer", "allow", "verify-ca", "disable", "Verify-Full", ""] {
         let error = with(&[("PGSSLMODE", mode), ("PGSSLROOTCERT", "root.pem")]);
         assert!(error.contains(&format!("PGSSLMODE={mode} is not supported")) && error.contains("verify-full"), "{error}");
     }
+    // set and empty (`PGSSLMODE=$MODE` with no `MODE`) is not "no TLS asked for": libpq refuses it too
+    assert!(with(&[("PGSSLMODE", ""), ("PGSSLROOTCERT", "")]).contains("PGSSLMODE= is not supported"));
     assert!(with(&[("PGSSLMODE", "verify-full")]).contains("needs PGSSLROOTCERT"));
     assert!(with(&[("PGSSLROOTCERT", "root.pem")]).contains("PGSSLMODE is not"));
     assert!(with(&[("PGSSLMODE", "verify-full"), ("PGSSLROOTCERT", "system")]).contains("name the file"));
