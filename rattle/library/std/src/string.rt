@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! Text that can grow.
 
@@ -112,6 +113,14 @@ impl String {
         ensures { result ≡ self }
     {
         self.bytes
+    }
+
+    /// The buffer, length and capacity of its bytes.
+    #[inline]
+    pub fn into_raw_parts(self) -> (*mut u8, usize, usize)
+        ensures { (result.1 ≡ length self) × (result.1 ≤ result.2) }
+    {
+        self.bytes.into_raw_parts()
     }
 
     #[inline]
