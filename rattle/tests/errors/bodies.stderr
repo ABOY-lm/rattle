@@ -1,4 +1,4 @@
-error: comparisons can't be chained
+error[chained-comparison]: comparisons can't be chained
  --> bodies.rt:7:11
   |
 7 |     a < b < 3

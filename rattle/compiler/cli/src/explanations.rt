@@ -338,4 +338,23 @@ This doesn't:
     }
 ",
     ),
+    (
+        "chained-comparison",
+        "\
+Comparison operators such as `<`, `<=`, `==`, `!=`, `>=` and `>` don't chain. Combine
+two comparisons with `&&` instead.
+
+This gives the error:
+
+    fn between(a: u8, b: u8, c: u8) -> bool {
+        a < b < c
+    }
+
+This doesn't:
+
+    fn between(a: u8, b: u8, c: u8) -> bool {
+        a < b && b < c
+    }
+",
+    ),
 ];
