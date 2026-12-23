@@ -239,7 +239,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   pub local-allocate_block-by_hand : goals.local-allocate_block
   local-allocate_block-by_hand = in_local_allocate_block λ _ _ here _ H size small. do
     found ← call (to_size_bin_of here refl size small) [] "_" refl itself
-    let (bin, is_bin, _) = found
+    let (bin, is_bin, _, _) = found
     let in_range = is_bin.0
     have [ "pre" ] [ "pre", "recent" ] itself
     pages ← obtain "pre" (reading_first_page H running bin omega)

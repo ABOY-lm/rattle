@@ -98,7 +98,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       leave _ [ "pre" ] refl _ refl alone
     let divides = divides_block aligned (natural.1.0 (grind only is_natural))
     found ← call (to_size_bin_of here refl size omega) [] "_" refl itself
-    let (bin, is_bin, _) = found
+    let (bin, is_bin, _, _) = found
     let in_range = is_bin.0
     have [ "pre" ] [ "pre", "recent", "run" ] itself
     sound ← learn [ "pre" ] (state_sound H running [])

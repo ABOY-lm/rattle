@@ -114,7 +114,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               let direct : size ≤ 1024 = grind only is_direct
               have [ "rest" ] [ "state", "rest" ] itself
               addressing refl sound.0
-              (bin, _, is_tight) ← call (to_size_bin_of here refl size omega) [] "_" refl itself
+              (bin, _, is_tight, _) ← call (to_size_bin_of here refl size omega) [] "_" refl itself
               let (small, tight) = is_tight direct
               let fits = tight P.block_size is_block.0.block_size has_room
               is_kept ←
