@@ -106,13 +106,22 @@ impl Store for Database {
 /// roots in that file and the name in `PGHOST`; with neither variable the
 /// connection is plain, as before. Anything else is refused with a sentence
 /// that says what to change, so a setting is never quietly weaker than it
-/// looks.
+/// looks. That includes `PGCHANNELBINDING=require` (the word in the connection
+/// strings of some hosts): the client does no channel binding, so it says so
+/// and does not connect.
 pub fn config_from(
     var: &dyn Fn(&str) -> Option<String>,
     read: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Option<Config>, String> {
     let set = |name: &str| var(name).filter(|value| !value.is_empty());
     let (mode, root) = (set("PGSSLMODE"), set("PGSSLROOTCERT"));
+    match set("PGCHANNELBINDING").as_deref() {
+        None | Some("disable" | "prefer") => {}
+        Some("require") => {
+            return Err("PGCHANNELBINDING=require is not supported: this client does no channel binding (SCRAM-SHA-256-PLUS). Leave it out: PGSSLMODE=verify-full checks the server's certificate and name".into());
+        }
+        Some(other) => return Err(format!("PGCHANNELBINDING={other} is not one of disable, prefer, require")),
+    }
     let Some(host) = var("PGHOST") else {
         if mode.is_some() || root.is_some() {
             return Err("PGSSLMODE or PGSSLROOTCERT is set, but PGHOST is not, so there is no database to connect to".into());

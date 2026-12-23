@@ -469,6 +469,18 @@ fn verify_full_with_a_root_file_turns_tls_on_for_the_host_named() {
 }
 
 #[test]
+fn channel_binding_that_is_required_is_refused_in_words_and_the_other_words_are_checked() {
+    let base = [("PGHOST", "db.test"), ("PGUSER", "ann")];
+    let with = |value: &str| pg_config(&[&base[..], &[("PGCHANNELBINDING", value)]].concat());
+    let error = with("require").unwrap_err();
+    assert!(error.contains("no channel binding") && error.contains("verify-full"), "{error}");
+    for fine in ["disable", "prefer", ""] {
+        assert!(with(fine).unwrap().is_some(), "{fine}");
+    }
+    assert!(with("always").unwrap_err().contains("not one of disable, prefer, require"));
+}
+
+#[test]
 fn any_other_tls_setting_is_refused_with_what_to_change() {
     let base = [("PGHOST", "db.test"), ("PGUSER", "ann")];
     let with = |extra: &[(&str, &str)]| pg_config(&[&base[..], extra].concat()).unwrap_err();

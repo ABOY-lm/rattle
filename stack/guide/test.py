@@ -83,6 +83,16 @@ def check_text():
     for target in re.findall(r"\]\(([^)#]+)\)", text):
         if "://" not in target:
             check((STACK / target).exists(), f"GUIDE.md links to {target}, which is not there")
+    # The root that the hosted way tells the reader to download: its fingerprint, as the guide, the README of
+    # `postgres` and `neon-live.sh` write it, is the one of the certificate in the tests (ISRG Root X2).
+    import base64
+    import hashlib
+    body = re.search(r'const ROOT: &str = "\\\n(.*?)";', (HERE / "src/tests.rs").read_text(), re.S).group(1)
+    der = base64.b64decode("".join(re.findall(r"^([A-Za-z0-9+/=]{20,})\\n\\$", body, re.M)))
+    fingerprint = hashlib.sha256(der).hexdigest()
+    for name, where in [("GUIDE.md", text), ("neon-live.sh", (HERE / "neon-live.sh").read_text())]:
+        check(fingerprint in where, f"{name} does not name the fingerprint of the root in the tests ({fingerprint})")
+    check("69729b8e" in (STACK / "postgres/README.md").read_text(), "the README of postgres does not name the root")
     print("ok: the guide's code is the code, all of it")
 
 
@@ -272,7 +282,9 @@ def tls(program):
         check(os.environ.get("PGPASSWORD", "\0") not in run.stderr, "the password is in the message")
         return run.stderr
 
+    guide_text = GUIDE.read_text()
     refused({"PGSSLMODE": "require"}, "PGSSLMODE=require is not supported", "verify-full")
+    refused({"PGCHANNELBINDING": "require"}, "PGCHANNELBINDING=require is not supported", "no channel binding")
     refused({"PGSSLMODE": "disable"}, "PGSSLMODE=disable is not supported")
     refused({"PGSSLROOTCERT": ""}, "needs PGSSLROOTCERT")
     refused({"PGSSLROOTCERT": "/nonexistent/root.pem"}, "cannot read /nonexistent/root.pem")
@@ -280,7 +292,8 @@ def tls(program):
     refused({"PGHOST": "127.0.0.1"}, "certificate")
     other = os.environ.get("GUIDE_OTHER_ROOT")
     if other:
-        refused({"PGSSLROOTCERT": other}, "certificate")
+        said = refused({"PGSSLROOTCERT": other}, "certificate").strip()
+        check(said in guide_text, f"the guide does not show what the program says for another root: {said}")
     print("ok: part 4 over TLS, the refusals")
 
 

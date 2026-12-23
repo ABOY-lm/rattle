@@ -27,9 +27,9 @@ STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh guide
 ```text
 == guide
 
-running 22 tests
-......................
-test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+running 23 tests
+.......................
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 ```
 
 Now make an empty folder anywhere, and write the smallest app in it. `Router` maps a method and a path to a **handler**, a function from a request to a response. `serve` takes a socket and the router, and answers requests until the program ends.
@@ -241,7 +241,7 @@ The first start takes a few seconds: `docker logs guide-pg` says `ready to accep
 
 ### Hosted, without Docker
 
-**[NOT RUN AGAINST NEON YET]** The example is Neon. Make a project in its console, press Connect, and read the user, the host (the one without `-pooler`) and the database off the connection string `postgresql://USER:PASSWORD@HOST/DATABASE?...`. The password stays out of every command.
+The example is Neon. On 23 December 2026, on a new project with PostgreSQL 18.7, the app signed up, kept a note over a restart and signed in again. Make a project in its console, press Connect, and read the user, the host and the database off the connection string `postgresql://USER:PASSWORD@HOST/DATABASE?...`. Take the host without `-pooler`: the pooler (PgBouncer in transaction mode) has no `LISTEN`, and drops what a session sets. The password stays out of every command. Leave out `channel_binding=require`: the app does no channel binding and refuses `PGCHANNELBINDING=require`.
 
 The app has no roots of its own. Download the one that Neon's certificates end in, ISRG Root X2, and check its fingerprint in the same command:
 
@@ -266,7 +266,7 @@ $ PGSSLROOTCERT=other-root.pem "$STACK_OUT/guide" 127.0.0.1:8080
 guide: TLS: the certificate has no path to a trusted root (alert UnknownCa sent)
 ```
 
-`verify-full` is the only mode the app takes: `require` and `verify-ca` are refused, since they would encrypt without knowing who is at the other end. A free database sleeps after five idle minutes, and wakes at the next connection. When you are done, delete the project in the console.
+`verify-full` is the only mode the app takes: `require` and `verify-ca` are refused, since they would encrypt without knowing who is at the other end. A free database sleeps after five idle minutes, and wakes at the next connection. `stack/guide/neon-live.sh` repeats the checks against your own project. When you are done, delete the project in the console.
 
 ### Use it
 
@@ -938,7 +938,7 @@ mod tests;
 
 The same `Store`, on a `postgres::Connection`. Values go beside the SQL as `$1`, `$2`, never inside it, so no input can change what a statement does. Adding a note and trimming the table to the newest 100 happen in one transaction. If the connection breaks (the server restarted, a statement took too long, a hosted server ended an idle session), the next call opens a new one, and a connection that nobody has used for 30 seconds is tried with `SELECT 1` first, so that a request does not have to be the one that finds out.
 
-`config_from` reads the variables that `psql` does. TLS is on only for `PGSSLMODE=verify-full` with `PGSSLROOTCERT=FILE`: the certificate has to lead to a root in that file and be for `PGHOST`. Any other `PGSSLMODE`, a missing or unreadable file, and a file with no certificate in it are refused with a sentence that says what to change, so the app never connects with less checking than the variables ask for. With neither variable the connection is plain, as in the first way of part 4.
+`config_from` reads the variables that `psql` does. TLS is on only for `PGSSLMODE=verify-full` with `PGSSLROOTCERT=FILE`: the certificate has to lead to a root in that file and be for `PGHOST`. Any other `PGSSLMODE`, a missing or unreadable file, and a file with no certificate in it are refused with a sentence that says what to change, so the app never connects with less checking than the variables ask for. So is `PGCHANNELBINDING=require`, which some connection strings carry: the client does no channel binding, and says so instead of ignoring the word. With neither variable the connection is plain, as in the first way of part 4.
 
 <!-- file: stack/guide/src/database.rs -->
 ```rust
@@ -1050,13 +1050,22 @@ impl Store for Database {
 /// roots in that file and the name in `PGHOST`; with neither variable the
 /// connection is plain, as before. Anything else is refused with a sentence
 /// that says what to change, so a setting is never quietly weaker than it
-/// looks.
+/// looks. That includes `PGCHANNELBINDING=require` (the word in the connection
+/// strings of some hosts): the client does no channel binding, so it says so
+/// and does not connect.
 pub fn config_from(
     var: &dyn Fn(&str) -> Option<String>,
     read: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Option<Config>, String> {
     let set = |name: &str| var(name).filter(|value| !value.is_empty());
     let (mode, root) = (set("PGSSLMODE"), set("PGSSLROOTCERT"));
+    match set("PGCHANNELBINDING").as_deref() {
+        None | Some("disable" | "prefer") => {}
+        Some("require") => {
+            return Err("PGCHANNELBINDING=require is not supported: this client does no channel binding (SCRAM-SHA-256-PLUS). Leave it out: PGSSLMODE=verify-full checks the server's certificate and name".into());
+        }
+        Some(other) => return Err(format!("PGCHANNELBINDING={other} is not one of disable, prefer, require")),
+    }
     let Some(host) = var("PGHOST") else {
         if mode.is_some() || root.is_some() {
             return Err("PGSSLMODE or PGSSLROOTCERT is set, but PGHOST is not, so there is no database to connect to".into());
@@ -1149,7 +1158,7 @@ fn main() {
 ## 6. Test it
 
 ```sh
-stack/test.sh guide                  # the 22 tests, with rustc
+stack/test.sh guide                  # the 23 tests, with rustc
 python3 -B stack/controls.py guide   # plant one bug at a time; the named test must fail
 python3 -B stack/guide/test.py       # this guide, and the real program, end to end
 ```
