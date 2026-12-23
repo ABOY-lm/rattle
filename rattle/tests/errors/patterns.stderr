@@ -1,4 +1,4 @@
-error: this `match` has no arm for some values
+error[missing-arm]: this `match` has no arm for some values
  --> patterns.rt:7:11
   |
 7 |     match slice {

@@ -10,7 +10,7 @@ error: expected `u8`, found `bool`
 11 |     true
    |     ^^^^
 
-error: this `match` doesn't cover `Option::None`
+error[missing-arm]: this `match` doesn't cover `Option::None`
   --> bodies.rt:15:11
    |
 15 |     match value {

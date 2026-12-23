@@ -179,6 +179,8 @@ impl Error {
             Error::Borrows(error) => error.code(),
             Error::Elaborate(elaborate::Error::LosesLinear, _) => Some("lost-value"),
             Error::Syntax(syntax::Error::ChainedComparison) => Some("chained-comparison"),
+            Error::Elaborate(elaborate::Error::NotExhaustive, _) | Error::MissingVariants { .. } =>
+                Some("missing-arm"),
             _ => None,
         }
     }

@@ -358,4 +358,42 @@ This doesn't:
     }
 ",
     ),
+    (
+        "missing-arm",
+        "\
+A `match` has to have an arm for each value that it may get, so that it always has a result.
+Add the arms that are missing, or a last arm `_` for all the other values. An arm with a guard,
+such as `n if n > 0`, doesn't count, since the guard may be false.
+
+This gives the error:
+
+    enum Light {
+        Red,
+        Yellow,
+        Green,
+    }
+
+    fn may_go(light: Light) -> bool {
+        match light {
+            Light::Red => false,
+            Light::Green => true,
+        }
+    }
+
+This doesn't:
+
+    enum Light {
+        Red,
+        Yellow,
+        Green,
+    }
+
+    fn may_go(light: Light) -> bool {
+        match light {
+            Light::Red | Light::Yellow => false,
+            Light::Green => true,
+        }
+    }
+",
+    ),
 ];
