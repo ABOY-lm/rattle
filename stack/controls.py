@@ -9336,6 +9336,28 @@ CONTROLS = [
      ("hub::a_subscriber_dropped_without_leave_gives_up_its_place", "hub::a_handle_dropped_between_two_publishes_is_not_sent_the_second",
       "hub::a_place_is_free_for_a_new_subscriber_once_the_old_one_is_dropped", "hub::the_place_is_kept_while_any_clone_of_the_handle_lives",
       "hub::a_handle_dropped_on_another_thread_while_publishing_does_not_deadlock")),
+    # publish (#1427): a changed file is treated as unchanged because only the metadata name is checked
+    ("publish", "publish/src/lib.rs",
+     'header_value(headers, "x-amz-meta-sha256").is_some_and(|value| value.eq_ignore_ascii_case(digest))',
+     'header_value(headers, "x-amz-meta-sha256").is_some_and(|_| !digest.is_empty())',
+     "publishing_twice_to_a_fake_store_uploads_only_what_changed"),
+    # publish (#1427): a changed Cache-Control header is ignored, so files stay unchanged
+    ("publish", "publish/src/lib.rs",
+     '&& header_value(headers, "cache-control") == Some(cache)',
+     '&& (!cache.is_empty() || header_value(headers, "cache-control") == Some(cache))',
+     "changing_the_cache_lifetime_reuploads_even_unchanged_bytes"),
+    # publish (#1427): the prefix is joined to the key without a slash
+    ("publish", "publish/src/plan.rs",
+     'let key = if prefix.is_empty() { path.clone() } else { format!("{prefix}/{path}") };',
+     'let key = if prefix.is_empty() { path.clone() } else { format!("{prefix}{path}") };',
+     "planning_orders_assets_before_pages_and_builds_keys"),
+    # publish (#1427): pages are sorted before assets
+    ("publish", "publish/src/plan.rs",
+     "a_page.cmp(&b_page).then_with(|| a.key.cmp(&b.key))",
+     "b_page.cmp(&a_page).then_with(|| a.key.cmp(&b.key))",
+     ("planning_orders_assets_before_pages_and_builds_keys",
+      "publishing_twice_to_a_fake_store_uploads_only_what_changed")),
+
 ]
 
 

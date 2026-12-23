@@ -3,8 +3,9 @@
 //!
 //! Owns: `Store`, which holds the endpoint, region, credentials and bucket,
 //! and the four object operations. Each operation validates the key, builds
-//! the path-style URL, signs the request, sends it through `client::send`,
-//! and reads errors from the status and the XML `Code` element.
+//! the path-style URL, signs the request (including any extra headers given
+//! to `put_with_headers`), sends it through `client::send`, and reads errors
+//! from the status and the XML `Code` element.
 //!
 //! Path-style addressing is used: the URL is
 //! `http://endpoint/bucket/encoded-key`, not `bucket.endpoint/key`.
@@ -117,29 +118,39 @@ impl Store {
     }
 
     /// Signs and sends a request, returning the response or a server error.
+    /// `headers` are extra request headers: they are signed and sent.
     fn send_signed(
         &self,
         method: &str,
         path: &str,
         body: &[u8],
+        headers: &[sigv4::Header],
         date: &Date,
     ) -> Result<Response, Error> {
         check_date(date)?;
         let (url_text, authority) = self.parse_url(path)?;
+        let extra: Vec<sigv4::Header> =
+            headers.iter().map(|h| sigv4::Header::new(&h.name, &h.value)).collect();
         let signed = sigv4::sign(
             &self.config.credentials,
             method,
             path,
             "",
-            &[],
+            &extra,
             body,
             date,
             &self.config.region,
             &self.config.service,
             &authority,
         );
-        let request = Request::new(method, &url_text)
-            .map_err(|_| Error::BadHeader("the URL could not be built"))?
+        let mut request = Request::new(method, &url_text)
+            .map_err(|_| Error::BadHeader("the URL could not be built"))?;
+        for header in &extra {
+            request = request
+                .header(&header.name, &header.value)
+                .map_err(|_| Error::BadHeader("a request header"))?;
+        }
+        let request = request
             .header("x-amz-date", &signed.amz_date)
             .map_err(|_| Error::BadHeader("x-amz-date"))?
             .header("x-amz-content-sha256", &signed.content_sha256)
@@ -171,17 +182,39 @@ impl Store {
     /// GET an object. Returns the body.
     pub fn get(&self, key: &str, date: &Date) -> Result<Vec<u8>, Error> {
         let path = self.object_path(key)?;
-        let response = self.send_signed("GET", &path, b"", date)?;
+        let response = self.send_signed("GET", &path, b"", &[], date)?;
         Ok(response.body)
     }
 
     /// PUT an object. `body` is the object content.
     pub fn put(&self, key: &str, body: &[u8], date: &Date) -> Result<(), Error> {
+        self.put_with_headers(key, body, &[], date)
+    }
+
+    /// PUT an object with extra request headers (e.g. `content-type`,
+    /// `cache-control` or metadata). The headers are signed as part of
+    /// SigV4 and sent with the request; an invalid header name or value is
+    /// refused with `Error::BadHeader` before anything is sent.
+    pub fn put_with_headers(
+        &self,
+        key: &str,
+        body: &[u8],
+        headers: &[sigv4::Header],
+        date: &Date,
+    ) -> Result<(), Error> {
         if body.len() > MAX_BODY {
             return Err(Error::TooLarge("the object body"));
         }
+        for header in headers {
+            let controlled = ["host", "content-length", "transfer-encoding", "connection", "x-amz-date", "x-amz-content-sha256", "authorization"]
+                .iter()
+                .any(|name| header.name.eq_ignore_ascii_case(name));
+            if controlled {
+                return Err(Error::BadHeader("a header this operation controls"));
+            }
+        }
         let path = self.object_path(key)?;
-        self.send_signed("PUT", &path, body, date)?;
+        self.send_signed("PUT", &path, body, headers, date)?;
         Ok(())
     }
 
@@ -189,14 +222,14 @@ impl Store {
     /// `ETag`).
     pub fn head(&self, key: &str, date: &Date) -> Result<Vec<(String, String)>, Error> {
         let path = self.object_path(key)?;
-        let response = self.send_signed("HEAD", &path, b"", date)?;
+        let response = self.send_signed("HEAD", &path, b"", &[], date)?;
         Ok(response.headers)
     }
 
     /// DELETE an object.
     pub fn delete(&self, key: &str, date: &Date) -> Result<(), Error> {
         let path = self.object_path(key)?;
-        self.send_signed("DELETE", &path, b"", date)?;
+        self.send_signed("DELETE", &path, b"", &[], date)?;
         Ok(())
     }
 

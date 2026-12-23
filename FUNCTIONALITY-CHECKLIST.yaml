@@ -3810,9 +3810,14 @@ rows:
     area: cloud
     feature: "Publish a static site to storage behind a CDN"
     rust: "community tools"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1427
-    reason: "Static pages build (ui-ssg); no command publishes them."
+    origin: fork
+    achieved_at: 2026-12-23
+    evidence: [stack/publish/src/lib.rs, stack/publish/src/plan.rs, stack/publish/src/main.rs, stack/publish/README.md, stack/object-store/src/store.rs]
+    test_file: stack/publish/src/tests.rs
+    test_name: publishing_twice_to_a_fake_store_uploads_only_what_changed
+    reason: "stack/publish uploads a static site directory to S3-compatible storage using stack/object-store put_with_headers; only changed files upload, and pages upload last. Plain http only."
   - id: infra-metrics-export
     area: cloud
     feature: "Send logs and metrics to each cloud's monitoring"

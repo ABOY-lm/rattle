@@ -449,6 +449,38 @@ fn put_sends_the_body_and_gets_a_success() {
 }
 
 #[test]
+fn put_with_headers_sends_and_signs_the_extra_headers() {
+    let script = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
+    let (address, thread) = fake_server(script);
+    let store = Store::new(test_config(format!("127.0.0.1:{}", address.port())));
+    let d = example_date();
+    let headers = [
+        Header::new("content-type", "text/html; charset=utf-8"),
+        Header::new("cache-control", "public, max-age=0, must-revalidate"),
+        Header::new("x-amz-meta-sha256", "0123456789abcdef"),
+    ];
+    store.put_with_headers("my-key", b"some data", &headers, &d).unwrap();
+    let request = thread.join().unwrap();
+    let request_text = String::from_utf8_lossy(&request);
+    assert!(request_text.starts_with("PUT /my-bucket/my-key HTTP/1.1\r\n"), "{request_text}");
+    assert!(request_text.contains("content-type: text/html; charset=utf-8\r\n"), "{request_text}");
+    assert!(request_text.contains("cache-control: public, max-age=0, must-revalidate\r\n"), "{request_text}");
+    assert!(request_text.contains("x-amz-meta-sha256: 0123456789abcdef\r\n"), "{request_text}");
+    assert!(request_text.contains("SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date;x-amz-meta-sha256"), "{request_text}");
+    assert!(request_text.ends_with("some data"), "{request_text}");
+}
+
+#[test]
+fn put_with_headers_refuses_bad_request_headers() {
+    let store = Store::new(test_config("127.0.0.1:1".to_string()));
+    let d = example_date();
+    for header in [Header::new("bad name", "x"), Header::new("x-bad", "a\r\nb"), Header::new("x-amz-date", "x")] {
+        let result = store.put_with_headers("my-key", b"some data", &[header], &d);
+        assert!(matches!(result, Err(Error::BadHeader(_))), "bad header was not refused: {result:?}");
+    }
+}
+
+#[test]
 fn head_returns_the_headers() {
     let script = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nETag: \"abc123\"\r\n\r\n".to_vec();
     let (address, thread) = fake_server(script);

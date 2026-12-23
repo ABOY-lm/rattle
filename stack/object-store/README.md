@@ -21,7 +21,7 @@ internet.
 | `sigv4` | AWS Signature Version 4: `sign` (header signing) and `presign` (presigned URLs). Pure: the date is given by the caller, never read from the clock. The `Debug` of `Credentials` hides the secret key. |
 | `encode` | Percent-encoding of object keys (each `/`-separated segment encoded on its own) and query parameters (sorted by encoded key then value), as SigV4 requires. |
 | `error` | `Error` and `ServerError`: errors carry the HTTP status and the XML `Code` element (such as `NoSuchKey` or `AccessDenied`). |
-| `store` | `Store`: GET, PUT, HEAD, DELETE of an object. Path-style addressing (`http://endpoint/bucket/key`). An empty key, a control character or a `.` or `..` segment is refused before anything is sent. Size limits on keys and bodies. |
+| `store` | `Store`: GET, PUT, PUT with extra signed headers (`put_with_headers`), HEAD and DELETE of an object. Path-style addressing (`http://endpoint/bucket/key`). An empty key, a control character or a `.` or `..` segment is refused before anything is sent; extra request headers such as `Content-Type`, `Cache-Control` and metadata are signed and sent, and a bad header is refused with `BadHeader`. Size limits on keys and bodies. |
 
 ## The properties it keeps
 
@@ -35,6 +35,7 @@ server:
 - keys are percent-encoded as SigV4 requires (unreserved characters kept,
   everything else `%XX` uppercase);
 - errors are read from the HTTP status and the XML `Code` element;
+- `put_with_headers` signs and sends its extra headers, and refuses a bad header name or value;
 - keys (1024 bytes) and bodies (10 MiB) have size limits;
 - secrets never appear in `Debug` output or in any error.
 

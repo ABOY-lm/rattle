@@ -2,8 +2,9 @@
 //!
 //! Owns: AWS Signature Version 4 (header signing and presigned URLs) in
 //! `sigv4`, built on `crypto`; percent-encoding of keys and query parameters
-//! in `encode` as SigV4 requires; and GET, PUT, HEAD, DELETE of an object
-//! over `client` in `Store`, with path-style addressing.
+//! in `encode` as SigV4 requires; and GET, PUT (with optional signed request
+//! headers), HEAD, DELETE of an object over `client` in `Store`, with
+//! path-style addressing.
 //!
 //! The properties it keeps, tested in `tests.rs`: the signatures match two
 //! examples of the Amazon S3 documentation; an empty key, a control

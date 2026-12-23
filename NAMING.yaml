@@ -66,6 +66,7 @@ words:
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
   - {"word": "proofs", "meaning": "Proofs"}
+  - {"word": "publish", "meaning": "Publishing files to a server or storage"}
   - {"word": "pwa", "meaning": "Progressive web app"}
   - {"word": "rattle", "meaning": "Rattle, the language"}
   - {"word": "redis", "meaning": "The Redis key-value server, and clients for its protocol"}
