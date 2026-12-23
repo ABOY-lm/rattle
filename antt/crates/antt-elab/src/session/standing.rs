@@ -430,6 +430,19 @@ pub(super) struct Unread {
     file: std::cell::OnceCell<Option<CachedFile>>,
 }
 
+/// The modules that the public rows of a line's `unread` text denote (the rows are those that [`Unread::read`] reads): what the module passes on whole (C104). The six lines before them are the line's own.
+pub(super) fn passes_whole_of(stated: &str) -> Vec<String> {
+    let rows = stated.split('\n').skip(6);
+    let mut all: Vec<String> = rows
+        .filter(|line| line.starts_with('1') && line.as_bytes().get(1) == Some(&b'm'))
+        .filter_map(|line| line.get(2..)?.split_once('\t')?.1.split_once('\t'))
+        .map(|(name, _gives)| name.to_string())
+        .collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
 impl Unread {
     /// What the line of such a module states, a line of text for each thing.
     fn stated(
@@ -1354,6 +1367,8 @@ impl Front {
             modules.push(report);
             stood.push((s, k));
         }
+        // (the list of each report, with what its module passes on whole: those that stood come from their lines, and may pass on what the loop made)
+        graph.settle_lists(modules, 0, opts);
         let mut together: Vec<String> = (modules.iter())
             .filter(|m| graph.over_parts && m.origin.taken_from_its_file().is_some())
             .filter(|m| {

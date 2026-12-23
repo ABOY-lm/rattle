@@ -4538,6 +4538,9 @@ impl<'t> Entry<'t> {
             let own = |of: &str| begun.iter().any(|m| m == of);
             rests_on = (self.admit).axioms_under_its_own(from.1, &own, &passed_on);
         }
+        // (what the entry passes on whole is not among its items: C104)
+        let passes = exports.modules_passed_on_whole();
+        let rests_on = super::rests::with_what_is_passed_on_whole(&self.imported, &self.module, rests_on, &passes);
         super::audit_what_came_on_trust(&self.admit.globals, &self.admit.table);
         let (all, from) = (&self.admit.decls, &self.reports_from);
         let upto = from.iter().skip(1).copied().chain([all.len()]);
@@ -4593,6 +4596,8 @@ impl<'t> Entry<'t> {
                 tactic_calls: None,
                 handles: names.toks().tokens().handles.clone(),
                 rests_on,
+                passes_whole: passes,
+                rests_on_as_written: None,
                 asked_for: true,
                 not_accepted: Vec::new(),
             },
