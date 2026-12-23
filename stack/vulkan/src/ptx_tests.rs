@@ -4,7 +4,7 @@
 //! `rattle/tests/ptx/device`, made with the compiler of commit 57318d650.
 
 use crate::ptx::{kernels, translate};
-use crate::{SPIRV_MAGIC, words_to_bytes};
+use crate::{Arg, Error, SPIRV_MAGIC, VulkanDevice, words_to_bytes};
 
 const DEVICE: &str = include_str!("testdata/device.ptx");
 
@@ -55,4 +55,44 @@ fn an_address_in_the_threads_memory_cannot_be_used_in_a_later_block() {
     let body = "    .local .align 8 .b8 values[8];\n    .reg .u64 %rd<3>;\n\n    mov.u64 %rd0, values;\n    bra L1;\nL1:\n    mov.u64 %rd1, %rd0;\n    add.u64 %rd2, %rd1, 1;\n    ret;\n";
     let refused = translate(&module(body), "k").unwrap_err().to_string();
     assert_eq!(refused, "an address in the thread's memory that is kept or passed on");
+}
+
+/// The device, or `None` where there is no Vulkan 1.2 device with what a kernel needs.
+fn device() -> Option<VulkanDevice> {
+    match VulkanDevice::open_for_kernels() {
+        Ok(device) => Some(device),
+        // -7, -8, -9: an extension, a feature or a driver that is not there.
+        Err(Error::Unavailable(_) | Error::VkError { code: -9 | -8 | -7, .. }) => None,
+        Err(error) => panic!("{error}"),
+    }
+}
+
+#[test]
+fn the_translated_kernels_compute_what_the_cpu_does() {
+    let Some(device) = device() else { return };
+    let text = DEVICE.replace("\r\n", "\n");
+    // Not a whole number of workgroups, and longer than what is written, to see that nothing else is touched.
+    let n = 1000;
+    let a: Vec<f32> = (0..n).map(|i| i as f32 * 0.25 - 100.0).collect();
+    let b: Vec<f32> = (0..n).map(|i| 3.0 / (i as f32 + 1.0)).collect();
+    let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
+
+    let (mut x, mut y, mut out) = (bits(&a), bits(&b), vec![7u32; n + 64]);
+    let spv = translate(&text, "vector_add").unwrap();
+    let mut args = [Arg::Buffer(&mut x), Arg::Buffer(&mut y), Arg::Buffer(&mut out), Arg::Word(n as u32)];
+    // SAFETY: the kernel reads and writes the elements below its last argument, the length of each buffer.
+    unsafe { device.run_kernel(&spv, &mut args, n as u32) }.unwrap();
+    for i in 0..n {
+        assert_eq!(out[i], (a[i] + b[i]).to_bits(), "vector_add at {i}");
+    }
+    assert!(out[n..].iter().all(|&v| v == 7), "vector_add wrote past the length");
+
+    let (mut x, mut out) = (bits(&a), bits(&b));
+    let spv = translate(&text, "saxpy").unwrap();
+    let mut args = [Arg::Word(2.5f32.to_bits()), Arg::Buffer(&mut x), Arg::Buffer(&mut out), Arg::Word(n as u32)];
+    // SAFETY: as above.
+    unsafe { device.run_kernel(&spv, &mut args, n as u32) }.unwrap();
+    for i in 0..n {
+        assert_eq!(out[i], (2.5 * a[i] + b[i]).to_bits(), "saxpy at {i}");
+    }
 }

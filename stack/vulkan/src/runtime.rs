@@ -14,10 +14,20 @@ use crate::spirv::{emit_saxpy, emit_squared_relu, emit_vector_add};
 
 pub const LOCAL_SIZE_X: u32 = 64;
 
+mod kernel;
+pub use kernel::Arg;
+
 const VK_SUCCESS: i32 = 0;
 const VK_ERROR_INITIALIZATION_FAILED: i32 = -3;
 const VK_ERROR_INCOMPATIBLE_DRIVER: i32 = -9;
 const VK_API_VERSION_1_0: u32 = 1 << 22;
+const VK_API_VERSION_1_2: u32 = (1 << 22) | (2 << 12);
+const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: u32 = 51;
+/// The places of `shaderFloat64` and `shaderInt64` in `VkPhysicalDeviceFeatures`, of 55 flags, and of
+/// `bufferDeviceAddress` among the 47 of `VkPhysicalDeviceVulkan12Features`.
+const FEATURE_FLOAT64: usize = 39;
+const FEATURE_INT64: usize = 40;
+const FEATURE_BUFFER_DEVICE_ADDRESS: usize = 38;
 
 const VK_STRUCTURE_TYPE_APPLICATION_INFO: u32 = 0;
 const VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO: u32 = 1;
@@ -204,6 +214,13 @@ struct VkDeviceQueueCreateInfo {
     queue_family_index: u32,
     queue_count: u32,
     p_queue_priorities: *const f32,
+}
+
+#[repr(C)]
+struct Vulkan12Features {
+    s_type: u32,
+    p_next: *const c_void,
+    flags: [u32; 47],
 }
 
 #[repr(C)]
@@ -710,6 +727,7 @@ pub struct VulkanDevice {
     end_command_buffer: FnEndCommandBuffer,
     queue_submit: FnQueueSubmit,
     queue_wait_idle: FnQueueWaitIdle,
+    get_buffer_device_address: Option<kernel::FnGetBufferDeviceAddress>,
 }
 
 impl Drop for VulkanDevice {
@@ -791,6 +809,16 @@ impl Drop for InitGuard {
 impl VulkanDevice {
     /// Open the best available Vulkan compute device (prefers discrete GPUs).
     pub fn open() -> Result<Self, Error> {
+        Self::open_as(false)
+    }
+
+    /// A device that can also `run_kernel`: Vulkan 1.2 with `bufferDeviceAddress`, `shaderInt64` and
+    /// `shaderFloat64`, which `open` does not ask for.
+    pub fn open_for_kernels() -> Result<Self, Error> {
+        Self::open_as(true)
+    }
+
+    fn open_as(kernels: bool) -> Result<Self, Error> {
         let lib = dynlib::Lib::open_vulkan()
             .ok_or_else(|| Error::Unavailable("Vulkan loader library not found".to_string()))?;
 
@@ -808,7 +836,7 @@ impl VulkanDevice {
             application_version: 1,
             p_engine_name: c"rattle".as_ptr(),
             engine_version: 1,
-            api_version: VK_API_VERSION_1_0,
+            api_version: if kernels { VK_API_VERSION_1_2 } else { VK_API_VERSION_1_0 },
         };
         let inst_info = VkInstanceCreateInfo {
             s_type: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -962,9 +990,18 @@ impl VulkanDevice {
             queue_count: 1,
             p_queue_priorities: &queue_priority,
         };
+        let mut features = [0u32; 55];
+        features[FEATURE_FLOAT64] = 1;
+        features[FEATURE_INT64] = 1;
+        let mut features_1_2 = Vulkan12Features {
+            s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+            p_next: ptr::null(),
+            flags: [0; 47],
+        };
+        features_1_2.flags[FEATURE_BUFFER_DEVICE_ADDRESS] = 1;
         let d_info = VkDeviceCreateInfo {
             s_type: VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-            p_next: ptr::null(),
+            p_next: if kernels { (&raw const features_1_2).cast() } else { ptr::null() },
             flags: 0,
             queue_create_info_count: 1,
             p_queue_create_infos: &q_info,
@@ -972,7 +1009,7 @@ impl VulkanDevice {
             pp_enabled_layer_names: ptr::null(),
             enabled_extension_count: 0,
             pp_enabled_extension_names: ptr::null(),
-            p_enabled_features: ptr::null(),
+            p_enabled_features: if kernels { features.as_ptr().cast() } else { ptr::null() },
         };
         let mut device: VkDevice = ptr::null_mut();
         check("vkCreateDevice", unsafe {
@@ -1141,6 +1178,18 @@ impl VulkanDevice {
         let queue_wait_idle =
             load_dev_fn!(get_dev_proc, device, c"vkQueueWaitIdle", FnQueueWaitIdle);
 
+        let get_buffer_device_address = if kernels {
+            // SAFETY: a device function of Vulkan 1.2, asked for by its name.
+            let p = unsafe { get_dev_proc(device, c"vkGetBufferDeviceAddress".as_ptr()) };
+            if p.is_null() {
+                return Err(Error::Unavailable("no vkGetBufferDeviceAddress".to_string()));
+            }
+            // SAFETY: the pointer has that function's signature.
+            Some(unsafe { transmute::<*mut c_void, kernel::FnGetBufferDeviceAddress>(p) })
+        } else {
+            None
+        };
+
         let (command_pool, destroy_command_pool) = guard.command_pool.take().unwrap();
         let (device, destroy_device) = guard.device.take().unwrap();
         let instance = guard.instance;
@@ -1191,6 +1240,7 @@ impl VulkanDevice {
             end_command_buffer,
             queue_submit,
             queue_wait_idle,
+            get_buffer_device_address,
         })
     }
 

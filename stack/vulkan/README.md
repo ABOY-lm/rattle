@@ -18,7 +18,12 @@ compute launcher (tracking:
 (`PhysicalStorageBuffer` addresses, parameters in push constants, workgroups of 64). It reads only that subset:
 registers, loads and stores, integer and simple float arithmetic, comparisons and jumps. A kernel with anything
 else (shared memory, atomics, 8 and 16-bit values, a thread's own arrays) is refused with the reason. The output
-passes `spirv-val`; **it has not been run on a device yet** ([#264](https://github.com/rattle-foundation/rattle/issues/264)).
+passes `spirv-val`.
+
+`VulkanDevice::open_for_kernels` and `run_kernel` launch such a module: a buffer argument is passed as its address.
+It is `unsafe`, as nothing checks the addresses a kernel computes. On an NVIDIA GeForce RTX 5070 under Windows, the
+`vector_add` and `saxpy` of `rattle/tests/ptx/device` gave the same bits as the CPU. No other device and no other
+kernel has been run ([#264](https://github.com/rattle-foundation/rattle/issues/264)).
 
 ## Scope and limitations
 
