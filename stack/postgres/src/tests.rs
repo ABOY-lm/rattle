@@ -1393,7 +1393,7 @@ fn a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline() {
         }
     });
     let mut conn = Connection::connect(&fake.config(), &Options { timeout: Duration::from_millis(500), ..options() }).unwrap();
-    let big = "x".repeat(40 * 1024 * 1024);
+    let big = "x".repeat(64 * 1024 * 1024);
     let start = Instant::now();
     let result = conn.query("SELECT length($1::text)", &[&big]);
     assert_eq!(result, Err(Error::Timeout));
