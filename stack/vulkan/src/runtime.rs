@@ -728,6 +728,8 @@ pub struct VulkanDevice {
     queue_submit: FnQueueSubmit,
     queue_wait_idle: FnQueueWaitIdle,
     get_buffer_device_address: Option<kernel::FnGetBufferDeviceAddress>,
+    floats: kernel::Floats,
+    unpromised_floats: bool,
 }
 
 impl Drop for VulkanDevice {
@@ -1190,6 +1192,14 @@ impl VulkanDevice {
             None
         };
 
+        let floats = if kernels {
+            let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceProperties2")?;
+            // SAFETY: the pointer has that function's signature, and `phys_dev` is of this instance.
+            unsafe { kernel::floats(transmute::<*mut c_void, kernel::FnGetPhysicalDeviceProperties2>(p), phys_dev) }
+        } else {
+            kernel::Floats::default()
+        };
+
         let (command_pool, destroy_command_pool) = guard.command_pool.take().unwrap();
         let (device, destroy_device) = guard.device.take().unwrap();
         let instance = guard.instance;
@@ -1241,6 +1251,8 @@ impl VulkanDevice {
             queue_submit,
             queue_wait_idle,
             get_buffer_device_address,
+            floats,
+            unpromised_floats: false,
         })
     }
 

@@ -16,6 +16,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// The threads of a workgroup along x, which the launch has to agree with (PTX's `%ntid.x`).
 pub const WORKGROUP_SIZE: u32 = 64;
 
+// The capabilities and execution modes of SPIR-V 1.4's float controls.
+pub(crate) const DENORM_PRESERVE: u32 = 4464;
+pub(crate) const SIGNED_ZERO_INF_NAN_PRESERVE: u32 = 4466;
+pub(crate) const MODE_DENORM_PRESERVE: u32 = 4459;
+pub(crate) const MODE_SIGNED_ZERO_INF_NAN_PRESERVE: u32 = 4461;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsupported(pub String);
 
@@ -264,6 +270,30 @@ fn suffix(op: &str) -> Result<Ty, Unsupported> {
     register_type(&format!(".{}", op.rsplit('.').next().unwrap_or("")))
 }
 
+/// Whether `op` is a whole name that is translated. A name with one more part (`add.sat.s32`, `mul.rn.ftz.f32`,
+/// `ld.volatile.u32`) means something else, so it is not taken for the shorter one.
+fn known(op: &str) -> bool {
+    let (name, ty) = op.rsplit_once('.').unwrap_or((op, ""));
+    let integer = matches!(ty, "u32" | "s32" | "u64" | "s64");
+    let bits = matches!(ty, "b32" | "b64");
+    let any = integer || bits || matches!(ty, "f32" | "f64");
+    match name {
+        "ld" | "ld.param" | "st" | "mov" | "selp" => any || (name == "mov" && ty == "pred"),
+        "setp.eq" | "setp.ne" => integer || bits,
+        "setp.gt" | "setp.ge" | "setp.lt" | "setp.le" => integer,
+        "add" | "sub" | "mul.lo" | "div" | "rem" => integer,
+        "add.rn" | "sub.rn" | "mul.rn" => matches!(ty, "f32" | "f64"),
+        "and" | "or" | "xor" | "not" => bits || ty == "pred",
+        "shl" => bits,
+        "shr" => bits || matches!(ty, "u32" | "u64"),
+        "cvt.u64" => ty == "u32",
+        "cvt.u32" => ty == "u64",
+        "cvt.s64" => ty == "s32",
+        "cvta.local" => ty == "u64",
+        _ => false,
+    }
+}
+
 impl Translation<'_> {
     fn hold(&mut self, register: &str, offset: u32) {
         self.local_addresses.insert(register.to_string(), offset);
@@ -391,7 +421,7 @@ impl Translation<'_> {
                 if size == 4 {
                     return self.write(value, low, Ty::U32);
                 }
-                let high_pointer = self.word(offset + 4)?;
+                let high_pointer = self.word(offset.saturating_add(4))?;
                 let high = self.m.value(61, u, &[high_pointer]);
                 let pair = self.m.ty(23, &[u, 2]);
                 let both = self.m.value(80, pair, &[low, high]);
@@ -409,7 +439,7 @@ impl Translation<'_> {
                 let both = self.m.value(124, pair, &[v]);
                 for half in 0..2 {
                     let part = self.m.value(81, u, &[both, half]);
-                    let at = self.word(offset + 4 * half)?;
+                    let at = self.word(offset.saturating_add(4 * half))?;
                     self.m.emit(62, &[at, part]);
                 }
             }
@@ -450,6 +480,9 @@ impl Translation<'_> {
 
     fn instruction(&mut self, line: &Line) -> Result<(), Unsupported> {
         let op = line.op.as_str();
+        if !known(op) {
+            return no(format!("the instruction `{op}`"));
+        }
         let family = op.split('.').next().unwrap_or("");
         match family {
             "ld" | "st" if !op.contains(".shared") => self.load_store(line),
@@ -477,7 +510,9 @@ impl Translation<'_> {
             }
             "add" if op == "add.u64" && line.args.len() == 3 && self.local_addresses.contains_key(&line.args[1]) => {
                 let by: u32 = line.args[2].parse().map_err(|_| Unsupported("a variable index into the thread's memory".into()))?;
-                let at = self.local_addresses[&line.args[1]] + by;
+                let Some(at) = self.local_addresses[&line.args[1]].checked_add(by) else {
+                    return no("an offset in the thread's memory that is too large");
+                };
                 self.hold(&line.args[0], at);
                 Ok(())
             }
@@ -719,6 +754,13 @@ pub fn translate(ptx: &str, name: &str) -> Result<Vec<u32>, Unsupported> {
     for capability in [1, 11, 10, 5347] {
         put(&mut words, 17, &[capability]);
     }
+    // Rattle's floats keep subnormal numbers, infinities, NaN and the sign of zero; a driver may drop them unless
+    // the module asks. For the widths that the kernel uses, which the device has to be able to promise.
+    let widths: Vec<u32> = [32, 64].into_iter().filter(|w| m.types.contains_key(&format!("22[{w}]"))).collect();
+    if !widths.is_empty() {
+        put(&mut words, 17, &[DENORM_PRESERVE]);
+        put(&mut words, 17, &[SIGNED_ZERO_INF_NAN_PRESERVE]);
+    }
     let text = |s: &str| {
         let mut bytes = s.as_bytes().to_vec();
         bytes.resize(bytes.len() / 4 * 4 + 4, 0);
@@ -737,6 +779,10 @@ pub fn translate(ptx: &str, name: &str) -> Result<Vec<u32>, Unsupported> {
     }
     put(&mut words, 15, &entry_point);
     put(&mut words, 16, &[main, 17, WORKGROUP_SIZE, 1, 1]); // LocalSize
+    for &width in &widths {
+        put(&mut words, 16, &[main, MODE_DENORM_PRESERVE, width]);
+        put(&mut words, 16, &[main, MODE_SIGNED_ZERO_INF_NAN_PRESERVE, width]);
+    }
     words.extend(&m.annotations);
     words.extend(&m.globals);
     words.extend(&m.body);

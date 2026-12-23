@@ -69,21 +69,47 @@ fn device() -> Option<VulkanDevice> {
 
 #[test]
 fn the_translated_kernels_compute_what_the_cpu_does() {
-    let Some(device) = device() else { return };
+    let Some(mut device) = device() else { return };
     let text = DEVICE.replace("\r\n", "\n");
     // Not a whole number of workgroups, and longer than what is written, to see that nothing else is touched.
     let n = 1000;
     let a: Vec<f32> = (0..n).map(|i| i as f32 * 0.25 - 100.0).collect();
     let b: Vec<f32> = (0..n).map(|i| 3.0 / (i as f32 + 1.0)).collect();
     let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
+    // Subnormals, NaN, infinities and -0.0, against each other and against numbers.
+    let mut a = a;
+    let mut b = b;
+    let tiny = f32::from_bits(1);
+    for (i, (x, y)) in [(tiny, tiny), (tiny, 0.0), (-0.0, -0.0), (f32::NAN, 1.0), (f32::INFINITY, f32::NEG_INFINITY),
+        (f32::INFINITY, 1.0), (f32::from_bits(0x007f_ffff), tiny), (-tiny, 0.0)]
+    .into_iter()
+    .enumerate()
+    {
+        (a[i], b[i]) = (x, y);
+    }
+    // Which NaN comes out is not the same everywhere; that it is one is.
+    let same = |got: u32, want: f32| got == want.to_bits() || (want.is_nan() && f32::from_bits(got).is_nan());
 
     let (mut x, mut y, mut out) = (bits(&a), bits(&b), vec![7u32; n + 64]);
     let spv = translate(&text, "vector_add").unwrap();
     let mut args = [Arg::Buffer(&mut x), Arg::Buffer(&mut y), Arg::Buffer(&mut out), Arg::Word(n as u32)];
+    // A device that cannot promise the floats is refused until the caller says that it takes that.
+    // SAFETY: the kernel reads and writes the elements below its last argument, the length of each buffer.
+    let promised = match unsafe { device.run_kernel(&spv, &mut args, n as u32) } {
+        Ok(()) => true,
+        Err(Error::Unavailable(_)) => {
+            device.allow_unpromised_floats();
+            false
+        }
+        Err(error) => panic!("{error}"),
+    };
+    // Where the floats are not promised, subnormal numbers may become zero (they do on NVIDIA), so those are left out.
+    let left_out = |values: [f32; 3]| !promised && values.iter().any(|v| v.is_subnormal());
     // SAFETY: the kernel reads and writes the elements below its last argument, the length of each buffer.
     unsafe { device.run_kernel(&spv, &mut args, n as u32) }.unwrap();
     for i in 0..n {
-        assert_eq!(out[i], (a[i] + b[i]).to_bits(), "vector_add at {i}");
+        let want = a[i] + b[i];
+        assert!(left_out([a[i], b[i], want]) || same(out[i], want), "vector_add at {i}: {:#x}", out[i]);
     }
     assert!(out[n..].iter().all(|&v| v == 7), "vector_add wrote past the length");
 
@@ -93,6 +119,24 @@ fn the_translated_kernels_compute_what_the_cpu_does() {
     // SAFETY: as above.
     unsafe { device.run_kernel(&spv, &mut args, n as u32) }.unwrap();
     for i in 0..n {
-        assert_eq!(out[i], (2.5 * a[i] + b[i]).to_bits(), "saxpy at {i}");
+        let want = 2.5 * a[i] + b[i];
+        assert!(left_out([a[i], b[i], want]) || same(out[i], want), "saxpy at {i}: {:#x}", out[i]);
     }
+}
+
+#[test]
+fn a_name_with_one_more_part_is_not_taken_for_the_shorter_one() {
+    for op in ["add.sat.s32", "add.cc.u32", "mul.rn.ftz.f32", "ld.volatile.u32", "setp.lt.ftz.f32"] {
+        let body = format!("    .reg .u32 %r<3>;\n\n    {op} %r0, %r1, %r2;\n    ret;\n");
+        let refused = translate(&module(&body), "k").unwrap_err().to_string();
+        assert_eq!(refused, format!("the instruction `{op}`"));
+    }
+}
+
+#[test]
+fn the_float_modes_are_asked_for_only_where_there_are_floats() {
+    let modes = |words: &[u32]| words.windows(4).filter(|w| w[0] == 0x0004_0010 && (w[2] == 4459 || w[2] == 4461)).count();
+    let device = DEVICE.replace("\r\n", "\n");
+    assert_eq!(modes(&translate(&device, "saxpy").unwrap()), 2);
+    assert_eq!(modes(&translate(&module("    ret;\n"), "k").unwrap()), 0);
 }

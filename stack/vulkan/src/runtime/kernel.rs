@@ -4,12 +4,17 @@
 //! address (`bufferDeviceAddress`, Vulkan 1.2).
 
 use super::*;
-use crate::ptx::WORKGROUP_SIZE;
+use crate::ptx::{
+    DENORM_PRESERVE, MODE_DENORM_PRESERVE, MODE_SIGNED_ZERO_INF_NAN_PRESERVE, SIGNED_ZERO_INF_NAN_PRESERVE,
+    WORKGROUP_SIZE,
+};
 
 const VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO: u32 = 1_000_060_000;
 const VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO: u32 = 1_000_244_001;
 const VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT: u32 = 0x0002_0000;
 const VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT: u32 = 0x2;
+const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2: u32 = 1_000_059_001;
+const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES: u32 = 1_000_197_000;
 /// The push constant bytes that every device has.
 const PUSH_LIMIT: usize = 128;
 
@@ -37,6 +42,96 @@ pub(super) struct VkBufferDeviceAddressInfo {
 }
 
 pub(super) type FnGetBufferDeviceAddress = unsafe extern "system" fn(VkDevice, *const VkBufferDeviceAddressInfo) -> u64;
+
+/// `VkPhysicalDeviceFloatControlsProperties`: the flags are three widths (16, 32, 64) of each of
+/// `signedZeroInfNanPreserve`, `denormPreserve`, `denormFlushToZero` and the two roundings.
+#[repr(C)]
+struct VkPhysicalDeviceFloatControlsProperties {
+    s_type: u32,
+    p_next: *mut c_void,
+    independence: [u32; 2],
+    flags: [u32; 15],
+}
+
+/// `VkPhysicalDeviceProperties2`; the properties are 824 bytes, and are not read.
+#[repr(C)]
+pub(super) struct VkPhysicalDeviceProperties2 {
+    s_type: u32,
+    p_next: *mut c_void,
+    properties: [u64; 128],
+}
+
+pub(super) type FnGetPhysicalDeviceProperties2 =
+    unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceProperties2);
+
+/// What the device promises to keep, for 32 and 64 bits.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Floats {
+    denorm: [bool; 2],
+    zero_inf_nan: [bool; 2],
+}
+
+/// Asks the device for its float controls.
+///
+/// # Safety
+///
+/// `get` has to be `vkGetPhysicalDeviceProperties2` of the instance that `device` is of.
+pub(super) unsafe fn floats(get: FnGetPhysicalDeviceProperties2, device: VkPhysicalDevice) -> Floats {
+    let mut controls = VkPhysicalDeviceFloatControlsProperties {
+        s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES,
+        p_next: ptr::null_mut(),
+        independence: [0; 2],
+        flags: [0; 15],
+    };
+    let mut properties = VkPhysicalDeviceProperties2 {
+        s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        p_next: (&raw mut controls).cast(),
+        properties: [0; 128],
+    };
+    // SAFETY: both structures are writable and at least as large as the driver's.
+    unsafe { get(device, &mut properties) };
+    let flag = |at: usize| controls.flags[at] != 0;
+    Floats { zero_inf_nan: [flag(1), flag(2)], denorm: [flag(4), flag(5)] }
+}
+
+/// The module without the float modes that the device cannot promise, and whether there were any.
+fn without_unpromised(spv: &[u32], floats: Floats) -> (Vec<u32>, bool) {
+    let mut words = spv.get(..5).unwrap_or(spv).to_vec();
+    let (mut at, mut dropped) = (5, false);
+    let mut kept_capability = [false; 2];
+    let mut capabilities = Vec::new();
+    while at < spv.len() {
+        let length = ((spv[at] >> 16) as usize).clamp(1, spv.len() - at);
+        let instruction = &spv[at..at + length];
+        at += length;
+        // `OpExecutionMode main <mode> <width>`
+        if let [0x0004_0010, _, mode, width] = *instruction {
+            let (kind, promised) = match mode {
+                MODE_DENORM_PRESERVE => (0, floats.denorm),
+                MODE_SIGNED_ZERO_INF_NAN_PRESERVE => (1, floats.zero_inf_nan),
+                _ => (2, [true; 2]),
+            };
+            if kind < 2 {
+                if !promised[usize::from(width == 64)] {
+                    dropped = true;
+                    continue;
+                }
+                kept_capability[kind] = true;
+            }
+        }
+        // `OpCapability`, taken out below if none of its modes is left.
+        if let [0x0002_0011, capability @ (DENORM_PRESERVE | SIGNED_ZERO_INF_NAN_PRESERVE)] = *instruction {
+            capabilities.push((words.len(), usize::from(capability == SIGNED_ZERO_INF_NAN_PRESERVE)));
+        }
+        words.extend_from_slice(instruction);
+    }
+    for &(place, kind) in capabilities.iter().rev() {
+        if !kept_capability[kind] {
+            words.drain(place..place + 2);
+        }
+    }
+    (words, dropped)
+}
 
 /// What one launch creates, destroyed when it ends.
 struct Launch<'a> {
@@ -73,6 +168,12 @@ impl Drop for Launch<'_> {
 }
 
 impl VulkanDevice {
+    /// Lets `run_kernel` launch a float kernel on a device that does not promise to keep subnormal numbers,
+    /// infinities, NaN or the sign of zero. It may then give other bits than the CPU, and nothing tells.
+    pub fn allow_unpromised_floats(&mut self) {
+        self.unpromised_floats = true;
+    }
+
     /// A buffer that holds `data` and can be reached by its address.
     fn address_buffer(&self, data: &[u32]) -> Result<(BufferAlloc, u64), Error> {
         let get_address = self
@@ -149,6 +250,13 @@ impl VulkanDevice {
     pub unsafe fn run_kernel(&self, spv: &[u32], args: &mut [Arg<'_>], threads: u32) -> Result<(), Error> {
         if args.len() * 8 > PUSH_LIMIT {
             return Err(Error::InvalidInput("more parameters than the push constants hold".to_string()));
+        }
+        let (spv, dropped) = without_unpromised(spv, self.floats);
+        if dropped && !self.unpromised_floats {
+            return Err(Error::Unavailable(format!(
+                "{} does not promise to keep this kernel's floats as the CPU does (see `allow_unpromised_floats`)",
+                self.name
+            )));
         }
         let groups = threads.div_ceil(WORKGROUP_SIZE);
         if groups > self.max_compute_work_group_count_x {

@@ -21,8 +21,15 @@ else (shared memory, atomics, 8 and 16-bit values, a thread's own arrays) is ref
 passes `spirv-val`.
 
 `VulkanDevice::open_for_kernels` and `run_kernel` launch such a module: a buffer argument is passed as its address.
-It is `unsafe`, as nothing checks the addresses a kernel computes. On an NVIDIA GeForce RTX 5070 under Windows, the
-`vector_add` and `saxpy` of `rattle/tests/ptx/device` gave the same bits as the CPU. No other device and no other
+It is `unsafe`, as nothing checks the addresses a kernel computes. A `trap` ends its thread and the launch is not
+told; `emit_ptx` writes it only where control cannot get to.
+
+A float kernel asks for subnormal numbers, infinities, NaN and the sign of zero to be kept
+(`DenormPreserve`, `SignedZeroInfNanPreserve`). `run_kernel` says `Unavailable` on a device that cannot promise
+it, unless `allow_unpromised_floats` was called. The RTX 5070 is such a device for subnormal numbers, and there it
+matters: two of them added give 0, not their sum. On an NVIDIA GeForce RTX 5070 under Windows, the
+`vector_add` and `saxpy` of `rattle/tests/ptx/device` gave the same bits as the CPU for numbers that are not
+subnormal, after `allow_unpromised_floats`. No other device and no other
 kernel has been run ([#264](https://github.com/rattle-foundation/rattle/issues/264)).
 
 ## Scope and limitations
