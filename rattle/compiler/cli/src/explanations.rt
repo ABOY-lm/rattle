@@ -342,7 +342,8 @@ This doesn't:
         "chained-comparison",
         "\
 Comparison operators such as `<`, `<=`, `==`, `!=`, `>=` and `>` don't chain. Combine
-two comparisons with `&&` instead.
+two comparisons with `&&` instead, or add parentheses when comparing a comparison's result,
+such as `(a < b) == c`.
 
 This gives the error:
 
