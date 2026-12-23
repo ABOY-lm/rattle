@@ -576,4 +576,28 @@ mod tests {
         assert_eq!(&*first, [111; 4]);
         assert_eq!(&*second, [222; 4]);
     }
+
+    #[test]
+    fn a_shared_value_is_held_until_the_writing_is_done() {
+        // The test above reads back a wrong value only if the allocator hands the
+        // freed address out again. This one asks whether it was freed at all.
+        struct Temporaries;
+        impl Wire for Temporaries {
+            fn put(&self, to: &mut Out) -> Option<()> {
+                let list = Arc::<[u64]>::from([111; 4]);
+                let one = Arc::new(222u64);
+                let held = (Arc::downgrade(&list), Arc::downgrade(&one));
+                list.put(to)?;
+                one.put(to)?;
+                drop((list, one));
+                assert!(held.0.upgrade().is_some(), "the list was freed");
+                assert!(held.1.upgrade().is_some(), "the number was freed");
+                Some(())
+            }
+            fn take(_: &mut In<'_>) -> Option<Self> {
+                None
+            }
+        }
+        bytes_of(&Temporaries).expect("carried");
+    }
 }
