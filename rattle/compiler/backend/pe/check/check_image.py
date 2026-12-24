@@ -1,44 +1,15 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""check_image.py FILE.exe: an independent reader of the image that pe writes. It uses only `struct`, and the
+"""check_image.py FILE.exe: an independent reader of the image that pe writes. It uses only Python's own modules, and the
 PE specification (learn.microsoft.com, "PE Format"). It exits with 1 and says which rule fails."""
-import struct, sys
+import hashlib, struct, sys
 
 def fail(rule):
     print("FAIL:", rule); sys.exit(1)
 
 def check(rule, ok):
     if not ok: fail(rule)
-
-M64 = (1 << 64) - 1
-MULTIPLIER = 0x9E3779B97F4A7C15
-
-def folded(a, b):
-    product = (a & M64) * (b & M64)
-    return (product & M64) ^ (product >> 64)
-
-def fold_hash(words, data):
-    """The hash of Rattle's `FoldHasher` (library/core/src/hash/fold.rt), written again here: fixed seed, `write_u64`
-    for each of `words`, then `write(data)`. Only what the build id uses."""
-    def read(end, n):
-        return int.from_bytes(data[end - n:end], "little")
-    state = 0x243F6A8885A308D3
-    for w in words:
-        state = folded(state ^ w, MULTIPLIER ^ (8 << 1))
-    n = len(data)
-    if n <= 8:
-        if n >= 4: short = read(4, 4) | read(n, 4) << (8 * (n - 4))
-        elif n > 0: short = data[0] | data[n >> 1] << 8 | data[n - 1] << 16
-        else: short = 0
-        return folded(state ^ short, MULTIPLIER ^ (n << 1))
-    state = (state + n) & M64
-    at = 0
-    while n - at > 16:
-        at += 16
-        state = folded(read(at - 8, 8) ^ state, read(at, 8) ^ MULTIPLIER)
-    first = 8 if n < 16 else n - 8
-    return folded(read(first, 8) ^ state, read(n, 8) ^ MULTIPLIER)
 
 def main(path):
     d = open(path, "rb").read()
@@ -163,8 +134,8 @@ def main(path):
     hash_ = d[dptr + 4:dptr + 36]
     check("build id is not all zero", any(hash_))
     zeroed = d[:dptr + 4] + bytes(32) + d[dptr + 36:]
-    want = b"".join(struct.pack("<Q", fold_hash([w], zeroed)) for w in range(4))
-    check("build id is the hash of the file with its own bytes zero", hash_ == want)
+    want = hashlib.sha256(zeroed).digest()
+    check("build id is the SHA-256 of the file with its own bytes zero", hash_ == want)
     # Every relocated place holds an address inside the image.
     for pl in places:
         v = u64(rva_to_off(pl))

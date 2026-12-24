@@ -200,8 +200,9 @@ else
   fail "standard library did not build ($out/std.log)"; tail -5 "$out/std.log" >&2; exit 1
 fi
 
-# 2. The crate, and the program that writes hello.exe.
-if build "$out/pe" pe "$crate/src/lib.rt" > "$out/pe.log" 2>&1 &&
+# 2. The crate with the one below it (the hash), and the program that writes hello.exe.
+if build "$out/pe" pe_hash "$crate/pe_hash/src/lib.rt" > "$out/pe.log" 2>&1 &&
+   build "$out/pe" pe "$crate/src/lib.rt" "$out/pe/pe_hash" >> "$out/pe.log" 2>&1 &&
    build "$out/pe" pe_hello "$crate/hello/src/main.rt" "$out/pe/pe" >> "$out/pe.log" 2>&1 &&
    build "$out/sample" pe_sample "$crate/sample/src/main.rt" "$out/pe/pe" >> "$out/pe.log" 2>&1 &&
    # Each crate's object, and the standard library's.
@@ -215,10 +216,10 @@ fi
 # 3. The crate's #[test]s, each in a process of its own, as rattle_test runs them.
 harness="$out/tests/harness-src"
 mkdir -p "$harness"; cp "$rattle/bazel/harness/plain.rt" "$rattle/bazel/harness/protocol.rt" "$harness/"
-if build "$out/tests" pe "$crate/src/lib.rt" --tests > "$out/tests.log" 2>&1 &&
-   "$compiler" test-list --tests --library-crates "$libs" --crate-name pe --output "$out/tests/pe.tests" "${std_options[@]}" "$crate/src/lib.rt" >> "$out/tests.log" 2>&1 &&
+if build "$out/tests" pe "$crate/src/lib.rt" --tests "$out/pe/pe_hash" > "$out/tests.log" 2>&1 &&
+   "$compiler" test-list --tests --library-crates "$libs" --crate-name pe --output "$out/tests/pe.tests" "${std_options[@]}" --interface "$out/pe/pe_hash.interface" "$crate/src/lib.rt" >> "$out/tests.log" 2>&1 &&
    build "$out/tests" pe_harness "$harness/plain.rt" "$out/tests/pe" >> "$out/tests.log" 2>&1 &&
-   "$compiler" link --unproved --library-crates "$libs" --crate-name pe_harness --output "$out/tests/harness" "$out"/tests/*.object "$out"/std/*.object >> "$out/tests.log" 2>&1; then
+   "$compiler" link --unproved --library-crates "$libs" --crate-name pe_harness --output "$out/tests/harness" "$out"/tests/*.object "$out/pe/pe_hash.object" "$out"/std/*.object >> "$out/tests.log" 2>&1; then
   total=0; bad=()
   while read -r id name; do
     total=$((total + 1))

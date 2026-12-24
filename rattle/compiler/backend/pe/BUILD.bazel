@@ -4,11 +4,15 @@
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
 
-# Nothing is proved yet (see README.md), as for `link`. The theorem_test is the place where it will be.
+# Nothing is proved in this crate yet (see README.md). The theorem_test is the place where it will be, and fails for now.
+# The hash of the build id is a crate of its own, `pe_hash`, which is proved.
 rattle_library(
     name = "pe",
     proves_on_build = False,
-    deps = ["//library/std"],
+    deps = [
+        "//compiler/backend/pe/pe_hash",
+        "//library/std",
+    ],
 )
 
 theorem_test(
