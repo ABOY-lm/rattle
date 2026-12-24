@@ -673,6 +673,33 @@ fn notices_and_a_server_error_are_taken_at_any_point_of_signing_in() {
     assert_eq!(login(Some("x")).on_message(Backend::Error(e.clone())), Err(Error::Server(e)));
 }
 
+#[test]
+fn the_parameters_of_a_server_are_limited_and_a_later_value_replaces_an_earlier_one() {
+    let parameter = |name: String, value: String| Backend::ParameterStatus { name, value };
+    let mut l = login(None);
+    l.on_message(Backend::AuthOk).unwrap();
+    // One name said again and again is one parameter: its last value.
+    for n in 0..1000 {
+        assert_eq!(l.on_message(parameter("search_path".into(), format!("{n:01000}"))), Ok(Step::Continue));
+    }
+    assert_eq!(l.params, vec![("search_path".to_string(), format!("{:01000}", 999))]);
+    // New names are kept up to the limit, then the server is given up: it could send them until the deadline.
+    let taken = (0..10_000).take_while(|n| l.on_message(parameter(format!("p{n}"), "x".repeat(1000))).is_ok()).count();
+    assert!((200..300).contains(&taken), "{taken} parameters of 1,000 bytes were kept");
+    // Empty ones are not free.
+    let mut l = login(None);
+    l.on_message(Backend::AuthOk).unwrap();
+    let mut n = 0;
+    let end = loop {
+        n += 1;
+        match l.on_message(parameter(format!("{n}"), String::new())) {
+            Ok(_) if n < 100_000 => {}
+            end => break end,
+        }
+    };
+    assert_eq!(end, Err(Error::TooLarge("the parameters that the server reports")));
+}
+
 // ---- one answer ----
 
 fn limits() -> Limits {
@@ -1186,6 +1213,41 @@ fn a_session_signs_in_with_scram_asks_and_ends_in_order() {
     assert_eq!(rows.get(0).unwrap().get_i32(0).unwrap(), Some(42));
     assert_eq!(rows.get(0).unwrap().get_text(1).unwrap(), None);
     conn.close().unwrap();
+    fake.finish();
+}
+
+#[test]
+fn a_message_is_short_until_the_sign_in_is_done() {
+    // The list of mechanisms is the first thing that a server says: nothing has shown yet who it is. Each name of
+    // one letter is 2 bytes here and a `String` in the client, so the 16 MiB of `max_message` would be hundreds of MB there.
+    let mut names = b"SCRAM-SHA-256\0".to_vec();
+    names.extend(b"x\0".repeat(20_000));
+    names.push(0);
+    let fake = Fake::start(move |p| {
+        p.startup();
+        p.send(&auth(10, &names));
+        assert!(p.closed(), "the client answered an offer of 40 KB");
+    });
+    let result = Connection::connect(&fake.config(), &options());
+    assert!(matches!(result, Err(Error::TooLarge("a message from the server"))), "{:?}", result.err());
+    fake.finish();
+    // A caller's own limit counts too, and after the sign-in a row may be long.
+    let fake = Fake::start(|p| {
+        p.trust_login();
+        p.query();
+        p.answer(&[("t", 25)], &[vec![Some(&[b'x'; 100_000][..])]], "SELECT 1", b'I');
+        assert_eq!(p.msg().0, b'X');
+    });
+    let mut conn = connect(&fake);
+    assert_eq!(conn.query("SELECT t", &[]).unwrap().get(0).unwrap().get_text(0).unwrap().map(|t| t.len()), Some(100_000));
+    conn.close().unwrap();
+    fake.finish();
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+    });
+    let result = Connection::connect(&fake.config(), &Options { max_message: 10, ..options() });
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{:?}", result.err());
     fake.finish();
 }
 
