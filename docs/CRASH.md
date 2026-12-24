@@ -67,7 +67,7 @@ P10 has two premises about the record that was on its way:
 
 `stack/jobs` cuts a last record that isn't whole. A last record that was synced, and that a bad disk damaged later, looks the same, and is cut too. The only sign of it is the number of bytes that `cut_bytes` gives after `open`. A damaged record with a whole one after it is refused.
 
-After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk. Records added behind it can then make a later `open` refuse the file, for a hole stands in front of them. After such an error restart the process; PostgreSQL treats a failed `fsync` as fatal for this reason ([PgFsync]).
+After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk. Records added behind it can then make a later `open` refuse the file, for a hole stands in front of them. To restart the process alone doesn't help, since it is the system that keeps showing those bytes ([Rebello], finding 8). So after such an error open the queue again and call `compact` before anything else: it writes the jobs to a new file and flushes that. PostgreSQL treats a failed `fsync` as fatal ([PgFsync]), and then writes the data again from its log ([Rebello], section 2).
 
 On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs` means that the file is flushed and in place, and a power cut may still undo the rename.
 
@@ -106,4 +106,5 @@ Bazel checks the libraries too: `bazel test //logic/linux/disk/...` in `rattle/`
 [Bornholt]: https://doi.org/10.1145/2954680.2872406
 [Ts'o]: https://lists.openwall.net/linux-kernel/2022/09/01/1102
 [PgFsync]: https://wiki.postgresql.org/wiki/Fsync_Errors
+[Rebello]: https://www.usenix.org/system/files/atc20-rebello.pdf
 [psow]: https://www.sqlite.org/psow.html
