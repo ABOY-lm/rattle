@@ -105,5 +105,28 @@ pub a_failed_fsync :
     ask paths now [ record (called "fsync" [ 3 ] [] 0) { result = negsuc 4 } ] ≡ none
 a_failed_fsync = refl
 
+-- 5 is EIO.
+pub a_rename_that_fails_with_an_error_of_the_disk :
+    ask paths now [ record (called "rename" [] [ [ 1 ], [ 2 ] ] 0) { result = negsuc 4 } ] ≡ none
+a_rename_that_fails_with_an_error_of_the_disk = refl
+
+-- 13 is EACCES. Then nothing happened, and that is an answer.
+pub a_rename_that_is_refused :
+    left_after [ record (called "rename" [] [ [ 1 ], [ 2 ] ] 0) { result = negsuc 12 } ]
+    ≡ some (some [ 7 ])
+unfolding crash_with_none
+a_rename_that_is_refused = refl
+
+-- What is in the folder has other paths afterwards.
+pub a_folder_renamed : ask paths now [ called "rename" [] [ [], [ 2 ] ] 0 ] ≡ none
+a_folder_renamed = refl
+
+pub a_file_renamed :
+    left_after [ called "rename" [] [ [ 1 ], [ 2 ] ] 0, called "open" [ 0x1_0000, 0 ] [ [] ] 6,
+      called "fsync" [ 6 ] [] 0 ]
+    ≡ some none
+unfolding crash_with_none
+a_file_renamed = refl
+
 pub another_call : ask paths now [ called "truncate" [ 0 ] [ [ 1 ] ] 0 ] ≡ none
 another_call = refl

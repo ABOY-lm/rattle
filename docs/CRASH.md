@@ -29,8 +29,9 @@ The model doesn't cover:
 - a disk that says that a flush is done when it isn't;
 - a disk that harms the bytes beside those it is writing. An `append` writes the sector again that holds the last synced bytes, and by A2 they stay as they are. SQLite calls this [powersafe overwrite][psow];
 - the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. Neither `stack/db` nor `stack/jobs` does that, so make the folder, and flush the one above, before the first `Ok` has to count;
-- a `write` or an `fsync` that fails (the model has no answer then, so nothing is claimed);
-- a rename from one folder to another, a file with two names, a file written by two programs;
+- a `write` or an `fsync` that fails, and any call but `close` that fails with EIO (the model has no answer then, so nothing is claimed);
+- the rename of a folder, or of a file from one folder to another (no answer either);
+- a file with two names, a file written by two programs, and calls of two threads that overlap, for the model takes the calls in the order of their answers;
 - bytes that go bad later.
 
 ## What is proved
