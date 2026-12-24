@@ -279,6 +279,18 @@ told "fn g<'a>(_: fn() -> &'a u8, _: &'a u8) {} fn f(get: fn() -> &'static u8) {
 told 'struct S<T>(pin T); fn g<T>(_: &pin mut T) {} fn f<T>(s: &pin mut S<S<T>>) { g(&pin mut s.0.0) }' \
   "to the field first"
 
+# Overwriting a pinned `Copy` field needs every `pin` field to be `Copy` or `Unpin`. Nothing else moves out of one.
+copy='#[lang = "prelude"] mod prelude {} #[lang = "copy"] trait Copy {}'
+told "$copy struct S<T, U>(pin T, pin U); fn f<T: Copy, U>(s: &pin mut S<T, U>, it: T) { s.0 = it }" \
+  "a use of a pinned place"
+told "$copy struct S<T> { pin a: T } fn f<T: Copy>(s: &pin mut S<T>, it: T) ensures { s.new.a ≡ s.old.a } { s.a = it }" \
+  "has goals that proofs/"
+for body in 's.0' '{ let S(it) = *s; it }'; do
+  echo "struct S<T>(pin T); fn f<T>(s: &pin mut S<T>) -> T { $body } fn main() {}" > "$work/main.rt"
+  fails step theorem
+  grep -qF "can't move out of a pinned place" "$work/errors"
+done
+
 # The arithmetic of a macro from the Rust dialect needs a proof where plain Rattle calls it.
 told 'mod m { #![dialect(Rust)] #[macro_export] macro_rules! next { ($a:expr) => { $a + 1 } } }
 fn f(a: u8) -> u8 { crate::next!(a) }' "has goals that proofs/" "goal next!overflow_add-result"
