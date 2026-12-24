@@ -640,6 +640,36 @@ fn the_server_must_prove_itself_before_authentication_ok_counts() {
     assert!(matches!(l.on_message(Backend::ReadyForQuery(TxStatus::Idle)), Err(Error::Unusable)));
 }
 
+/// The server chooses the salt and the count, and it gets a proof that it can test guesses of the password against.
+/// With a small count each guess costs next to nothing, so a count below what PostgreSQL uses is refused.
+#[test]
+fn an_iteration_count_below_the_minimum_is_refused_before_a_proof_is_sent() {
+    let nonce = base64::encode(&[7u8; 18]);
+    let first = move |count: u32| format!("r={nonce}srv,s=W22ZaJ0SNY7soEsUEjb6gQ==,i={count}").into_bytes();
+    for count in [1, 2, 1000, 4095] {
+        let mut l = login(Some("pencil"));
+        l.on_message(sasl_offer()).unwrap();
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(count))), Err(Error::Auth(_))), "{count}");
+        // It stays failed.
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(4096))), Err(Error::Unusable)), "{count}");
+    }
+    for count in [4096, 4097, 10_000] {
+        let mut l = login(Some("pencil"));
+        l.on_message(sasl_offer()).unwrap();
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(count))), Ok(Step::Send(_))), "{count}");
+    }
+    // The same for a whole connection with the default options: nothing follows the client's first message.
+    let fake = Fake::start(move |p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+        assert_eq!(p.msg().0, b'p');
+        p.send(&auth(11, &first(1)));
+        assert!(p.closed(), "the client answered a count of 1 with a proof");
+    });
+    assert!(matches!(Connection::connect(&fake.config(), &options()), Err(Error::Auth(_))));
+    fake.finish();
+}
+
 #[test]
 fn a_sasl_request_needs_a_password_and_a_nonce() {
     assert!(matches!(login(None).on_message(sasl_offer()), Err(Error::Auth(_))));
