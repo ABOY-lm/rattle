@@ -2,7 +2,10 @@
 
 Makes a site an installable app that keeps working offline: a web app manifest and a service worker written from the list of the site's files, and `pwa.js`, which registers the worker and offers each new version. Issue: [#352](https://github.com/openrattleorg/rattle/issues/352).
 
+Set `STACK_OUT` first. Without it, `test.sh` builds into a new temporary folder, and `$STACK_OUT/ui_pwa` is not found.
+
 ```sh
+export STACK_OUT="$PWD/out"
 stack/test.sh ui-pwa                            # builds $STACK_OUT/ui_pwa too
 cp stack/ui-pwa/pwa.js site/
 $STACK_OUT/ui_pwa site "Notes" index.html index.html app.js pwa.js app.wasm
