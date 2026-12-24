@@ -286,6 +286,41 @@ mod tests {
     }
 
     #[test]
+    fn what_came_before_a_failure_is_read_and_then_the_failure() {
+        let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        let sent = data.clone();
+        let (address, server) = serve(move |mut peer| {
+            peer.handshake();
+            // The data and a record that is a fault, in one write.
+            assert_eq!(peer.conn.write(&sent).unwrap(), sent.len());
+            let mut out = peer.conn.output();
+            out.extend_from_slice(&[0x15, 3, 3, 0, 2, 2, 80]);
+            peer.tcp.write_all(&out).unwrap();
+            let _ = peer.tcp.read_to_end(&mut Vec::new());
+        });
+        let mut stream = connect(address).unwrap();
+        // All of it waits in the socket, so that one read takes the data and the fault.
+        let mut waiting = vec![0u8; 16 * 1024];
+        while stream.get_ref().peek(&mut waiting).unwrap() < data.len() + 7 {
+            thread::yield_now();
+        }
+        let mut got = Vec::new();
+        let mut buf = [0u8; 300];
+        while got.len() < data.len() {
+            let n = stream.read(&mut buf).unwrap_or_else(|e| panic!("after {} bytes: {e}", got.len()));
+            got.extend_from_slice(&buf[..n]);
+            assert_eq!(stream.error(), None, "no call has given an error yet");
+        }
+        assert_eq!(got, data);
+        for _ in 0..2 {
+            assert_eq!(stream.read(&mut buf).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert!(matches!(stream.error(), Some(Error::Failed(_))));
+        }
+        drop(stream);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn a_connect_to_a_server_that_says_nothing_ends_at_the_deadline() {
         // The server takes the connection and says nothing, for longer than the deadline and shorter than a hang.
         let (address, server) = serve(|peer| {
