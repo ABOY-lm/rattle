@@ -70,7 +70,7 @@ Whether a `/` divides or starts a regular expression is read from the token befo
 
 Names are not shortened and nothing is rewritten: that needs scopes, and is a job for a later step.
 
-`test.py` checks the promise with acorn, the parser inside Node: every script of this repository (27) and a script of awkward cases minify to the same syntax trees, and the awkward one prints the same when it runs. The site's modules run minified in Chrome. Once, by hand, the 1,075 scripts that ship with Node's global packages (npm, TypeScript, Prettier, ESLint and others, 6.0 MB) gave the same syntax trees too, at 3.7 MB, and none was left as it was for want of certainty.
+`test.py` checks the promise with acorn, the parser inside Node: every script of this repository outside its `third_party` folders, and a script of awkward cases minify to the same syntax trees, and the awkward one prints the same when it runs. The site's modules run minified in Chrome. Once, by hand, the 1,075 scripts that ship with Node's global packages (npm, TypeScript, Prettier, ESLint and others, 6.0 MB) gave the same syntax trees too, at 3.7 MB, and none was left as it was for want of certainty.
 
 ## Pictures at several widths
 
