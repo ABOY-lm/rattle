@@ -104,7 +104,8 @@ $ cargo rattle status               # per function: proved, unproved, no-contrac
 To read the definition of `IsVerified` itself, print it from a checkout (not from the package, whose `prove/source` has no project files, so `antt print` there says `NoModule`):
 
 ```console
-$ antt print --standalone rattle/logic/guarantees/src/Verified.antt IsVerified > IsVerified.core.antt
+$ cd rattle/logic/guarantees
+$ antt print --standalone src/Verified.antt IsVerified > IsVerified.core.antt
 ```
 
-Run from `rattle/logic/guarantees`, this wrote a core file of 1.8 MB in 2 seconds. The file does not check by itself yet: `antt check` rejects it with `UnboundName: no literals of nat are read here`, because `IsVerified` rests on the native extensions `nat`, `char` and `string`. The `antt-core` of preview 2, given `--allow-native-ext nat,char,string`, refused it with `DuplicateDefinition` of `Prim.Native.Nat.Ordering`. So nobody can yet recheck the statement from that print alone, and the page does not claim it. `IsCompiledFrom` is not in the proof kit's recipe, so printing it needs a checkout, with the mounts that `rattle/bootstrap/mounts/generate.sh` makes.
+Run from `rattle/logic/guarantees`, the second command wrote a core file of 1.8 MB in 2 seconds. The file does not check by itself yet: `antt check` rejects it with `UnboundName: no literals of nat are read here`, because `IsVerified` rests on the native extensions `nat`, `char` and `string`. The `antt-core` of preview 2, given `--allow-native-ext nat,char,string`, refused it with `DuplicateDefinition` of `Prim.Native.Nat.Ordering`. So nobody can yet recheck the statement from that print alone, and the page does not claim it. `IsCompiledFrom` is not in the proof kit's recipe, so printing it needs a checkout, with the mounts that `rattle/bootstrap/mounts/generate.sh` makes.
