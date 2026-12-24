@@ -17661,6 +17661,14 @@ CONTROLS = [
     ("client", "client/src/proxy.rs",
      "Some(item[at + 1..].parse().unwrap_or(0))", "Some(item[at + 1..].parse().unwrap_or(8080))",
      "proxy::a_no_proxy_entry_may_name_a_port"),
+    # the host of a URL, the address of a proxy and the domain of a cookie follow one rule
+    ("client", "client/src/proxy.rs",
+     "if !is_host_name(host) {", "if host.is_empty() || (!is_host_name(host) && false) {",
+     ("proxy::a_proxy_host_that_ends_in_a_number_is_a_dotted_ipv4_address_or_refused", "proxy::a_proxy_address_is_a_host_and_a_port",
+      "proxy::http_proxy_and_no_proxy_choose_the_proxy")),
+    ("client", "client/src/cookie.rt",
+     "    crate::url::is_host_name(s)\n", "    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b\"-._\".contains(&b))\n",
+     "cookie::a_domain_attribute_that_ends_in_a_number_is_refused_unless_it_is_an_address_that_is_refused_too"),
 ]
 
 
