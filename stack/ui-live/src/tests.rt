@@ -549,3 +549,64 @@ fn a_state_that_panics_while_it_is_dropped_ends_no_other_connection() {
     let _next = Browser::open(&address, None);
     assert_eq!(live.sessions(), 1, "and the one after it expired as any other");
 }
+
+/// Work of an app that takes as long as a test wants: whoever comes to
+/// `wait` is counted, and goes on once it is open.
+struct Pause {
+    /// How many came, and whether it is open.
+    state: std::sync::Mutex<(usize, bool)>,
+    changed: std::sync::Condvar,
+}
+
+impl Pause {
+    const fn new() -> Pause {
+        Pause { state: std::sync::Mutex::new((0, false)), changed: std::sync::Condvar::new() }
+    }
+
+    fn wait(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.0 += 1;
+        self.changed.notify_all();
+        // Never for good, so that a failed test ends too.
+        drop(self.changed.wait_timeout_while(state, Duration::from_secs(20), |state| !state.1).unwrap());
+    }
+
+    fn until_someone_waits(&self) {
+        let (state, late) = self.changed.wait_timeout_while(self.state.lock().unwrap(), Duration::from_secs(10), |state| state.0 == 0).unwrap();
+        drop(state);
+        assert!(!late.timed_out(), "nobody came to the pause");
+    }
+
+    fn open(&self) {
+        self.state.lock().unwrap().1 = true;
+        self.changed.notify_all();
+    }
+}
+
+#[test]
+fn an_app_that_starts_slowly_holds_up_only_its_own_session() {
+    static STARTS: Pause = Pause::new();
+    static STARTED: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+    let (address, live) = serve(Live::new(|| {
+        let mine = {
+            let mut started = STARTED.lock().unwrap();
+            *started += 1;
+            *started
+        };
+        if mine == 2 {
+            STARTS.wait();
+        }
+        0
+    }).limits(Duration::from_secs(60), 2));
+    let mut first = Browser::open(&address, None);
+    first.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    thread::scope(|scope| {
+        let slow = scope.spawn(|| Browser::open(&address, None).shown);
+        STARTS.until_someone_waits();
+        let answered = first.click(&ADD).is_some();
+        STARTS.open();
+        assert_eq!(slow.join().unwrap(), Counter::view(&0));
+        assert!(answered, "a session waited for the start of another one");
+    });
+    assert_eq!(live.sessions(), 2);
+}

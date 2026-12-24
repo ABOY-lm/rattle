@@ -31,6 +31,7 @@ let router = Router::new()
 | An unknown or expired session gets a new one; ids are 128 random bits | Nobody can guess their way into another browser's session |
 | A second connection to a session takes it over; the first is closed | One tab drives a session at a time |
 | A handler that panics ends only its own session | Its state may be half changed |
+| The app's code (a start, a handler, a view) runs with only its own session locked | A slow event holds up nobody else |
 | A page of another site cannot open the socket (`Origin` must match `Host`) | Its page cannot drive a session in a visitor's browser |
 | A dropped session is kept for `KEEP` (5 minutes), and at most `MAX_SESSIONS` are kept | Memory stays bounded |
 | When `MAX_SESSIONS` are kept, a new one takes the place of the one longest without its connection, and is refused only when all are connected | Connecting and dropping again and again locks nobody out |
