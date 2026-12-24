@@ -500,6 +500,57 @@ fn an_edit_before_the_page_asks_for_changes_reloads_it() {
     assert_eq!(first(mark), "event: reload\ndata: \n\n");
 }
 
+/// A connection that closes once the stream of changes, which has no end, has begun.
+struct Closing(Duplex);
+
+impl Closing {
+    fn begun(&self) -> io::Result<()> {
+        let begun = self.0.output.windows(8).any(|w| w == b"watching");
+        if begun { Err(io::ErrorKind::BrokenPipe.into()) } else { Ok(()) }
+    }
+}
+
+impl Read for Closing {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for Closing {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.begun()?;
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.begun()
+    }
+}
+
+#[test]
+fn serve_answers_for_this_machine_only() {
+    let dir = folder("serve-host");
+    fs::write(dir.join("index.html"), "<p>mine</p>").unwrap();
+    let router = run::router(&dir).unwrap();
+    let ask = |host: &str, path: &str| {
+        let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        let mut stream = Closing(Duplex { input: Cursor::new(request.into_bytes()), output: Vec::new() });
+        let _ = server::handle(&mut stream, &router);
+        String::from_utf8_lossy(&stream.0.output).into_owned()
+    };
+    for host in ["localhost", "localhost:8000", "LOCALHOST:8000", "shop.localhost:8000", "127.0.0.1:8000", "127.0.0.2", "[::1]:8000", "[::1]"] {
+        assert!(ask(host, "/").contains("mine"), "{host}");
+        assert!(ask(host, "/__app/changes").contains("watching"), "{host}");
+    }
+    // A page of evil.example, whose name points at 127.0.0.1, asks with its own name.
+    for host in ["evil.example:8000", "localhost.evil.example", "evillocalhost", "127.0.0.1.evil.example:8000", "10.0.0.1", "[::2]:8000", "[::1]evil.example"] {
+        for path in ["/", "/index.html", "/__app/changes", "/__app/reload.js"] {
+            let answer = ask(host, path);
+            assert!(answer.starts_with("HTTP/1.1 4") && !answer.contains("mine") && !answer.contains("watching"), "{host} {path}: {answer}");
+        }
+    }
+}
+
 #[test]
 fn a_package_command_names_one_program() {
     let plain = Command::Package { program: "shop".into(), config: "app.json".into(), out: "dist".into(), sign: None, dmg: false };

@@ -54,6 +54,7 @@ pub fn create(parent: &Path, name: &str) -> io::Result<PathBuf> {
 /// path that ends in `/` to that folder's `index.html`. Each page gets
 /// `watch::script_tag`, and `/__app/reload.js` and `/__app/changes` (the
 /// events of `watch`, looked for every `POLL`) make it reload as `dir` changes.
+/// A request whose `Host` is not this machine gets a 403 (`page::is_local`).
 pub fn router(dir: &Path) -> io::Result<Router<Handler>> {
     let files = Files::new(dir, "")?;
     let root = fs::canonicalize(dir)?;
@@ -86,9 +87,17 @@ pub fn router(dir: &Path) -> io::Result<Router<Handler>> {
         changes(root.clone(), POLL, seen)
     };
     Ok(Router::new()
-        .route("GET", "/__app/reload.js", Box::new(script) as Handler)
-        .route("GET", "/__app/changes", Box::new(changes) as Handler)
-        .fallback(Box::new(handler) as Handler))
+        .route("GET", "/__app/reload.js", local(script))
+        .route("GET", "/__app/changes", local(changes))
+        .fallback(local(handler)))
+}
+
+/// `handler` for the requests that name this machine as their `Host`.
+fn local(handler: impl Fn(&Call) -> Response + Send + Sync + 'static) -> Handler {
+    Box::new(move |call: &Call| match call.request.header("Host") {
+        Some(host) if page::is_local(host) => handler(call),
+        _ => Response::text(403, "app serve answers for localhost and 127.0.0.1 only, not for another name of this machine\n"),
+    })
 }
 
 /// How often `serve` looks at the folder for changes.
