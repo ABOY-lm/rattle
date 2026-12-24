@@ -13070,7 +13070,7 @@ CONTROLS = [
      "q[3] = t2 ^ t7 ^ r3;", "q[3] = t2 ^ r3;",
      ("mix_columns_and_shift_rows_match_the_worked_examples", "fips_197_block_vectors", "four_blocks_at_once_agree_with_a_plain_aes_on_random_keys_and_blocks")),
     ("crypto", "crypto/src/aes.rt",
-     "if (0x63u8 >> b) & 1 == 1 {", "if (0x62u8 >> b) & 1 == 1 {",
+     "let s7 = t48 ^ t60 ^ 0xffff_ffff_ffff_ffff;", "let s7 = t48 ^ t60;",
      ("the_bitsliced_sbox_is_the_s_box_of_the_standard_for_every_byte", "fips_197_key_schedule_words", "fips_197_block_vectors", "four_blocks_at_once_agree_with_a_plain_aes_on_random_keys_and_blocks")),
     # Retry packets and tokens (#273): RFC 9000 section 8.1
     ("http3", "http3/src/quic/connection.rt",
