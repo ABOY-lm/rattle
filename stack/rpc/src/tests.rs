@@ -565,3 +565,15 @@ fn a_protected_function_answers_401_until_the_caller_signs_in() {
     }
     assert_eq!(BALANCE_RUNS.load(Ordering::SeqCst), 1);
 }
+
+/// The keys come from whoever wrote the input. A `HashMap` or `HashSet` made with its default hasher starts from a
+/// fixed value in a build with Rattle (rattle/library/std/README.md), so keys that collide can be chosen in advance.
+#[test]
+fn keys_from_the_wire_are_kept_in_no_set_with_a_fixed_hash() {
+    for (file, source) in [("format.rs", include_str!("format.rs"))] {
+        for (n, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            assert!(!code.contains("HashMap") && !code.contains("HashSet"), "{file}:{}: {line}", n + 1);
+        }
+    }
+}
