@@ -29,7 +29,8 @@
 //!   the structured error does not travel inside it.)
 //! - **Nothing is lost on a timeout.** Bytes that the state machine wants to send are kept until the socket has
 //!   taken them, so a write that timed out does not leave a hole in the stream; bytes that came in and are not yet
-//!   handled are kept as well.
+//!   handled are kept as well. A `read` that has data gives it and writes nothing: what the connection has to say
+//!   goes out before the next read from the socket, or with the next write.
 //!
 //! Nothing here branches on a secret; it handles lengths and statuses. The input is a stranger's: one buffer
 //! of 16 KiB is read at a time, and what the state machine does not take yet (its read queue is full) waits in
@@ -366,16 +367,23 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
         Ok(())
     }
 
-    /// Hands what is in `pending` to the connection, as far as it takes it.
-    fn feed(&mut self) -> io::Result<()> {
+    /// Hands what is in `pending` to the connection, as far as it takes it. The socket is not touched.
+    fn take_in(&mut self) -> Result<(), Failed> {
         while !self.pending.is_empty() {
-            match self.conn.receive(&self.pending) {
-                Ok(0) => break,
-                Ok(n) => {
+            match self.conn.receive(&self.pending)? {
+                0 => break,
+                n => {
                     self.pending.drain(..n);
                 }
-                Err(failed) => return Err(self.fail(failed)),
             }
+        }
+        Ok(())
+    }
+
+    /// `take_in`, and then what the connection has to say goes out.
+    fn feed(&mut self) -> io::Result<()> {
+        if let Err(failed) = self.take_in() {
+            return Err(self.fail(failed));
         }
         // An answer to a `KeyUpdate`, say, goes out before anything else is read.
         self.flush_output()
@@ -414,12 +422,10 @@ impl<S: Read + Write + Timeouts> Read for TlsStream<S> {
             let data = self.conn.read(buf.len());
             if !data.is_empty() {
                 buf[..data.len()].copy_from_slice(&data);
-                // What was waiting for room in the read queue can come in now. A failed flush of an
-                // answer (a passed deadline, a socket that takes no more) must not lose what was just
-                // taken: the plaintext is the caller's, and the unsent bytes stay in `outbox` for the
-                // next call, which flushes them or gives the same error again. A failure of the
-                // connection itself is kept in `failed`, and the next call gives it.
-                let _ = self.feed();
+                // What was waiting for room in the read queue can come in now. No error may leave this call any
+                // more, since `data` is out of the connection: so nothing is written here, where the socket may
+                // not take it, and a failure of the connection is what the next call says.
+                let _ = self.take_in();
                 return Ok(data.len());
             }
             if let Status::Failed(failed) = self.conn.status() {

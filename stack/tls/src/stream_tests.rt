@@ -380,6 +380,37 @@ mod tests {
     }
 
     #[test]
+    fn data_that_is_here_is_read_although_a_write_hangs() {
+        let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        let sent = data.clone();
+        let (done, wait) = mpsc::channel::<()>();
+        let (address, server) = serve(move |mut peer| {
+            peer.handshake();
+            peer.write(&sent);
+            // It reads nothing more, so the client's writes fill the buffers and wait.
+            let _ = wait.recv_timeout(Duration::from_secs(30));
+        });
+        let mut stream = connect(address).unwrap();
+        // The 5,000 bytes are one record: after the first small read the connection holds the rest.
+        let mut buf = [0u8; 300];
+        let n = stream.read(&mut buf).unwrap();
+        let mut got = buf[..n].to_vec();
+        stream.set_deadline(Some(Instant::now() + Duration::from_millis(300)));
+        let block = vec![7u8; 1 << 20];
+        let stuck = (0..256).find_map(|_| stream.write_all(&block).err()).expect("the writes never waited");
+        assert!(matches!(stuck.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock), "{stuck}");
+        while got.len() < data.len() {
+            let n = stream.read(&mut buf).unwrap_or_else(|e| panic!("after {} bytes: {e}", got.len()));
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(got, data);
+        // Only a read that needs the socket meets the write that hangs.
+        assert!(matches!(stream.read(&mut buf).unwrap_err().kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
+        drop(done);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn a_server_that_sends_one_byte_at_a_time_is_read_whole() {
         let (address, server) = serve(|mut peer| {
             // The server's flight, one byte per write.
