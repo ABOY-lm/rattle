@@ -278,15 +278,22 @@ pub fn quote_nothing_through_a_link(message: &mut crate::message::Message, path:
     }
 }
 
-/// Whether the folder above `p` holds it under another spelling of its name. A file system that ignores case, as
-/// macOS's does by default, finds `lib.antt` when asked for `Lib.antt`.
+/// Whether the folder above `p` holds it under another spelling of its name. A file system that ignores case finds
+/// `lib.antt` when asked for `Lib.antt`: macOS's does by default, and so can one that Linux or Windows has mounted.
 fn is_spelled_otherwise(p: &Path) -> bool {
     let (Some(folder), Some(name), Some(it)) = (p.parent(), p.file_name(), what_is_at(p)) else {
         return false;
     };
-    // (the quick way: the real path of what is no link ends in the name as the folder holds it)
-    let real = || std::fs::canonicalize(p).is_ok_and(|real| real.file_name() == Some(name));
-    if !it.is_symlink() && real() {
+    // (the quick ways. On macOS the real path of what is no link ends in the name as the folder holds it; elsewhere
+    // it may end in the name as it was asked for)
+    let as_held = match cfg!(target_os = "macos") {
+        true => {
+            !it.is_symlink()
+                && std::fs::canonicalize(p).is_ok_and(|real| real.file_name() == Some(name))
+        }
+        false => !is_found_recased(p),
+    };
+    if as_held {
         return false;
     }
     // (a folder that can't be listed holds it under no spelling that is known to be right)
@@ -294,12 +301,24 @@ fn is_spelled_otherwise(p: &Path) -> bool {
         .is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| e.file_name() == name)))
 }
 
+/// Whether something is found at `p` with the case of its name's letters turned too, as where case is ignored.
+/// `false` only if the system says that nothing lies there: a file system that ignores case would have found `p`
+/// itself, so what was found under `p`'s name bears it. `true` also for a name that is not ASCII, or has no letter,
+/// which this can't tell.
+fn is_found_recased(p: &Path) -> bool {
+    let Some(name) = p.file_name().and_then(std::ffi::OsStr::to_str) else {
+        return true;
+    };
+    let turn = |c: char| match c.is_ascii_lowercase() {
+        true => c.to_ascii_uppercase(),
+        false => c.to_ascii_lowercase(),
+    };
+    let turned: String = name.chars().map(turn).collect();
+    !name.is_ascii() || turned == name || !matches!(look_at(&p.with_file_name(turned)), Ok(None))
+}
+
 /// The first of the folders from `src` down to `path`, and `path` itself, that is spelled otherwise on disk.
 fn misspelled_below(src: &Path, path: &Path) -> Option<PathBuf> {
-    // (elsewhere the file systems that antt is run on tell the two spellings apart)
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
     let mut at = src.to_path_buf();
     path.strip_prefix(src).ok()?.components().find_map(|it| {
         at.push(it);
@@ -1438,6 +1457,22 @@ impl Indexed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The quick look that is taken elsewhere than on macOS sends what it can't tell to the listing of the folder.
+    #[test]
+    fn what_may_be_spelled_otherwise_is_looked_up_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("antt-recased-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("made");
+        std::fs::write(dir.join("Foo.antt"), "").expect("written");
+        let ignores_case = dir.join("fOO.ANTT").exists();
+        // (found under another spelling exactly where the file system ignores case)
+        assert_eq!(is_found_recased(&dir.join("Foo.antt")), ignores_case);
+        // (not ASCII, and no letter: the folder must be listed)
+        assert!(is_found_recased(&dir.join("\u{e9}.antt")));
+        assert!(is_found_recased(&dir.join("_1")));
+        _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A module's file and folders bear its very names, on a file system that ignores case too.
     #[test]
