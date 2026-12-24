@@ -278,6 +278,40 @@ pub fn quote_nothing_through_a_link(message: &mut crate::message::Message, path:
     }
 }
 
+/// Whether the folder above `p` holds it under another spelling of its name. A file system that ignores case, as
+/// macOS's does by default, finds `lib.antt` when asked for `Lib.antt`.
+fn is_spelled_otherwise(p: &Path) -> bool {
+    let (Some(folder), Some(name), Some(it)) = (p.parent(), p.file_name(), what_is_at(p)) else {
+        return false;
+    };
+    // (the quick way: the real path of what is no link ends in the name as the folder holds it)
+    let real = || std::fs::canonicalize(p).is_ok_and(|real| real.file_name() == Some(name));
+    if !it.is_symlink() && real() {
+        return false;
+    }
+    // (a folder that can't be listed holds it under no spelling that is known to be right)
+    !std::fs::read_dir(folder)
+        .is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| e.file_name() == name)))
+}
+
+/// The first of the folders from `src` down to `path`, and `path` itself, that is spelled otherwise on disk.
+fn misspelled_below(src: &Path, path: &Path) -> Option<PathBuf> {
+    // (elsewhere the file systems that antt is run on tell the two spellings apart)
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let mut at = src.to_path_buf();
+    path.strip_prefix(src).ok()?.components().find_map(|it| {
+        at.push(it);
+        is_spelled_otherwise(&at).then(|| at.clone())
+    })
+}
+
+/// What stands at the module's place `path` below `src`, by what `look` says, if it is spelled so.
+fn stands_below(src: &Path, path: &Path, look: &mut Look<'_>) -> Option<std::fs::FileType> {
+    look(path).filter(|_| misspelled_below(src, path).is_none())
+}
+
 /// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.
 type Stood = (Option<std::fs::FileType>, bool);
 
@@ -320,7 +354,8 @@ impl Looked {
         let src = project.libraries[m.library].src()?;
         if m.name.is_empty() {
             let root = src.join(format!("{ROOT_FILE}.antt"));
-            return Some(match look_at(&root) {
+            let spelled = |it: Option<_>| it.filter(|_| misspelled_below(src, &root).is_none());
+            return Some(match look_at(&root).map(spelled) {
                 Ok(it) => {
                     self.note(name, &root, it);
                     Ok(it.is_some())
@@ -337,6 +372,8 @@ impl Looked {
             );
         }
         let [beside, inside] = Project::places_below(src, &m.name);
+        let look_at =
+            |p: &Path| look_at(p).map(|it| it.filter(|_| misspelled_below(src, p).is_none()));
         match look_at(&beside) {
             Ok(Some(it)) => {
                 self.note(name, &beside, Some(it));
@@ -847,7 +884,8 @@ impl Project {
             );
         }
         let [beside, inside] = Self::places_below(src, &m.name);
-        Some(match look(&beside).is_none() && look(&inside).is_some() {
+        let mut is_there = |p: &Path| stands_below(src, p, look).is_some();
+        Some(match !is_there(&beside) && is_there(&inside) {
             true => inside,
             false => beside,
         })
@@ -878,7 +916,7 @@ impl Project {
             if let Err(e) = look_at(p) {
                 return Err(format!("cannot inspect {}: {e}", p.display()));
             }
-            Ok(seen)
+            Ok(seen.filter(|_| misspelled_below(src, p).is_none()))
         };
         let parent = inside.parent()?;
         let parent_link = match check(parent) {
@@ -953,6 +991,14 @@ impl Project {
         }
         if let Some(why) = self.has_two_files(m, look) {
             return Some(why);
+        }
+        // (it would be read: the file system finds it under this spelling too)
+        if let Some(at) = misspelled_below(src, &file) {
+            return Some(format!(
+                "it has no file ({}): {} is spelled with other capitals on disk",
+                file.display(),
+                at.display()
+            ));
         }
         let seen = look(&file);
         if let Err(e) = look_at(&file) {
@@ -1392,6 +1438,39 @@ impl Indexed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A module's file and folders bear its very names, on a file system that ignores case too.
+    #[test]
+    fn a_file_of_another_case_is_not_the_modules() {
+        let dir = std::env::temp_dir().join(format!("antt-other-case-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Dir")).expect("made");
+        for file in ["Foo.antt", "Dir/B.antt", "lib.antt"] {
+            std::fs::write(dir.join(file), "").expect("written");
+        }
+        let project = Project {
+            file: dir.join(PROJECT_FILE),
+            libraries: vec![Library::of_files("l", &dir, Vec::new())],
+            native_extensions: Vec::new(),
+            axioms: Vec::new(),
+            mounts: Vec::new(),
+            unread: Vec::new(),
+        };
+        let read = |name: &str| {
+            let m = ModuleRef {
+                library: 0,
+                name: name.into(),
+            };
+            project.no_module_file(&m, &mut what_is_at).is_none()
+                && std::fs::read(project.path_of(&m).expect("a place")).is_ok()
+        };
+        assert!(["Foo", "Dir.B", "lib"].into_iter().all(read));
+        // (`""` is the root module, whose file would be `Lib.antt`)
+        for other in ["foo", "dir.B", "Dir.b", ""] {
+            assert!(!read(other), "{other:?}");
+        }
+        _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A project of `libraries`, each by its name, source root and dependencies.
     fn of(libraries: &[(&str, &str, &[usize])]) -> Project {
