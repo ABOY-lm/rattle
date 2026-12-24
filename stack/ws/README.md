@@ -120,10 +120,11 @@ A ping is answered with a pong of the same payload while the state is `Open`. A 
 ## Over a socket
 
 ```rust
-use ws::{blocking::Socket, connection::Connection, decode::{Limits, Message}, handshake::accept};
+use ws::{blocking::Socket, connection::Connection, decode::{Limits, Message}, handshake::{accept, Refusal}};
 
-// In a server handler: answer the handshake and take the socket.
+// In a server handler: check the origin, answer the handshake and take the socket.
 match accept(call.request, &[]) {
+    Ok(handshake) if !handshake.origin_is_one_of(&["https://app.example.com"]) => Refusal::Forbidden.response(),
     Ok(handshake) => handshake.response().switching(|stream, early| {
         let mut socket = Socket::new(stream, Connection::server(Limits::new(1 << 20)), early);
         while let Ok(Some(Message::Text(text))) = socket.recv() {

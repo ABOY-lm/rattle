@@ -47,6 +47,8 @@ cd "$(dirname "$0")"
 #       (they start openssl with std::process::Child, which Rattle's std does not have)
 #   server: tests::h2::a_connection_that_waits_for_window_holds_no_more_for_what_the_client_goes_on_to_send
 #       (its counting allocator needs std::alloc::GlobalAlloc, which Rattle's std does not have)
+#   ws: tests::handshake::every_example_of_the_readme_checks_the_origin_before_it_takes_the_socket (it reads the
+#       README, which is outside src/)
 #   ui-state: tests::mapped, the whole module
 #       (its signals have the type `Mapped<User, str>`, and Rattle refuses `str` as a type argument there)
 #   rpc: form::tests::a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script
