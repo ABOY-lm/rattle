@@ -516,6 +516,44 @@ fn a_crafted_file_with_a_good_sum_is_still_checked() {
     assert!(file::decode(&file::encode(&dotted_col)).unwrap_err().contains("invalid column name"));
 }
 
+/// `CREATE TABLE` refuses these definitions, so no file that was written holds one, and the engine relies on it: a
+/// primary key is never NULL and there is one at most, and a name stands for one column.
+#[test]
+fn a_crafted_definition_that_create_table_refuses_is_refused_in_a_file_too() {
+    // One table `a` with the columns given as a name and flags (1 a primary key, 2 NOT NULL), and one row of NULLs or 1s.
+    let file = |columns: &[(u8, u8)], null: bool| {
+        let mut body = MAGIC.to_vec();
+        body.extend_from_slice(&1u64.to_le_bytes());
+        body.extend_from_slice(&1u64.to_le_bytes());
+        body.push(b'a');
+        body.extend_from_slice(&(columns.len() as u64).to_le_bytes());
+        for &(name, flags) in columns {
+            body.extend_from_slice(&1u64.to_le_bytes());
+            body.extend_from_slice(&[name, 0, flags]);
+        }
+        body.extend_from_slice(&1u64.to_le_bytes());
+        for _ in columns {
+            if null {
+                body.push(0);
+            } else {
+                body.push(1);
+                body.extend_from_slice(&1i64.to_le_bytes());
+            }
+        }
+        resum(body)
+    };
+    assert_eq!(file::decode(&file(&[(b'x', 3), (b'y', 0)], false)).unwrap()["a"].rows, vec![vec![int(1), int(1)]]);
+    for (columns, null, why) in [
+        (&[(b'x', 1), (b'y', 0)][..], true, "may not be NULL"),
+        (&[(b'x', 1), (b'y', 0)], false, "may not be NULL"),
+        (&[(b'x', 3), (b'y', 3)], false, "one primary key"),
+        (&[(b'x', 3), (b'x', 0)], false, "named twice"),
+    ] {
+        let read = file::decode(&file(columns, null));
+        assert!(read.as_ref().is_err_and(|e| e.contains("table a") && e.contains(why)), "{columns:?}: {read:?}");
+    }
+}
+
 #[test]
 fn save_recovers_from_regular_partial_file() {
     let path = scratch("preexisting_partial");
