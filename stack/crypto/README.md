@@ -900,7 +900,8 @@ review, constant time **by construction and not checked by machine**.
   points, including `P + P`, `P + (-P)` and infinity, so no case depends on the
   secret. A scalar is used in 64 windows of 4 bits; each window does 4 doublings and
   one addition, also when the bits are 0, and chooses its table entry by reading all
-  16 and keeping one with a mask.
+  16 and keeping one with a mask. For `G` there are 8 tables, made at first use, so 32 doublings are
+  left of the 256.
 - **Timing.** No branch and no index depends on the key, the nonce or `s`. The loop
   of the nonce branches on a candidate being out of range (probability about
   `2^-32`) and says only that. **Nothing checks this by machine**: the compiler may
@@ -974,8 +975,8 @@ with the verifier.
 Not measured yet with Rattle's own compiler. About 5 300 Montgomery products make one signature (64
 windows with 4 doublings and an addition each, the table of 15 points, and two inversions of 256 squarings).
 OpenSSL does it several times faster with a comb on a precomputed table and special-form reductions; a TLS
-server signs once per handshake, so this is enough for now and can be improved later (a fixed-base table for
-`G`, which is no secret, would be the first step).
+server signs once per handshake, so this is enough for now. These numbers are of the code before the tables of
+`G`, which take away about half of the instructions of a signature.
 
 ## ECDH on P-256 (SP 800-56A, RFC 9846)
 
@@ -998,7 +999,8 @@ x-coordinate of `d * Q`, leading zeros kept.
   one fixed list of field operations. So the field code is reused as it is. The loop that multiplies by the secret is
   written out in `ecdh_p256.rs`: 64 windows of 4 bits from the top, each with 4 doublings and one addition, also for
   zero bits, and the table entry is chosen by looking at all 16 and keeping one with a mask. A test counts the field
-  operations and requires the same number for scalars of every shape. **Nothing checks timing by machine**: the
+  operations and requires the same number for scalars of every shape. The public key uses the tables of the generator
+  in `p256`, under the same rules. **Nothing checks timing by machine**: the
   compiler may turn a mask into a branch, and constant-time 64-bit multiplication is a property of today's
   processors. The secret is not wiped from memory.
 - **Visibility.** `p256.rs` only changed in what it shows to the crate (`Fe`, `Point` and their functions are
