@@ -1056,3 +1056,52 @@ fn a_link_in_the_place_of_the_resources_is_refused() {
     let error = run::deb(&program(), &dir.join("app.json"), &dir.join("out")).unwrap_err();
     assert!(error.contains("not a link"), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn no_part_of_the_way_to_the_resources_or_the_icon_may_be_a_link() {
+    use std::os::unix::fs::symlink;
+    let dir = settings("package-way");
+    let outside = folder("package-way-outside");
+    fs::create_dir(outside.join("private")).unwrap();
+    fs::write(outside.join("private/key"), "private").unwrap();
+    fs::write(outside.join("i.png"), png(512, 512)).unwrap();
+    symlink(&outside, dir.join("way")).unwrap();
+    symlink(outside.join("i.png"), dir.join("link.png")).unwrap();
+    let program = dir.join("shop");
+    fs::write(&program, [&b"\x7fELF\x02\x01"[..], &[0; 12], &[62, 0], &[0; 44]].concat()).unwrap();
+    let (config, out) = (dir.join("app.json"), dir.join("out"));
+    for (key, place, fine) in [("resources", "way/private", false), ("icon", "way/i.png", false), ("icon", "link.png", false), ("icon", "./i.png", true), ("resources", "files/deep", true)] {
+        let text = format!(r#"{{"name": "Shop", "id": "com.example.shop", "version": "1.0", "maintainer": "Example <shop@example.com>", "description": "Sells tea", "{key}": "{place}"}}"#);
+        fs::write(&config, text).unwrap();
+        let ask = run::Package { program: &program, config: &config, out: &out, sign: None, dmg: false };
+        // On a Mac this program, a header alone, cannot be signed.
+        if !(fine && cfg!(target_os = "macos")) {
+            assert_eq!(run::package(&ask).is_ok(), fine, "{key} {place}");
+        }
+        assert_eq!(run::deb(&program, &config, &out).is_ok(), fine, "{key} {place}");
+        assert_eq!(out.join("com.example.shop_1.0_amd64.deb").exists(), fine, "{key} {place}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bundle_takes_no_file_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let parent = folder("bundle-way");
+    let outside = parent.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("notes.txt"), "private").unwrap();
+    // The folder of the assets is a link.
+    let app = parent.join("one");
+    fs::create_dir(&app).unwrap();
+    fs::write(app.join("index.html"), "<p>hi</p>").unwrap();
+    symlink(&outside, app.join("assets")).unwrap();
+    assert!(run::bundle(&app, None).is_err());
+    // One file of them is.
+    let app = run::create(&parent, "two").unwrap();
+    symlink(outside.join("notes.txt"), app.join("assets/notes.txt")).unwrap();
+    assert!(run::bundle(&app, None).is_err());
+    fs::remove_file(app.join("assets/notes.txt")).unwrap();
+    assert!(run::bundle(&app, None).is_ok());
+}

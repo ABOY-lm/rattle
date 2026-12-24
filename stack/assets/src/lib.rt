@@ -70,6 +70,8 @@ pub enum AssetError {
     BadPath { path: String },
     /// A folder reached through a link, which could lead in a circle.
     LinkedFolder { path: String },
+    /// A link to a file, which could lead to one that is not of the site.
+    LinkedFile { path: String },
     /// The output folder is the source folder, or one holds the other.
     Overlap,
     /// A file could not be read.
@@ -274,6 +276,8 @@ fn gather(source: &Path) -> Result<BTreeMap<String, Vec<u8>>, AssetError> {
                     return Err(AssetError::LinkedFolder { path });
                 }
                 folders.push((full, path));
+            } else if kind.is_symlink() {
+                return Err(AssetError::LinkedFile { path });
             } else if meta.is_file() {
                 let bytes = fs::read(&full).map_err(error)?;
                 found.insert(path, bytes);

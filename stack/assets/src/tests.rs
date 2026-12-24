@@ -214,6 +214,18 @@ fn dotfiles_are_left_out_and_a_linked_folder_is_refused() {
     assert_eq!(build(&source, &output), Err(AssetError::LinkedFolder { path: "loop".into() }));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_a_link_is_refused_and_nothing_is_written() {
+    for target in ["../outside.txt", ".env", "a.png"] {
+        let (source, output) = site("file-link", &[("a.png", "x"), (".env", "SECRET=1")]);
+        fs::write(source.join("../outside.txt"), "private").unwrap();
+        std::os::unix::fs::symlink(target, source.join("b.txt")).unwrap();
+        assert!(build(&source, &output).is_err(), "{target}");
+        assert!(!output.join(MANIFEST).exists(), "{target}");
+    }
+}
+
 /// Makes `link` a folder that leads to `target`. On Unix a symbolic link; on Windows a junction
 /// (`mklink /J`), because a symbolic link needs a privilege there that a test can't count on, and a
 /// junction needs none.
