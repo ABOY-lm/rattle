@@ -197,7 +197,7 @@ theorem byte_is (otherwise : Nat) (file : File) {sections : List Section} {s : S
     (h : adjacent 4096 sections = true) (m : s ∈ sections) (inside : o < s.memory) :
     orElse otherwise (imageByte file sections (preferred + (s.rva + o) - preferred))
       = sectionByte file s o := by
-  simp only [imageByte, orElse, back, at_inside sections 4096 s o h m inside,
+  simp only [imageByte, orElse, at_inside sections 4096 s o h m inside,
     Nat.add_sub_cancel_left]
 
 theorem of_every {α : Type} (test : α → Bool) (xs : List α) (x : α) (h : every test xs = true)
@@ -233,9 +233,11 @@ theorem example_documented (headers : Nat → Nat) (below : Bool) {file : File} 
     exact (if_neg (not_below (s.rva + o))).trans ((flag_is mayWrite c.in_order m i).trans f)
   case section_executable => intro s m o i f; exact (flag_is mayExecute c.in_order m i).trans f
   case starts_at_entry => rfl
-  case stack_committed => simp only [exampleProcess, preferred]; omega
-  case mxcsr_control => rfl
-  case x87_control => rfl
+  case stack_committed =>
+    change preferred - image.stackCommit + image.stackCommit ≤ preferred
+    unfold preferred; omega
+  case mxcsr_control => change 0x1F80 / 64 % 1024 = 0x7E; decide
+  case x87_control => change 0x27F % 8192 = 0x27F; decide
 
 /-- `room` may be as large as the committed stack. -/
 theorem example_assumed {room : Nat} (headers : Nat → Nat) (below : Bool) {file : File}
@@ -246,10 +248,12 @@ theorem example_assumed {room : Nat} (headers : Nat → Nat) (below : Bool) {fil
   have stack := c.stack_fits
   have small := c.is_small
   constructor
-  case base_aligned => rfl
-  case base_positive => simp only [exampleProcess, preferred]; omega
-  case image_below_top => simp only [exampleProcess, preferred]; omega
-  case stack_below_top => simp only [exampleProcess, preferred]; omega
+  case base_aligned => change preferred % 65536 = 0; unfold preferred; decide
+  case base_positive => change 0 < preferred; unfold preferred; omega
+  case image_below_top =>
+    change preferred + image.size ≤ 0x800000000000
+    unfold preferred; omega
+  case stack_below_top => change preferred ≤ 0x800000000000; unfold preferred; omega
   case stack_apart => exact Or.inl (Nat.le_refl _)
   case not_writable =>
     intro s m o i f
@@ -272,9 +276,11 @@ theorem example_assumed {room : Nat} (headers : Nat → Nat) (below : Bool) {fil
     intro slot m k i
     simp only [exampleProcess, back, zero_byte, if_true,
       in_table (of_every (isInTable image) image.slots slot c.slots_in_table m) i]
-  case targets_outside => intros; left; simp only [exampleProcess, preferred]; omega
-  case targets_below_top => intros; simp only [exampleProcess]; omega
-  case rsp_in_stack => simp only [exampleProcess, preferred]; omega
+  case targets_outside => intros; left; change 0 < preferred; unfold preferred; omega
+  case targets_below_top => intros; change 0 < 0x800000000000; omega
+  case rsp_in_stack =>
+    change preferred - image.stackCommit + room ≤ preferred ∧ preferred ≤ preferred
+    unfold preferred; omega
   case stack_limit => rfl
   case direction_clear => rfl
 
@@ -294,7 +300,7 @@ theorem example_below (headers : Nat → Nat) (below : Bool) {file : File} {imag
       ((exampleProcess headers below file image).stackLow - 1) = below := by
   have fits := (parse_checked h).stack_fits
   have low : preferred - image.stackCommit - 1 < preferred - image.stackCommit := by
-    simp only [preferred]; omega
+    unfold preferred; omega
   exact if_pos low
 
 /-! ## A byte of the file is there when the program starts -/
