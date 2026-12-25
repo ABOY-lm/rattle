@@ -440,7 +440,7 @@ fn check_interrupted_handshake_read(tls: &Tls) {
     let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (socket, _) = listener.accept().unwrap();
     let connection = ServerConnection::new(Arc::clone(&tls.config), Box::new(SystemRandom));
-    let mut stream = TlsStream { socket: Arc::new(socket), connection, unread: Vec::new(), unsent: Vec::new(), early: Vec::new(), eof: false, http2: false };
+    let mut stream = TlsStream { socket: Arc::new(socket), connection, unread: Vec::new(), unsent: Vec::new(), early: Vec::new(), eof: false, http2: false, timeout_ends_writing: cfg!(windows), stalled: false };
     let mut waits = Vec::new();
     stream.fill_with(Some(Instant::now() + LIMIT), |socket, buf| {
         waits.push(socket.read_timeout()?.expect("each attempt has a timeout"));
@@ -1383,6 +1383,30 @@ fn a_slow_client_that_takes_each_piece_in_time_is_not_cut_however_long_the_strea
     let (mut client, sender) = send_pieces(&pki, port, &["x"], Duration::ZERO);
     let took = thread.join().unwrap();
     assert!(took > Duration::from_secs(2), "{took:?}");
+    client.kill().unwrap();
+    let _ = client.wait();
+    drop(sender);
+}
+
+#[test]
+fn nothing_is_sent_again_after_a_timeout_that_ends_the_writing() {
+    let Some(pki) = pki() else { return };
+    let (port, thread) = serving(&pki, |mut stream, _| {
+        stream.timeout_ends_writing = true;
+        let mut calls = 0;
+        // as Windows may: the send goes out, and the call says that it timed out
+        let mut late = |mut socket: &TcpStream, bytes: &[u8]| {
+            calls += 1;
+            io::Write::write_all(&mut socket, bytes)?;
+            Err::<usize, io::Error>(ErrorKind::TimedOut.into())
+        };
+        let taken = stream.write_with(b"first", &mut late).unwrap();
+        let flushed = stream.flush_with(&mut late).unwrap_err().kind();
+        let again = stream.write_with(b"second", &mut late).unwrap_err().kind();
+        (taken, flushed, again, calls)
+    });
+    let (mut client, sender) = send_pieces(&pki, port, &["x"], Duration::ZERO);
+    assert_eq!(thread.join().unwrap(), (5, ErrorKind::TimedOut, ErrorKind::TimedOut, 1));
     client.kill().unwrap();
     let _ = client.wait();
     drop(sender);

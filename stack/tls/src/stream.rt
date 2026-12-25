@@ -32,6 +32,10 @@
 //!   taken them, so a write that timed out does not leave a hole in the stream; bytes that came in and are not yet
 //!   handled are kept as well. A `read` that has data gives it and writes nothing: what the connection has to say
 //!   goes out before the next read from the socket, or with the next write.
+//! - **On Windows a write that timed out ends the writing.** The system says that the connection is then in an
+//!   indeterminate state (`SO_SNDTIMEO`), and bytes of a send that reported a timeout can still arrive: sending
+//!   them again would double them. So nothing more is written, not even a `close_notify`, and every call that
+//!   would have to write gives `ErrorKind::TimedOut`. Data that was read already can still be taken.
 //!
 //! Nothing here branches on a secret; it handles lengths and statuses. The input is a stranger's: one buffer
 //! of 16 KiB is read at a time, and what the state machine does not take yet (its read queue is full) waits in
@@ -159,6 +163,10 @@ pub struct TlsStream<S: Read + Write + Timeouts> {
     /// Bytes for the socket that it has not taken yet, from `sent` on.
     outbox: Vec<u8>,
     sent: usize,
+    /// Whether the system makes a socket unusable when a write on it times out: Windows does.
+    pub(crate) timeout_ends_writing: bool,
+    /// Such a timeout happened: nothing more goes to the socket.
+    stalled: bool,
     failed: Option<Failed>,
     /// The last failure or truncation that a call gave.
     error: Option<Error>,
@@ -214,6 +222,8 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
             pending: Vec::new(),
             outbox: Vec::new(),
             sent: 0,
+            timeout_ends_writing: std::env::consts::OS == "windows",
+            stalled: false,
             failed: None,
             error: None,
             closed: false,
@@ -349,6 +359,9 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
 
     /// Gives the socket what the connection has to send.
     fn flush_output(&mut self) -> io::Result<()> {
+        if self.stalled {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "TLS: a write timed out, and nothing more can be written"));
+        }
         let more = self.conn.output();
         if self.sent == self.outbox.len() {
             self.outbox.clear();
@@ -362,7 +375,10 @@ impl<S: Read + Write + Timeouts> TlsStream<S> {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => self.sent += n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
+                Err(e) => {
+                    self.stalled = self.timeout_ends_writing && e.kind() == io::ErrorKind::TimedOut;
+                    return Err(e);
+                }
             }
         }
         Ok(())
