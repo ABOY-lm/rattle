@@ -411,3 +411,74 @@ fn a_facade_with_an_axiom_of_its_own_lists_what_it_passes_on_in_every_check_over
         faults.join("\n")
     );
 }
+
+/// The same for a facade that may not be left unread, as it has an axiom of its own: its line states what it passes
+/// on and nothing else. Over a cache, after `Low` or its public child has changed and was checked alone, the facade,
+/// and one that passes the facade on, list what a check from source lists, both loaded from their files.
+#[test]
+fn the_line_of_a_facade_with_an_axiom_of_its_own_is_never_older_than_what_it_passes_on() {
+    let face = (
+        "Face",
+        "pub use Low as L\n\naxiom pub ok : Type 0\n".to_string(),
+    );
+    let outer = ("Outer", "pub use Face as F\n".to_string());
+    let texts = |own: Option<&str>, child: &str| {
+        vec![
+            (
+                "Low",
+                format!("pub mod Sub\n\n{TWO}{}", own.unwrap_or_default()),
+            ),
+            ("Low.Sub", child.to_string()),
+            face.clone(),
+            outer.clone(),
+        ]
+    };
+    let a = Some("axiom pub a : Two\n");
+    let (free, s) = (
+        "pub data U : Type 0 where\n  u : U\n",
+        "axiom pub s : Type 0\n",
+    );
+    // (`Low`'s own and its child's, before and after)
+    let cases = [
+        ((None, free), (a, free)),
+        ((a, free), (None, free)),
+        ((None, free), (None, s)),
+        ((None, s), (None, free)),
+    ];
+    let accepted = ["Face.ok"];
+    let roots = ["Outer", "Face"];
+    let mut faults = Vec::new();
+    for (at, (before, after)) in cases.into_iter().enumerate() {
+        let room = super::axioms::Room::new(&format!("passed-on-own-changed-{at}"));
+        let old = texts(before.0, before.1);
+        let new = texts(after.0, after.1);
+        let _ = run_accepting(&old, &roots, Some(&room.0), &accepted);
+        let _ = run_accepting(&old, &roots, Some(&room.0), &accepted);
+        let _ = run_accepting(&new, &["Low", "Low.Sub"], Some(&room.0), &accepted);
+        let fresh = run_accepting(&new, &roots, None, &accepted);
+        for nth in 1..=3 {
+            let last = run_accepting(&new, &roots, Some(&room.0), &accepted);
+            for name in roots {
+                let of = |run: &LibraryChecked| {
+                    let m = run.module(name).expect("reported");
+                    (names(&m.rests_on), m.verdict())
+                };
+                let (got, want) = (of(&last), of(&fresh));
+                if got != want {
+                    faults.push(format!(
+                        "case {at}, check {nth}, {name}: {got:?}, not {want:?}"
+                    ));
+                }
+                if !from_its_file(&last, name) {
+                    faults.push(format!("case {at}, check {nth}: {name} was checked again"));
+                }
+            }
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
