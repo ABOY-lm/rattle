@@ -76,7 +76,7 @@ theorem leaves_same {p : Profile} {older newer : List BufferEntry} {e : BufferEn
   by_cases h : a ∈ e.bytes.loc
   · have miss := passed_miss h ready
     simp only [through_append, through_cons, through_miss miss]
-    exact ⟨rfl, congrArg (through a · newer) (hit_forgets h _ _)⟩
+    exact ⟨trivial, congrArg (through a · newer) (hit_forgets h _ _)⟩
   · simp only [through_append, through_cons, written_outside h, and_self]
 
 variable (a) in
@@ -185,7 +185,7 @@ theorem during_same {la : Nat} (own : P.own la = true) (outside : mayWrite P t x
   induction during with
   | done => exact ⟨rfl, q⟩
   | call j e allowed step _ ih =>
-    have h := served step fun c => by simp [allowed la own c] at outside
+    have h := served (a := P.place la) step fun c => by simp [allowed la own c] at outside
     have r := ih (h.quiet q)
     exact ⟨r.1.trans (h.value _), r.2⟩
   | other j e _ relied step _ ih =>
