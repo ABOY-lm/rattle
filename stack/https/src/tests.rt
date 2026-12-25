@@ -1326,3 +1326,64 @@ fn a_request_that_comes_in_pieces_in_time_is_answered_over_http_1_1_and_http_2()
     }
     assert_eq!(running.stop(), Report { cut_off: 0, woken: true });
 }
+
+/// A socket that takes `part` bytes every 20 ms, and everything once `patience` is over, so that a test ends also
+/// where nothing else ends the write.
+fn slow_socket(part: usize, patience: Duration) -> impl FnMut(&TcpStream, &[u8]) -> io::Result<usize> {
+    let begun = Instant::now();
+    move |_, bytes| {
+        std::thread::sleep(Duration::from_millis(20));
+        Ok(if begun.elapsed() < patience { bytes.len().min(part) } else { bytes.len() })
+    }
+}
+
+#[test]
+fn a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout() {
+    let Some(pki) = pki() else { return };
+    let (port, thread) = serving(&pki, |mut stream, socket| {
+        socket.set_write_timeout(Some(Duration::from_millis(300))).unwrap();
+        // a byte at a time: each write of the socket is in time, and the whole never ends
+        let mut slow = slow_socket(1, Duration::from_secs(8));
+        let begun = Instant::now();
+        let taken = stream.write_with(&[7; 1 << 16], &mut slow).unwrap();
+        let written = begun.elapsed();
+        let error = stream.flush_with(&mut slow).unwrap_err();
+        let flushed = begun.elapsed() - written;
+        (taken, written, error.kind(), flushed, socket.write_timeout().unwrap())
+    });
+    let (mut client, sender) = send_pieces(&pki, port, &["x"], Duration::ZERO);
+    let (taken, written, kind, flushed, timeout) = thread.join().unwrap();
+    assert_eq!(taken, 1 << 16);
+    assert!(written < Duration::from_secs(2), "one write went on for {written:?}");
+    assert_eq!(kind, ErrorKind::TimedOut);
+    assert!(flushed < Duration::from_secs(2), "one flush went on for {flushed:?}");
+    assert!(timeout.expect("a timeout") >= Duration::from_millis(290), "the timeout is {timeout:?}");
+    client.kill().unwrap();
+    let _ = client.wait();
+    drop(sender);
+}
+
+#[test]
+fn a_slow_client_that_takes_each_piece_in_time_is_not_cut_however_long_the_stream() {
+    let Some(pki) = pki() else { return };
+    let (port, thread) = serving(&pki, |mut stream, socket| {
+        socket.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
+        // 4 KiB every 20 ms: a piece of 64 KiB takes a third of the timeout, the eight of them several times it
+        let mut slow = slow_socket(4096, Duration::from_secs(60));
+        let begun = Instant::now();
+        for _ in 0..8 {
+            let mut rest: &[u8] = &[7; 1 << 16];
+            while !rest.is_empty() {
+                rest = &rest[stream.write_with(rest, &mut slow).unwrap()..];
+            }
+            stream.flush_with(&mut slow).unwrap();
+        }
+        begun.elapsed()
+    });
+    let (mut client, sender) = send_pieces(&pki, port, &["x"], Duration::ZERO);
+    let took = thread.join().unwrap();
+    assert!(took > Duration::from_secs(2), "{took:?}");
+    client.kill().unwrap();
+    let _ = client.wait();
+    drop(sender);
+}
