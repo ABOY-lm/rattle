@@ -162,6 +162,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 
 ### Memory and atomics
 
+- A `RefCell` has at most 2^31 - 1 readers at a time, where Rust on a 64-bit target allows 2^63 - 1. A forgotten `Ref` still counts. At the limit, `try_borrow` gives `Err` and `borrow` panics, with the message that it also has for a writer.
 - A `slot::Slot<T>` is room for a `T`, and only contracts know whether it is full. Taking from one is safe code with a `requires`. Overwriting or dropping a full one leaks its value, and no goal rules that out.
 - A plain `#[thread_local]` can be used only in its own crate, and starts as zeros, so it holds only numbers, `bool`s and raw pointers. Naming one is `unsafe`: the borrow checker keeps a borrow of it inside its function, but lets a future that holds one move to another thread, and only the proof refuses that.
 - An invariant on an atomic passes through `load`, `store`, `swap`, `fetch_add` and `compare_exchange`, in a proof by hand. The other methods have no rows. `library/core/tests/threads/claim` is an example, and in `library/core/tests/marked` it names a type parameter. A protocol that needs the order of the writes, or what a thread has seen, takes `history_row`, as `library/core/tests/threads/ring` does by the step `accessing`. That row says nothing more for `SeqCst`.
