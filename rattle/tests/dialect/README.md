@@ -317,7 +317,7 @@ It also accepts these:
 - **Rattle's own syntax that a macro writes from passed tokens,** such as `level L` in a function's parameters.
 - **An arm that is never chosen and uses a value that a guard above it moved,** if the arm has no guard.
 - **A second use of a `Pin<&mut T>`.** It is reborrowed for a method that takes `self`.
-- **Matching a `Pin<&mut Option<T>>` to get a `&mut T`,** for any `T`, since only a field that is marked `pin` is pinned. So unsafe code can't count on an `Option`'s content staying where it is.
+- **Matching a `Pin<&mut Option<T>>` to get a `&mut T`,** for any `T`, since only a field that is marked `pin` is pinned. So unsafe code can't count on an `Option`'s content staying where it is. For the same reason the library leaves out `Option::as_pin_ref` and `as_pin_mut`: safe code could still move the value that they had pinned.
 - **A `&mut dyn Fn(..)` as an `impl Fn(..)`,** if the `dyn` binds lifetimes or has a marker besides `Send` and `Sync`.
 - **A closure's `as_mut` on a `Pin<&mut T>`** whose variable isn't `mut`.
 - **An ambiguous call of a macro** after a `#[macro_use] mod` that redefines it, in one expansion. The older macro runs if an inner call writes that module, or a macro in its file writes the new one.
