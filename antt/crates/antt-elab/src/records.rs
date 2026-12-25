@@ -901,7 +901,7 @@ impl PackHeader {
             return Err(match got.strip_prefix("--@ antt-records ") {
                 Some(v) => format!(
                     "record format {}, this build reads {FORMAT}",
-                    v.lines().next().unwrap_or("").trim()
+                    antt_formats::head::plain(v.lines().next().unwrap_or("").trim())
                 ),
                 None => "not an antt record pack".into(),
             });
