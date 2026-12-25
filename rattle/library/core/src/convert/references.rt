@@ -9,7 +9,10 @@ mod objects;
 #[str_form(AsStr)]
 #[slice_form(AsSlice)]
 pub trait AsRef<T> {
-    fn as_ref(&self) -> &T;
+    ghost as_ref_gives: { Self → T → Type 0 } = { λ _ _. ⊤ };
+
+    fn as_ref(&self) -> &T
+        ensures { as_ref_gives self.now result.now };
 }
 
 #[slice_form(AsMutSlice)]
@@ -107,17 +110,21 @@ impl<T, const N: usize> AsMutSlice<T> for [T; N] {
 
 // ---- A reference has its target's views.
 
-macro_rules! shared_views {
-    ($($pointer:ty),*) => {$(
-        impl<T, S: AsRef<T>> AsRef<T> for $pointer {
-            fn as_ref(&self) -> &T {
-                S::as_ref(&**self)
-            }
-        }
-    )*};
+impl<T, S: AsRef<T>> AsRef<T> for &S {
+    ghost as_ref_gives = { λ it. S-AsRef.as_ref_gives it.now };
+
+    fn as_ref(&self) -> &T {
+        S::as_ref(&**self)
+    }
 }
 
-shared_views!(&S, &mut S);
+impl<T, S: AsRef<T>> AsRef<T> for &mut S {
+    ghost as_ref_gives = { λ it. S-AsRef.as_ref_gives it.old };
+
+    fn as_ref(&self) -> &T {
+        S::as_ref(&**self)
+    }
+}
 
 impl<S: AsStr> AsStr for &S {
     ghost as_ref_gives = { λ it. S-AsStr.as_ref_gives it.now };
