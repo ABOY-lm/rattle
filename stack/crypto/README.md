@@ -948,6 +948,13 @@ point of the curve with `y` below 2^224, and none is known: with `y + p` out of 
 the equation fails anyway); and the explicit refusal of the point at infinity in
 `verify` (the arithmetic refuses it too, because `r` is never 0).
 
+Wycheproof's `ecdsa_secp256r1_sha256` files (DER and `r || s`) are in `src/testdata/wycheproof/ecdsa_p256.txt`,
+cut by `wycheproof.py` like the P-384 file: every acceptable case, the first three of each result and set
+of flags, and every case that carries a flag of the edges of `u1 * G + u2 * Q` (`EdgeCaseShamirMultiplication`,
+`PointDuplication`, `ModularInverse`, `SmallRandS`, `ArithmeticError`, `SpecialCaseHash`, `RangeCheck`,
+`EdgeCasePublicKey`, `IntegerOverflow`). Apache-2.0, noted in the file's header. `wycheproof_p256_cut`
+runs it in the normal tests; the whole files still run with `RATTLE_P256_WYCHEPROOF` as below.
+
 Another implementation, on request (not part of the normal run), with the test
 binary that `test.sh` builds and `pip install cryptography` (OpenSSL 3.2 or later):
 

@@ -2094,6 +2094,52 @@ mod tests {
         );
     }
 
+    /// The cut of Wycheproof's `ecdsa_secp256r1_sha256` files in `src/testdata/wycheproof/ecdsa_p256.txt`
+    /// (see `wycheproof.py`): every `valid` case has to verify and every `invalid` one has to fail, in
+    /// the DER form and in `r || s`. The cut keeps every case with a flag of the edges of
+    /// `u1 * G + u2 * Q`: they reach the tables of the generator and the doubling inside an addition.
+    #[test]
+    fn wycheproof_p256_cut() {
+        let text = include_str!("testdata/wycheproof/ecdsa_p256.txt");
+        let mut key: Option<(Vec<u8>, bool)> = None; // the key as SEC 1 writes it, and whether `r || s`
+        let (mut valid, mut invalid, mut edge) = (0, 0, 0);
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = line.split(' ').collect();
+            if f[0] == "group" {
+                assert_eq!((f[1], f[2]), ("ecdsa256", "SHA-256"), "{line}");
+                key = Some((unhex(f[3]), f[4] == "p1363"));
+                continue;
+            }
+            let (public, p1363) = key.as_ref().expect("a case before its group");
+            let (id, result, flags) = (f[1], f[2], f[3]);
+            let hex_or_empty = |s: &str| if s == "-" { Vec::new() } else { unhex(s) };
+            let (msg, sig) = (hex_or_empty(f[4]), hex_or_empty(f[5]));
+            let accepted = if *p1363 {
+                match <[u8; 64]>::try_from(&sig[..]) {
+                    Ok(both) => match (VerifyingKey::from_bytes(public), Signature::from_bytes(&both)) {
+                        (Ok(k), Ok(s)) => k.verify(&msg, &s).is_ok(),
+                        _ => false,
+                    },
+                    Err(_) => false,
+                }
+            } else {
+                verify(public, &msg, &sig)
+            };
+            match result {
+                "valid" => assert!(accepted, "case {id} {flags} was refused"),
+                "invalid" => assert!(!accepted, "case {id} {flags} was accepted"),
+                other => panic!("case {id}: {other}"),
+            }
+            if flags.split(',').any(|x| {
+                ["EdgeCaseShamirMultiplication", "PointDuplication", "ModularInverse", "SmallRandS"].contains(&x)
+            }) {
+                edge += 1;
+            }
+            if result == "valid" { valid += 1 } else { invalid += 1 }
+        }
+        assert!(valid >= 100 && invalid >= 50 && edge >= 20, "{valid} valid, {invalid} invalid, {edge} edge");
+    }
+
     /// Wycheproof's `ecdsa_secp256r1_sha256_test.json` (DER) and
     /// `ecdsa_secp256r1_sha256_p1363_test.json` (`r || s`) as lines
     /// `public_key message signature valid|invalid der|p1363` (`-` for empty), named by
