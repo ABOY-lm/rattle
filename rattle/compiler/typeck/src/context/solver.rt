@@ -80,6 +80,13 @@ impl Context<'_> {
     }
 
     #[inline]
+    pub(crate) fn own_unsized_impls(&self, id: ItemId, ty: Ty) -> SmallVec<ItemId>
+        requires { HasTy self.now ty }
+    {
+        self.solver.own_unsized_impls(&self.inference, id, ty)
+    }
+
+    #[inline]
     pub(crate) fn settings(&self) -> types::Settings {
         self.scope.settings()
     }

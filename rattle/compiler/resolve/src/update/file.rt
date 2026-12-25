@@ -34,6 +34,8 @@ impl Definitions {
             || self.changes_claim(new)
             || self.depends_on_reach
             || !self.places.is_empty()
+            // A body may stop passing calls on while its header stays, and callers would not be checked again.
+            || !self.passing_on.is_empty()
             || self.depends_on_macros(old)
             || self.depends_on_macros(new)
             || before.has_macros(old)
