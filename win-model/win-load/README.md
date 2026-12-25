@@ -32,7 +32,7 @@ To trust the model, read the files before `Proofs`.
 | Command | What it does |
 |---|---|
 | `antt check --no-cache WinLoad` in `antt/` | Checks the proofs and the tests |
-| `lake build` in `lean/` | The same for Lean. **Not run yet**: the Lean files were written without a Lean to check them, and CI does not build them |
+| `lake build` in `lean/` | The same for Lean, and that no theorem rests on more than Lean's three axioms. CI does not build them |
 | `python trace/check_image.py EXE FOLDER` | Writes the bytes of an `.exe` as an AnTT project, so that `parse` can read a real file. The script's text says how to go on |
 | `python trace/record_entry.py PROGRAM [PAGES]` | On Windows: stops a program at its entry point and compares the process with the fields. `docs/CLAIM.md` has the two runs so far |
 
