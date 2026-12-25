@@ -44,7 +44,7 @@ In AnTT:
 - **`refuses_changed_rdi`, `refuses_unaligned`, `refuses_misaligned`, `refuses_forgotten`, `refuses_stray_store`**: no call fits the statement if the function changes `rdi`, if `rsp` is off by 8, if the fifth argument is missing, or if the function stores a byte in the caller's frame.
 - **`meddled_starts`, `meddled_returns`, `meddled_count`**: if another thread writes over the count of `WriteFile` during the call, the statement still allows the call, and does not promise the count: the thread reads 0xFF where the reply says 2.
 
-The Lean files have not been built yet: they were written without Lean at hand. CI builds only `win-user` in `win-model`, so it does not check them either.
+The Lean files were built by hand with Lean 4.33.1. CI builds only `win-user` in `win-model`, so it does not notice if they break.
 
 ## Checks
 
