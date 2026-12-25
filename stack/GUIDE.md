@@ -4,7 +4,7 @@ This guide takes you from an empty folder to a small web app that runs: a page, 
 
 You need:
 
-- A Unix system (Linux or macOS): the commands of this guide are for its shell. On Windows, use WSL, or build and test the stack with `stack\test.ps1` (see the [stack README](README.md)).
+- A Unix system (Linux or macOS): the commands of this guide are for its shell. On Windows, build and test the stack with `stack\test.ps1` (see the [stack README](README.md)); this guide has not been tried in WSL 2.
 - A `rustc` that knows edition 2024 (1.85 or newer), `git`, `curl` and Python 3. Check with `rustc --version`.
 - For part 4 only, Docker, or an account with a hosted PostgreSQL 14 or newer (part 4 shows both).
 - For part 7 only, a folder with the Rattle compiler and a C compiler (see the [stack README](README.md)).
@@ -18,6 +18,7 @@ Clone the repository, and build the crates that the app uses. The script builds 
 ```sh
 git clone https://github.com/rattle-foundation/rattle
 cd rattle
+git checkout v0.1.0-preview.3    # the release that you installed: `ls ~/.rattle/versions`
 export REPO="$PWD" STACK_OUT="$PWD/out"
 STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh guide
 ```
