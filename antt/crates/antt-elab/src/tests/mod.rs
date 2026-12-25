@@ -121,6 +121,7 @@ mod names_asked;
 mod narrowing;
 mod native_children;
 mod native_key;
+mod native_names;
 mod native_warnings;
 mod newcomer;
 mod numbered_fields;

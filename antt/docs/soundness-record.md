@@ -276,7 +276,7 @@ These were found in the new elaborator alone, on made-up text, and reached the t
 |---|---|---|---|---|
 | N1 | Oct 26 | an operation bound to a definition not written for it: closed ⊥; the trust report names it | F | open (listed) |
 | N2 | Oct 27, in its draft; on the trunk since Oct 29 | the same door: an honest extension bound to a stricter declaration | F | open (same door; not listed) |
-| N3 | Dec 11 | a host's own extension under one of AnTT's names is bound to the new kernel's operations by number, and read in its encoding | F | open (listed): narrowed on Dec 11 |
+| N3 | Dec 11 | a host's own extension under one of AnTT's names is bound to the new kernel's operations by number, and read in its encoding | F | Dec 25: a session refuses an extension with literals that does not say it comes with AnTT (`comes_with_antt`); one that says so falsely breaks its contract (test `native_names`) |
 | N4 | Dec 12 | two extensions of a host's own ship one module, and a cached read of it counts as the build's, so ⊥ passes over a warm cache | F | Dec 13 (left: parts don't state the list of extensions, so a private name can pass, and ⊥ under an allowed axiom, linked too; two copies that differ in their Rust alone are trusted alike, and pass ⊥ over one folder) |
 
 Not counted: 3.38, laws fail under an extension that breaks its duty (Nov 11; a stated limit).
