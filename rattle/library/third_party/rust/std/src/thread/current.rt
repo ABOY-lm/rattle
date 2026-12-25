@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Open Rattle contributors, 2026.
 
 //! Naming a thread, and parking it.
 
@@ -74,6 +75,8 @@ access::thread_local! {
 pub fn current() -> Thread {
     let thread = match CURRENT.replace(None) {
         Some(thread) => thread,
+        // Until the first spawn, only the main thread runs.
+        None if !super::has_spawned() => Thread::new(Some(String::from("main"))),
         None => Thread::new(None),
     };
     CURRENT.replace(Some(thread.clone()));
