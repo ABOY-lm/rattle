@@ -26,7 +26,7 @@ Every request carries an OAuth access token.
 | Elsewhere | `Google::new(project, token, options)` with a token from `gcloud auth print-access-token`. It lasts about an hour and is not renewed |
 | With another source of tokens | `Tokens::new` takes a function that returns a token and how long it lasts |
 
-A token is used until it has four minutes left. If renewing it then fails, the old one is used until it ends, and the source is asked again after five seconds. If a service refuses one before that, the request goes out once more with a new one. Threads that need a new token at the same time wait for one renewal. A token is never printed: `Debug` leaves it out and no error holds it, or the body of an answer.
+A token is used until it has four minutes left. If renewing it then fails, the old one is used until it ends, and the source is asked again after five seconds. If a service refuses one before that, the request goes out once more with a new one. One thread renews at a time: the others go on with the old token while it lasts, and wait only if there is none. A token is never printed: `Debug` leaves it out and no error holds it, or the body of an answer.
 
 **The key file of a service account can't be used.** It takes signing with RSA (`RS256`), and the `crypto` crate of this stack only verifies RSA signatures.
 
@@ -64,7 +64,7 @@ for message in pubsub::pull(&google, "jobs-worker", 10)? {
 }
 ```
 
-A message is delivered at least once: one that is not acknowledged before the deadline of its subscription comes again, so the work has to stand being done twice. `create_topic`, `create_subscription` and their `delete_` calls manage what is published to and pulled from. Names have 3 to 255 letters, digits, `-`, `_` and `.`, from a letter on.
+A message is delivered at least once: one that is not acknowledged before the deadline of its subscription comes again, so the work has to stand being done twice. `create_topic`, `create_subscription` and their `delete_` calls manage what is published to and pulled from. Names have 3 to 255 letters, digits, `-`, `_` and `.`, from a letter on. `pull` gets the data in base64, a third longer, and its whole answer has to fit in `Options::max_body`: with the default of 10 MiB, a message over about 7.8 MB can be published but not pulled until that is raised.
 
 The requests and the answers are tested against a scripted server on the same machine. On 2026-12-25 `google_live pubsub-exchange` passed against a real topic and subscription, with a short-lived token of a service account that could publish to the one and pull from the other: `publish`, `pull` and `acknowledge`. Making and deleting topics and subscriptions with this client has not been tried there.
 

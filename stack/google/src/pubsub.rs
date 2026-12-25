@@ -11,7 +11,8 @@ use secrets::base64;
 
 const SERVICE: &str = "pubsub";
 
-/// The most bytes of data in a message that the service takes.
+/// The most bytes of data in a message that the service takes. [`pull`] needs a larger `Options::max_body` than the
+/// default for a message over about 7.8 MB.
 pub const MAX_DATA: usize = 10_000_000;
 
 /// A message that was pulled.
