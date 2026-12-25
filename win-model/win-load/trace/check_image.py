@@ -29,7 +29,7 @@ from WinLoad.Image use
 from WinLoad.Parse use
     Result, absent, adjacent, andThen, check, demand, demandAll, directoryAt, directorySize, endOf,
     field, fieldHolds, fixed, hasBuildId, hasKnownFlags, imageByte, imageChecks, imageOf, isAbsent, isCode, isInFile, isInTable, isNumber,
-    isPaged, isStack, isWritableCode, name, need, noRelocations, number, outsideTable, parse, readDlls,
+    isPaged, isStack, isWritableCode, name, need, noRelocations, number, between, namesAt, areAligned, areInOrder, isData, placeInFile, inFileOrder, parse, readDlls,
     readImage, readSections, readSlots, text
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
@@ -60,7 +60,7 @@ NAMES = """
   image piece fileOf inPieces nth uint roundUp every within inTable mayExecute mayRead mayWrite
   sectionAt sectionByte absent adjacent andThen check demand demandAll directoryAt directorySize endOf field
   fieldHolds fixed hasBuildId hasKnownFlags imageByte imageChecks imageOf isAbsent isCode isInFile isInTable isNumber
-  isPaged isStack isWritableCode name need noRelocations number outsideTable parse readDlls readImage
+  isPaged isStack isWritableCode name need noRelocations number between namesAt areAligned areInOrder isData placeInFile inFileOrder parse readDlls readImage
   readSections readSlots text"""
 
 

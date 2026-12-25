@@ -125,6 +125,7 @@ structure HasByte (file : File) (image : Image) (p : Process) (address : Nat) (r
   is_outside_table : inTable image (part.rva + offset) = false
   is_at : p.base + (part.rva + offset) = address
   is_byte : sectionByte file part offset = byte
+  is_readable : mayRead part = true
   has_rights : mayWrite part = rights.may_write ∧ mayExecute part = rights.may_execute
 
 end WinLoad

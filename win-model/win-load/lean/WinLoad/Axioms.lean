@@ -1,7 +1,7 @@
 -- Copyright 2026 Open Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 import Lean
-import WinLoad.Proofs
+import WinLoad.Tests
 
 /-! The build fails if a theorem here rests on more than Lean's own three axioms, so not on `sorry`
 or `native_decide`. -/
@@ -15,4 +15,5 @@ elab "#only_core_axioms " names:ident+ : command => do
         throwError "{name} uses the axiom {used}"
 
 #only_core_axioms WinLoad.parse_checked WinLoad.example_documented WinLoad.example_assumed
-  WinLoad.byte_at_start
+  WinLoad.byte_at_start WinLoad.Tests.sample_is_accepted WinLoad.Tests.sample_documented
+  WinLoad.Tests.sample_assumed WinLoad.Tests.faults_are_refused

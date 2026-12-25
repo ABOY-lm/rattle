@@ -11,7 +11,7 @@ from WinLoad.Image use
 from WinLoad.Loading use Assumed, Documented, HasByte, Memory, Process, Rights
 from WinLoad.Parse use
     Reason, Result, adjacent, andThen, check, demand, demandAll, endOf, imageByte, imageChecks,
-    imageOf, isCode, isInFile, isInTable, isStack, isWritableCode, parse, readImage
+    imageOf, inFileOrder, isCode, isInFile, isInTable, isStack, isWritableCode, parse, readImage
 from native.Bool use ltb, ltb-eq-true_iff
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌∷◌
@@ -24,12 +24,15 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 pub record Checked (file : File) (image : Image) : Type 0 where
   pub no_writable_code : every (λ s. not (isWritableCode s)) image.sections ≡ true
   pub in_file : every (isInFile file) image.sections ≡ true
+  -- No two sections have a byte of the file in common.
+  pub in_file_order : inFileOrder 4096 image.sections ≡ true
   -- No two sections overlap, and the first is behind the page of headers.
   pub in_order : adjacent 4096 image.sections ≡ true
   pub size_is : image.size ≡ endOf 4096 image.sections
   pub is_small : image.size < 0x80000000
   pub starts_in_code : isCode image.sections image.entry ≡ true
-  pub stack_fits : (image.stackCommit ≤ image.stackReserve) × (image.stackReserve < 0x80000000)
+  pub stack_fits :
+      (image.stackCommit + 8192 ≤ image.stackReserve) × (image.stackReserve < 0x80000000)
   pub slots_in_table : every (isInTable image) image.slots ≡ true
 
 demand_is : {A : Type 0} (b : Bool) (why : Reason) (next : Result A) (x : A)
@@ -65,18 +68,23 @@ readImage_checked file sections image e0 =
     let e9 = demand_is _ _ _ _ e8.1 in
     let e10 = demand_is _ _ _ _ e9.1 in
     let e11 = demand_is _ _ _ _ e10.1 in
-    let e12 = andThen_is _ _ _ e11.1 in
+    let e12 = demand_is _ _ _ _ e11.1 in
     let e13 = demand_is _ _ _ _ e12.1 in
-    subst (λ i. Checked file i) (accepted_is _ _ e13.1)
+    let e14 = demand_is _ _ _ _ e13.1 in
+    let e15 = demand_is _ _ _ _ e14.1 in
+    let e16 = andThen_is _ _ _ e15.1 in
+    let e17 = demand_is _ _ _ _ e16.1 in
+    subst (λ i. Checked file i) (accepted_is _ _ e17.1)
       (record {
         no_writable_code = e1.0;
         in_file = e4.0;
-        in_order = e5.0;
-        size_is = grind_qf only e6.0;
-        is_small = grind_qf only e6.0;
-        starts_in_code = e7.0;
-        stack_fits = (grind_qf only e8.0, grind_qf only e8.0);
-        slots_in_table = e13.0;
+        in_file_order = e5.0;
+        in_order = e6.0;
+        size_is = grind_qf only e7.0;
+        is_small = grind_qf only e7.0;
+        starts_in_code = e8.0;
+        stack_fits = (grind_qf only e9.0, grind_qf only e9.0);
+        slots_in_table = e17.0;
       })
 
 pub parse_checked :
@@ -310,6 +318,7 @@ pub byte_at_start :
     → Assumed room image p
     → HasByte file image p address rights byte
     → (p.memory.byte address ≡ byte)
+      × (p.memory.readable address ≡ true)
       × (p.memory.writable address ≡ rights.may_write)
       × (p.memory.executable address ≡ rights.may_execute)
 byte_at_start room file image p address rights byte e d a h =
@@ -328,10 +337,12 @@ byte_at_start room file image p address rights byte e d a h =
     subst
       (λ x.
         (p.memory.byte x ≡ byte)
+        × (p.memory.readable x ≡ true)
         × (p.memory.writable x ≡ rights.may_write)
         × (p.memory.executable x ≡ rights.may_execute))
       h.is_at
       (a.sections_kept s h.is_listed o h.is_inside h.is_outside_table
           ∙ d.section_bytes s h.is_listed o h.is_inside
           ∙ h.is_byte,
-        kept.1 ∙ writes, kept.2 ∙ executes)
+        kept.0 ∙ d.section_readable s h.is_listed o h.is_inside h.is_readable, kept.1 ∙ writes,
+        kept.2 ∙ executes)

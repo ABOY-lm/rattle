@@ -77,19 +77,39 @@ def sampleImage : Image where
     { rva := 16392, dll := kernel32, function := writeFile },
     { rva := 16408, dll := user32, function := beep }]
 
-#guard parse sample == .accepted sampleImage
+theorem sample_is_accepted : parse sample = .accepted sampleImage := by decide +kernel
+
+/-- The sample can be loaded: a process meets all assumptions, with 1 MiB of stack free. -/
+theorem sample_documented : Documented sample sampleImage (exampleProcess sample sampleImage) :=
+  example_documented sample_is_accepted
+
+theorem sample_assumed : Assumed 0x100000 sampleImage (exampleProcess sample sampleImage) :=
+  example_assumed sample_is_accepted (by decide)
 
 /-! ## Planted faults -/
 
 /-- The sample with other bytes at one place. -/
 def planted (start : Nat) (bytes : List Nat) : File := fileOf 16384 (⟨start, bytes⟩ :: pieces)
 
+def plantedBoth (start₁ : Nat) (bytes₁ : List Nat) (start₂ : Nat) (bytes₂ : List Nat) : File :=
+  fileOf 16384 (⟨start₁, bytes₁⟩ :: ⟨start₂, bytes₂⟩ :: pieces)
+
 /-- A file, and the reason for which it is refused. -/
 def faults : List (Reason × File) := [
   -- The last byte is missing.
   (.beyondFile, fileOf 16383 pieces),
-  -- The last section has a page more than the file.
-  (.beyondFile, planted 488 (le 4 8192)),
+  -- The last section lies behind the end of the file.
+  (.beyondFile, planted 492 (le 4 16384)),
+  -- The code has a page in the file that it does not have in memory.
+  (.sectionSize, planted 408 (le 4 8192)),
+  -- The variables have no bytes in the file, but a place.
+  (.sectionSize, planted 448 (le 4 0)),
+  -- A section is empty.
+  (.sectionSize, planted 440 (le 4 0)),
+  -- The variables are the bytes of the code.
+  (.filePlace, planted 452 (le 4 4096)),
+  -- In the file, the variables come before the code.
+  (.filePlace, plantedBoth 412 (le 4 8192) 452 (le 4 4096)),
   -- The variables lie on the code.
   (.sectionPlace, planted 444 (le 4 4096)),
   -- The code reaches into the variables.
@@ -100,28 +120,60 @@ def faults : List (Reason × File) := [
   (.writableCode, planted 428 (le 4 0xE0000020)),
   -- The constants are shared.
   (.sectionFlags, planted 508 (le 4 0x50000040)),
-  -- A section is empty.
-  (.sectionSize, planted 440 (le 4 0)),
+  -- The import address table is in a section with code.
+  (.tablePlace, planted 508 (le 4 0x60000020)),
+  -- The import address table lies over the entry point.
+  (.tablePlace, plantedBoth 508 (le 4 0x60000020) 168 (le 4 16384)),
+  -- The import directory lies over the import address table.
+  (.tablePlace, planted 272 (le 4 16384)),
+  -- The debug directory lies over the relocation block.
+  (.tablePlace, planted 312 (le 4 16584)),
+  -- The relocation block lies over the lookup tables.
+  (.tablePlace, planted 304 (le 4 16520 ++ le 4 12 ++ le 4 16532)),
+  -- The import address table is not aligned.
+  (.tableAlignment, planted 360 (le 4 16388)),
+  -- The relocation block is not aligned.
+  (.tableAlignment, planted 304 (le 4 16586)),
+  -- The lookup table of a DLL is its import address table.
+  (.imports, planted 12328 (le 4 16384)),
+  -- The name of a DLL lies in the lookup tables.
+  (.imports, planted 12360 (le 4 16484)),
+  -- The hint of a function has an odd address.
+  (.imports, plantedBoth 12312 (le 8 16551) 12412 (le 8 16551)),
+  -- The two tables name different functions.
+  (.imports, planted 12312 (le 8 16538)),
   -- A function has no name.
   (.noImportName, planted 12430 [0]),
   -- A DLL has no name.
   (.noImportName, planted 12475 [0]),
   -- A function is imported by its number.
-  (.imports, planted 12388 (le 8 0x8000000000000001)),
+  (.imports, plantedBoth 12288 (le 8 0x8000000000000001) 12388 (le 8 0x8000000000000001)),
   -- The import directory has no last entry.
   (.imports, planted 12368 [1]),
   -- The file says that it can't be moved.
   (.header, planted 150 (le 2 0x23)),
   -- The relocation block has an entry that is not skipped.
   (.relocations, planted 12496 (le 2 0xA000)),
+  -- The debug entry has a reserved field that is not 0.
+  (.buildId, planted 12500 [1]),
+  -- The debug entry is of another type.
+  (.buildId, planted 12512 (le 4 2)),
+  -- The debug data is larger than the hash.
+  (.buildId, planted 12516 (le 4 40)),
+  -- The debug data is said to be elsewhere.
+  (.buildId, planted 12520 (le 4 16384)),
+  -- The place of the debug data was never filled in.
+  (.buildId, planted 12524 (le 4 0)),
   -- There is a directory for thread-local storage.
   (.directory, planted 336 (le 4 8192 ++ le 4 40)),
   -- The entry point is not in code.
   (.entryPoint, planted 168 (le 4 8192)),
   -- The image is a page larger than its sections.
   (.imageSize, planted 208 (le 4 24576)),
-  -- More stack is committed than reserved.
-  (.stackSize, planted 232 (le 8 0x801000)),
+  -- The whole stack is committed.
+  (.stackSize, planted 232 (le 8 0x800000)),
+  -- The stack is committed but for one page.
+  (.stackSize, planted 232 (le 8 0x7FF000)),
   -- It is no PE file.
   (.header, planted 0 [0]),
   -- The file has no section.
@@ -129,6 +181,8 @@ def faults : List (Reason × File) := [
   -- The file is empty.
   (.tooShort, fileOf 0 [])]
 
-#guard faults.all fun f => parse f.2 == .refused f.1
+theorem faults_are_refused :
+    faults.map (fun f => parse f.2) = faults.map (fun f => Result.refused f.1) := by
+  decide +kernel
 
 end WinLoad.Tests

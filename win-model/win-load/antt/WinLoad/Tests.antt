@@ -8,10 +8,11 @@ from WinLoad.Bytes use File, Piece, every, fileOf, inPieces, nth, roundUp, uint
 from WinLoad.Image use Image, inTable, mayExecute, mayRead, mayWrite, sectionAt, sectionByte, within
 from WinLoad.Loading use Assumed, Documented
 from WinLoad.Parse use
-    Reason, Result, absent, adjacent, andThen, check, demand, demandAll, directoryAt, directorySize,
-    endOf, field, fieldHolds, fixed, hasBuildId, hasKnownFlags, imageByte, imageChecks, imageOf,
-    isAbsent, isCode, isInFile, isInTable, isNumber, isPaged, isStack, isWritableCode, name, need,
-    noRelocations, number, outsideTable, parse, readDlls, readImage, readSections, readSlots, text
+    Reason, Result, absent, adjacent, andThen, areAligned, areInOrder, between, check, demand,
+    demandAll, directoryAt, directorySize, endOf, field, fieldHolds, fixed, hasBuildId,
+    hasKnownFlags, imageByte, imageChecks, imageOf, inFileOrder, isAbsent, isCode, isData, isInFile,
+    isInTable, isNumber, isPaged, isStack, isWritableCode, name, namesAt, need, noRelocations,
+    number, parse, placeInFile, readDlls, readImage, readSections, readSlots, text
 from WinLoad.Proofs use example, example_assumed, example_documented
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
@@ -111,8 +112,8 @@ unfolding sample pieces piece entry le kernel32 user32 exitProcess writeFile bee
     inPieces nth uint roundUp every within inTable mayExecute mayRead mayWrite sectionAt sectionByte
     absent adjacent andThen demand directoryAt directorySize endOf field fieldHolds fixed hasBuildId
     hasKnownFlags imageByte imageChecks imageOf isAbsent isCode isInFile isInTable isNumber isPaged
-    isWritableCode name need check demandAll isStack noRelocations number outsideTable parse
-    readDlls readImage readSections readSlots text
+    isWritableCode name need check demandAll isStack noRelocations number between namesAt areAligned
+    areInOrder isData placeInFile inFileOrder parse readDlls readImage readSections readSlots text
 sample_is_accepted = refl
 
 -- The sample can be loaded: a process meets all assumptions, with 1 MiB of stack free.
@@ -129,6 +130,9 @@ sample_assumed =
 unfoldable planted : (at : ℕ) → List ℕ → File
 planted at bytes = fileOf 16384 (piece at bytes ∷ pieces)
 
+unfoldable plantedBoth : (at₁ : ℕ) → List ℕ → (at₂ : ℕ) → List ℕ → File
+plantedBoth at₁ bytes₁ at₂ bytes₂ = fileOf 16384 (piece at₁ bytes₁ ∷ piece at₂ bytes₂ ∷ pieces)
+
 -- A file, and the reason for which it is refused.
 record Fault : Type 0 where
   file : File
@@ -141,8 +145,18 @@ unfoldable faults : List Fault
 faults =
     -- The last byte is missing.
     fault Reason.beyondFile (fileOf 16383 pieces)
-    -- The last section has a page more than the file.
-    ∷ fault Reason.beyondFile (planted 488 (le 4 8192))
+    -- The last section lies behind the end of the file.
+    ∷ fault Reason.beyondFile (planted 492 (le 4 16384))
+    -- The code has a page in the file that it does not have in memory.
+    ∷ fault Reason.sectionSize (planted 408 (le 4 8192))
+    -- The variables have no bytes in the file, but a place.
+    ∷ fault Reason.sectionSize (planted 448 (le 4 0))
+    -- A section is empty.
+    ∷ fault Reason.sectionSize (planted 440 (le 4 0))
+    -- The variables are the bytes of the code.
+    ∷ fault Reason.filePlace (planted 452 (le 4 4096))
+    -- In the file, the variables come before the code.
+    ∷ fault Reason.filePlace (plantedBoth 412 (le 4 8192) 452 (le 4 4096))
     -- The variables lie on the code.
     ∷ fault Reason.sectionPlace (planted 444 (le 4 4096))
     -- The code reaches into the variables.
@@ -153,28 +167,61 @@ faults =
     ∷ fault Reason.writableCode (planted 428 (le 4 0xE0000020))
     -- The constants are shared.
     ∷ fault Reason.sectionFlags (planted 508 (le 4 0x50000040))
-    -- A section is empty.
-    ∷ fault Reason.sectionSize (planted 440 (le 4 0))
+    -- The import address table is in a section with code.
+    ∷ fault Reason.tablePlace (planted 508 (le 4 0x60000020))
+    -- The import address table lies over the entry point.
+    ∷ fault Reason.tablePlace (plantedBoth 508 (le 4 0x60000020) 168 (le 4 16384))
+    -- The import directory lies over the import address table.
+    ∷ fault Reason.tablePlace (planted 272 (le 4 16384))
+    -- The debug directory lies over the relocation block.
+    ∷ fault Reason.tablePlace (planted 312 (le 4 16584))
+    -- The relocation block lies over the lookup tables.
+    ∷ fault Reason.tablePlace (planted 304 (le 4 16520 ++ le 4 12 ++ le 4 16532))
+    -- The import address table is not aligned.
+    ∷ fault Reason.tableAlignment (planted 360 (le 4 16388))
+    -- The relocation block is not aligned.
+    ∷ fault Reason.tableAlignment (planted 304 (le 4 16586))
+    -- The lookup table of a DLL is its import address table.
+    ∷ fault Reason.imports (planted 12328 (le 4 16384))
+    -- The name of a DLL lies in the lookup tables.
+    ∷ fault Reason.imports (planted 12360 (le 4 16484))
+    -- The hint of a function has an odd address.
+    ∷ fault Reason.imports (plantedBoth 12312 (le 8 16551) 12412 (le 8 16551))
+    -- The two tables name different functions.
+    ∷ fault Reason.imports (planted 12312 (le 8 16538))
     -- A function has no name.
     ∷ fault Reason.noImportName (planted 12430 [ 0 ])
     -- A DLL has no name.
     ∷ fault Reason.noImportName (planted 12475 [ 0 ])
     -- A function is imported by its number.
-    ∷ fault Reason.imports (planted 12388 (le 8 0x8000000000000001))
+    ∷ fault Reason.imports
+        (plantedBoth 12288 (le 8 0x8000000000000001) 12388 (le 8 0x8000000000000001))
     -- The import directory has no last entry.
     ∷ fault Reason.imports (planted 12368 [ 1 ])
     -- The file says that it can't be moved.
     ∷ fault Reason.header (planted 150 (le 2 0x23))
     -- The relocation block has an entry that is not skipped.
     ∷ fault Reason.relocations (planted 12496 (le 2 0xA000))
+    -- The debug entry has a reserved field that is not 0.
+    ∷ fault Reason.buildId (planted 12500 [ 1 ])
+    -- The debug entry is of another type.
+    ∷ fault Reason.buildId (planted 12512 (le 4 2))
+    -- The debug data is larger than the hash.
+    ∷ fault Reason.buildId (planted 12516 (le 4 40))
+    -- The debug data is said to be elsewhere.
+    ∷ fault Reason.buildId (planted 12520 (le 4 16384))
+    -- The place of the debug data was never filled in.
+    ∷ fault Reason.buildId (planted 12524 (le 4 0))
     -- There is a directory for thread-local storage.
     ∷ fault Reason.directory (planted 336 (le 4 8192 ++ le 4 40))
     -- The entry point is not in code.
     ∷ fault Reason.entryPoint (planted 168 (le 4 8192))
     -- The image is a page larger than its sections.
     ∷ fault Reason.imageSize (planted 208 (le 4 24576))
-    -- More stack is committed than reserved.
-    ∷ fault Reason.stackSize (planted 232 (le 8 0x801000))
+    -- The whole stack is committed.
+    ∷ fault Reason.stackSize (planted 232 (le 8 0x800000))
+    -- The stack is committed but for one page.
+    ∷ fault Reason.stackSize (planted 232 (le 8 0x7FF000))
     -- It is no PE file.
     ∷ fault Reason.header (planted 0 [ 0 ])
     -- The file has no section.
@@ -192,10 +239,11 @@ expected [] = []
 expected (f ∷ rest) = Result.refused f.why ∷ expected rest
 
 faults_are_refused : verdicts faults ≡ expected faults
-unfolding sample pieces piece entry le kernel32 user32 exitProcess writeFile beep planted fault
-    faults verdicts expected fileOf inPieces nth uint roundUp every within inTable mayExecute
-    mayRead mayWrite sectionAt sectionByte absent adjacent andThen demand directoryAt directorySize
-    endOf field fieldHolds fixed hasBuildId hasKnownFlags imageByte imageChecks imageOf isAbsent
-    isCode isInFile isInTable isNumber isPaged isWritableCode name need check demandAll isStack
-    noRelocations number outsideTable parse readDlls readImage readSections readSlots text
+unfolding sample pieces piece entry le kernel32 user32 exitProcess writeFile beep planted
+    plantedBoth fault faults verdicts expected fileOf inPieces nth uint roundUp every within inTable
+    mayExecute mayRead mayWrite sectionAt sectionByte absent adjacent andThen demand directoryAt
+    directorySize endOf field fieldHolds fixed hasBuildId hasKnownFlags imageByte imageChecks
+    imageOf isAbsent isCode isInFile isInTable isNumber isPaged isWritableCode name need check
+    demandAll isStack noRelocations number between namesAt areAligned areInOrder isData placeInFile
+    inFileOrder parse readDlls readImage readSections readSlots text
 faults_are_refused = refl

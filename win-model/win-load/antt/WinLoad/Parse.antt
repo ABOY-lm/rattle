@@ -6,8 +6,7 @@
 -- something that the model does not describe has to hold the one value that is expected.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from WinLoad.Bytes use File, every, roundUp, uint
-from WinLoad.Image use
-    Image, Section, Slot, inTable, mayExecute, mayWrite, sectionAt, sectionByte, within
+from WinLoad.Image use Image, Section, Slot, inTable, mayExecute, mayWrite, sectionAt, sectionByte
 from native.Bool use eqb, leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
@@ -27,12 +26,18 @@ pub data Reason : Type 0 where
   beyondFile : Reason
   -- A section starts below or above the end of the one before it.
   sectionPlace : Reason
+  -- The sections do not lie one after the other in the file.
+  filePlace : Reason
   imageSize : Reason
   entryPoint : Reason
   stackSize : Reason
   -- A data directory that is not one of the four expected.
   directory : Reason
+  tableAlignment : Reason
+  -- The tables are not in one section without code, or not in the order that our linker writes.
+  tablePlace : Reason
   relocations : Reason
+  buildId : Reason
   imports : Reason
   noImportName : Reason
 
@@ -138,8 +143,14 @@ unfoldable pub hasKnownFlags : Section → Bool
 hasKnownFlags s =
     cond (eqb s.flags 0x60000020) true (cond (eqb s.flags 0x40000040) true (eqb s.flags 0xC0000040))
 
+-- The section has bytes in the file, and no more pages of them than in memory.
 unfoldable pub isPaged : Section → Bool
-isPaged s = ltb 0 s.memory && eqb (s.offset % 4096) 0 && eqb (s.raw % 4096) 0
+isPaged s =
+    ltb 0 s.memory
+    && eqb (s.offset % 4096) 0
+    && eqb (s.raw % 4096) 0
+    && ltb 0 s.raw
+    && leb s.raw (roundUp 4096 s.memory)
 
 -- The file holds the section's bytes, behind the page of headers.
 unfoldable pub isInFile : File → Section → Bool
@@ -150,6 +161,11 @@ isInFile file s = leb 4096 s.offset && leb (s.offset + s.raw) file.size
 unfoldable pub adjacent : (at : ℕ) → List Section → Bool
 adjacent _ [] = true
 adjacent at (s ∷ rest) = eqb s.rva at && adjacent (at + roundUp 4096 s.memory) rest
+
+-- In the file, too, each section starts where the one before it ends.
+unfoldable pub inFileOrder : (at : ℕ) → List Section → Bool
+inFileOrder _ [] = true
+inFileOrder at (s ∷ rest) = eqb s.offset at && inFileOrder (at + s.raw) rest
 
 unfoldable pub endOf : (at : ℕ) → List Section → ℕ
 endOf at [] = at
@@ -171,9 +187,9 @@ imageByte file sections a = elim (sectionAt sections a) [
   | some s ↦ some (sectionByte file s (a - s.rva))
 ]
 
--- As `imageByte`, but not in the import address table, which the loader overwrites.
-unfoldable pub outsideTable : (table size : ℕ) → (ℕ → Option ℕ) → ℕ → Option ℕ
-outsideTable table size byte a = cond (within table size a) none (byte a)
+-- As `byte`, but only from `low` up to `high`.
+unfoldable pub between : (low high : ℕ) → (ℕ → Option ℕ) → ℕ → Option ℕ
+between low high byte a = cond (leb low a && ltb a high) (byte a) none
 
 -- The number in `width` bytes, if all of them are there.
 unfoldable pub number : (ℕ → Option ℕ) → (width at : ℕ) → Option ℕ
@@ -205,51 +221,94 @@ name byte at =
       λ found. demand (ltb 0 (length found)) Reason.noImportName (accepted found)
 
 -- "Import Lookup Table" and "Import Address Table": 64-bit entries, equal in both before the image
--- is loaded, up to a zero. Bit 63 is 0 (import by name), and the entry is the address of a hint of
--- two bytes and the name. `all` reads the image, and `byte` all of it but the address table.
+-- is loaded, up to a zero. The lookup table is `shift` bytes behind the address table. Bit 63 is 0
+-- (import by name), and the entry is the even address of a hint of two bytes and the name. `all`
+-- reads the image, and `names` only the part of it that is for names.
 unfoldable pub readSlots :
-    (all byte : ℕ → Option ℕ) (dll : List ℕ) (fuel lookup slot : ℕ) → Result (List Slot)
-readSlots all byte dll zero lookup slot = refused Reason.imports
-readSlots all byte dll (suc fuel) lookup slot = andThen (need (number byte 8 lookup)) λ entry.
-    demand (isNumber all 8 slot entry) Reason.imports (
+    (all names : ℕ → Option ℕ) (dll : List ℕ) (shift fuel slot : ℕ) → Result (List Slot)
+readSlots all names dll shift zero slot = refused Reason.imports
+readSlots all names dll shift (suc fuel) slot = andThen (need (number all 8 slot)) λ entry.
+    demand (isNumber all 8 (slot + shift) entry) Reason.imports (
       cond (eqb entry 0) (accepted []) (
-        demand (ltb entry 0x80000000) Reason.imports (
-          andThen (name byte (entry + 2)) λ function.
-            andThen (readSlots all byte dll fuel (lookup + 8) (slot + 8))
+        demand (ltb entry 0x80000000 && eqb (entry % 2) 0) Reason.imports (
+          andThen (name names (entry + 2)) λ function.
+            andThen (readSlots all names dll shift fuel (slot + 8))
               λ rest. accepted (record { rva = slot; dll = dll; function = function } ∷ rest))))
 
 -- "Import Directory Table": 20 bytes for each DLL, and a last entry of zeros. The parts of the
--- address table lie one after the other, from `slot` to `stop`.
-unfoldable pub readDlls : (all byte : ℕ → Option ℕ) (count at slot stop : ℕ) → Result (List Slot)
-readDlls all byte zero at slot stop =
-    demand (isNumber byte 20 at 0 && eqb slot stop) Reason.imports (accepted [])
-readDlls all byte (suc count) at slot stop =
-    demand (isNumber byte 8 (at + 4) 0 && isNumber byte 4 (at + 16) slot) Reason.imports (
-      andThen (need (number byte 4 at)) λ lookup. andThen (need (number byte 4 (at + 12))) λ nameAt.
-        andThen (name byte nameAt) λ dll.
-          andThen (readSlots all byte dll ((stop - slot) / 8) lookup slot) λ slots.
-            andThen (readDlls all byte count (at + 20) (slot + 8 * (length slots + 1)) stop)
-              λ rest. accepted (slots ++ rest))
+-- address table lie one after the other, from `slot` to `stop`, and so do those of the lookup table.
+unfoldable pub readDlls :
+    (all names : ℕ → Option ℕ) (shift count at slot stop : ℕ) → Result (List Slot)
+readDlls all names shift zero at slot stop =
+    demand (isNumber all 20 at 0 && eqb slot stop) Reason.imports (accepted [])
+readDlls all names shift (suc count) at slot stop =
+    demand
+      (isNumber all 4 at (slot + shift)
+        && isNumber all 8 (at + 4) 0
+        && isNumber all 4 (at + 16) slot)
+      Reason.imports
+      (andThen (need (number all 4 (at + 12))) λ nameAt. andThen (name names nameAt) λ dll.
+        andThen (readSlots all names dll shift ((stop - slot) / 8) slot) λ slots.
+          andThen (readDlls all names shift count (at + 20) (slot + 8 * (length slots + 1)) stop)
+            λ rest. accepted (slots ++ rest))
 
 -- ## The file
+
+-- Our linker writes the tables without a gap, but for alignment: the import address table, the
+-- import directory table, the lookup tables, the names, the relocation block of 12 bytes, and the
+-- debug directory, an entry of 28 bytes with its 36 bytes of data.
+unfoldable pub namesAt : File → ℕ
+namesAt file = directoryAt file 1 + directorySize file 1 + directorySize file 12
+
+-- "Each block must start on a 32-bit boundary" is about relocations. The 8 is the size of an entry.
+unfoldable pub areAligned : File → Bool
+areAligned file = eqb (directoryAt file 12 % 8) 0 && eqb (directoryAt file 5 % 4) 0
+
+unfoldable pub areInOrder : File → Bool
+areInOrder file =
+    eqb (directoryAt file 1) (directoryAt file 12 + directorySize file 12)
+    && leb (namesAt file) (directoryAt file 5)
+    && eqb (directoryAt file 6) (directoryAt file 5 + 12)
+
+-- One section that can't be executed has all addresses from `start` up to `stop`.
+unfoldable pub isData : List Section → (start stop : ℕ) → Bool
+isData sections start stop = elim (sectionAt sections start) [
+  | none ↦ false
+  | some s ↦ not (mayExecute s) && leb stop (s.rva + s.memory)
+]
 
 -- The block that says that nothing has to be relocated: page 0, size 12, and two entries of type
 -- IMAGE_REL_BASED_ABSOLUTE, which "is skipped".
 unfoldable pub noRelocations : (ℕ → Option ℕ) → File → Bool
-noRelocations byte file =
-    eqb (directorySize file 5) 12 && isNumber byte 12 (directoryAt file 5) 0xC00000000
+noRelocations all file =
+    eqb (directorySize file 5) 12 && isNumber all 12 (directoryAt file 5) 0xC00000000
 
--- One entry, of type IMAGE_DEBUG_TYPE_REPRO (16). The loader does not need it.
-unfoldable pub hasBuildId : (ℕ → Option ℕ) → File → Bool
-hasBuildId byte file = eqb (directorySize file 6) 28 && isNumber byte 4 (directoryAt file 6 + 12) 16
+-- Where the file has the byte at an address.
+unfoldable pub placeInFile : List Section → ℕ → ℕ
+placeInFile sections a = elim (sectionAt sections a) [ none ↦ 0 | some s ↦ s.offset + (a - s.rva) ]
+
+-- "Debug Directory": Characteristics, TimeDateStamp and the versions are 0, the type is
+-- IMAGE_DEBUG_TYPE_REPRO (16), and then come the size of the data, its address and its place in the
+-- file. The data is the length of the hash and the hash, which may be anything.
+unfoldable pub hasBuildId : (ℕ → Option ℕ) → File → List Section → Bool
+hasBuildId all file sections =
+    let entry = directoryAt file 6 in
+    eqb (directorySize file 6) 28
+    && isNumber all 12 entry 0
+    && isNumber all 4 (entry + 12) 16
+    && isNumber all 4 (entry + 16) 36
+    && isNumber all 4 (entry + 20) (entry + 28)
+    && isNumber all 4 (entry + 24) (placeInFile sections (entry + 28))
+    && isNumber all 4 (entry + 28) 32
 
 -- SizeOfStackReserve in steps of 64 KiB, so that Windows need not round it, and SizeOfStackCommit.
+-- Two pages are not to be committed. Windows keeps at least one of them as a guard page.
 unfoldable pub isStack : (reserve commit : ℕ) → Bool
 isStack reserve commit =
     eqb (reserve % 65536) 0
     && eqb (commit % 4096) 0
     && ltb 0 commit
-    && leb commit reserve
+    && leb (commit + 8192) reserve
     && ltb reserve 0x80000000
 
 unfoldable pub isInTable : Image → Slot → Bool
@@ -272,18 +331,22 @@ imageOf file sections slots = record {
 unfoldable pub imageChecks : File → List Section → List Check
 imageChecks file sections =
     let size = uint file.byte 4 208 in
-    let byte =
-      outsideTable (directoryAt file 12) (directorySize file 12) (imageByte file sections) in
+    let all = imageByte file sections in
     [ check Reason.writableCode (every (λ s. not (isWritableCode s)) sections),
       check Reason.sectionFlags (every hasKnownFlags sections),
       check Reason.sectionSize (every isPaged sections),
       check Reason.beyondFile (every (isInFile file) sections),
+      check Reason.filePlace (inFileOrder 4096 sections),
       check Reason.sectionPlace (adjacent 4096 sections),
       check Reason.imageSize (eqb size (endOf 4096 sections) && ltb size 0x80000000),
       check Reason.entryPoint (isCode sections (uint file.byte 4 168)),
       check Reason.stackSize (isStack (uint file.byte 8 224) (uint file.byte 8 232)),
-      check Reason.directory (every (isAbsent file) absent && hasBuildId byte file),
-      check Reason.relocations (noRelocations byte file),
+      check Reason.directory (every (isAbsent file) absent),
+      check Reason.tableAlignment (areAligned file),
+      check Reason.tablePlace
+        (areInOrder file && isData sections (directoryAt file 12) (directoryAt file 6 + 64)),
+      check Reason.relocations (noRelocations all file),
+      check Reason.buildId (hasBuildId all file sections),
       check Reason.imports (eqb (directorySize file 1) (20 * (directorySize file 1 / 20 - 1 + 1))) ]
 
 unfoldable pub readImage : File → List Section → Result Image
@@ -294,8 +357,8 @@ readImage file sections =
     let count = directorySize file 1 / 20 - 1 in
     demandAll (imageChecks file sections) (
       andThen
-        (readDlls all (outsideTable table tableSize all) count (directoryAt file 1) table
-          (table + tableSize))
+        (readDlls all (between (namesAt file) (directoryAt file 5) all)
+          (tableSize + directorySize file 1) count (directoryAt file 1) table (table + tableSize))
         λ slots.
           demand (every (isInTable (imageOf file sections slots)) slots) Reason.imports
             (accepted (imageOf file sections slots)))

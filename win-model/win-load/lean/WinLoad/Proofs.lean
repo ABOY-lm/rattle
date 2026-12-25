@@ -13,12 +13,14 @@ namespace WinLoad
 structure Checked (file : File) (image : Image) : Prop where
   no_writable_code : every (fun s => !isWritableCode s) image.sections = true
   in_file : every (isInFile file) image.sections = true
+  /-- No two sections have a byte of the file in common. -/
+  in_file_order : inFileOrder 4096 image.sections = true
   /-- No two sections overlap, and the first is behind the page of headers. -/
   in_order : adjacent 4096 image.sections = true
   size_is : image.size = endOf 4096 image.sections
   is_small : image.size < 0x80000000
   starts_in_code : isCode image.sections image.entry = true
-  stack_fits : image.stackCommit ≤ image.stackReserve ∧ image.stackReserve < 0x80000000
+  stack_fits : image.stackCommit + 8192 ≤ image.stackReserve ∧ image.stackReserve < 0x80000000
   slots_in_table : every (isInTable image) image.slots = true
 
 theorem demand_is {α : Type} {holds : Bool} {why : Reason} {next : Result α} {x : α}
@@ -40,10 +42,14 @@ theorem readImage_checked {file : File} {sections : List Section} {image : Image
   obtain ⟨_, h⟩ := demand_is h
   obtain ⟨_, h⟩ := demand_is h
   obtain ⟨inside, h⟩ := demand_is h
+  obtain ⟨filed, h⟩ := demand_is h
   obtain ⟨order, h⟩ := demand_is h
   obtain ⟨size, h⟩ := demand_is h
   obtain ⟨entry, h⟩ := demand_is h
   obtain ⟨stack, h⟩ := demand_is h
+  obtain ⟨_, h⟩ := demand_is h
+  obtain ⟨_, h⟩ := demand_is h
+  obtain ⟨_, h⟩ := demand_is h
   obtain ⟨_, h⟩ := demand_is h
   obtain ⟨_, h⟩ := demand_is h
   obtain ⟨_, h⟩ := demand_is h
@@ -53,7 +59,7 @@ theorem readImage_checked {file : File} {sections : List Section} {image : Image
   simp only [isStack, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at stack
   injection h with h
   subst h
-  exact ⟨code, inside, order, size.1, size.2, entry, ⟨stack.1.2, stack.2⟩, table⟩
+  exact ⟨code, inside, filed, order, size.1, size.2, entry, ⟨stack.1.2, stack.2⟩, table⟩
 
 theorem parse_checked {file : File} {image : Image} (h : parse file = .accepted image) :
     Checked file image := by
@@ -271,14 +277,16 @@ theorem byte_at_start {room : Nat} {file : File} {image : Image} {p : Process} {
     {rights : Rights} {byte : Nat} (h : parse file = .accepted image)
     (d : Documented file image p) (a : Assumed room image p)
     (has : HasByte file image p address rights byte) :
-    p.memory.byte address = byte ∧ p.memory.writable address = rights.may_write
+    p.memory.byte address = byte ∧ p.memory.readable address = true
+      ∧ p.memory.writable address = rights.may_write
       ∧ p.memory.executable address = rights.may_execute := by
   have c := parse_checked h
-  obtain ⟨s, o, m, i, outside, rfl, rfl, writes, executes⟩ := has
+  obtain ⟨s, o, m, i, outside, rfl, rfl, reads, writes, executes⟩ := has
   have inside : s.rva + o < image.size := by
     rw [c.size_is]; exact inside_image image.sections 4096 s o c.in_order m i
   have kept := a.rights_kept (s.rva + o) inside
-  refine ⟨(a.sections_kept s m o i outside).trans (d.section_bytes s m o i), ?_, ?_⟩
+  refine ⟨(a.sections_kept s m o i outside).trans (d.section_bytes s m o i),
+    kept.1.trans (d.section_readable s m o i reads), ?_, ?_⟩
   · exact kept.2.1.trans
       (right_is (d.section_writable s m o i) (a.not_writable s m o i) writes)
   · exact kept.2.2.trans

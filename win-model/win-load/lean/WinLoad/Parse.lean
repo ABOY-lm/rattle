@@ -21,12 +21,18 @@ inductive Reason where
   | beyondFile
   /-- A section starts below or above the end of the one before it. -/
   | sectionPlace
+  /-- The sections do not lie one after the other in the file. -/
+  | filePlace
   | imageSize
   | entryPoint
   | stackSize
   /-- A data directory that is not one of the four expected. -/
   | directory
+  | tableAlignment
+  /-- The tables are not in one section without code, or not in the order that our linker writes. -/
+  | tablePlace
   | relocations
+  | buildId
   | imports
   | noImportName
   deriving DecidableEq, Repr
@@ -117,7 +123,10 @@ def isWritableCode (s : Section) : Bool := mayWrite s && mayExecute s
 def hasKnownFlags (s : Section) : Bool :=
   s.flags == 0x60000020 || s.flags == 0x40000040 || s.flags == 0xC0000040
 
-def isPaged (s : Section) : Bool := 0 < s.memory && s.offset % 4096 == 0 && s.raw % 4096 == 0
+/-- The section has bytes in the file, and no more pages of them than in memory. -/
+def isPaged (s : Section) : Bool :=
+  0 < s.memory && s.offset % 4096 == 0 && s.raw % 4096 == 0 && 0 < s.raw
+    && s.raw ≤ roundUp 4096 s.memory
 
 /-- The file holds the section's bytes, behind the page of headers. -/
 def isInFile (file : File) (s : Section) : Bool := 4096 ≤ s.offset && s.offset + s.raw ≤ file.size
@@ -127,6 +136,11 @@ before it ends, rounded up to a page. -/
 def adjacent (start : Nat) : List Section → Bool
   | [] => true
   | s :: rest => s.rva == start && adjacent (start + roundUp 4096 s.memory) rest
+
+/-- In the file, too, each section starts where the one before it ends. -/
+def inFileOrder (start : Nat) : List Section → Bool
+  | [] => true
+  | s :: rest => s.offset == start && inFileOrder (start + s.raw) rest
 
 def endOf (start : Nat) : List Section → Nat
   | [] => start
@@ -146,9 +160,9 @@ def imageByte (file : File) (sections : List Section) (a : Nat) : Option Nat :=
   | none => none
   | some s => some (sectionByte file s (a - s.rva))
 
-/-- As `imageByte`, but not in the import address table, which the loader overwrites. -/
-def outsideTable (table size : Nat) (byte : Nat → Option Nat) (a : Nat) : Option Nat :=
-  if within table size a then none else byte a
+/-- As `byte`, but only from `low` up to `high`. -/
+def between (low high : Nat) (byte : Nat → Option Nat) (a : Nat) : Option Nat :=
+  if low ≤ a ∧ a < high then byte a else none
 
 /-- The number in `width` bytes, if all of them are there. -/
 def number (byte : Nat → Option Nat) : (width start : Nat) → Option Nat
@@ -184,49 +198,89 @@ def name (byte : Nat → Option Nat) (start : Nat) : Result (List Nat) :=
     demand (0 < found.length) .noImportName (.accepted found)
 
 /-- "Import Lookup Table" and "Import Address Table": 64-bit entries, equal in both before the image
-is loaded, up to a zero. Bit 63 is 0 (import by name), and the entry is the address of a hint of
-two bytes and the name. `all` reads the image, and `byte` all of it but the address table. -/
-def readSlots (all byte : Nat → Option Nat) (dll : List Nat) :
-    (fuel lookup slot : Nat) → Result (List Slot)
-  | 0, _, _ => .refused .imports
-  | fuel + 1, lookup, slot =>
-    andThen (need (number byte 8 lookup)) fun entry =>
-      demand (isNumber all 8 slot entry) .imports <|
+is loaded, up to a zero. The lookup table is `shift` bytes behind the address table. Bit 63 is 0
+(import by name), and the entry is the even address of a hint of two bytes and the name. `all`
+reads the image, and `names` only the part of it that is for names. -/
+def readSlots (all names : Nat → Option Nat) (dll : List Nat) (shift : Nat) :
+    (fuel slot : Nat) → Result (List Slot)
+  | 0, _ => .refused .imports
+  | fuel + 1, slot =>
+    andThen (need (number all 8 slot)) fun entry =>
+      demand (isNumber all 8 (slot + shift) entry) .imports <|
         if entry = 0 then .accepted []
-        else demand (entry < 0x80000000) .imports <|
-          andThen (name byte (entry + 2)) fun function =>
-            andThen (readSlots all byte dll fuel (lookup + 8) (slot + 8)) fun rest =>
+        else demand (entry < 0x80000000 && entry % 2 == 0) .imports <|
+          andThen (name names (entry + 2)) fun function =>
+            andThen (readSlots all names dll shift fuel (slot + 8)) fun rest =>
               .accepted ({ rva := slot, dll, function } :: rest)
 
 /-- "Import Directory Table": 20 bytes for each DLL, and a last entry of zeros. The parts of the
-address table lie one after the other, from `slot` to `stop`. -/
-def readDlls (all byte : Nat → Option Nat) : (count start slot stop : Nat) → Result (List Slot)
+address table lie one after the other, from `slot` to `stop`, and so do those of the lookup
+table. -/
+def readDlls (all names : Nat → Option Nat) (shift : Nat) :
+    (count start slot stop : Nat) → Result (List Slot)
   | 0, start, slot, stop =>
-    demand (isNumber byte 20 start 0 && slot == stop) .imports (.accepted [])
+    demand (isNumber all 20 start 0 && slot == stop) .imports (.accepted [])
   | count + 1, start, slot, stop =>
-    demand (isNumber byte 8 (start + 4) 0 && isNumber byte 4 (start + 16) slot) .imports <|
-      andThen (need (number byte 4 start)) fun lookup =>
-        andThen (need (number byte 4 (start + 12))) fun nameAt =>
-          andThen (name byte nameAt) fun dll =>
-            andThen (readSlots all byte dll ((stop - slot) / 8) lookup slot) fun slots =>
-              andThen (readDlls all byte count (start + 20) (slot + 8 * (slots.length + 1)) stop)
-                fun rest => .accepted (slots ++ rest)
+    demand (isNumber all 4 start (slot + shift) && isNumber all 8 (start + 4) 0
+        && isNumber all 4 (start + 16) slot) .imports <|
+      andThen (need (number all 4 (start + 12))) fun nameAt =>
+        andThen (name names nameAt) fun dll =>
+          andThen (readSlots all names dll shift ((stop - slot) / 8) slot) fun slots =>
+            andThen (readDlls all names shift count (start + 20)
+                (slot + 8 * (slots.length + 1)) stop) fun rest =>
+              .accepted (slots ++ rest)
 
 /-! ## The file -/
 
+/-- Our linker writes the tables without a gap, but for alignment: the import address table, the
+import directory table, the lookup tables, the names, the relocation block of 12 bytes, and the
+debug directory, an entry of 28 bytes with its 36 bytes of data. -/
+def namesAt (file : File) : Nat := directoryAt file 1 + directorySize file 1 + directorySize file 12
+
+/-- "Each block must start on a 32-bit boundary" is about relocations. The 8 is the size of an
+entry. -/
+def areAligned (file : File) : Bool := directoryAt file 12 % 8 == 0 && directoryAt file 5 % 4 == 0
+
+def areInOrder (file : File) : Bool :=
+  directoryAt file 1 == directoryAt file 12 + directorySize file 12
+    && namesAt file ≤ directoryAt file 5
+    && directoryAt file 6 == directoryAt file 5 + 12
+
+/-- One section that can't be executed has all addresses from `start` up to `stop`. -/
+def isData (sections : List Section) (start stop : Nat) : Bool :=
+  match sectionAt sections start with
+  | none => false
+  | some s => !mayExecute s && stop ≤ s.rva + s.memory
+
 /-- The block that says that nothing has to be relocated: page 0, size 12, and two entries of type
 IMAGE_REL_BASED_ABSOLUTE, which "is skipped". -/
-def noRelocations (byte : Nat → Option Nat) (file : File) : Bool :=
-  directorySize file 5 == 12 && isNumber byte 12 (directoryAt file 5) 0xC00000000
+def noRelocations (all : Nat → Option Nat) (file : File) : Bool :=
+  directorySize file 5 == 12 && isNumber all 12 (directoryAt file 5) 0xC00000000
 
-/-- One entry, of type IMAGE_DEBUG_TYPE_REPRO (16). The loader does not need it. -/
-def hasBuildId (byte : Nat → Option Nat) (file : File) : Bool :=
-  directorySize file 6 == 28 && isNumber byte 4 (directoryAt file 6 + 12) 16
+/-- Where the file has the byte at an address. -/
+def placeInFile (sections : List Section) (a : Nat) : Nat :=
+  match sectionAt sections a with
+  | none => 0
+  | some s => s.offset + (a - s.rva)
+
+/-- "Debug Directory": Characteristics, TimeDateStamp and the versions are 0, the type is
+IMAGE_DEBUG_TYPE_REPRO (16), and then come the size of the data, its address and its place in the
+file. The data is the length of the hash and the hash, which may be anything. -/
+def hasBuildId (all : Nat → Option Nat) (file : File) (sections : List Section) : Bool :=
+  let entry := directoryAt file 6
+  directorySize file 6 == 28
+    && isNumber all 12 entry 0
+    && isNumber all 4 (entry + 12) 16
+    && isNumber all 4 (entry + 16) 36
+    && isNumber all 4 (entry + 20) (entry + 28)
+    && isNumber all 4 (entry + 24) (placeInFile sections (entry + 28))
+    && isNumber all 4 (entry + 28) 32
 
 /-- SizeOfStackReserve in steps of 64 KiB, so that Windows need not round it, and
-SizeOfStackCommit. -/
+SizeOfStackCommit. Two pages are not to be committed. Windows keeps at least one of them as a guard
+page. -/
 def isStack (reserve commit : Nat) : Bool :=
-  reserve % 65536 == 0 && commit % 4096 == 0 && 0 < commit && commit ≤ reserve
+  reserve % 65536 == 0 && commit % 4096 == 0 && 0 < commit && commit + 8192 ≤ reserve
     && reserve < 0x80000000
 
 def isInTable (image : Image) (slot : Slot) : Bool :=
@@ -245,18 +299,23 @@ def imageOf (file : File) (sections : List Section) (slots : List Slot) : Image 
 
 /-- What has to hold before the imports are read. -/
 def imageChecks (file : File) (sections : List Section) : List Check :=
-  let byte := outsideTable (directoryAt file 12) (directorySize file 12) (imageByte file sections)
+  let all := imageByte file sections
   [ ⟨.writableCode, every (fun s => !isWritableCode s) sections⟩,
     ⟨.sectionFlags, every hasKnownFlags sections⟩,
     ⟨.sectionSize, every isPaged sections⟩,
     ⟨.beyondFile, every (isInFile file) sections⟩,
+    ⟨.filePlace, inFileOrder 4096 sections⟩,
     ⟨.sectionPlace, adjacent 4096 sections⟩,
     ⟨.imageSize, uint file.byte 4 208 == endOf 4096 sections
       && uint file.byte 4 208 < 0x80000000⟩,
     ⟨.entryPoint, isCode sections (uint file.byte 4 168)⟩,
     ⟨.stackSize, isStack (uint file.byte 8 224) (uint file.byte 8 232)⟩,
-    ⟨.directory, every (isAbsent file) absent && hasBuildId byte file⟩,
-    ⟨.relocations, noRelocations byte file⟩,
+    ⟨.directory, every (isAbsent file) absent⟩,
+    ⟨.tableAlignment, areAligned file⟩,
+    ⟨.tablePlace, areInOrder file
+      && isData sections (directoryAt file 12) (directoryAt file 6 + 64)⟩,
+    ⟨.relocations, noRelocations all file⟩,
+    ⟨.buildId, hasBuildId all file sections⟩,
     ⟨.imports, directorySize file 1 == 20 * (directorySize file 1 / 20 - 1 + 1)⟩ ]
 
 def readImage (file : File) (sections : List Section) : Result Image :=
@@ -264,8 +323,9 @@ def readImage (file : File) (sections : List Section) : Result Image :=
   let tableSize := directorySize file 12
   let all := imageByte file sections
   demandAll (imageChecks file sections) <|
-    andThen (readDlls all (outsideTable table tableSize all) (directorySize file 1 / 20 - 1)
-        (directoryAt file 1) table (table + tableSize)) fun slots =>
+    andThen (readDlls all (between (namesAt file) (directoryAt file 5) all)
+        (tableSize + directorySize file 1) (directorySize file 1 / 20 - 1) (directoryAt file 1) table
+        (table + tableSize)) fun slots =>
       demand (every (isInTable (imageOf file sections slots)) slots) .imports
         (.accepted (imageOf file sections slots))
 

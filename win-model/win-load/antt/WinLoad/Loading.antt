@@ -159,4 +159,5 @@ pub record HasByte (file : File) (image : Image) (p : Process) (address : ℕ) (
   pub is_outside_table : inTable image (part.rva + offset) ≡ false
   pub is_at : p.base + (part.rva + offset) ≡ address
   pub is_byte : sectionByte file part offset ≡ byte
+  pub is_readable : mayRead part ≡ true
   pub has_rights : (mayWrite part ≡ rights.may_write) × (mayExecute part ≡ rights.may_execute)
