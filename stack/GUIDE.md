@@ -1,13 +1,13 @@
 # Build an app with the stack
 
-This guide takes you from an empty folder to a small web app that runs: a page, a JSON API, a form, a login with a session, and data in PostgreSQL. It needs about an hour, most of it reading. Everything is plain Rust with the standard library only, built by `rustc` or by the Rattle compiler. There is no Cargo, no crates.io and no other dependency.
+This guide takes you from an empty folder to a small web app that runs: a page, a JSON API, a form, a login with a session, and data in PostgreSQL. It needs about an hour, most of it reading. Everything is plain Rust with the standard library only, built by `rustc` (part 7 says how far the Rattle compiler gets with it). There is no Cargo, no crates.io and no other dependency.
 
 You need:
 
 - A Unix system (Linux or macOS): the commands of this guide are for its shell. On Windows, use WSL, or build and test the stack with `stack\test.ps1` (see the [stack README](README.md)).
 - A `rustc` that knows edition 2024 (1.85 or newer), `git`, `curl` and Python 3. Check with `rustc --version`.
 - For part 4 only, Docker, or an account with a hosted PostgreSQL 14 or newer (part 4 shows both).
-- For part 6 only, a folder with the Rattle compiler (see the [stack README](README.md)).
+- For part 7 only, a folder with the Rattle compiler (see the [stack README](README.md)).
 
 A word on words. A **crate** is one unit of Rust code that compiles on its own. An **rlib** is a compiled crate that other crates link to. **The stack** is the crates in this folder. Each one has a README with the details; the last part of this guide lists them.
 
@@ -1192,20 +1192,19 @@ fn a_wrong_password_and_an_unknown_name_get_the_same_answer() {
 
 ## 7. Run it with Rattle
 
-The stack is plain Rust that the Rattle compiler takes as it is. `rattle.sh` builds crates with Rattle in place of `rustc`, runs their tests, and builds the program:
+`rattle.sh` builds crates with Rattle in place of `rustc`, runs their tests, and builds the program. `PACKAGE` is a folder with `rattle` and its built `std/`:
 
-```text
-$ stack/rattle.sh PACKAGE guide
-== tests
-== programs
-  guide: built
-== results
-crate          library   tests                      passed/failed
-guide          ok        ran                        23/0
-rattle.sh: everything is as listed (outputs: /tmp/w/rt)
+```sh
+stack/rattle.sh PACKAGE guide
 ```
 
-`PACKAGE` is a folder with `rattle` and its built `std/`. The program is `$STACK_OUT/programs/guide_main`, and it takes the same address and variables as before. Run the steps of part 4 against it: they work the same, with PostgreSQL too. Nothing is proved: every build is `--unproved`, so do not treat what runs as a theorem.
+**With the compiler of Preview 3 this stops, and the guide's app does not build.** `runtime` uses parts of Rust that this compiler refuses (a packed `repr`, `io::Error::last_os_error`), the app stands on `server`, and `server` uses `runtime`. The script says so and exits with status 1:
+
+```text
+ERROR: guide: not built, since runtime does not build: error: not supported yet: a `repr` other than ...
+```
+
+Build the app with `rustc`, as in part 3. With Rattle, the crates below `server` build, among them `http`, `json`, `crypto` and `postgres`. Nothing is proved by `rattle.sh`: every build is `--unproved`, so do not treat what runs as a theorem.
 
 ## 8. Make it your own
 
