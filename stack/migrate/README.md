@@ -40,7 +40,7 @@ Each point has a test in `src/tests.rt`, and the guards have controls in `stack/
 
 ## Several statements, and what the splitter refuses
 
-Both databases run one statement at a time, so `statements` cuts the SQL at each `;` that is not inside `'...'` or `"..."` (a doubled quote stays inside) or a comment. `-- ...` and `/* ... */` (which nest, as in PostgreSQL) are cut out and work on both databases, even though `db` has no comments. It refuses what it cannot cut safely: `$` outside a quote (dollar quoting), `E'...'` strings, and a quote or `/*` that never closes. Put such SQL in a function that the migration calls, or write it as plain SQL.
+Both databases run one statement at a time, so `statements` cuts the SQL at each `;` that is not inside `'...'` or `"..."` (a doubled quote stays inside) or a comment. Comments are taken out: `/* ... */` (which nest, as in PostgreSQL) becomes a space, and of `-- ...` only the line feed or carriage return that ends it stays, or a space at the end of the input. So both can be used in a migration for either database. PostgreSQL joins two strings as it would in the file itself: over a line end, but not with a `/* ... */` between them. It refuses what it cannot cut safely: `$` outside a quote (dollar quoting), `E'...'` strings, and a quote or `/*` that never closes. Put such SQL in a function that the migration calls, or write it as plain SQL.
 
 ## One process at a time
 
