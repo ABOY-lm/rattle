@@ -271,9 +271,11 @@ impl<'a> Walk<'a> {
         ensures keeps { Keeps self.old self.new }
         ensures has { IfSome result (HasCallee self.new) }
     {
+        // This also refuses an imported impl, whichever of the two is called.
+        let method = self.library_method(span, lang, self_ty, other, self_ty)?;
         match self.located_operator(span, lang, self_ty) {
             Some(id) => Some(Callee::Item(id, self.type_list(&[]))),
-            None => self.library_method(span, lang, self_ty, other, self_ty),
+            None => Some(method),
         }
     }
 
