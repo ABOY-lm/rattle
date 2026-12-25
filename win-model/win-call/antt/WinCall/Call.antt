@@ -1,0 +1,71 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- Mirrors the Lean file of the same name.
+-- The second event of a call, its return, and how the two fit the events of WinUser.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from WinCall.After use After
+from WinCall.Before use argumentWord
+from WinCall.During use During, Rely
+from WinCall.Machine use Assumed, Moment, Program, bytesAt, gpr, returnAddress, seen
+from WinCall.Widths use resultBits
+from WinUser.Api use Api
+from WinUser.Bytes use Entry, find, getOr
+from WinUser.Check use argNumber
+from WinUser.Rows use row
+from WinUser.Signature use Arg, Effect, Reply
+from WinUser.State use State
+from WinUser.Step use Event, Outcome, run, step
+from X86.Config.Profile use Profile
+from X86.Machine.Memory use Agent, Memory, drained
+from X86.State.Regs use Gpr, UserRegs
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub HoldsOutput : (see : ℕ → ℕ) (start : ℕ) → Option (List ℕ) → Type 0
+HoldsOutput _ _ none = Unit
+HoldsOutput see a (some b) = bytesAt see a (length b) ≡ b
+
+-- What the reply says was written for each argument from `k` on is in its buffer. `old` and `u` are
+-- those of the start, which say where the buffers are.
+abbrev pub OutputsAt :
+    (old see : ℕ → ℕ) → UserRegs → (k : ℕ) → List Arg → List (Entry (List ℕ)) → Type 0
+OutputsAt _ _ _ _ [] _ = Unit
+OutputsAt old see u k (_ ∷ args) outputs =
+    HoldsOutput see (argumentWord old u k) (find k outputs)
+    × OutputsAt old see u (suc k) args outputs
+
+-- How many bytes of zeros the call gives: those of `VirtualAlloc`, if it succeeds.
+unfoldable pub zerosGiven : Effect → List Arg → Reply → ℕ
+zerosGiven Effect.allocates args reply = cond (eqb reply.result 0) 0 (getOr 0 (argNumber args 1))
+zerosGiven _ _ _ = 0
+
+-- `WinUser.Step.Event.finish t reply`, for the call that started at `x`.
+pub record Returns (P : Program) (A : Assumed) (p : Profile) (rely : Rely) (t : ℕ) (api : Api)
+    (args : List Arg) (reply : Reply) (x y : Moment) : Type 0 where
+  pub registers : After (returnAddress P t x) x.user y.user
+  pub result : gpr y.user Gpr.rax % 2 ^ resultBits (row api).returns ≡ reply.result
+  -- All steps of memory from the start to the return, with one moment between them.
+  pub middle : Memory ℕ
+  pub first : During P p rely t x args x.memory middle
+  pub second : During P p rely t x args middle y.memory
+  -- The named assumption: at that moment, the thread's earlier stores have reached memory.
+  pub ordered : A.orders api ≡ true → drained middle (Agent.processor t) ≡ true
+  pub outputs : OutputsAt (seen P t x.memory) (seen P t y.memory) x.user 0 args reply.outputs
+  pub behind : bytesAt (seen P t y.memory) reply.result (length reply.behind) ≡ reply.behind
+  pub zeros : (i : ℕ)
+      → i < zerosGiven (row api).effect args reply
+      → seen P t y.memory (reply.result + i) ≡ 0
+
+-- The two events in a run of WinUser, with those of other threads between them.
+pub record InProcess (t : ℕ) (api : Api) (args : List Arg) (reply : Reply) (s u : State)
+    : Type 0 where
+  pub entered : State
+  pub between : List Event
+  pub reached : State
+  pub start : step s (Event.start t api args) ≡ Outcome.next entered
+  pub others : run entered between ≡ Outcome.next reached
+  pub finish : step reached (Event.finish t reply) ≡ Outcome.next u

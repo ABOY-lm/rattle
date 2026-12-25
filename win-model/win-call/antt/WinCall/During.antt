@@ -1,0 +1,66 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- Mirrors the Lean file of the same name.
+-- What happens to memory while a thread is in a call. The other threads run on, so this is a
+-- sequence of steps of the x86 model's memory with its store buffers. The call is no step of a
+-- processor: only what it does to memory shows.
+from Prim.Native.Nat use ℕ
+from WinCall.Before use Span, inSpan, isScratch, spans
+from WinCall.Machine use Moment, Program
+from WinUser.Signature use Arg
+from X86.Base.Address use Bytes-loc, Loc
+from X86.Config.Profile use Profile
+from X86.Machine.Memory use Agent, Internal, MemEvent, Memory, Serve
+from X86.Std.List use contains
+from X86.Std.Nat use eqNat
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- The bytes that an event writes.
+unfoldable pub written : MemEvent → Loc
+written (MemEvent.store _ bytes) = Bytes-loc bytes
+written (MemEvent.rmw _ changes) = map (λ c. c.addr) changes
+written (MemEvent.walkUpdate changes) = map (λ c. c.addr) changes
+written _ = []
+
+unfoldable pub inWritten : List Span → (address : ℕ) → Bool
+inWritten [] _ = false
+inWritten (s ∷ rest) a = (s.written && inSpan s a) || inWritten rest a
+
+-- What the call may write of the program's memory.
+unfoldable pub mayWrite : Program → (thread : ℕ) → Moment → List Arg → (address : ℕ) → Bool
+mayWrite P t x args a = isScratch P t x args a || inWritten (spans P t x args) a
+
+-- Each byte of the program among these is one that the call may write. The rest of memory is
+-- Windows' own, and nothing is said of it.
+abbrev pub Allowed : Program → (thread : ℕ) → Moment → List Arg → Loc → Type 0
+Allowed P t x args loc =
+    (a : ℕ) → P.own a ≡ true → contains loc (P.place a) ≡ true → mayWrite P t x args a ≡ true
+
+-- What the program knows of its other threads, and of what Windows does for their calls.
+abbrev pub Rely : Type 1
+Rely = Agent ℕ → MemEvent → Type 0
+
+pub data During (P : Program) (p : Profile) (rely : Rely) (t : ℕ) (x : Moment) (args : List Arg)
+    : Memory ℕ → Memory ℕ → Type 0 where
+  done : {m : Memory ℕ} → During P p rely t x args m m
+  -- Windows works on the call, on this processor or another, or by a device.
+  call : (j : Agent ℕ) (e : MemEvent) {m n o : Memory ℕ}
+      → Allowed P t x args (written e)
+      → Serve p m j e n
+      → During P p rely t x args n o
+      → During P p rely t x args m o
+  -- Something else goes on.
+  other : (j : Agent ℕ) (e : MemEvent) {m n o : Memory ℕ}
+      → j ≢ Agent.processor t
+      → rely j e
+      → Serve p m j e n
+      → During P p rely t x args n o
+      → During P p rely t x args m o
+  -- A store leaves some buffer.
+  lands : (j : Agent ℕ) {m n o : Memory ℕ}
+      → Internal p m j n
+      → During P p rely t x args n o
+      → During P p rely t x args m o

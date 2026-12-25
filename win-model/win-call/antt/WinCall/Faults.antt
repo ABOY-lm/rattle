@@ -1,0 +1,70 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- The Lean file has the two that do not need the example.
+-- Planted faults: wrong calls and wrong functions, each with a proof that the statement refuses it.
+from Prim.Native.Nat use ℕ, ◌%◌
+from WinCall.After use isKept
+from WinCall.Before use Starts
+from WinCall.Call use Returns
+from WinCall.During use Allowed, Rely, written
+from WinCall.Example use arguments, assumed, memory, opened, program, registers, start
+from WinCall.Machine use Assumed, Moment, Program, gpr
+from WinUser.Api use Api
+from WinUser.Signature use Arg, Reply
+use X86.Base.Table
+from X86.Config.Profile use Profile
+from X86.Init use ◌#◌
+from X86.Machine.Memory use MemEvent, StoreKind
+from X86.State.Regs use Gpr, UserRegs
+from std.Bool use false≢true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl
+
+-- A function that comes back with another `rdi`.
+pub refuses_changed_rdi :
+    {P : Program} {A : Assumed} {p : Profile} {rely : Rely} {t : ℕ} {api : Api} {args : List Arg}
+    {reply : Reply} {x y : Moment}
+    → Table.get y.user.gpr Gpr.rdi ≢ Table.get x.user.gpr Gpr.rdi
+    → Returns P A p rely t api args reply x y
+    → ⊥
+unfolding isKept
+refuses_changed_rdi changed returns = changed (returns.registers.kept Gpr.rdi refl)
+
+-- A caller whose `rsp` was no multiple of 16 at the call.
+pub refuses_unaligned :
+    {P : Program} {A : Assumed} {t : ℕ} {api : Api} {args : List Arg} {x : Moment}
+    → gpr x.user Gpr.rsp % 16 ≢ 8
+    → Starts P A t api args x
+    → ⊥
+refuses_unaligned off starts = off starts.before.aligned
+
+-- ## The example, planted with faults
+
+mod _ (u : UserRegs) where
+  -- `rsp` is off by 8.
+  abbrev misaligned : Moment
+  misaligned = record { user = registers u 0x1F000; memory = memory 0 }
+
+  pub refuses_misaligned :
+      {api : Api} {args : List Arg} → Starts program assumed 0 api args misaligned → ⊥
+  unfolding opened
+  refuses_misaligned starts = absurd (omega starts.before.aligned)
+
+  -- The fifth argument is not at `rsp + 32`: the caller left other bytes there.
+  abbrev forgotten : Moment
+  forgotten = record { user = registers u 0x1EFF8; memory = memory 0xCCCCCCCCCCCCCCCC }
+
+  pub refuses_forgotten : Starts program assumed 0 Api.WriteFile arguments forgotten → ⊥
+  unfolding opened
+  refuses_forgotten starts = absurd (omega starts.before.arguments.1.1.1.1.0)
+
+  -- A function that stores one byte in the caller's frame, above the arguments.
+  pub refuses_stray_store :
+      Allowed program 0
+        (start u)
+        arguments
+        (written (MemEvent.store StoreKind.plain [ (0x1F100, 7 # 8) ]))
+      → ⊥
+  unfolding opened
+  refuses_stray_store allowed = false≢true (allowed 0x1F100 refl refl)
