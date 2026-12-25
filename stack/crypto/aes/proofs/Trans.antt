@@ -1,0 +1,101 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- transpose8, bit by bit: each of its three steps swaps the bit i of the mask with the bit i + s, and the three together
+-- are the transpose of an 8 by 8 bit matrix.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aes.crate.proofs.Shift use mk_ok, mk-at
+from Rattle.aes.specs use tr8, tr_src, tr_step
+from native.Bits use digit_laws, test_bit
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Where bit i of the result of a step comes from: with the mask bit set, from i + s; with the mask bit s below set, from i - s.
+abbrev pub sig : (s : ℕ) (f : ℕ → Bool) → ℕ → ℕ
+sig s f i = cond (f i) (s + i) (cond (leb s i && f (i - s)) (i - s) i)
+
+pub tr-step-bit : (x s m i : ℕ) (f : ℕ → Bool) → i < 64
+    → test_bit m i ≡ f i → test_bit m (i - s) ≡ f (i - s)
+    → (f i ≡ true → (leb s i && f (i - s)) ≡ false)
+    → test_bit (tr_step x s m) i ≡ test_bit x (sig s f i)
+tr-step-bit x s m i f hi h1 h2 h3 =
+    simp digit_laws (grind_qf (h1, h2, h3))
+
+abbrev pub g1 : ℕ → Bool
+g1 i = cond (ltb (i % 16) 8) (eqb (i % 2) 1) false
+
+abbrev pub g2 : ℕ → Bool
+g2 i = cond (ltb (i % 32) 16) (leb 2 (i % 4)) false
+
+abbrev pub g3 : ℕ → Bool
+g3 i = cond (ltb (i % 64) 32) (leb 4 (i % 8)) false
+
+pub g1-ok : mk_ok 0x00aa00aa00aa00aa g1 64 ≡ true
+g1-ok = refl
+pub g2-ok : mk_ok 0x0000cccc0000cccc g2 64 ≡ true
+g2-ok = refl
+pub g3-ok : mk_ok 0x00000000f0f0f0f0 g3 64 ≡ true
+g3-ok = refl
+
+-- The non-overlap of a mask and its copy s lower, checked for the bits below n.
+abbrev pub sep_ok : (s : ℕ) (f : ℕ → Bool) → ℕ → Bool
+sep_ok s f zero = true
+sep_ok s f (suc i) = cond (cond (f i) (cond (leb s i && f (i - s)) false true) true) (sep_ok s f i) false
+
+pub sep-at : (s : ℕ) (f : ℕ → Bool) (n i : ℕ) → sep_ok s f n ≡ true → i < n → f i ≡ true → (leb s i && f (i - s)) ≡ false
+sep-at s f zero i h hi hf = grind_qf only (hi)
+sep-at s f (suc n) i h hi hf =
+    elim (cond (f n) (cond (leb s n && f (n - s)) false true) true) as (λ c. cond (f n) (cond (leb s n && f (n - s)) false true) true ≡ c → cond c (sep_ok s f n) false ≡ true → (leb s i && f (i - s)) ≡ false)
+      [ true ↦ λ e h2.
+          elim (leb (suc i) n) as (λ c. leb (suc i) n ≡ c → (leb s i && f (i - s)) ≡ false)
+            [ true ↦ λ e2. sep-at s f n i h2 (grind_qf only (e2)) hf
+            | false ↦ λ e2.
+                let veq : i ≡ n = grind_qf only (e2, hi) in
+                grind_qf only (e, veq, hf) ] refl
+      | false ↦ λ e h2. grind_qf only (h2) ] refl h
+
+pub sep1 : sep_ok 7 g1 64 ≡ true
+sep1 = refl
+pub sep2 : sep_ok 14 g2 64 ≡ true
+sep2 = refl
+pub sep3 : sep_ok 28 g3 64 ≡ true
+sep3 = refl
+
+abbrev pub comp_ok : ℕ → Bool
+comp_ok zero = true
+comp_ok (suc i) =
+    let a : ℕ = sig 28 g3 i in
+    let b : ℕ = sig 14 g2 a in
+    let c : ℕ = sig 7 g1 b in
+    cond (ltb a 64) (cond (ltb b 64) (cond (eqb c (tr_src i)) (comp_ok i) false) false) false
+
+pub comp-all : comp_ok 64 ≡ true
+comp-all = refl
+
+pub comp-at : (n i : ℕ) → comp_ok n ≡ true → i < n
+    → (sig 28 g3 i < 64) × (sig 14 g2 (sig 28 g3 i) < 64) × (sig 7 g1 (sig 14 g2 (sig 28 g3 i)) ≡ tr_src i)
+comp-at zero i h hi = grind_qf only (hi)
+comp-at (suc n) i h hi =
+    elim (leb (suc i) n) as (λ c. leb (suc i) n ≡ c → (sig 28 g3 i < 64) × (sig 14 g2 (sig 28 g3 i) < 64) × (sig 7 g1 (sig 14 g2 (sig 28 g3 i)) ≡ tr_src i))
+      [ true ↦ λ e. comp-at n i (grind_qf only (h, e, hi)) (grind_qf only (e))
+      | false ↦ λ e.
+          let veq : i ≡ n = grind_qf only (e, hi) in
+          (grind_qf only (h, veq), grind_qf only (h, veq), grind_qf only (h, veq)) ] refl
+
+pub tb-tr8 : (x i : ℕ) → i < 64 → test_bit (tr8 x) i ≡ test_bit x (tr_src i)
+tb-tr8 x i hi =
+    let c = comp-at 64 i comp-all hi in
+    let a : ℕ = sig 28 g3 i in
+    let b : ℕ = sig 14 g2 a in
+    tr-step-bit (tr_step (tr_step x 7 0x00aa00aa00aa00aa) 14 0x0000cccc0000cccc) 28 0x00000000f0f0f0f0 i g3 hi
+        (mk-at 0x00000000f0f0f0f0 g3 64 i g3-ok hi) (mk-at 0x00000000f0f0f0f0 g3 64 (i - 28) g3-ok (grind_qf only (hi)))
+        (sep-at 28 g3 64 i sep3 hi)
+    ∙ tr-step-bit (tr_step x 7 0x00aa00aa00aa00aa) 14 0x0000cccc0000cccc a g2 c.0
+        (mk-at 0x0000cccc0000cccc g2 64 a g2-ok c.0) (mk-at 0x0000cccc0000cccc g2 64 (a - 14) g2-ok (grind_qf only (c.0)))
+        (sep-at 14 g2 64 a sep2 c.0)
+    ∙ tr-step-bit x 7 0x00aa00aa00aa00aa b g1 c.1
+        (mk-at 0x00aa00aa00aa00aa g1 64 b g1-ok c.1) (mk-at 0x00aa00aa00aa00aa g1 64 (b - 7) g1-ok (grind_qf only (c.1)))
+        (sep-at 7 g1 64 b sep1 c.1)
+    ∙ ap (test_bit x) c.2

@@ -20,8 +20,8 @@ CLAUSES = ("requires ", "ensures ", "total_if ", "panics_only_if ")
 # What a contract sees of a type. Nothing that runs is in it.
 MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
-# The proved crate must export a function that the shipped one keeps to itself.
-OWN = "pub(crate) fn "
+# The proved crate must export an item that the shipped one keeps to itself.
+OWN = re.compile(r"(\s*)pub\(crate\) (?=(?:const |unsafe )*(?:fn|struct|trait|type|const) )")
 # Fewer marks than this means that the search is broken, or that proved code lost its mark.
 FEWEST = 10
 
@@ -45,6 +45,8 @@ def without_clauses(rt):
         if depth > 0:
             depth += braces
             after_clause = depth == 0 and not after_ghost
+            if after_clause and text == "};":  # the last clause of a trait's method
+                out[-1] += ";"
         elif text.startswith("ghost "):
             depth, after_ghost = braces, True
         elif MODEL.match(text):
@@ -78,8 +80,8 @@ def marks(text):
 
 
 def declared(line):
-    """The line, with the function that it declares made public."""
-    return f"pub fn {line[len(OWN):]}" if line.startswith(OWN) else line
+    """The line, with the item that it declares made public."""
+    return OWN.sub(r"\1pub ", line, count=1) if OWN.match(line) else line
 
 
 def compare(path, name, first, here):

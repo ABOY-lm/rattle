@@ -5,14 +5,15 @@ random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
 
-This is plain Rattle code in the Rust dialect, **tested**, and only ten of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
+This is plain Rattle code in the Rust dialect, **tested**, and only twelve of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
 HMAC-SHA-256 on top of SHA-256, HKDF-SHA-256 and PBKDF2-HMAC-SHA-256 on top of that HMAC, the ChaCha20 cipher, Poly1305, and the
-ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two, and X25519 (see [SHA-256 is proved](#sha-256-is-proved),
+ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two, X25519, and AES-128-GCM and AES-256-GCM (see [SHA-256 is proved](#sha-256-is-proved),
 [SHA-512 and SHA-384 are proved](#sha-512-and-sha-384-are-proved), [HMAC-SHA-256 is proved](#hmac-sha-256-is-proved),
 [HKDF-SHA-256 is proved](#hkdf-sha-256-is-proved), [PBKDF2-HMAC-SHA-256 is proved](#pbkdf2-hmac-sha-256-is-proved),
 [ChaCha20 is proved](#chacha20-is-proved), [Poly1305 is proved](#poly1305-is-proved),
-[X25519 is proved](#x25519-is-proved) and
-[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved)).
+[X25519 is proved](#x25519-is-proved),
+[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved) and
+[AES-GCM is proved](#aes-gcm-is-proved)).
 No theorem covers anything else, and no
 AnTT specification of the rest exists yet (the plan is `rfcs/0398-https.md`). It has had
 **no outside review**. **Nothing about timing is checked by a machine**: the
@@ -509,7 +510,39 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 - **Block counter 0 is the key's.** `seal` starts the data at block 1, as 2.8 says, and the limit of 2^38 − 64
   bytes is what keeps the last block within `u32`; both are in the contracts.
 - **`Error`'s `Display` and `Error`** have no contract and are after the END mark: tested, not proved.
-- **AES-GCM, TLS and the rest** of `crypto` are not proved.
+- **TLS and the rest** of `crypto` are not proved.
+
+## AES-GCM is proved
+
+AnTT has checked that, for every key of 16 or 32 bytes, every 12-byte nonce, all additional data and every message
+within the limits, `seal` and `seal_in_place` of `Aes128Gcm` and `Aes256Gcm` give what SP 800-38D says, and that `open`
+and `open_in_place` give the message back or refuse. Three crates hold it, each with its own folder, since a crate's
+proofs are its package's `proofs/`:
+
+| Crate | Holds | Checked against |
+|---|---|---|
+| `gcm` | GHASH, counter mode, the tag, and seal and open for any block cipher (`src/ghash.rt`, `src/gcm.rt`) | `gcm/specs/Lib.antt`: FIPS 197 and SP 800-38D, which computes the published examples |
+| `aes` | the bit-sliced AES: S-box, ShiftRows, MixColumns, key schedule, rounds (`src/aes.rt`) | `aes_encrypt` of the same specification |
+| `aesgcm` | the public types `Aes128Gcm` and `Aes256Gcm` | the specification of `gcm` |
+
+`bazel build //:gcm //:aes //:aesgcm` in `stack/crypto` checks them. The contracts promise:
+
+- **Sealing** leaves ciphertext and tag, and refuses, with the buffer unchanged, a message above 2^36 − 32 bytes or
+  additional data above 2^61 − 1 bytes.
+- **Opening** gives an error and leaves the buffer as it was when the string is shorter than the tag, when the tag is
+  wrong or when a limit is passed. Otherwise the buffer holds the message.
+- **They end and never panic**, for every input, from the block cipher up to `seal` and `open`. Allocation can still fail.
+
+What the contracts leave out:
+
+- **Time.** Nothing is proved or measured about time or cache behavior, and nothing shows that the compiler keeps what
+  the text does to avoid branches and table reads at secret places.
+- **A copy's key.** `clone` of the two types ends and never panics, but no theorem says that the copy has the same key.
+- **Using a nonce once** is the caller's task, and what TLS does with these types is tested only.
+- **The keys are not wiped.**
+- **`Gcm` has to stay private to this crate.** Its theorems hold for a block cipher that keeps the contract of
+  `BlockCipher`, and nothing stops another crate from writing one that does not. It is `pub` only in the proved copy, for
+  `aesgcm`; the check that compares the two texts reads `pub(crate)` as `pub`.
 
 ## What is here
 
@@ -526,9 +559,9 @@ What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proo
 | `chacha20` | `block`, `apply` | RFC 8439 sections 2.1 to 2.4; the counter never wraps |
 | `poly1305` | `mac`, `Poly1305` | RFC 8439 section 2.5; limbs mod 2^130 - 5 |
 | `aead` | `seal`, `open`, `seal_in_place`, `open_in_place` | RFC 8439 section 2.8; the tag is checked before anything is decrypted |
-| `aes` | `Aes::new_128`, `Aes::new_256`, `encrypt_block`, `encrypt_blocks` | FIPS 197, encryption only. Bitsliced, so no table is read at a secret index; works on 4 blocks at a time |
-| `ghash` | `GHash`: `new`, `update_block`, `update_padded`, `finish` | SP 800-38D section 6.4. A carry-less multiply made of integer multiplications, no table |
-| `gcm` | `Aes128Gcm`, `Aes256Gcm`: `new`, `seal`, `open`, `seal_in_place`, `open_in_place` | SP 800-38D with a 12-byte nonce and a 16-byte tag; the same errors as `aead`; the tag is checked before anything is decrypted |
+| `aes` | `Aes::new_128`, `Aes::new_256`, `encrypt_block`, `encrypt_blocks` | FIPS 197, encryption only, proved. Bitsliced, so no table is read at a secret index; works on 4 blocks at a time |
+| `ghash` | `GHash`: `new`, `update_block`, `update_padded`, `finish` | SP 800-38D section 6.4, proved. A carry-less multiply made of integer multiplications, no table |
+| `gcm` | `Aes128Gcm`, `Aes256Gcm`: `new`, `seal`, `open`, `seal_in_place`, `open_in_place` | SP 800-38D, proved, with a 12-byte nonce and a 16-byte tag; the same errors as `aead`; the tag is checked before anything is decrypted |
 | `random` | `fill(buf)`, `array::<N>()` | Bytes from the kernel's generator, all of them or an error: never a short fill, never a fallback. Unix and Windows |
 | `x25519` | `public_key(secret)`, `shared_secret(secret, peer) -> Result` | RFC 7748; limbs mod 2^255 - 19; an error if the result is all zeros (RFC 9846 section 7.4.2). The raw `x25519(k, u)` is private on purpose |
 | `p256` | `SigningKey::from_bytes -> Result`, `public_key()`, `sign(message) -> Signature`; `Signature::to_bytes`, `to_der`, `from_bytes`, `from_der`; `VerifyingKey::from_bytes`, `verify` | ECDSA on P-256 with SHA-256 (FIPS 186-5), nonce by RFC 6979; strict DER and point checks when reading |
@@ -996,7 +1029,7 @@ Without the variable that test prints "skipped" and the reason, and passes.
 A specification in AnTT and a proof that this code equals it come later, as the
 plan says (`rfcs/0398-https.md`, steps 1 and 10). Until then the word for this
 crate is "tested", except for SHA-256, SHA-384, SHA-512, HMAC-SHA-256, HKDF-SHA-256, PBKDF2-HMAC-SHA-256,
-ChaCha20, Poly1305 and the raw function of X25519, which are proved (see above).
+ChaCha20, Poly1305, ChaCha20-Poly1305, AES-GCM and the raw function of X25519, which are proved (see above).
 
 ## Random bytes
 

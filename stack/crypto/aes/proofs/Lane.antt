@@ -1,0 +1,258 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The words of the circuit act on each lane alone: looking at bit j of every word of a list of words, before or after a
+-- step of the circuit, is the same as running the step on those bits. So the circuit of SubBytes on planes gives, in
+-- lane j, the circuit on the 8 bits of the byte of lane j, which `sbox-circuit-all` has checked.
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.aes.specs use cps, bits_of, lane, lane_from, sbox_circuit_ok, sbox_small_ok, sbox-circuit-all, sbox-small-all, aff_bit, aff_set, bitat, pgf_mul, pgf_sq, pinv, pm, psub, red, red_step, sqc, xor_at
+from Rattle.gcm.specs use bytes_eq, sbox, zeros
+from native.Bits use test_bit_def, test_bit-two-pow-sub-one, bit_and-div-two-pow, bit_and-mod-two-pow, bit_xor-div-two-pow, bit_xor-mod-two-pow
+from native.List use length-map, length, get_or, get_or-map, map-set, map-take, set, take
+from std.List use List, [], map, ◌∷◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Bit j of each word of a list.
+abbrev pub lm : (j : ℕ) → List ℕ → List ℕ
+lm j l = map (λ w. bitat w j) l
+
+pub bitat-and : (a b j : ℕ) → bitat (bit_and a b) j ≡ bit_and (bitat a j) (bitat b j)
+bitat-and a b j = ap (λ x. x % 2) (bit_and-div-two-pow j a b) ∙ bit_and-mod-two-pow 1 (a / 2 ^ j) (b / 2 ^ j)
+
+pub bitat-xor : (a b j : ℕ) → bitat (bit_xor a b) j ≡ bit_xor (bitat a j) (bitat b j)
+bitat-xor a b j = ap (λ x. x % 2) (bit_xor-div-two-pow j a b) ∙ bit_xor-mod-two-pow 1 (a / 2 ^ j) (b / 2 ^ j)
+
+pub bitat-zero : (j : ℕ) → bitat 0 j ≡ 0
+bitat-zero j = grind_qf
+
+pub lm-get : (c : List ℕ) (i j : ℕ) → get_or (lm j c) i 0 ≡ bitat (get_or c i 0) j
+lm-get c i j = ap (λ d. get_or (lm j c) i d) (sym (bitat-zero j)) ∙ get_or-map c 0 i (λ w. bitat w j)
+
+pub lm-set : (c : List ℕ) (i v j : ℕ) → lm j (set c i v) ≡ set (lm j c) i (bitat v j)
+lm-set c i v j = map-set (λ w. bitat w j) c i v
+
+pub lm-zeros : (n j : ℕ) → lm j (zeros n) ≡ zeros n
+lm-zeros zero j = refl
+lm-zeros (suc n) j = ap₂ ◌∷◌ (bitat-zero j) (lm-zeros n j)
+
+pub lm-xor_at : (c : List ℕ) (i v j : ℕ) → lm j (xor_at c i v) ≡ xor_at (lm j c) i (bitat v j)
+lm-xor_at c i v j =
+    lm-set c i (bit_xor (get_or c i 0) v) j
+    ∙ ap (λ a. set (lm j c) i a) (bitat-xor (get_or c i 0) v j ∙ ap (λ g. bit_xor g (bitat v j)) (sym (lm-get c i j)))
+
+pub lm-pm : (a b : List ℕ) (j t : ℕ) → lm j (pm a b t) ≡ pm (lm j a) (lm j b) t
+lm-pm a b j zero = lm-zeros 15 j
+lm-pm a b j (suc t) =
+    lm-xor_at (pm a b t) (t / 8 + t % 8) (bit_and (get_or a (t / 8) 0) (get_or b (t % 8) 0)) j
+    ∙ ap (λ p. xor_at p (t / 8 + t % 8) (bitat (bit_and (get_or a (t / 8) 0) (get_or b (t % 8) 0)) j)) (lm-pm a b j t)
+    ∙ ap (λ w. xor_at (pm (lm j a) (lm j b) t) (t / 8 + t % 8) w)
+         (bitat-and (get_or a (t / 8) 0) (get_or b (t % 8) 0) j
+          ∙ ap₂ bit_and (sym (lm-get a (t / 8) j)) (sym (lm-get b (t % 8) j)))
+
+pub lm-sqc : (a : List ℕ) (j i : ℕ) → lm j (sqc a i) ≡ sqc (lm j a) i
+lm-sqc a j zero = lm-zeros 15 j
+lm-sqc a j (suc i) =
+    lm-set (sqc a i) (2 * i) (get_or a i 0) j
+    ∙ ap₂ (λ p w. set p (2 * i) w) (lm-sqc a j i) (sym (lm-get a i j))
+
+pub lm-red_step : (c : List ℕ) (k j : ℕ) → lm j (red_step c k) ≡ red_step (lm j c) k
+lm-red_step c k j =
+    let t : ℕ = get_or c k 0 in
+    let bt : ℕ = bitat t j in
+    let e1 : lm j (xor_at c (k - 4) t) ≡ xor_at (lm j c) (k - 4) bt = lm-xor_at c (k - 4) t j in
+    let e2 : lm j (xor_at (xor_at c (k - 4) t) (k - 5) t) ≡ xor_at (xor_at (lm j c) (k - 4) bt) (k - 5) bt =
+        lm-xor_at (xor_at c (k - 4) t) (k - 5) t j ∙ ap (λ p. xor_at p (k - 5) bt) e1 in
+    let e3 : lm j (xor_at (xor_at (xor_at c (k - 4) t) (k - 5) t) (k - 7) t)
+             ≡ xor_at (xor_at (xor_at (lm j c) (k - 4) bt) (k - 5) bt) (k - 7) bt =
+        lm-xor_at (xor_at (xor_at c (k - 4) t) (k - 5) t) (k - 7) t j ∙ ap (λ p. xor_at p (k - 7) bt) e2 in
+    lm-xor_at (xor_at (xor_at (xor_at c (k - 4) t) (k - 5) t) (k - 7) t) (k - 8) t j
+    ∙ ap (λ p. xor_at p (k - 8) bt) e3
+    ∙ ap (λ w. xor_at (xor_at (xor_at (xor_at (lm j c) (k - 4) w) (k - 5) w) (k - 7) w) (k - 8) w) (sym (lm-get c k j))
+
+pub lm-red : (c : List ℕ) (j n : ℕ) → lm j (red c n) ≡ red (lm j c) n
+lm-red c j zero = refl
+lm-red c j (suc n) = lm-red_step (red c n) (14 - n) j ∙ ap (λ p. red_step p (14 - n)) (lm-red c j n)
+
+pub lm-cps : (c o : List ℕ) (j n : ℕ) → lm j (cps c o n) ≡ cps (lm j c) (lm j o) n
+lm-cps c o j zero = refl
+lm-cps c o j (suc n) =
+    lm-set (cps c o n) n (get_or c n 0) j
+    ∙ ap₂ (λ p w. set p n w) (lm-cps c o j n) (sym (lm-get c n j))
+
+pub lm-mul : (a b : List ℕ) (j : ℕ) → lm j (pgf_mul a b) ≡ pgf_mul (lm j a) (lm j b)
+lm-mul a b j =
+    lm-cps (red (pm a b 64) 7) (zeros 8) j 8
+    ∙ ap₂ (λ c o. cps c o 8) (lm-red (pm a b 64) j 7 ∙ ap (λ p. red p 7) (lm-pm a b j 64)) (lm-zeros 8 j)
+
+pub lm-sq : (a : List ℕ) (j : ℕ) → lm j (pgf_sq a) ≡ pgf_sq (lm j a)
+lm-sq a j =
+    lm-cps (red (sqc a 8) 7) (zeros 8) j 8
+    ∙ ap₂ (λ c o. cps c o 8) (lm-red (sqc a 8) j 7 ∙ ap (λ p. red p 7) (lm-sqc a j 8)) (lm-zeros 8 j)
+
+pub lm-sq_on : (a la : List ℕ) (j : ℕ) → lm j a ≡ la → lm j (pgf_sq a) ≡ pgf_sq la
+lm-sq_on a la j h = lm-sq a j ∙ ap pgf_sq h
+
+pub lm-mul_on : (a b la lb : List ℕ) (j : ℕ) → lm j a ≡ la → lm j b ≡ lb → lm j (pgf_mul a b) ≡ pgf_mul la lb
+lm-mul_on a b la lb j ha hb = lm-mul a b j ∙ ap₂ pgf_mul ha hb
+
+pub lm-pinv : (x : List ℕ) (j : ℕ) → lm j (pinv x) ≡ pinv (lm j x)
+lm-pinv x j =
+    let lx : List ℕ = lm j x in
+    let x2 : List ℕ = pgf_sq x in
+    let x3 : List ℕ = pgf_mul x2 x in
+    let x6 : List ℕ = pgf_sq x3 in
+    let x7 : List ℕ = pgf_mul x6 x in
+    let x14 : List ℕ = pgf_sq x7 in
+    let x15 : List ℕ = pgf_mul x14 x in
+    let x120 : List ℕ = pgf_sq (pgf_sq (pgf_sq x15)) in
+    let x127 : List ℕ = pgf_mul x120 x7 in
+    let y2 : List ℕ = pgf_sq lx in
+    let y3 : List ℕ = pgf_mul y2 lx in
+    let y6 : List ℕ = pgf_sq y3 in
+    let y7 : List ℕ = pgf_mul y6 lx in
+    let y14 : List ℕ = pgf_sq y7 in
+    let y15 : List ℕ = pgf_mul y14 lx in
+    let y120 : List ℕ = pgf_sq (pgf_sq (pgf_sq y15)) in
+    let y127 : List ℕ = pgf_mul y120 y7 in
+    let h2 : lm j x2 ≡ y2 = lm-sq_on x lx j refl in
+    let h3 : lm j x3 ≡ y3 = lm-mul_on x2 x y2 lx j h2 refl in
+    let h6 : lm j x6 ≡ y6 = lm-sq_on x3 y3 j h3 in
+    let h7 : lm j x7 ≡ y7 = lm-mul_on x6 x y6 lx j h6 refl in
+    let h14 : lm j x14 ≡ y14 = lm-sq_on x7 y7 j h7 in
+    let h15 : lm j x15 ≡ y15 = lm-mul_on x14 x y14 lx j h14 refl in
+    let h120 : lm j x120 ≡ y120 =
+        lm-sq_on (pgf_sq (pgf_sq x15)) (pgf_sq (pgf_sq y15)) j
+            (lm-sq_on (pgf_sq x15) (pgf_sq y15) j (lm-sq_on x15 y15 j h15)) in
+    let h127 : lm j x127 ≡ y127 = lm-mul_on x120 x7 y120 y7 j h120 h7 in
+    lm-sq_on x127 y127 j h127
+
+pub bitat-xor5 : (a b c d e j : ℕ)
+    → bitat (bit_xor (bit_xor (bit_xor (bit_xor a b) c) d) e) j
+      ≡ bit_xor (bit_xor (bit_xor (bit_xor (bitat a j) (bitat b j)) (bitat c j)) (bitat d j)) (bitat e j)
+bitat-xor5 a b c d e j =
+    bitat-xor (bit_xor (bit_xor (bit_xor a b) c) d) e j
+    ∙ ap (λ w. bit_xor w (bitat e j))
+         (bitat-xor (bit_xor (bit_xor a b) c) d j
+          ∙ ap (λ w. bit_xor w (bitat d j)) (bitat-xor (bit_xor a b) c j ∙ ap (λ w. bit_xor w (bitat c j)) (bitat-xor a b j)))
+
+pub bitat-cond : (c : Bool) (u w j : ℕ) → bitat (cond c u w) j ≡ cond c (bitat u j) (bitat w j)
+bitat-cond true u w j = refl
+bitat-cond false u w j = refl
+
+pub lm-aff_bit : (ones : ℕ) (inv : List ℕ) (b j : ℕ) → bitat ones j ≡ 1 → bitat (aff_bit ones inv b) j ≡ aff_bit 1 (lm j inv) b
+lm-aff_bit ones inv b j h1 =
+    let g0 : ℕ = get_or inv b 0 in
+    let g1 : ℕ = get_or inv ((b + 4) % 8) 0 in
+    let g2 : ℕ = get_or inv ((b + 5) % 8) 0 in
+    let g3 : ℕ = get_or inv ((b + 6) % 8) 0 in
+    let g4 : ℕ = get_or inv ((b + 7) % 8) 0 in
+    let v : ℕ = bit_xor (bit_xor (bit_xor (bit_xor g0 g1) g2) g3) g4 in
+    let hv : bitat v j ≡ bit_xor (bit_xor (bit_xor (bit_xor (get_or (lm j inv) b 0) (get_or (lm j inv) ((b + 4) % 8) 0)) (get_or (lm j inv) ((b + 5) % 8) 0)) (get_or (lm j inv) ((b + 6) % 8) 0)) (get_or (lm j inv) ((b + 7) % 8) 0) =
+        bitat-xor5 g0 g1 g2 g3 g4 j
+        ∙ ap₂ (λ x y. bit_xor (bit_xor (bit_xor (bit_xor x y) (bitat g2 j)) (bitat g3 j)) (bitat g4 j)) (sym (lm-get inv b j)) (sym (lm-get inv ((b + 4) % 8) j))
+        ∙ ap₂ (λ x y. bit_xor (bit_xor (bit_xor (bit_xor (get_or (lm j inv) b 0) (get_or (lm j inv) ((b + 4) % 8) 0)) x) y) (bitat g4 j)) (sym (lm-get inv ((b + 5) % 8) j)) (sym (lm-get inv ((b + 6) % 8) j))
+        ∙ ap (λ x. bit_xor (bit_xor (bit_xor (bit_xor (get_or (lm j inv) b 0) (get_or (lm j inv) ((b + 4) % 8) 0)) (get_or (lm j inv) ((b + 5) % 8) 0)) (get_or (lm j inv) ((b + 6) % 8) 0)) x) (sym (lm-get inv ((b + 7) % 8) j)) in
+    bitat-cond (eqb (bitat 0x63 b) 1) (bit_xor v ones) v j
+    ∙ ap₂ (λ x y. cond (eqb (bitat 0x63 b) 1) x y) (bitat-xor v ones j ∙ ap₂ bit_xor hv h1) hv
+
+pub lm-aff_set : (ones : ℕ) (x inv : List ℕ) (j n : ℕ) → bitat ones j ≡ 1
+    → lm j (aff_set ones x inv n) ≡ aff_set 1 (lm j x) (lm j inv) n
+lm-aff_set ones x inv j zero h1 = refl
+lm-aff_set ones x inv j (suc n) h1 =
+    lm-set (aff_set ones x inv n) n (aff_bit ones inv n) j
+    ∙ ap₂ (λ p w. set p n w) (lm-aff_set ones x inv j n h1) (lm-aff_bit ones inv n j h1)
+
+pub lm-psub : (ones : ℕ) (x : List ℕ) (j : ℕ) → bitat ones j ≡ 1 → lm j (psub ones x) ≡ psub 1 (lm j x)
+lm-psub ones x j h1 = lm-aff_set ones x (pinv x) j 8 h1 ∙ ap (λ i. aff_set 1 (lm j x) i 8) (lm-pinv x j)
+
+-- ---- From the lanes to the S-box
+
+pub bytes-eq-true : (x y : List ℕ) → bytes_eq x y ≡ true → x ≡ y
+bytes-eq-true [] [] h = refl
+bytes-eq-true [] (b ∷ y) h = grind_qf
+bytes-eq-true (a ∷ x) [] h = grind_qf
+bytes-eq-true (a ∷ x) (b ∷ y) h = grind_qf (bytes-eq-true x y)
+
+-- The checks, at one byte.
+pub circuit-at : (n v : ℕ) → sbox_circuit_ok n ≡ true → v < n → psub 1 (bits_of v) ≡ bits_of (sbox v)
+circuit-at zero v h hv = grind_qf only (hv)
+circuit-at (suc n) v h hv =
+    elim (bytes_eq (psub 1 (bits_of n)) (bits_of (sbox n)))
+      as (λ c. bytes_eq (psub 1 (bits_of n)) (bits_of (sbox n)) ≡ c → cond c (sbox_circuit_ok n) false ≡ true → psub 1 (bits_of v) ≡ bits_of (sbox v))
+      [ true ↦ λ e h2.
+          elim (leb (suc v) n) as (λ c. leb (suc v) n ≡ c → psub 1 (bits_of v) ≡ bits_of (sbox v))
+            [ true ↦ λ e2. circuit-at n v h2 (grind_qf only (e2))
+            | false ↦ λ e2.
+                let veq : v ≡ n = grind_qf only (e2, hv) in
+                ap (λ w. psub 1 (bits_of w)) veq ∙ bytes-eq-true _ _ e ∙ ap (λ w. bits_of (sbox w)) (sym veq) ] refl
+      | false ↦ λ e h2. grind_qf only (h2) ] refl h
+
+pub small-at : (n v : ℕ) → sbox_small_ok n ≡ true → v < n → sbox v < 256
+small-at zero v h hv = grind_qf only (hv)
+small-at (suc n) v h hv =
+    elim (ltb (sbox n) 256) as (λ c. ltb (sbox n) 256 ≡ c → cond c (sbox_small_ok n) false ≡ true → sbox v < 256)
+      [ true ↦ λ e h2.
+          elim (leb (suc v) n) as (λ c. leb (suc v) n ≡ c → sbox v < 256)
+            [ true ↦ λ e2. small-at n v h2 (grind_qf only (e2))
+            | false ↦ λ e2.
+                let veq : v ≡ n = grind_qf only (e2, hv) in
+                grind_qf only (e, veq) ] refl
+      | false ↦ λ e h2. grind_qf only (h2) ] refl h
+
+-- A list of 8 numbers as the byte that they are the bits of.
+abbrev pub lsum_from : List ℕ → ℕ → ℕ
+lsum_from l zero = 0
+lsum_from l (suc n) = lsum_from l n + get_or l n 0 * 2 ^ n
+
+pub lane-lsum : (q : List ℕ) (j n : ℕ) → lane_from q j n ≡ lsum_from (lm j q) n
+lane-lsum q j zero = refl
+lane-lsum q j (suc n) = ap₂ (λ a b. a + b * 2 ^ n) (lane-lsum q j n) (sym (lm-get q n j))
+
+pub len8 : (l : List ℕ) → length l ≡ 8
+    → l ≡ [ get_or l 0 0, get_or l 1 0, get_or l 2 0, get_or l 3 0, get_or l 4 0, get_or l 5 0, get_or l 6 0, get_or l 7 0 ]
+len8 [] p = grind_qf only (p)
+len8 (a0 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ []) p = grind_qf only (p)
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ []) p = refl
+len8 (a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ r) p = grind_qf only (p)
+
+pub lsum-bits : (v : ℕ) → v < 256 → lsum_from (bits_of v) 8 ≡ v
+lsum-bits v h = grind_qf
+
+pub bits-lsum : (a0 a1 a2 a3 a4 a5 a6 a7 : ℕ) → a0 < 2 → a1 < 2 → a2 < 2 → a3 < 2 → a4 < 2 → a5 < 2 → a6 < 2 → a7 < 2
+    → bits_of (lsum_from [ a0, a1, a2, a3, a4, a5, a6, a7 ] 8) ≡ [ a0, a1, a2, a3, a4, a5, a6, a7 ]
+bits-lsum a0 a1 a2 a3 a4 a5 a6 a7 h0 h1 h2 h3 h4 h5 h6 h7 = grind_qf
+
+pub bitat-ones : (j : ℕ) → j < 64 → bitat (2 ^ 64 - 1) j ≡ 1
+bitat-ones j h = grind_qf (test_bit-two-pow-sub-one 64 j, test_bit_def (2 ^ 64 - 1) j)
+
+-- SubBytes on planes, in each lane, is the S-box of the byte of that lane.
+pub lane-psub : (q : List ℕ) (j : ℕ) → length q ≡ 8 → j < 64 → lane (psub (2 ^ 64 - 1) q) j ≡ sbox (lane q j)
+lane-psub q j hlen hj =
+    let l : List ℕ = lm j q in
+    let hl : length l ≡ 8 = length-map q (λ w. bitat w j) ∙ hlen in
+    let hs : l ≡ [ get_or l 0 0, get_or l 1 0, get_or l 2 0, get_or l 3 0, get_or l 4 0, get_or l 5 0, get_or l 6 0, get_or l 7 0 ] = len8 l hl in
+    let hk : (k : ℕ) → get_or l k 0 < 2 = λ k. grind_qf (lm-get q k j) in
+    let v : ℕ = lane q j in
+    let hv : v ≡ lsum_from l 8 = lane-lsum q j 8 in
+    let hb : bits_of v ≡ l =
+        ap bits_of hv
+        ∙ ap (λ m. bits_of (lsum_from m 8)) hs
+        ∙ bits-lsum (get_or l 0 0) (get_or l 1 0) (get_or l 2 0) (get_or l 3 0) (get_or l 4 0) (get_or l 5 0) (get_or l 6 0) (get_or l 7 0)
+            (hk 0) (hk 1) (hk 2) (hk 3) (hk 4) (hk 5) (hk 6) (hk 7)
+        ∙ sym hs in
+    let hv256 : v < 256 = grind_qf (hv, hs, hk 0, hk 1, hk 2, hk 3, hk 4, hk 5, hk 6, hk 7) in
+    let hsb : sbox v < 256 = small-at 256 v sbox-small-all hv256 in
+    lane-lsum (psub (2 ^ 64 - 1) q) j 8
+    ∙ ap (λ m. lsum_from m 8) (lm-psub (2 ^ 64 - 1) q j (bitat-ones j hj))
+    ∙ ap (λ m. lsum_from (psub 1 m) 8) (sym hb)
+    ∙ ap (λ m. lsum_from m 8) (circuit-at 256 v sbox-circuit-all hv256)
+    ∙ lsum-bits (sbox v) hsb

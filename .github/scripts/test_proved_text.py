@@ -101,6 +101,12 @@ class ProvedTextTests(unittest.TestCase):
         # (only where the line begins with it, not in a text that the program holds)
         self.assertEqual([P.declared(line) for line in ("pub(crate) fn f() {", '    "pub(crate) fn f"')],
                          ["pub fn f() {", '    "pub(crate) fn f"'])
+        self.assertEqual([P.declared(line) for line in ("pub(crate) struct S {", "    pub(crate) const fn g() {", "    pub(crate) x: u8,")],
+                         ["pub struct S {", "    pub const fn g() {", "    pub(crate) x: u8,"])
+
+    def test_a_method_without_a_body_keeps_its_semicolon(self):
+        proved = "pub trait T {\n    fn f(&self) -> u8\n        ensures |r| {\n            r == 1\n        };\n}\n"
+        self.assertEqual(P.without_clauses(proved), ["pub trait T {", "    fn f(&self) -> u8;", "}"])
 
     def test_a_changed_line_is_named(self):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))

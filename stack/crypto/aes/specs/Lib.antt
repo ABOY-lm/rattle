@@ -1,0 +1,322 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the bit-sliced AES of src/aes.rt has to be, in terms of FIPS 197 as //gcm writes it (Rattle.gcm.specs). Four 16-byte
+-- states are held as 8 words of 64 bits ("planes"): bit j of word b is bit b of byte j of the 64 bytes `block 0 ++ block 1
+-- ++ block 2 ++ block 3`. `unslice` reads the 64 bytes back. The statement that the code gets is at the end:
+-- `unslice` of the output is `ecb key (unslice of the input) 4`, which is what `BlockCipher` says of `encrypt_blocks`.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+pub from Rattle.gcm.specs use aes_encrypt, block, ecb, gpow, rounds_of, sub_word, xor_bytes
+from Rattle.gcm.specs use rcon, rot_word
+from Rattle.gcm.specs use bytes_eq, zeros, be_bytes, full_rounds, key_words, mix_columns, round_key, sbox, shift_rows
+from native.Bits use test_bit
+from native.Bool use eqb, ltb
+from native.List use get_or, length, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+from RattleGenerated.Prelude use ◌≢◌
+
+-- Bit j of a word.
+abbrev pub bitat : ℕ → ℕ → ℕ
+bitat w j = w / 2 ^ j % 2
+
+-- The byte in lane j of the planes: bit b of it is bit j of plane b, for the first n planes.
+abbrev pub lane_from : (q : List ℕ) (j n : ℕ) → ℕ
+lane_from q j zero = 0
+lane_from q j (suc n) = lane_from q j n + bitat (get_or q n 0) j * 2 ^ n
+
+abbrev pub lane : List ℕ → ℕ → ℕ
+lane q j = lane_from q j 8
+
+-- The bytes of lanes 0 to n - 1.
+abbrev pub unslice_from : (q : List ℕ) (n : ℕ) → List ℕ
+unslice_from q zero = []
+unslice_from q (suc n) = unslice_from q n ++ [ lane q n ]
+
+-- The 64 bytes that 8 planes hold.
+abbrev pub unslice : List ℕ → List ℕ
+unslice q = unslice_from q 64
+
+-- ---- The statement
+--
+-- `encrypt_blocks` of the code takes the 64 bytes, packs them into planes, runs the rounds on the planes and unpacks. For
+-- the key of the planes `rk` (the round keys of FIPS 197 5.2, each in all four slots) it has to give, for any input:
+--     result ≡ ecb key input 4
+-- The pieces: to_planes and from_planes undo each other; SubBytes, ShiftRows, MixColumns and AddRoundKey on planes act on
+-- `unslice` as the functions of FIPS 197 do on each of the four states; and the loop over the rounds is `aes_encrypt`.
+-- None of these is weaker than the S-box and the shifts of the standard: here is what that means.
+
+-- The cipher of FIPS 197 5.1 with its S-box and ShiftRows as parameters.
+abbrev pub sub_with : (sb : ℕ → ℕ) (s : List ℕ) → List ℕ
+sub_with sb [] = []
+sub_with sb (a ∷ rest) = sb a ∷ sub_with sb rest
+
+abbrev pub rounds_with : (sb : ℕ → ℕ) (sh : List ℕ → List ℕ) (words s : List ℕ) → ℕ → List ℕ
+rounds_with sb sh words s zero = s
+rounds_with sb sh words s (suc n) =
+    xor_bytes (mix_columns (sh (sub_with sb (rounds_with sb sh words s n)))) (round_key words (n + 1))
+
+abbrev pub encrypt_with : (sb : ℕ → ℕ) (sh : List ℕ → List ℕ) (key input : List ℕ) → List ℕ
+encrypt_with sb sh key input =
+    let words : List ℕ = key_words key (length key / 4) (4 * (rounds_of key + 1)) in
+    let start : List ℕ = xor_bytes input (round_key words 0) in
+    xor_bytes (sh (sub_with sb (rounds_with sb sh words start (rounds_of key - 1)))) (round_key words (rounds_of key))
+
+-- One wrong entry of the S-box: the byte {00} goes to {62} in place of {63}.
+abbrev pub sbox_one_wrong : ℕ → ℕ
+sbox_one_wrong a = cond (eqb a 0x00) 0x62 (sbox a)
+
+-- Two rows swapped in ShiftRows: row 1 is turned by 2 places and row 2 by 1 (bytes 1, 5, 9, 13 and 2, 6, 10, 14).
+abbrev pub shift_rows_swapped : List ℕ → List ℕ
+shift_rows_swapped s =
+    [ get_or s 0 0, get_or s 9 0, get_or s 6 0, get_or s 15 0,
+      get_or s 4 0, get_or s 13 0, get_or s 10 0, get_or s 3 0,
+      get_or s 8 0, get_or s 1 0, get_or s 14 0, get_or s 7 0,
+      get_or s 12 0, get_or s 5 0, get_or s 2 0, get_or s 11 0 ]
+
+-- The example of FIPS 197 appendix C.1: key 000102...0f, input 00112233...ff, output 69c4e0d8...5a.
+-- With the parts of the standard, `encrypt_with` is the cipher of the standard ...
+pub c1-right : encrypt_with sbox shift_rows (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≡ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-right = refl
+
+-- ... and with one S-box entry wrong, or two rows of ShiftRows swapped, it is not: so a proof that the code gives the
+-- cipher of the standard cannot be a proof of a code with such a fault.
+pub c1-one-sbox-entry : encrypt_with sbox_one_wrong shift_rows (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≢ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-one-sbox-entry h = grind_qf
+
+pub c1-swapped-shift : encrypt_with sbox shift_rows_swapped (be_bytes 16 0x000102030405060708090a0b0c0d0e0f) (be_bytes 16 0x00112233445566778899aabbccddeeff) ≢ be_bytes 16 0x69c4e0d86a7b0430d8cdb78070b4c55a
+c1-swapped-shift h = grind_qf
+
+-- ---- The circuit of SubBytes on planes (src/aes.rt: `gf_mul`, `gf_square`, `reduce`, `sub_bytes`)
+--
+-- The same operations as the code, on lists of words. `ones` is the word of all ones (2^64 - 1), which `!` flips.
+
+-- `c[i] ^= v`.
+abbrev pub xor_at : List ℕ → ℕ → ℕ → List ℕ
+xor_at c i v = set c i (bit_xor (get_or c i 0) v)
+
+-- The 15 coefficients of the plain product of two polynomials over GF(2), the pairs (i, j) in the order of the loop
+-- `t = 8 * i + j`, for the first t pairs.
+abbrev pub pm : (a b : List ℕ) → ℕ → List ℕ
+pm a b zero = zeros 15
+pm a b (suc t) = xor_at (pm a b t) (t / 8 + t % 8) (bit_and (get_or a (t / 8) 0) (get_or b (t % 8) 0))
+
+-- The coefficients of a square: `c[2 * i] = a[i]` for the first i.
+abbrev pub sqc : (a : List ℕ) → ℕ → List ℕ
+sqc a zero = zeros 15
+sqc a (suc i) = set (sqc a i) (2 * i) (get_or a i 0)
+
+-- One step of the reduction by x^8 = x^4 + x^3 + x + 1: the coefficient k goes to k - 4, k - 5, k - 7 and k - 8.
+abbrev pub red_step : List ℕ → ℕ → List ℕ
+red_step c k =
+    let t : ℕ = get_or c k 0 in
+    xor_at (xor_at (xor_at (xor_at c (k - 4) t) (k - 5) t) (k - 7) t) (k - 8) t
+
+-- The first n steps, from k = 14 down.
+abbrev pub red : List ℕ → ℕ → List ℕ
+red c zero = c
+red c (suc n) = red_step (red c n) (14 - n)
+
+-- Eight words of zeros.
+abbrev pub zeros8 : List ℕ
+zeros8 = zeros 8
+
+-- The first n words of `c` copied over those of `o`.
+abbrev pub cps : (c o : List ℕ) → ℕ → List ℕ
+cps c o zero = o
+cps c o (suc i) = set (cps c o i) i (get_or c i 0)
+
+abbrev pub pgf_mul : (a b : List ℕ) → List ℕ
+pgf_mul a b = cps (red (pm a b 64) 7) zeros8 8
+
+abbrev pub pgf_sq : (a : List ℕ) → List ℕ
+pgf_sq a = cps (red (sqc a 8) 7) zeros8 8
+
+-- x^254 on planes, as the code computes it.
+abbrev pub pinv : (x : List ℕ) → List ℕ
+pinv x =
+    let x2 : List ℕ = pgf_sq x in
+    let x3 : List ℕ = pgf_mul x2 x in
+    let x6 : List ℕ = pgf_sq x3 in
+    let x7 : List ℕ = pgf_mul x6 x in
+    let x14 : List ℕ = pgf_sq x7 in
+    let x15 : List ℕ = pgf_mul x14 x in
+    let x120 : List ℕ = pgf_sq (pgf_sq (pgf_sq x15)) in
+    let x127 : List ℕ = pgf_mul x120 x7 in
+    pgf_sq x127
+
+-- The affine map of 5.1.1 for plane b, `ones` standing for the complement where the constant 0x63 has a bit.
+abbrev pub aff_bit : (ones : ℕ) (inv : List ℕ) (b : ℕ) → ℕ
+aff_bit ones inv b =
+    let v : ℕ =
+        bit_xor (bit_xor (bit_xor (bit_xor (get_or inv b 0) (get_or inv ((b + 4) % 8) 0)) (get_or inv ((b + 5) % 8) 0))
+                         (get_or inv ((b + 6) % 8) 0)) (get_or inv ((b + 7) % 8) 0) in
+    cond (eqb (bitat 0x63 b) 1) (bit_xor v ones) v
+
+abbrev pub aff_set : (ones : ℕ) (x inv : List ℕ) → ℕ → List ℕ
+aff_set ones x inv zero = x
+aff_set ones x inv (suc b) = set (aff_set ones x inv b) b (aff_bit ones inv b)
+
+-- SubBytes on planes.
+abbrev pub psub : (ones : ℕ) (x : List ℕ) → List ℕ
+psub ones x = aff_set ones x (pinv x) 8
+
+-- ---- The same circuit on the 8 bits of one byte: a byte as a list of its bits, bit 0 first, and the check against the
+-- S-box of the standard for all 256 bytes, by computing.
+
+abbrev pub bits_of : ℕ → List ℕ
+bits_of v = [ bitat v 0, bitat v 1, bitat v 2, bitat v 3, bitat v 4, bitat v 5, bitat v 6, bitat v 7 ]
+
+abbrev pub sbox_circuit_ok : ℕ → Bool
+sbox_circuit_ok zero = true
+sbox_circuit_ok (suc v) = cond (bytes_eq (psub 1 (bits_of v)) (bits_of (sbox v))) (sbox_circuit_ok v) false
+
+pub sbox-circuit-all : sbox_circuit_ok 256 ≡ true
+sbox-circuit-all = refl
+
+-- The S-box gives a byte, for the bytes below 256: checked as the circuit is.
+abbrev pub sbox_small_ok : ℕ → Bool
+sbox_small_ok zero = true
+sbox_small_ok (suc v) = cond (ltb (sbox v) 256) (sbox_small_ok v) false
+
+pub sbox-small-all : sbox_small_ok 256 ≡ true
+sbox-small-all = refl
+
+-- ---- ShiftRows on planes (src/aes.rt: `shift_rows`)
+
+-- ShiftRows of one word: the bits of lane 16 b + 4 c + r move to column c - r (mod 4), by shifts and masks.
+abbrev pub srw : ℕ → ℕ
+srw x =
+    let o1 : ℕ = bit_and x 0x1111111111111111 in
+    let o2 : ℕ = bit_or o1 (bit_or (bit_and (x / 2 ^ 4) 0x0222022202220222) (bit_and (x * 2 ^ 12 % 2 ^ 64) 0x2000200020002000)) in
+    let o3 : ℕ = bit_or o2 (bit_or (bit_and (x / 2 ^ 8) 0x0044004400440044) (bit_and (x * 2 ^ 8 % 2 ^ 64) 0x4400440044004400)) in
+    bit_or o3 (bit_or (bit_and (x / 2 ^ 12) 0x0008000800080008) (bit_and (x * 2 ^ 4 % 2 ^ 64) 0x8880888088808880))
+
+-- The first n words of the planes shifted.
+abbrev pub psr_from : (q : List ℕ) → ℕ → List ℕ
+psr_from q zero = q
+psr_from q (suc i) = set (psr_from q i) i (srw (get_or q i 0))
+
+abbrev pub psr : List ℕ → List ℕ
+psr q = psr_from q 8
+
+-- The lane that lane j takes its bit from: in each block of 16, column c of row r from column (c + r) mod 4.
+abbrev pub sr_src : ℕ → ℕ
+sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j % 4) % 4) + j % 4
+
+-- ---- transpose8 (src/aes.rt): the word as an 8 by 8 bit matrix, bit 8 m + b swapped with bit 8 b + m, in three steps.
+
+abbrev pub tr_step : ℕ → ℕ → ℕ → ℕ
+tr_step x s m =
+    let t : ℕ = bit_and (bit_xor x (x / 2 ^ s)) m in
+    bit_xor (bit_xor x t) (t * 2 ^ s % 2 ^ 64)
+
+abbrev pub tr8 : ℕ → ℕ
+tr8 x = tr_step (tr_step (tr_step x 7 0x00aa00aa00aa00aa) 14 0x0000cccc0000cccc) 28 0x00000000f0f0f0f0
+
+-- The place that bit i comes from.
+abbrev pub tr_src : ℕ → ℕ
+tr_src i = 8 * (i % 8) + i / 8
+
+-- ---- to_planes, from_planes (src/aes.rt)
+
+-- Bit b of byte j of the list, for the bytes below lim, and false above.
+abbrev pub want : (bytes : List ℕ) (b j lim : ℕ) → Bool
+want bytes b j lim = cond (ltb j lim) (test_bit (get_or bytes j 0) b) false
+
+-- ---- mix_columns (src/aes.rt)
+
+-- The rotation of every group of 4 lanes by 1, 2 and 3 places, as the word operations that rotate_rows_1, 2, 3 do.
+unfoldable pub rr1 : ℕ → ℕ
+rr1 x = bit_or (bit_and (x / 2 ^ 1) 0x7777777777777777) (bit_and (x * 2 ^ 3 % 2 ^ 64) 0x8888888888888888)
+
+unfoldable pub rr2 : ℕ → ℕ
+rr2 x = bit_or (bit_and (x / 2 ^ 2) 0x3333333333333333) (bit_and (x * 2 ^ 2 % 2 ^ 64) 0xcccccccccccccccc)
+
+unfoldable pub rr3 : ℕ → ℕ
+rr3 x = bit_or (bit_and (x * 2 ^ 1 % 2 ^ 64) 0xeeeeeeeeeeeeeeee) (bit_and (x / 2 ^ 3) 0x1111111111111111)
+
+-- A plane and the plane of the next row down, and the three planes below it together.
+abbrev pub mt : ℕ → ℕ
+mt x = bit_xor x (rr1 x)
+
+abbrev pub mrest : ℕ → ℕ
+mrest x = bit_xor (bit_xor (rr1 x) (rr2 x)) (rr3 x)
+
+-- The new plane c from the old ones: xtime shifts the planes up by one and folds plane 7 in at 0, 1, 3 and 4.
+abbrev pub mix_val : List ℕ → ℕ → ℕ
+mix_val q c =
+    cond (eqb c 0) (bit_xor (mt (get_or q 7 0)) (mrest (get_or q 0 0)))
+    (cond (eqb c 1) (bit_xor (bit_xor (mt (get_or q 0 0)) (mt (get_or q 7 0))) (mrest (get_or q 1 0)))
+    (cond (eqb c 2) (bit_xor (mt (get_or q 1 0)) (mrest (get_or q 2 0)))
+    (cond (eqb c 3) (bit_xor (bit_xor (mt (get_or q 2 0)) (mt (get_or q 7 0))) (mrest (get_or q 3 0)))
+    (cond (eqb c 4) (bit_xor (bit_xor (mt (get_or q 3 0)) (mt (get_or q 7 0))) (mrest (get_or q 4 0)))
+    (cond (eqb c 5) (bit_xor (mt (get_or q 4 0)) (mrest (get_or q 5 0)))
+    (cond (eqb c 6) (bit_xor (mt (get_or q 5 0)) (mrest (get_or q 6 0)))
+    (bit_xor (mt (get_or q 6 0)) (mrest (get_or q 7 0)))))))))
+
+abbrev pub pmc_from : (q : List ℕ) → ℕ → List ℕ
+pmc_from q zero = q
+pmc_from q (suc n) = set (pmc_from q n) n (mix_val q n)
+
+abbrev pub pmc : List ℕ → List ℕ
+pmc q = pmc_from q 8
+
+-- ---- add_round_key (src/aes.rt)
+
+abbrev pub pxk_from : (q k : List ℕ) → ℕ → List ℕ
+pxk_from q k zero = q
+pxk_from q k (suc n) = set (pxk_from q k n) n (bit_xor (get_or q n 0) (get_or k n 0))
+
+abbrev pub pxk : List ℕ → List ℕ → List ℕ
+pxk q k = pxk_from q k 8
+
+-- ---- cipher_planes (src/aes.rt)
+
+abbrev pub pget : List (List ℕ) → ℕ → List ℕ
+pget rks r = get_or rks r []
+
+-- Round r on the planes: SubBytes, ShiftRows, MixColumns, AddRoundKey.
+abbrev pub pround : (rks : List (List ℕ)) (q : List ℕ) (r : ℕ) → List ℕ
+pround rks q r = pxk (pmc (psr (psub (2 ^ 64 - 1) q))) (pget rks r)
+
+-- Rounds 1 to n.
+abbrev pub prounds : (rks : List (List ℕ)) (q : List ℕ) (n : ℕ) → List ℕ
+prounds rks q zero = q
+prounds rks q (suc n) = pround rks (prounds rks q n) (suc n)
+
+abbrev pub pcipher : (rounds : ℕ) (rks : List (List ℕ)) (q : List ℕ) → List ℕ
+pcipher rounds rks q =
+    pxk (psr (psub (2 ^ 64 - 1) (prounds rks (pxk q (pget rks 0)) (rounds - 1)))) (pget rks rounds)
+
+-- ---- expand_key (src/aes.rt)
+
+-- All the words of the expanded key of `key`, as a flat list of bytes.
+abbrev pub words_of : List ℕ → List ℕ
+words_of key = key_words key (length key / 4) (4 * (rounds_of key + 1))
+
+-- The first n of a list.
+abbrev pub firsts : ℕ → List ℕ → List ℕ
+firsts n l = take n l
+
+-- The `temp` of word i of the schedule that `next_word` uses, from the word before it.
+abbrev pub temp_of : (prev : List ℕ) (i nk : ℕ) → List ℕ
+temp_of prev i nk =
+    cond (eqb (i % nk) 0) (xor_bytes (sub_word (rot_word prev)) (rcon (i / nk)))
+      (cond (eqb nk 8) (cond (eqb (i % 8) 4) (sub_word prev) prev) prev)
+
+-- ---- The type `Aes` (src/aes.rt)
+
+-- The key that the round keys of an `Aes` are the schedule of: its first 4 (Nr - 6) bytes, which are in the round keys 0 and 1.
+abbrev pub keyof : (rounds : ℕ) (rks : List (List ℕ)) → List ℕ
+keyof rounds rks = take (4 * (rounds - 6)) (block (unslice (pget rks 0)) 0 ++ block (unslice (pget rks 1)) 0)
+
+-- What an `Aes` keeps true: 10 or 14 rounds, 15 round keys of 8 words, and in each of the four slots of round key r, round
+-- key r of the schedule of the key of the type.
+abbrev pub keyed : (rounds : ℕ) (rks : List (List ℕ)) → Type 0
+keyed rounds rks =
+    (10 ≤ rounds) × (rounds ≤ 14) × (rounds % 4 ≡ 2) × (length rks ≡ 15)
+    × ((r : ℕ) → r ≤ rounds → (length (pget rks r) ≡ 8)
+         × ((b : ℕ) → b < 4 → block (unslice (pget rks r)) b ≡ round_key (words_of (keyof rounds rks)) r))
