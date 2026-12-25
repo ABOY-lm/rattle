@@ -6,10 +6,11 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from WinCall.After use isKept
 from WinCall.Before use
-    Starts, areApart, argumentWord, argumentsEnd, compatible, compatibleAll, inSpan, isScratch,
+    IsLent, areApart, argumentWord, argumentsEnd, compatible, compatibleAll, inSpan, isScratch,
     mxcsrControl, spanOf, spans, spansFrom, x87Control
 from WinCall.Call use InProcess, Returns, zerosGiven
-from WinCall.During use Allowed, During, Rely, inWritten, mayWrite, written
+from WinCall.During use
+    Allowed, During, Rely, Starts, hits, inRead, inWritten, mayWrite, mustRest, written
 from WinCall.Machine use Assumed, Moment, Program, bytesAt, gpr, returnAddress, seen, wordAt
 from WinCall.Widths use bitsFor, listedBits, narrow, paramBits, resultBits
 from WinUser.Api use Api
@@ -36,9 +37,9 @@ from X86.State.X87 use X87Control-ofBits
 from X86.Std.List use all, contains
 from X86.Std.Nat use eqNat
 from native.Bool use eqb, leb, ltb
-from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
 from std.List use List, [], ◌∷◌
-from std.Option use none, some
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ## The program
@@ -49,6 +50,7 @@ program = record {
   place = λ a. a;
   own = λ a. leb 0x4000 a && ltb a 0x20000;
   usable = λ a. leb 0x10000 a && ltb a 0x20000;
+  separate = λ a b _ _ e. e;
   stackLow = λ _. 0x10000;
   table = 0x4000;
   imports = λ n. cond (eqb n 5) (some Api.WriteFile) none;
@@ -97,9 +99,9 @@ reply = record { result = 1; outputs = [ record { key = 3; value = [ 2, 0, 0, 0 
 -- The definitions that the proofs of this example open.
 pub unfolding opened = (isKept, mxcsrControl, x87Control, areApart, argumentWord, argumentsEnd,
     compatible, compatibleAll, inSpan, isScratch, spanOf, spans, spansFrom, zerosGiven, inWritten,
-    mayWrite, written, bytesAt, gpr, returnAddress, seen, wordAt, bitsFor, listedBits, narrow,
-    paramBits, resultBits, row, WinUser.Bytes.has, WinUser.Bytes.larger, WinUser.Bytes.number,
-    WinUser.Bytes.find, X86.Proofs.Unfold.all)
+    inRead, mayWrite, mustRest, written, hits, bytesAt, gpr, returnAddress, seen, wordAt, bitsFor,
+    listedBits, narrow, paramBits, resultBits, row, WinUser.Bytes.has, WinUser.Bytes.larger,
+    WinUser.Bytes.number, WinUser.Bytes.find, X86.Proofs.Unfold.all)
 
 mod _ (u : UserRegs) where
   abbrev pub start : Moment
@@ -112,12 +114,19 @@ mod _ (u : UserRegs) where
       → (leb 0x4000 a && ltb a 0x20000) ≡ true
   own_range lo hi a h k l = grind
 
-  pub starts : Starts program assumed 0 Api.WriteFile arguments start
+  -- The other threads leave the stack below the call and the text alone.
+  pub starts : (rely : Rely)
+      → ((j : Agent ℕ) (e : MemEvent) (a : ℕ)
+          → rely j e
+          → mustRest program 0 start arguments a ≡ true
+          → contains (written e) a ≡ false)
+      → Starts program assumed rely 0 Api.WriteFile arguments start
   unfolding opened
-  starts = record {
+  starts rely rest = record {
     slot = 5;
     at = refl;
     named = refl;
+    alone = λ a h. (λ j d. refl, λ j e k. rest j e a k h);
     before = record {
       aligned = refl;
       direction = refl;
@@ -128,14 +137,14 @@ mod _ (u : UserRegs) where
       arguments = (refl, (refl, (refl, (tt, (refl, tt)))));
       lent =
           (record {
-            notNull = omega;
+            notNull = λ _. omega;
             fits = omega;
             owned = λ a h. own_range _ _ a omega omega h;
             usable = λ h. absurd (false≢true h);
             clear = λ a h. grind;
           },
             (record {
-              notNull = omega;
+              notNull = λ _. omega;
               fits = omega;
               owned = λ a h. own_range _ _ a omega omega h;
               usable = λ _ a h. grind;
@@ -175,7 +184,7 @@ mod _ (u : UserRegs) where
       by_cases (a == y) (λ e. subst (λ z. f z ≡ true) (sym (eq_of_beq a y e)) (and_left _ _ h))
         λ e. in_list l f a (and_right _ _ h) (rw e at k)
 
-  store_allowed : Allowed program 0 start arguments (written stored)
+  pub store_allowed : Allowed program 0 start arguments (written stored)
   store_allowed a _ h =
       in_list (written stored) (mayWrite program 0 start arguments) a (unfold opened in refl) h
 
@@ -191,10 +200,10 @@ mod _ (u : UserRegs) where
       ∙ get_set_other start.user.gpr Gpr.rsp r _ (not_same r Gpr.rsp h refl)
 
   -- For any profile, and whatever is known of other threads.
-  pub returns : (p : Profile) (rely : Rely)
-      → Returns program assumed p rely 0 Api.WriteFile arguments reply start end
+  pub returns : (p : Profile) (rely : Rely) (made : Option ℕ)
+      → Returns program assumed p rely 0 made Api.WriteFile arguments reply start end
   unfolding opened
-  returns p rely = record {
+  returns p rely made = record {
     registers = record {
       returned = refl;
       stack = refl;
@@ -211,10 +220,31 @@ mod _ (u : UserRegs) where
         During.call (Agent.processor 0) stored store_allowed (Serve.store StoreKind.plain count)
           During.done;
     ordered = λ _. refl;
-    outputs = (tt, (tt, (tt, (refl, (tt, tt)))));
-    behind = refl;
-    zeros = λ i h. absurd omega;
+    outputs = (tt, (tt, (tt, (λ _. refl, (tt, tt)))));
+    behind = λ _. refl;
+    zeros = λ i h _. absurd omega;
   }
+
+-- An empty buffer may lie inside one that the call writes, and at address 0.
+pub empty_inside :
+    areApart [
+      record { start = 100; size = 0; read = true; written = false },
+      record { start = 50; size = 100; read = false; written = true },
+    ]
+    ≡ true
+unfolding opened
+empty_inside = refl
+
+pub empty_null : (args : List Arg) (x : Moment)
+    → IsLent program 0 x args (record { start = 0; size = 0; read = true; written = false })
+unfolding opened
+empty_null args x = record {
+  notNull = λ h. absurd omega;
+  fits = omega;
+  owned = λ a h. absurd grind;
+  usable = λ h. absurd (false≢true h);
+  clear = λ a h. absurd grind;
+}
 
 -- ## The same call in WinUser
 

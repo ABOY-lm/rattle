@@ -10,19 +10,22 @@ use X86.Base.Bits
 use X86.Base.Table
 from X86.Machine.Memory use Agent, Memory, view
 from X86.State.Regs use Gpr, UserRegs
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option
 from std.Path use ◌≡◌
 
 pub record Program : Type 0 where
   -- Where the byte at an address of the process lies in the memory of the x86 model. It stays there
-  -- for the whole call.
+  -- for the whole call. For memory that the call gives, this is the storage that comes with it, so
+  -- what others did there before, under the same address, was elsewhere.
   pub place : (address : ℕ) → PAddr
   -- The memory that is the program's from the start of the call to its return: its image, its stacks
   -- and its mappings, but not what the call itself frees or gives.
   pub own : (address : ℕ) → Bool
-  -- Of that, what is committed and may be read and written.
+  -- No two of its bytes are the same byte of memory.
+  pub separate : (a b : ℕ) → own a ≡ true → own b ≡ true → place a ≡ place b → a ≡ b
+  -- Of its memory, what is committed and may be read and written.
   pub usable : (address : ℕ) → Bool
   -- The lowest address of a thread's stack.
   pub stackLow : (thread : ℕ) → ℕ
@@ -34,7 +37,9 @@ pub record Program : Type 0 where
 pub record Assumed : Type 0 where
   -- With this much committed stack below its return address, the function does not run out of it.
   pub stackBytes : Api → ℕ
-  -- At some moment of the call, all that the thread stored before it has reached memory.
+  -- At some moment of the call, all that the thread stored before it has reached memory, and the
+  -- thread that `CreateThread` makes has not taken a step yet. For a wake this says less than one may
+  -- expect: a waiter may have gone on before that moment.
   pub orders : Api → Bool
 
 -- A thread between two instructions, with the memory of all threads.

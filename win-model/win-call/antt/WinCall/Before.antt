@@ -4,7 +4,7 @@
 -- What must hold when a thread calls an imported function. The moment is the one after the call
 -- instruction: the return address is on the stack, so `rsp` is 8 less than at the call.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from WinCall.Machine use Assumed, AtImport, Moment, Program, bytesAt, gpr, seen, wordAt
+from WinCall.Machine use Assumed, Moment, Program, bytesAt, gpr, seen, wordAt
 from WinCall.Widths use paramBits
 from WinUser.Api use Api
 from WinUser.Bytes use larger
@@ -15,11 +15,10 @@ from X86.State.Mxcsr use toBits
 from X86.State.Regs use Gpr, UserRegs
 from X86.State.X87 use X87Control-toBits
 from X86.Std.BitVec use ◌#◌, ◌&&&◌
-from native.Bool use leb, ltb
+from native.Bool use eqb, leb, ltb
 from native.List use length
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use some
 from std.Path use ◌≡◌
 
 -- The word that carries argument `k`: four in registers, the others above the shadow space. Argument
@@ -51,6 +50,7 @@ ArgumentsAt _ _ _ _ _ _ = ⊥
 pub record Span : Type 0 where
   pub start : ℕ
   pub size : ℕ
+  pub read : Bool
   pub written : Bool
 
 unfoldable pub inSpan : Span → (address : ℕ) → Bool
@@ -59,9 +59,9 @@ inSpan s a = leb s.start a && ltb a (s.start + s.size)
 unfoldable pub spanOf : (word : ℕ) → Arg → List Span
 spanOf _ (Arg.num _) = []
 spanOf _ Arg.null = []
-spanOf w (Arg.bytes b) = [ record { start = w; size = length b; written = false } ]
-spanOf w (Arg.room n) = [ record { start = w; size = n; written = true } ]
-spanOf w (Arg.cell b) = [ record { start = w; size = length b; written = true } ]
+spanOf w (Arg.bytes b) = [ record { start = w; size = length b; read = true; written = false } ]
+spanOf w (Arg.room n) = [ record { start = w; size = n; read = false; written = true } ]
+spanOf w (Arg.cell b) = [ record { start = w; size = length b; read = true; written = true } ]
 
 unfoldable pub spansFrom : (see : ℕ → ℕ) → UserRegs → (k : ℕ) → List Arg → List Span
 spansFrom _ _ _ [] = []
@@ -70,11 +70,12 @@ spansFrom see u k (a ∷ args) = spanOf (argumentWord see u k) a ++ spansFrom se
 unfoldable pub spans : Program → (thread : ℕ) → Moment → List Arg → List Span
 spans P t x args = spansFrom (seen P t x.memory) x.user 0 args
 
--- They share no byte, or the call writes neither.
+-- They share no byte, or the call writes neither. An empty one shares no byte with any.
 unfoldable pub compatible : Span → Span → Bool
 compatible s r =
     not (s.written || r.written)
-    || (leb (s.start + s.size) r.start || leb (r.start + r.size) s.start)
+    || ((eqb s.size 0 || eqb r.size 0)
+        || (leb (s.start + s.size) r.start || leb (r.start + r.size) s.start))
 
 unfoldable pub compatibleAll : Span → List Span → Bool
 compatibleAll _ [] = true
@@ -94,7 +95,7 @@ unfoldable pub isScratch : Program → (thread : ℕ) → Moment → List Arg �
 isScratch P t x args a = leb (P.stackLow t) a && ltb a (argumentsEnd x args)
 
 pub record IsLent (P : Program) (t : ℕ) (x : Moment) (args : List Arg) (s : Span) : Type 0 where
-  pub notNull : 0 < s.start
+  pub notNull : 0 < s.size → 0 < s.start
   pub fits : s.start + s.size ≤ 2 ^ 64
   pub owned : (a : ℕ) → inSpan s a ≡ true → P.own a ≡ true
   pub usable : s.written ≡ true → (a : ℕ) → inSpan s a ≡ true → P.usable a ≡ true
@@ -129,11 +130,3 @@ pub record Before (P : Program) (A : Assumed) (t : ℕ) (api : Api) (args : List
   pub arguments : ArgumentsAt api (seen P t x.memory) x.user 0 (row api).params args
   pub lent : AllLent P t x args (spans P t x args)
   pub apart : areApart (spans P t x args) ≡ true
-
--- The first of the two events of a call: `WinUser.Step.Event.start t api args`.
-pub record Starts (P : Program) (A : Assumed) (t : ℕ) (api : Api) (args : List Arg) (x : Moment)
-    : Type 0 where
-  pub slot : ℕ
-  pub at : AtImport P t slot x
-  pub named : P.imports slot ≡ some api
-  pub before : Before P A t api args x

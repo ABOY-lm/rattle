@@ -16,7 +16,7 @@ A call is two events, and other threads run between them.
 
 The start fits both ways in which the runtime calls: `lea rax, [table]; mov rax, [rax + 8 * n]; call rax`, and a call of a routine that ends in `jmp rax`. It also fits `call [rip + slot]`. After each of them `rip` is what slot `n` holds and `rsp` points to the return address. That the instructions lead there is for the proof of the stub to show, on the x86 model.
 
-The program proves `Starts`. It may then assume, for some registers, memory and reply, `Returns` and WinUser's step `finish` (`InProcess`). What no page says is a field of `Assumed`, or the separate record `KeepsMode`.
+The program proves `Starts`, also that nobody else writes to the stack of the call or to what it reads. It may then assume, for some registers, memory and reply, `Returns` and WinUser's step `finish` (`InProcess`). What no page says is a field of `Assumed`, or the separate record `KeepsMode`.
 
 ## Reading order
 
@@ -26,22 +26,23 @@ Paths are under `antt/WinCall/`. The files in `lean/WinCall/` have the same name
 |---|---|
 | Machine | What is known of the program, what a thread sees of memory, `AtImport` |
 | Widths | How many bits of an argument or a result count |
-| Before | `Starts`: registers, stack, and how the machine carries WinUser's arguments |
-| During | What may happen to memory in the call |
+| Before | Registers and stack at the start, and how the machine carries WinUser's arguments |
+| During | What may happen to memory in the call, `LeftAlone`, and `Starts` |
 | After | The registers at the return, and `KeepsMode` |
 | Call | `Returns` and `InProcess` |
 | Proofs | The theorems below |
 | Example | A call of `WriteFile`, with five arguments, from start to return. Only in AnTT |
-| Faults | Wrong calls and wrong functions that the statement refuses. Three of the five are only in AnTT |
+| Faults | Wrong calls and wrong functions that the statement refuses. Four of the six are only in AnTT |
 
 ## What is proved
 
 In AnTT:
 
-- **`word_kept`, `rbx_kept`**: after the call, a word of the caller's frame above the shadow space and the arguments reads as before, and so does `rbx`. The word must not lie in a buffer that the call writes, and no other thread may write it, or have a store to it in its buffer.
+- **`word_kept`, `rbx_kept`**: after the call, a word of the caller's frame above the shadow space and the arguments reads as before, and so does `rbx`. The word must not lie in a buffer that the call writes, and must be left alone by others (`LeftAlone`): no other thread writes it, or has a store to it in its buffer.
 - **`fifth_argument`**: the fifth argument lies at `rsp + 32` at the call.
 - **`starts`, `returns`, `in_process`**: the example meets the statement, so the statement can be met.
 - **`refuses_changed_rdi`, `refuses_unaligned`, `refuses_misaligned`, `refuses_forgotten`, `refuses_stray_store`**: no call fits the statement if the function changes `rdi`, if `rsp` is off by 8, if the fifth argument is missing, or if the function stores a byte in the caller's frame.
+- **`meddled_starts`, `meddled_returns`, `meddled_count`**: if another thread writes over the count of `WriteFile` during the call, the statement still allows the call, and does not promise the count: the thread reads 0xFF where the reply says 2.
 
 The Lean files have not been built yet: they were written without Lean at hand. CI builds only `win-user` in `win-model`, so it does not check them either.
 

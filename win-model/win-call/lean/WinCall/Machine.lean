@@ -13,12 +13,15 @@ open X86 (Gpr Memory PAddr UserRegs)
 
 structure Program where
   /-- Where the byte at an address of the process lies in the memory of the x86 model. It stays
-  there for the whole call. -/
+  there for the whole call. For memory that the call gives, this is the storage that comes with it,
+  so what others did there before, under the same address, was elsewhere. -/
   place : Nat → PAddr
   /-- The memory that is the program's from the start of the call to its return: its image, its
   stacks and its mappings, but not what the call itself frees or gives. -/
   own : Nat → Bool
-  /-- Of that, what is committed and may be read and written. -/
+  /-- No two of its bytes are the same byte of memory. -/
+  separate : ∀ a b, own a = true → own b = true → place a = place b → a = b
+  /-- Of its memory, what is committed and may be read and written. -/
   usable : Nat → Bool
   /-- The lowest address of a thread's stack. -/
   stackLow : (thread : Nat) → Nat
@@ -31,7 +34,9 @@ structure Program where
 structure Assumed where
   /-- With this much committed stack below its return address, the function does not run out of it. -/
   stackBytes : Api → Nat
-  /-- At some moment of the call, all that the thread stored before it has reached memory. -/
+  /-- At some moment of the call, all that the thread stored before it has reached memory, and the
+  thread that `CreateThread` makes has not taken a step yet. For a wake this says less than one may
+  expect: a waiter may have gone on before that moment. -/
   orders : Api → Bool
 
 /-- A thread between two instructions, with the memory of all threads. -/

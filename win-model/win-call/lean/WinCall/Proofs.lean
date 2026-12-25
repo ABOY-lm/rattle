@@ -16,9 +16,6 @@ open X86 (Agent BufferEntry ByteUpdate Byte Bytes Loc MemEvent Memory PAddr Prof
 section
 variable (a : PAddr)
 
-/-- An entry of the buffer writes the byte. -/
-def hits (q : List BufferEntry) : Bool := q.any fun e => e.bytes.loc.contains a
-
 theorem hits_false {a : PAddr} {q : List BufferEntry} :
     hits a q = false ↔ ∀ e ∈ q, a ∉ e.bytes.loc := by
   simp [hits]
@@ -119,11 +116,6 @@ theorem served {p : Profile} {e : MemEvent} (step : m.Serve p j e n) (h : a ∉ 
   | walkUpdate changes => exact landed (newBytes changes) rfl rfl (new_loc changes ▸ h)
   | _ => exact same_data rfl rfl
 
-variable (a) in
-/-- No other thread or device has a store to the byte in its buffer. -/
-def Quiet (thread : Nat) (m : Memory Nat) : Prop :=
-  ∀ j, j ≠ Agent.processor thread → hits a (m.buffer.get j) = false
-
 theorem Untouched.value (h : Untouched a m j n) (i : Agent Nat) :
     (n.view i).get a = (m.view i).get a := by
   rw [value_eq, value_eq, h.contents]
@@ -205,16 +197,21 @@ theorem during_same {la : Nat} (own : P.own la = true) (outside : mayWrite P t x
     have r := ih h.2
     exact ⟨r.1.trans h.1, r.2⟩
 
-variable {A : Assumed} {api : Api} {reply : Reply} {y : Moment}
+variable {A : Assumed} {made : Option Nat} {api : Api} {reply : Reply} {y : Moment}
+
+theorem relied {j : Agent Nat} {e : MemEvent} (r : NotMade made rely j e) : rely j e := by
+  cases made with
+  | none => exact r
+  | some _ => exact r.2
 
 /-- A byte of the program that the call may not write, and that nobody else writes, is as before. -/
-theorem byte_kept (returns : Returns P A p rely t api args reply x y) {la : Nat}
+theorem byte_kept (returns : Returns P A p rely t made api args reply x y) {la : Nat}
     (own : P.own la = true) (outside : mayWrite P t x args la = false)
-    (others : ∀ j e, rely j e → P.place la ∉ written e) (q : Quiet (P.place la) t x.memory) :
+    (alone : LeftAlone P rely t x.memory la) :
     seen P t y.memory la = seen P t x.memory la := by
   obtain ⟨middle, first, second, _⟩ := returns.memory
-  have f := during_same own outside others first q
-  have s := during_same own outside others second f.2
+  have f := during_same own outside (fun j e r => alone.2 j e (relied r)) first alone.1
+  have s := during_same own outside alone.2 second f.2
   exact congrArg (·.toNat) (s.1.trans f.1)
 
 theorem bytes_same {see old : Nat → Nat} (a n : Nat) (h : ∀ la, a ≤ la → la < a + n → see la = old la) :
@@ -226,19 +223,18 @@ theorem bytes_same {see old : Nat → Nat} (a n : Nat) (h : ∀ la, a ≤ la →
 
 /-- So is a word of the caller's frame above the shadow space and the arguments, unless it lies in a
 buffer that the call writes. -/
-theorem word_kept (returns : Returns P A p rely t api args reply x y) {a : Nat}
+theorem word_kept (returns : Returns P A p rely t made api args reply x y) {a : Nat}
     (above : argumentsEnd x args ≤ a)
     (free : ∀ la, a ≤ la → la < a + 8 → P.own la = true ∧
-      inWritten (spans P t x args) la = false ∧ Quiet (P.place la) t x.memory ∧
-      ∀ j e, rely j e → P.place la ∉ written e) :
+      inWritten (spans P t x args) la = false ∧ LeftAlone P rely t x.memory la) :
     wordAt (seen P t y.memory) a = wordAt (seen P t x.memory) a := by
   refine congrArg number (bytes_same a 8 fun la l u => ?_)
-  obtain ⟨own, apart, quiet, others⟩ := free la l u
-  refine byte_kept returns own ?_ others quiet
+  obtain ⟨own, apart, alone⟩ := free la l u
+  refine byte_kept returns own ?_ alone
   have : ¬la < argumentsEnd x args := by omega
   simp [mayWrite, isScratch, apart, this]
 
-theorem rbx_kept (returns : Returns P A p rely t api args reply x y) :
+theorem rbx_kept (returns : Returns P A p rely t made api args reply x y) :
     gpr y.user .rbx = gpr x.user .rbx :=
   congrArg (·.toNat) (returns.registers.kept .rbx rfl)
 

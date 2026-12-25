@@ -18,7 +18,8 @@ It is not tested. The pages below were read in December 2026. "Assumed" means th
 | `mxcsr` | Bits 6 to 15 of MXCSR have their standard values | [Calling convention][call] |
 | `x87` | The x87 control word has its standard value | [Calling convention][call] |
 | `low`, `stack`, below `rsp` | `Assumed.stackBytes` bytes below the return address are committed, and the function needs no more | **Assumed.** No page gives a number |
-| `lent`, `apart` | Buffers are the program's, are not null, lie outside what the call may use of the stack, and share no byte with one that is written | **Assumed**, as the reading of WinUser's buffers: it asks the program for more than the pages do |
+| `lent`, `apart` | Buffers are the program's, are not null unless empty, lie outside what the call may use of the stack, and share no byte with one that is written | **Assumed**, as the reading of WinUser's buffers: it asks the program for more than the pages do |
+| `alone` | No other thread writes to the call's part of the stack, or to a buffer that it reads | **Assumed**, as the reading of WinUser's buffers |
 | `at` | `rip` is what the slot holds | [PE format][pe]: a bound slot holds the function's address |
 | `named` | The slot is that of this function, and is filled before the program starts | **Assumed.** The PE format does not say when |
 
@@ -35,9 +36,9 @@ It is not tested. The pages below were read in December 2026. "Assumed" means th
 | `During`, scratch | The call may write the shadow space, the return address, and the stack below | [Stack usage][stack] |
 | `During`, arguments | It may write the arguments on the stack too | No page forbids it, so nothing is promised of them |
 | `During`, the rest | It writes no other memory of the program but the buffers of the row that are written | **Assumed**, as WinUser's assumption 1 |
-| `outputs`, `behind` | The thread sees the reply's bytes in the buffers and behind the result | The function's page, as for WinUser's rows |
-| `zeros` | What `VirtualAlloc` gives holds zeros | [VirtualAlloc][alloc] |
-| `ordered` | For the functions that `Assumed.orders` names, the thread's earlier stores reach memory during the call | **Assumed** for each function that a proof names. [Memory ordering][order] lists the wait functions and those that signal an object as barriers, but not `WaitOnAddress`, `WakeByAddressSingle`, `WakeByAddressAll`, `CreateThread`, `VirtualAlloc` or those on files |
+| `outputs`, `behind` | The thread sees the reply's bytes in the buffers and behind the result, where others leave them alone | The function's page, as for WinUser's rows |
+| `zeros` | What `VirtualAlloc` gives holds zeros, where others leave it alone | [VirtualAlloc][alloc] |
+| `ordered`, `first` | For the functions that `Assumed.orders` names, the thread's earlier stores have reached memory at some moment of the call, and the thread that the call made takes its first step after it | **Assumed** for each function that a proof names. [Memory ordering][order] lists the wait functions and those that signal an object as barriers, but not `WaitOnAddress`, `WakeByAddressSingle`, `WakeByAddressAll`, `CreateThread`, `VirtualAlloc` or those on files |
 | `KeepsMode` | The segments, the system flags and the rights to pages are as before | **Assumed**, and not part of `Returns` |
 
 ## How it is to be read
@@ -48,7 +49,9 @@ It is not tested. The pages below were read in December 2026. "Assumed" means th
 - **Other threads.** What Windows does for the call of another thread counts as that thread's (`During.other`). A proof says with `rely` what these steps may be.
 - **Who works on the call.** Windows may do its part on another processor or by a device, so a step of the call may be of any agent.
 - **Memory order.** A step of the call obeys the store buffers of the x86 model. That the calling thread sees the outputs at the return is `outputs`. When other threads see them is not said.
-- **Addresses.** `Program.place` stays the same during the call. Two of the program's bytes in one place would be one byte.
+- **What others write.** `outputs`, `behind` and `zeros` hold for bytes that others leave alone during the call (`LeftAlone`), each buffer for itself. For a buffer this follows if the caller owns it for the whole call. New memory has no other owner before the return, since nobody else has its address. What `GetCommandLineW` gives is the same block at each call, so another thread may have it already, and the program has to know that none writes there.
+- **Order.** For `CreateThread`, `orders` gives what a proof of a spawn needs: the new thread starts after the parent's earlier stores have reached memory. For `WakeByAddressSingle` and `WakeByAddressAll` it does not: the moment lies in the waker's call, and nothing says that a waiter goes on only after it.
+- **Addresses.** `Program.place` stays the same during the call, and no two of the program's bytes have one place (`separate`). For memory that the call gives, it is the storage that comes with it. If another thread gave the same address back during the call, its old bytes were in other storage.
 - **Functions that never return** have no `finish` in WinUser, so nothing follows from them.
 
 [stack]: https://learn.microsoft.com/en-us/cpp/build/stack-usage?view=msvc-180

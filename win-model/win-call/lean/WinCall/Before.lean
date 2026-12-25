@@ -41,15 +41,16 @@ def ArgumentsAt (api : Api) (see : Nat → Nat) (u : UserRegs) :
 structure Span where
   start : Nat
   size : Nat
+  read : Bool
   written : Bool
 
 def inSpan (s : Span) (address : Nat) : Bool := s.start ≤ address && address < s.start + s.size
 
 def spanOf (word : Nat) : Arg → List Span
   | .num _ | .null => []
-  | .bytes b => [⟨word, b.length, false⟩]
-  | .room n => [⟨word, n, true⟩]
-  | .cell b => [⟨word, b.length, true⟩]
+  | .bytes b => [⟨word, b.length, true, false⟩]
+  | .room n => [⟨word, n, false, true⟩]
+  | .cell b => [⟨word, b.length, true, true⟩]
 
 def spansFrom (see : Nat → Nat) (u : UserRegs) : (k : Nat) → List Arg → List Span
   | _, [] => []
@@ -58,9 +59,10 @@ def spansFrom (see : Nat → Nat) (u : UserRegs) : (k : Nat) → List Arg → Li
 def spans (P : Program) (thread : Nat) (x : Moment) (args : List Arg) : List Span :=
   spansFrom (seen P thread x.memory) x.user 0 args
 
-/-- They share no byte, or the call writes neither. -/
+/-- They share no byte, or the call writes neither. An empty one shares no byte with any. -/
 def compatible (s r : Span) : Bool :=
-  !(s.written || r.written) || (s.start + s.size ≤ r.start || r.start + r.size ≤ s.start)
+  !(s.written || r.written) || ((s.size == 0 || r.size == 0) ||
+    (s.start + s.size ≤ r.start || r.start + r.size ≤ s.start))
 
 def areApart : List Span → Bool
   | [] => true
@@ -76,7 +78,7 @@ def isScratch (P : Program) (thread : Nat) (x : Moment) (args : List Arg) (addre
   P.stackLow thread ≤ address && address < argumentsEnd x args
 
 structure IsLent (P : Program) (t : Nat) (x : Moment) (args : List Arg) (s : Span) : Prop where
-  notNull : 0 < s.start
+  notNull : 0 < s.size → 0 < s.start
   fits : s.start + s.size ≤ 2 ^ 64
   owned : ∀ a, inSpan s a = true → P.own a = true
   usable : s.written = true → ∀ a, inSpan s a = true → P.usable a = true
@@ -108,11 +110,5 @@ structure Before (P : Program) (A : Assumed) (t : Nat) (api : Api) (args : List 
   arguments : ArgumentsAt api (seen P t x.memory) x.user 0 (row api).params args
   lent : AllLent P t x args (spans P t x args)
   apart : areApart (spans P t x args) = true
-
-/-- The first of the two events of a call: `WinUser.Event.start t api args`. -/
-structure Starts (P : Program) (A : Assumed) (t : Nat) (api : Api) (args : List Arg) (x : Moment) :
-    Prop where
-  slot : ∃ n, AtImport P t n x ∧ P.imports n = some api
-  before : Before P A t api args x
 
 end WinCall

@@ -11,7 +11,8 @@
 | Memory below `rsp` outside a call | The page says that it may change at any time. Here it may change during a call alone |
 | The rest of a buffer | A call may change all of a buffer that it writes. That bytes behind the reported ones are as before is not said |
 | Reads | What the call reads of the program's memory, and when |
-| Order | What a call orders between threads, beyond the one assumption `Assumed.orders`. So a wake and the wait that it ends are not joined |
+| Order | What a call orders between threads, beyond the one assumption `Assumed.orders`. Open: that the waker's earlier stores have reached memory before the waiter that it wakes goes on. That joins two calls, and WinUser does not say which wake ends a wait |
+| New memory | That its storage is apart from the program's other bytes. A model in which an address is its own place must also rule out that another thread wrote there and gave it back during the call |
 | Progress | That a call returns, or that a store leaves its buffer |
 | Exceptions | Faults inside a function, unwinding, and what a debugger does |
 | Callbacks | A function that calls the program's code inside the call |
