@@ -10,7 +10,7 @@ reports the new process, before the loader has run in it: that is `mapped`. Then
 reads everything again when the thread gets there: that is `memory`. It takes the file to be one that `WinLoad.Parse` accepts
 (`check_image.py`), and does not check that again.
 
-It has not been run yet. A run shows one start on one machine, under a debugger, which may itself change what the loader does.
+`docs/CLAIM.md` (Testing) says on which programs and which build it was run. A run shows one start on one machine, under a debugger, which may itself change what the loader does.
 """
 
 import ctypes as C

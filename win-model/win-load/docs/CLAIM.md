@@ -2,7 +2,7 @@
 
 The claim: take an `.exe` that `parse` accepts, and a run on x86-64 Windows in which its first thread reaches the entry point. Read `Process` from that run (below). Then every field of `Documented` holds, and every field of `Assumed` for the `room` that the user of the model names.
 
-Nothing here was compared with a real run yet. The claim is one-sided: the model also allows processes that Windows never makes. It does not say that Windows starts the program: a process that ends before the entry point is outside the claim.
+The claim was compared with two starts on one machine (Testing), not proved. It is one-sided: the model also allows processes that Windows never makes. It does not say that Windows starts the program: a process that ends before the entry point is outside the claim.
 
 ## How a real run is read
 
@@ -30,12 +30,12 @@ All of it is in P, in the part named here.
 | `directoryAt`, `absent` | Optional Header Data Directories |
 | `readSections`, `hasKnownFlags` | Section Table (Section Headers); Section Flags |
 | `adjacent`: sections ascend and touch each other | Section Table, VirtualAddress |
-| `isPaged`: places in the file are multiples of FileAlignment | Section Table, SizeOfRawData and PointerToRawData |
+| `isPaged`, `inFileOrder`: places in the file are multiples of FileAlignment and in the order of the addresses | Section Table, SizeOfRawData and PointerToRawData |
 | `readDlls`, `readSlots`, `name` | The .idata Section |
-| `noRelocations` | The .reloc Section; Base Relocation Types |
+| `noRelocations`, `areAligned`: a block starts on a multiple of 4 | The .reloc Section; Base Relocation Types |
 | `hasBuildId` | Debug Directory |
 
-The limits of 92 sections (they fit in the page of headers; Windows takes 96) and of 2 GiB for the image and the stack are the model's own. So is the choice to refuse what the format allows and our linker does not write.
+The order and the closeness of the tables (`areInOrder`), that they are in one section without code (`isData`), the 8 in `areAligned`, and that each section has bytes in the file, are what our linker writes and not rules of the page. The limits of 92 sections (they fit in the page of headers; Windows takes 96) and of 2 GiB for the image and the stack are the model's own. So is the choice to refuse what the format allows and our linker does not write.
 
 ## `Documented`
 
@@ -44,7 +44,7 @@ The limits of 92 sections (they fit in the page of headers; Windows takes 96) an
 | `section_bytes` | P, Section Table | The section's data is at its address in memory, and what VirtualSize has beyond SizeOfRawData is filled with zeros |
 | `section_readable`, `section_writable`, `section_executable` | P, Section Flags | The section can be read, written or executed. The rest of its last page is not covered |
 | `starts_at_entry` | P, Optional Header Standard Fields | AddressOfEntryPoint counts from the image base and is the starting address of a program |
-| `stack_committed` | P, Optional Header Windows-Specific Fields; S | SizeOfStackCommit is committed at first. S says that the header's sizes are the defaults for each new thread. That the first thread follows them too is how we read P |
+| `stack_committed` | P, Optional Header Windows-Specific Fields; S | SizeOfStackCommit is committed at first. S says that the header's sizes are the defaults for each new thread. That the first thread follows them too is how we read P. S also says that one page of the reserve stays a guard page, so `isStack` refuses a commit that leaves fewer than two pages, as our linker does. That what S and P say of the commit holds up to two pages below the reserve is how we read them: no page has an example of it |
 | `mxcsr_control` | C, MXCSR | The values of bits 6 to 15 at the start of program execution. We take this start to be the entry point |
 | `x87_control` | C, FPCSR | The same for bits 0 to 12 of the control word |
 
@@ -81,10 +81,21 @@ The model says nothing about all other memory: what the headers hold, what lies 
 
 This also takes for granted that no other software changes the process: no injected DLL, no debugger, and no tool that patches the image.
 
+## Testing
+
+`trace/record_entry.py` was run on Windows 11 Pro, build 26200 (x86-64), on 25 December 2026, for two programs that our compiler had made, `hello` and `threads`. It answered yes for each field, and ended with 0. For both:
+
+- 8,380,416 bytes of stack were committed, as the header asks, and the number at `gs:[0x10]` was the lowest address of them.
+- `rsp` was 936 bytes below the top of the stack for one program and 600 for the other, and 8 more than a multiple of 16.
+- MXCSR was 0x1F80, the x87 control word 0x27F, and the direction flag 0.
+- The 21 and 22 slots of the import address table were filled.
+
+This is one start of each program on one machine and one build, under a debugger, which may itself change what the loader does. The script does not check that the address in a slot is that of the right function. It shows that the model was not wrong in those two starts, not that it is right in others.
+
 ## What is proved
 
 These are theorems about the model, not facts about Windows. They are in `Proofs`.
 
-- **`parse_checked`**: in an accepted file no section may be both written and executed, sections do not overlap, the file holds their bytes, and the entry point is in code.
+- **`parse_checked`**: in an accepted file no section may be both written and executed, sections overlap neither in memory nor in the file, the file holds their bytes, and the entry point is in code.
 - **`example_documented`, `example_assumed`**: for each accepted file there is a process that meets every field, with `room` up to SizeOfStackCommit. So the assumptions do not contradict each other. It is no real process: its functions are at address 0, which the model does not rule out.
-- **`byte_at_start`**: what `HasByte` says of the file holds of the memory at the first instruction.
+- **`byte_at_start`**: what `HasByte` says of the file holds of the memory at the first instruction: the byte, that it can be read, and whether it can be written and executed.
