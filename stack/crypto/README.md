@@ -175,14 +175,19 @@ RFC 2104 with SHA-256 (#1037, point 2), on top of the proved SHA-256 above. It i
 
 | Function | What Rattle proves |
 |---|---|
-| `HmacSha256::new(key)` | The MAC holds `key` and the empty message: its SHA-256 hasher has read K0 ⊕ ipad, and it keeps K0 ⊕ opad |
+| `HmacSha256::new(key)` | The MAC holds `key` and the empty message: its inner SHA-256 hasher has read K0 ⊕ ipad, and its outer one K0 ⊕ opad |
 | `HmacSha256::update(data)` | If the MAC held `key` and a message `m`, it now holds `key` and `m ++ data` |
 | `HmacSha256::finish()` | If the MAC holds `key` and `m`, the result is `specs.hmac key m`, the HMAC of FIPS 198-1 |
 | `hmac_sha256(key, msg)` | `result ≡ specs.hmac key msg` |
 
 "Holds" is `specs.Holds` in `hmac/specs/Lib.antt`: the inner hasher holds (K0 ⊕ ipad) || m, in the sense
-of the SHA-256 `Holds`, and the outer pad is K0 ⊕ opad. So `new`, any number of `update` calls, then
+of the SHA-256 `Holds`, and the outer hasher holds K0 ⊕ opad. So `new`, any number of `update` calls, then
 `finish` give the HMAC of the pieces put together, however the message was cut.
+
+`HmacSha256` has a type invariant, `specs.Block`: whatever its key, its outer hasher has read exactly one
+block of 64 bytes. `new` makes it, `update` keeps it, and `finish` needs it to know that the outer hasher
+can still read the 32 bytes of the inner hash, so that `finish` ends and panics only past 2^125 bytes of
+message, as before the outer hasher was kept.
 
 Check the proof with:
 
