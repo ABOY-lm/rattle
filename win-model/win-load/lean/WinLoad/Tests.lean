@@ -79,12 +79,51 @@ def sampleImage : Image where
 
 theorem sample_is_accepted : parse sample = .accepted sampleImage := by decide +kernel
 
-/-- The sample can be loaded: a process meets all assumptions, with 1 MiB of stack free. -/
-theorem sample_documented : Documented sample sampleImage (exampleProcess sample sampleImage) :=
-  example_documented sample_is_accepted
+/-- The sample can be loaded: a process meets all assumptions, with 1 MiB of stack free. That holds
+whatever the page of headers has, and whether or not there is memory below the stack. -/
+theorem sample_documented (headers : Nat → Nat) (below : Bool) :
+    Documented sample sampleImage (exampleProcess headers below sample sampleImage) :=
+  example_documented headers below sample_is_accepted
 
-theorem sample_assumed : Assumed 0x100000 sampleImage (exampleProcess sample sampleImage) :=
-  example_assumed sample_is_accepted (by decide)
+theorem sample_assumed (headers : Nat → Nat) (below : Bool) :
+    Assumed 0x100000 sampleImage (exampleProcess headers below sample sampleImage) :=
+  example_assumed headers below sample_is_accepted (by decide)
+
+/-! ## Planted claims
+
+Claims that the model must not make, since Windows breaks them (`docs/CLAIM.md`, Testing). Each
+would follow if a field of `Documented` or `Assumed` said too much. -/
+
+abbrev WhenSampleIsLoaded (P : Process → Prop) : Prop := WhenLoaded 0x100000 sample P
+
+/-- Windows writes the address of the image into ImageBase, which is at 176. -/
+abbrev HeadersAreTheFile (p : Process) : Prop :=
+  ∀ a < 4096, p.mapped.byte (p.base + a) = sample.byte a
+
+theorem headers_are_not_claimed : ¬WhenSampleIsLoaded HeadersAreTheFile := by
+  intro claim
+  have said := claim sampleImage _ sample_is_accepted (sample_documented (fun _ => 1) true)
+    (sample_assumed (fun _ => 1) true) 178 (by decide)
+  have there := example_headers (fun _ => 1) true sample_is_accepted (a := 178) (by decide)
+  have zero : sample.byte 178 = 0 := by decide +kernel
+  exact absurd (there.symm.trans (said.trans zero)) (by decide)
+
+/-- The byte below the committed stack: it can't be used if it is in a guard page, or in memory that
+is only reserved. The model says neither that it can be used nor that it can't. -/
+abbrev BelowStackIs (usable : Bool) (p : Process) : Prop :=
+  p.memory.readable (p.stackLow - 1) = usable
+
+theorem no_use_is_not_claimed : ¬WhenSampleIsLoaded (BelowStackIs false) := by
+  intro claim
+  have said := claim sampleImage _ sample_is_accepted (sample_documented sample.byte true)
+    (sample_assumed sample.byte true)
+  exact absurd ((example_below sample.byte true sample_is_accepted).symm.trans said) (by decide)
+
+theorem use_is_not_claimed : ¬WhenSampleIsLoaded (BelowStackIs true) := by
+  intro claim
+  have said := claim sampleImage _ sample_is_accepted (sample_documented sample.byte false)
+    (sample_assumed sample.byte false)
+  exact absurd ((example_below sample.byte false sample_is_accepted).symm.trans said) (by decide)
 
 /-! ## Planted faults -/
 

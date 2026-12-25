@@ -15,7 +15,7 @@
 | 7 | `fill_in_pointers` reads the list of pointers and writes to variables, by the image's own address | As 1 and 5, with `base`. The image has no relocation (`noRelocations`), so the loader changes no pointer. **Gap:** that the list names only places in variables is about our linker |
 | 8 | `mov rax, gs:[0x10]` gives the lowest committed address of the stack | `stack_limit`. No page says it |
 | 9 | `r15` is that address, the reserve and 64 KiB: all pages from there to `rsp` are committed, and `rsp` is above it | `stack_committed`, `stack_usable`, `stack_limit`, and `rsp_in_stack` with a `room` larger than the reserve of the code and 64 KiB (`HEADROOM_BYTES`), and the few bytes that `start` itself takes. `start` does not compare `rsp` with `r15`, and it calls Windows before `main` does. **Gap:** that this much is enough for the functions of Windows |
-| 10 | Windows keeps two pages as guards, so 8 MiB less two pages can be committed | `isStack` accepts no larger commit, and `stack_committed` says that Windows grants it. The page on thread stacks speaks of one guard page. The second is a margin of our linker |
+| 10 | 8 MiB less two pages can be committed | `isStack` accepts no larger commit, and `stack_committed` says that Windows grants it. The linker leaves the two pages for Windows' guard pages, but Windows makes none when only two are left (`CLAIM.md`, Testing). `start` needs none: our code compares `rsp` with the limit of 9. **Gap:** a function of Windows that runs below the committed stack meets reserved memory there, not a guard page |
 | 11 | `rbp` and `r14` are set and no register is saved: nothing is returned to | Nothing to assume. The model says that registers other than `rip` and `rsp` are unknown |
 | 12 | `fills.make_tables` calls code in the image and writes to variables | As 1, 5 and 6 |
 | 13 | With callbacks: `TlsAlloc` and `TlsSetValue` work | **Gap.** Neither this model nor `win-user` has them |
@@ -31,10 +31,10 @@
 
 ## Not said
 
-- What the page of headers holds, and what the rest of a section's last page holds behind VirtualSize.
+- What the page of headers holds. It is not what the file has: ImageBase is changed (`CLAIM.md`, Testing). Nor what the rest of a section's last page holds behind VirtualSize.
 - The registers but for `rip`, `rsp`, and parts of MXCSR, the x87 control word and the flags. The status bits of MXCSR, the x87 stack and the vector registers may hold anything.
 - The stack above `rsp`, such as the address to which the entry point could return.
-- The reserved part of the stack below `stackLow`: that the stack grows, and what a guard page does.
+- What lies below `stackLow`: whether there is a guard page (in our programs there is none), what one does, and that the stack grows.
 - Standard handles, the command line and the environment.
 - Threads that `CreateThread` starts.
 - Which DLL a name finds, and that the function at an address does what its page says.

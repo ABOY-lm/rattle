@@ -3,17 +3,18 @@
 -- Mirrors the Lean file of the same name.
 -- A small file, written by hand from the "PE Format" page, that is accepted, and the same file with
 -- one fault each, which is refused for the right reason.
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from WinLoad.Bytes use File, Piece, every, fileOf, inPieces, nth, roundUp, uint
 from WinLoad.Image use Image, inTable, mayExecute, mayRead, mayWrite, sectionAt, sectionByte, within
-from WinLoad.Loading use Assumed, Documented
+from WinLoad.Loading use Assumed, Documented, Process, WhenLoaded
 from WinLoad.Parse use
     Reason, Result, absent, adjacent, andThen, areAligned, areInOrder, between, check, demand,
     demandAll, directoryAt, directorySize, endOf, field, fieldHolds, fixed, hasBuildId,
     hasKnownFlags, imageByte, imageChecks, imageOf, inFileOrder, isAbsent, isCode, isData, isInFile,
     isInTable, isNumber, isPaged, isStack, isWritableCode, name, namesAt, need, noRelocations,
     number, parse, placeInFile, readDlls, readImage, readSections, readSlots, text
-from WinLoad.Proofs use example, example_assumed, example_documented
+from WinLoad.Proofs use example, example_assumed, example_documented, example_below, example_headers
+from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -117,12 +118,61 @@ unfolding sample pieces piece entry le kernel32 user32 exitProcess writeFile bee
 sample_is_accepted = refl
 
 -- The sample can be loaded: a process meets all assumptions, with 1 MiB of stack free.
-sample_documented : Documented sample sampleImage (example sample sampleImage)
-sample_documented = example_documented sample sampleImage sample_is_accepted
+-- That holds whatever the page of headers has, and whether or not there is memory below the stack.
+sample_documented : (headers : ℕ → ℕ) (below : Bool)
+    → Documented sample sampleImage (example headers below sample sampleImage)
+sample_documented headers below =
+    example_documented headers below sample sampleImage sample_is_accepted
 
-sample_assumed : Assumed 0x100000 sampleImage (example sample sampleImage)
-sample_assumed =
-    example_assumed 0x100000 sample sampleImage sample_is_accepted unfold sampleImage in omega
+sample_assumed : (headers : ℕ → ℕ) (below : Bool)
+    → Assumed 0x100000 sampleImage (example headers below sample sampleImage)
+sample_assumed headers below =
+    example_assumed 0x100000 headers below sample sampleImage sample_is_accepted
+      unfold sampleImage in omega
+
+-- ## Planted claims
+
+-- Claims that the model must not make, since Windows breaks them (`docs/CLAIM.md`, Testing). Each
+-- would follow if a field of `Documented` or `Assumed` said too much.
+abbrev WhenSampleIsLoaded : (Process → Type 0) → Type 0
+WhenSampleIsLoaded = WhenLoaded 0x100000 sample
+
+-- Windows writes the address of the image into ImageBase, which is at 176.
+abbrev HeadersAreTheFile : Process → Type 0
+HeadersAreTheFile p = (a : ℕ) → a < 4096 → p.mapped.byte (p.base + a) ≡ sample.byte a
+
+not_both : (x : ℕ) → x ≡ 1 → x ≡ 0 → ⊥
+not_both x is_one is_zero = omega
+
+headers_are_not_claimed : WhenSampleIsLoaded HeadersAreTheFile → ⊥
+unfolding sample pieces piece entry le kernel32 user32 exitProcess writeFile beep fileOf inPieces
+    nth
+headers_are_not_claimed claim =
+    let ones : ℕ → ℕ = λ a. 1 in
+    not_both _ (example_headers ones true sample sampleImage 178 sample_is_accepted omega)
+      (claim sampleImage (example ones true sample sampleImage) sample_is_accepted
+        (sample_documented ones true) (sample_assumed ones true) 178 omega)
+
+-- The byte below the committed stack: it can't be used if it is in a guard page, or in memory that is
+-- only reserved. The model says neither that it can be used nor that it can't.
+abbrev BelowStackIs : (usable : Bool) → Process → Type 0
+BelowStackIs usable p = p.memory.readable (p.stackLow - 1) ≡ usable
+
+not_both_ways : (x : Bool) → x ≡ true → x ≡ false → ⊥
+not_both_ways x is_true is_false = grind_qf
+
+no_use_is_not_claimed : WhenSampleIsLoaded (BelowStackIs false) → ⊥
+no_use_is_not_claimed claim =
+    not_both_ways _ (example_below sample.byte true sample sampleImage sample_is_accepted)
+      (claim sampleImage (example sample.byte true sample sampleImage) sample_is_accepted
+        (sample_documented sample.byte true) (sample_assumed sample.byte true))
+
+use_is_not_claimed : WhenSampleIsLoaded (BelowStackIs true) → ⊥
+use_is_not_claimed claim =
+    not_both_ways _
+      (claim sampleImage (example sample.byte false sample sampleImage) sample_is_accepted
+        (sample_documented sample.byte false) (sample_assumed sample.byte false))
+      (example_below sample.byte false sample sampleImage sample_is_accepted)
 
 -- ## Planted faults
 

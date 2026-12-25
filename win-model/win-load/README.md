@@ -23,7 +23,7 @@ Paths are under `antt/WinLoad/`. The files in `lean/WinLoad/` have the same name
 | Parse | The parser |
 | Loading | The process, `Documented`, `Assumed` and `WhenLoaded` |
 | Proofs | What `docs/CLAIM.md` lists as proved |
-| Tests | A small file that is accepted, and 42 faults that are refused, each for its reason |
+| Tests | A small file that is accepted, 42 faults that are refused, each for its reason, and 3 claims that the model must not make |
 
 To trust the model, read the files before `Proofs`.
 
@@ -34,6 +34,6 @@ To trust the model, read the files before `Proofs`.
 | `antt check --no-cache WinLoad` in `antt/` | Checks the proofs and the tests |
 | `lake build` in `lean/` | The same for Lean. **Not run yet**: the Lean files were written without a Lean to check them, and CI does not build them |
 | `python trace/check_image.py EXE FOLDER` | Writes the bytes of an `.exe` as an AnTT project, so that `parse` can read a real file. The script's text says how to go on |
-| `python trace/record_entry.py PROGRAM` | On Windows: stops a program at its entry point and compares the process with the fields. `docs/CLAIM.md` has the two runs so far |
+| `python trace/record_entry.py PROGRAM [PAGES]` | On Windows: stops a program at its entry point and compares the process with the fields. `docs/CLAIM.md` has the two runs so far |
 
 `check_image.py` was tried on 16 programs that our linker had made, from 57 KB to 1.1 MB, and `parse` accepted each. It refused a small file of `pe::write`, which is shorter than a page.

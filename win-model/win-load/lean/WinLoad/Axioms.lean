@@ -15,5 +15,8 @@ elab "#only_core_axioms " names:ident+ : command => do
         throwError "{name} uses the axiom {used}"
 
 #only_core_axioms WinLoad.parse_checked WinLoad.example_documented WinLoad.example_assumed
-  WinLoad.byte_at_start WinLoad.Tests.sample_is_accepted WinLoad.Tests.sample_documented
-  WinLoad.Tests.sample_assumed WinLoad.Tests.faults_are_refused
+  WinLoad.example_headers WinLoad.example_below WinLoad.byte_at_start
+  WinLoad.Tests.sample_is_accepted WinLoad.Tests.sample_documented
+  WinLoad.Tests.sample_assumed WinLoad.Tests.headers_are_not_claimed
+  WinLoad.Tests.no_use_is_not_claimed WinLoad.Tests.use_is_not_claimed
+  WinLoad.Tests.faults_are_refused

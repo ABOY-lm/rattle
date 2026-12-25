@@ -277,8 +277,8 @@ def hasBuildId (all : Nat → Option Nat) (file : File) (sections : List Section
     && isNumber all 4 (entry + 28) 32
 
 /-- SizeOfStackReserve in steps of 64 KiB, so that Windows need not round it, and
-SizeOfStackCommit. Two pages are not to be committed. Windows keeps at least one of them as a guard
-page. -/
+SizeOfStackCommit. Our linker commits all but two pages. A larger commit is refused, for no fault that
+is known. Two pages are too few for guard pages (`docs/CLAIM.md`), so the model promises none. -/
 def isStack (reserve commit : Nat) : Bool :=
   reserve % 65536 == 0 && commit % 4096 == 0 && 0 < commit && commit + 8192 ≤ reserve
     && reserve < 0x80000000

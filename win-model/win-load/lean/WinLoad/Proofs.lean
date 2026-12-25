@@ -134,7 +134,11 @@ theorem inside_image (sections : List Section) (start : Nat) (s : Section) (o : 
 /-! ## The assumptions do not contradict each other
 
 A process that meets all of them, for any accepted file. The stack ends where the image starts,
-and the addresses of the functions are 0: the model does not say where the functions are. -/
+and the addresses of the functions are 0: the model does not say where the functions are.
+
+It does not say either what the page of headers holds, or whether the memory below the committed
+stack can be used. So both are free here: `headers` has the bytes of that page, and `below` says
+whether that memory can be read and written. -/
 
 def preferred : Nat := 0x140000000
 
@@ -143,23 +147,26 @@ def flagAt (test : Section → Bool) (sections : List Section) (a : Nat) : Bool 
   | none => false
   | some s => test s
 
-def orZero : Option Nat → Nat
-  | none => 0
+def orElse (otherwise : Nat) : Option Nat → Nat
+  | none => otherwise
   | some n => n
 
-def afterMapping (file : File) (image : Image) : Memory where
-  byte x := orZero (imageByte file image.sections (x - preferred))
-  readable _ := true
-  writable x := if x < preferred then true else flagAt mayWrite image.sections (x - preferred)
+def afterMapping (headers : Nat → Nat) (below : Bool) (file : File) (image : Image) : Memory where
+  byte x := orElse (headers (x - preferred)) (imageByte file image.sections (x - preferred))
+  readable x := if x < preferred - image.stackCommit then below else true
+  writable x :=
+    if x < preferred then (if x < preferred - image.stackCommit then below else true)
+    else flagAt mayWrite image.sections (x - preferred)
   executable x := flagAt mayExecute image.sections (x - preferred)
 
-def exampleProcess (file : File) (image : Image) : Process where
+def exampleProcess (headers : Nat → Nat) (below : Bool) (file : File) (image : Image) :
+    Process where
   base := preferred
-  mapped := afterMapping file image
-  memory := { afterMapping file image with
+  mapped := afterMapping headers below file image
+  memory := { afterMapping headers below file image with
     byte := fun x =>
       if inTable image (x - preferred) then 0
-      else orZero (imageByte file image.sections (x - preferred)) }
+      else orElse (headers (x - preferred)) (imageByte file image.sections (x - preferred)) }
   target _ := 0
   stackLow := preferred - image.stackCommit
   stackTop := preferred
@@ -184,11 +191,13 @@ theorem flag_below (test : Section → Bool) {sections : List Section} {a : Nat}
 
 theorem not_below (a : Nat) : ¬(preferred + a < preferred) := by omega
 
-theorem byte_is (file : File) {sections : List Section} {s : Section} {o : Nat}
+theorem not_low (a commit : Nat) : ¬(preferred + a < preferred - commit) := by omega
+
+theorem byte_is (otherwise : Nat) (file : File) {sections : List Section} {s : Section} {o : Nat}
     (h : adjacent 4096 sections = true) (m : s ∈ sections) (inside : o < s.memory) :
-    orZero (imageByte file sections (preferred + (s.rva + o) - preferred))
+    orElse otherwise (imageByte file sections (preferred + (s.rva + o) - preferred))
       = sectionByte file s o := by
-  simp only [imageByte, orZero, back, at_inside sections 4096 s o h m inside,
+  simp only [imageByte, orElse, back, at_inside sections 4096 s o h m inside,
     Nat.add_sub_cancel_left]
 
 theorem of_every {α : Type} (test : α → Bool) (xs : List α) (x : α) (h : every test xs = true)
@@ -211,13 +220,14 @@ theorem in_table {image : Image} {slot : Slot} {k : Nat} (h : isInTable image sl
   simp only [isInTable, inTable, within, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
   omega
 
-theorem example_documented {file : File} {image : Image} (h : parse file = .accepted image) :
-    Documented file image (exampleProcess file image) := by
+theorem example_documented (headers : Nat → Nat) (below : Bool) {file : File} {image : Image}
+    (h : parse file = .accepted image) :
+    Documented file image (exampleProcess headers below file image) := by
   have c := parse_checked h
   have fits := c.stack_fits
   constructor
-  case section_bytes => intro s m o i; exact byte_is file c.in_order m i
-  case section_readable => intros; rfl
+  case section_bytes => intro s m o i; exact byte_is _ file c.in_order m i
+  case section_readable => intro s _ o _ _; exact if_neg (not_low (s.rva + o) image.stackCommit)
   case section_writable =>
     intro s m o i f
     exact (if_neg (not_below (s.rva + o))).trans ((flag_is mayWrite c.in_order m i).trans f)
@@ -228,9 +238,10 @@ theorem example_documented {file : File} {image : Image} (h : parse file = .acce
   case x87_control => rfl
 
 /-- `room` may be as large as the committed stack. -/
-theorem example_assumed {room : Nat} {file : File} {image : Image}
+theorem example_assumed {room : Nat} (headers : Nat → Nat) (below : Bool) {file : File}
+    {image : Image}
     (h : parse file = .accepted image) (fits : room ≤ image.stackCommit) :
-    Assumed room image (exampleProcess file image) := by
+    Assumed room image (exampleProcess headers below file image) := by
   have c := parse_checked h
   have stack := c.stack_fits
   have small := c.is_small
@@ -246,9 +257,13 @@ theorem example_assumed {room : Nat} {file : File} {image : Image}
   case not_executable => intro s m o i f; exact (flag_is mayExecute c.in_order m i).trans f
   case headers_read_only =>
     intro a i
-    exact ⟨rfl, (if_neg (not_below a)).trans (flag_below mayWrite c.in_order i),
+    exact ⟨if_neg (not_low a image.stackCommit),
+      (if_neg (not_below a)).trans (flag_below mayWrite c.in_order i),
       flag_below mayExecute c.in_order i⟩
-  case stack_usable => intro a _ high; exact ⟨rfl, if_pos high⟩
+  case stack_usable =>
+    intro a low high
+    have there : ¬(a < preferred - image.stackCommit) := Nat.not_lt.mpr low
+    exact ⟨if_neg there, (if_pos high).trans (if_neg there)⟩
   case sections_kept =>
     intro s m o i f
     simp only [exampleProcess, afterMapping, back, f, Bool.false_eq_true, if_false]
@@ -262,6 +277,25 @@ theorem example_assumed {room : Nat} {file : File} {image : Image}
   case rsp_in_stack => simp only [exampleProcess, preferred]; omega
   case stack_limit => rfl
   case direction_clear => rfl
+
+/-- The page of headers may hold anything: Windows changes ImageBase there. -/
+theorem example_headers (headers : Nat → Nat) (below : Bool) {file : File} {image : Image} {a : Nat}
+    (h : parse file = .accepted image) (small : a < 4096) :
+    (exampleProcess headers below file image).mapped.byte
+      ((exampleProcess headers below file image).base + a) = headers a := by
+  have c := parse_checked h
+  simp only [exampleProcess, afterMapping, imageByte, orElse, back,
+    at_below image.sections 4096 a c.in_order small]
+
+/-- So may the memory below the committed stack: usable, or a guard page, or only reserved. -/
+theorem example_below (headers : Nat → Nat) (below : Bool) {file : File} {image : Image}
+    (h : parse file = .accepted image) :
+    (exampleProcess headers below file image).memory.readable
+      ((exampleProcess headers below file image).stackLow - 1) = below := by
+  have fits := (parse_checked h).stack_fits
+  have low : preferred - image.stackCommit - 1 < preferred - image.stackCommit := by
+    simp only [preferred]; omega
+  exact if_pos low
 
 /-! ## A byte of the file is there when the program starts -/
 

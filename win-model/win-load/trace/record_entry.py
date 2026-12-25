@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""record_entry.py PROGRAM: starts a program of ours on this Windows machine, stops it before its first instruction, and compares
+"""record_entry.py PROGRAM [PAGES]: starts a program of ours on this Windows machine, stops it before its first instruction, and compares
 what is there with the fields of `Documented` and `Assumed` (`WinLoad.Loading`). It prints `yes` or `NO` for each field, with the
 numbers, and ends with 1 if one is `NO`. The program itself never runs: it is ended there.
 
@@ -10,6 +10,10 @@ reports the new process, before the loader has run in it: that is `mapped`. Then
 reads everything again when the thread gets there: that is `memory`. It takes the file to be one that `WinLoad.Parse` accepts
 (`check_image.py`), and does not check that again.
 
+Lines that begin with `---` tell what is there and that the model says nothing about: which bytes of the headers are not the
+file's, and what lies below the committed stack. With PAGES, a copy of the program runs whose header asks to commit all of the
+stack but that many pages.
+
 `docs/CLAIM.md` (Testing) says on which programs and which build it was run. A run shows one start on one machine, under a debugger, which may itself change what the loader does.
 """
 
@@ -17,6 +21,7 @@ import ctypes as C
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 K = C.WinDLL("kernel32", use_last_error=True)
@@ -29,7 +34,7 @@ EXCEPTION, NEW_PROCESS, END_PROCESS, LOAD_DLL = 1, 3, 5, 6
 # In CONTEXT for x86-64: control, integer and floating-point registers, and where each is.
 CONTEXT_BYTES, CONTEXT_FLAGS, WANTED = 1232, 0x30, 0x10000B
 MXCSR, EFLAGS, RSP, RIP, X87_CONTROL = 0x34, 0x44, 0x98, 0xF8, 0x100
-COMMITTED, GUARD = 0x1000, 0x100
+COMMITTED, RESERVED, GUARD = 0x1000, 0x2000, 0x100
 # PAGE_*: whether it may be written and executed. All of these may be read.
 RIGHTS = {
     0x02: (False, False), 0x04: (True, False), 0x08: (True, False),
@@ -101,6 +106,30 @@ class Run:
         start, _, _, _, size, state, protection, _, _ = struct.unpack("<QQIIQIIII", info.raw)
         return start + size, protection if state == COMMITTED else None
 
+    def headers(self, base, when):
+        now, then = self.read(base, 4096), self.image.data[:4096]
+        places = [k for k in range(4096) if now[k] != then[k]]
+        field = "only in ImageBase" if set(places) <= set(range(176, 184)) else f"at {[hex(k) for k in places]}"
+        found = f"{len(places)} differ, {field}" if places else "as in the file"
+        print(f"--- bytes of the headers, {when}: {found}")
+        print(f"--- ImageBase, {when}: {struct.unpack_from('<Q', now, 176)[0]:#x}, and the image is at {base:#x}")
+
+    def below_stack(self, low):
+        """The parts of the stack's reservation below its committed part, from the top down."""
+
+        def query(address):
+            info = C.create_string_buffer(48)
+            check(K.VirtualQueryEx(self.process, C.c_void_p(address), info, C.c_size_t(48)))
+            return struct.unpack("<QQIIQIIII", info.raw)
+
+        at, found = query(low)[1], []
+        while at < low:
+            _, _, _, _, size, state, protection, _, _ = query(at)
+            kind = "reserved" if state == RESERVED else "guard" if protection & GUARD else f"committed ({protection:#x})"
+            found.insert(0, f"{size // 4096} {kind}")
+            at += size
+        print(f"--- pages below the committed stack: {', '.join(found) or 'none'}")
+
     def rights(self, start, stop):
         """The rights of each region between two addresses. None stands for memory that can't be read."""
         found = []
@@ -131,6 +160,7 @@ class Run:
         quad = lambda offset: C.c_uint64.from_address(at + offset).value  # noqa: E731
         word = lambda offset: C.c_uint32.from_address(at + offset).value  # noqa: E731
         end = base + self.image.size
+        self.headers(base, "at the entry")
         self.section_bytes(base, "at the entry (sections_kept)", self.image.table)
         self.image_rights(base, "at the entry (rights_kept)")
         targets = [struct.unpack("<Q", self.read(base + slot, 8))[0] for slot in self.image.slots()]
@@ -146,6 +176,7 @@ class Run:
         # The breakpoint has run, so `rip` is one byte behind the entry point.
         self.say("starts_at_entry", quad(RIP) - 1 == base + self.image.entry)
         self.say("stack_committed", low + self.image.commit <= top, f"{top - low} bytes, {self.image.commit} asked for")
+        self.below_stack(low)
         self.say("stack_usable", all(r and r[0] for r in self.rights(low, top)))
         self.say("stack_limit", limit == low, f"limit - low = {limit - low}")
         self.say("rsp_in_stack", low <= rsp <= top, f"room = {rsp - low}, used = {top - rsp}")
@@ -174,6 +205,7 @@ class Run:
                     base, block = quad(40), quad(56)
                     end = base + self.image.size
                     self.say("base_aligned, base_positive, image_below_top", base % 65536 == 0 and 0 < base and end <= TOP, f"{base:#x}")
+                    self.headers(base, "mapped")
                     self.section_bytes(base, "mapped (section_bytes)", ())
                     self.image_rights(base, "mapped")
                     first = self.read(base + self.image.entry, 1)
@@ -195,11 +227,19 @@ class Run:
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("usage: record_entry.py PROGRAM", file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print("usage: record_entry.py PROGRAM [PAGES]", file=sys.stderr)
         return 2
     program = Path(sys.argv[1]).resolve()
-    return int(Run(Image(program.read_bytes())).run(str(program)))
+    data = bytearray(program.read_bytes())
+    if len(sys.argv) == 2:
+        return int(Run(Image(data)).run(str(program)))
+    # SizeOfStackReserve is at 224, and SizeOfStackCommit at 232.
+    struct.pack_into("<Q", data, 232, struct.unpack_from("<Q", data, 224)[0] - 4096 * int(sys.argv[2]))
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / program.name
+        copy.write_bytes(data)
+        return int(Run(Image(data)).run(str(copy)))
 
 
 if __name__ == "__main__":
