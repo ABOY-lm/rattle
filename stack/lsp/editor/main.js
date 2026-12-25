@@ -60,10 +60,12 @@ function giveUpWaiting() {
 
 function restart() {
     giveUpWaiting();
-    return next(async () => {
+    const queued = next(async () => {
         await stop();
-        await start();
+        // A later restart or deactivation could not abort a server we hadn't started yet.
+        if (last === queued) await start();
     });
+    return queued;
 }
 
 function next(step) {

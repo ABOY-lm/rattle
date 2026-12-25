@@ -253,13 +253,19 @@ async function session(port) {
 
     // A program that never answers is not waited for: a new setting takes
     // effect, and so does closing the editor.
+    // Read but never reply. EOF ends the program even when the test itself fails.
     fs.writeFileSync("silent", `#!/usr/bin/env node
-        setInterval(() => {}, 1000);`, {mode: 0o700});
+        process.stdin.once("data", () => process.stderr.write("waiting for initialize\\n"));
+        process.stdin.resume();`, {mode: 0o700});
     Object.assign(user, {path: path.resolve("silent"), check: []});
-    const silent = seen.commands["rattle-lsp.restart"]();
-    const pause = () => new Promise((done) => setTimeout(done, 300));
-    await pause();
     const within = (promise, what) => Promise.race([promise, new Promise((_, no) => setTimeout(no, 5000, new Error(what)).unref())]);
+    // Closing before the queued start gets a turn must not leave it waiting for initialize.
+    const queued = seen.commands["rattle-lsp.restart"]();
+    await within(Promise.all([queued, extension.deactivate()]), "closing the editor started a queued server");
+
+    const started = (n) => until(() => seen.log.split("waiting for initialize").length === n + 1, "a server waiting for initialize");
+    const silent = seen.commands["rattle-lsp.restart"]();
+    await started(1);
     user.path = "";
     await within(seen.commands["rattle-lsp.restart"](), "a restart waited for a program that never answers");
     await within(silent, "the start of the program that never answers did not end");
@@ -267,7 +273,7 @@ async function session(port) {
     assert.equal(seen.log.split("rattle-lsp.path is empty").length, 3);
     Object.assign(user, {path: path.resolve("silent")});
     const again = seen.commands["rattle-lsp.restart"]();
-    await pause();
+    await started(2);
     await within(extension.deactivate(), "closing the editor waited for a program that never answers");
     await within(again, "the start of the program that never answers did not end");
     assert.equal(seen.errors.length, 2);
