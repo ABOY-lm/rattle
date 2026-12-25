@@ -80,9 +80,14 @@ It needs the compiler in `rattle/build/rattle` (download it or run `rattle/boots
 
 What the proof does not say:
 
-- **It is partial.** Each contract holds if the function returns. That every loop ends and that
-  nothing panics (an index, the `+=` on the length) is not proved. A panic stops the program; it never
-  gives a wrong digest.
+- **What the streaming hasher does past its limits.** `sha256`, `finish256`, `compress256` and `Sha256::new`
+  end and never panic (`#[total]`), whatever they are given within their `requires`; `pad` too, for a
+  `len_bytes` above 0. `Sha256::update` and `Sha256::finish` end, and their contracts name the only cases in
+  which they can panic: `update` if more than 64 bytes wait in the buffer, which no hasher that holds a
+  message has, or if the count of bytes would reach 2^128; `finish` if it has reached 2^125, since the length
+  in bits would not fit.
+- **Memory.** A `Vec` that finds no room aborts the program, and no contract rules that out, nor a stack
+  that is too small.
 - **Nothing about time.** Constant time is out of scope (#1037).
 - **The compiler is trusted.** Rattle proves the text of `src/sha256.rt`; the code that runs is
   `src/sha2.rt`, built with `--unproved`, and the check above only says the two texts are the same.
@@ -137,10 +142,11 @@ and the facts it was given.
 
 What the proof does not say, as for SHA-256:
 
-- **It is partial.** Each contract holds if the function returns. That every loop ends and that nothing panics
-  (an index, the `+=` on the length, the `* 8` that turns it into bits) is not proved. A panic stops the
-  program; it never gives a wrong digest. The length is a `u128`, so only a message of 2^125 bytes or more
-  would make the `* 8` overflow.
+- **What the streaming hashers do past their limits.** `sha512`, `sha384`, `hash512`, `compress512` and the three
+  `new` end and never panic (`#[total]`). `update` and `finish` end, and their contracts name the only cases
+  in which they can panic: a state whose buffer is filled past its 128 bytes, which none is that holds a
+  message, and a message so long that its count of bytes reaches 2^128 (`update`) or its count of bits does
+  (`finish`, at 2^125 bytes).
 - **Nothing about time.** Constant time is out of scope (#1037).
 - **The compiler is trusted.** Rattle proves the text of `sha512/src/sha512.rt`; the code that runs is
   `src/sha2.rt`, built with `--unproved`, and the check above only says the two texts are the same.
@@ -185,10 +191,14 @@ Check the proof with:
 `//:hmac` stands for `//hmac`, and it checks the `sha256` crate too. `bazel run //hmac:hmac.dev` lists each
 goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
-- **`verify`** is not in the proved text: it compares the tag with `ct::eq`, which has no contract.
+- **What `update` and `finish` do past the hasher's limits.** `HmacSha256::new` and `hmac_sha256` end and never
+  panic (`#[total]`). `update` and `finish` end, and can panic only where the inner hasher's do: a message that
+  brings its count of bytes to 2^128, or to 2^125 when it finishes. The outer hash never comes near a limit.
+- **`verify`** is not in the proved text: it compares the tag with `ct::eq`, whose contract is in the
+  crate `aead`, below.
 - **`Clone`** has no contract.
 - **The key is not wiped**, as before; nothing about memory after a drop is stated.
 - **Not proved**: HMAC-SHA-384, HMAC-SHA-512 and HMAC-SHA-1. HKDF (RFC 5869) and PBKDF2 (RFC 8018) with
@@ -231,8 +241,8 @@ Check the proof with:
 `//:hkdf` stands for `//hkdf`, and it checks the `hmac` and `sha256` crates too. `bazel run //hkdf:hkdf.dev`
 lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
-time, and trusts both compilers):
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
+time, and trusts both compilers). All four functions end and never panic (`#[total]`).
 
 - **The salt is taken as given.** RFC 5869 says a salt that is not provided is HashLen zero bytes.
   `extract` hashes the bytes it gets; an empty salt gives the PRK of 32 zero bytes only because HMAC pads
@@ -277,11 +287,13 @@ Check the proof with:
 `//:pbkdf2` stands for `//pbkdf2`, and it checks the `hmac` and `sha256` crates too.
 `bazel run //pbkdf2:pbkdf2.dev` lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
 - **Step 1 is not in the code.** RFC 8018 refuses a dkLen over (2^32 − 1) × hLen ("derived key too
-  long"). The code does not check it, so the contract says nothing about an `out` over 128 GiB.
+  long"). The code does not check it, so of an `out` over 128 GiB the contract says only that
+  the function ends, perhaps in a panic (the number of the block no longer fits). For every other `out` it ends
+  and never panics.
 - **The second vector of RFC 7914 is not computed from the spec.** It has c = 80000, and evaluating the
   spec by reduction already stops at the kernel's step limit (50,000,000 steps a task) at c = 4000, while
   a check with c = 400 took about ten seconds in all. The proof covers every c; the vectors only check the spec. That vector
@@ -327,9 +339,12 @@ Check the proof with:
 `//:chacha20` stands for `//chacha20`. `bazel run //chacha20:chacha20.dev` lists each goal and the facts it
 was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
+- **Two private helpers can panic**, and their contracts say when: `quarter_round` for an index of 16 or more,
+  `word` for fewer than four bytes. Neither is called so: `block`, `fits` and `apply` end and never panic
+  (`#[total]`).
 - **Past block 2^32 − 1 is the code's choice.** RFC 8439 gives the counter 32 bits and says nothing of what
   follows its last value. The contract of `apply` states the code's rule: the last block, number
   `u32::MAX`, may be used, and data that would need one more is refused before a byte changes.
@@ -384,13 +399,14 @@ Check the proof with:
 `//:poly1305` stands for `//poly1305`. It needs the compiler in `rattle/build/rattle`, as for SHA-256.
 `bazel run //poly1305:poly1305.dev` lists each goal and the facts it was given.
 
-What the proof does not say, beyond what the SHA-256 proof leaves out (it is partial, says nothing about
+Nothing overflows: the state keeps its limbs below 2^26 (limb 1 of the accumulator below 2^26 + 2^15) as its
+invariant, and with that every sum and product of `mul`, `carry` and `freeze` is shown to fit in 64 bits.
+`mac`, `new`, `update` and `pad_to_block` end and never panic (`#[total]`). `finish` ends too, and can panic only if
+a whole block waits in the buffer, which no state that holds a message has.
+
+What the proof does not say, beyond what the SHA-256 proof leaves out (it says nothing about
 time, and trusts both compilers):
 
-- **No overflow is proved away.** The code is in Rust's dialect, where an arithmetic overflow stops the
-  program, so each contract says what holds if the function returns, and none needs the bounds on the limbs.
-  That those bounds keep every sum and product below 2^64, so that nothing stops, is argued in the module doc
-  and tested, not proved. A stop never gives a wrong tag.
 - **Only Poly1305.** ChaCha20 is not part of this proof (it has its own, above), and the AEAD construction of
   section 2.8 has [its own](#chacha20-poly1305-is-proved). `pad_to_block` is proved to add `pad16`; that the AEAD
   calls it where 2.8 says is the proof of the AEAD.
@@ -478,7 +494,8 @@ lists each goal and the facts it was given.
 
 What the proof does not say, beyond what the SHA-256, ChaCha20 and Poly1305 proofs leave out:
 
-- **That nothing panics.** Each contract holds if the function returns.
+- **Memory.** Every function here ends and never panics (`#[total]`), `ct::eq` among them, for every key, nonce,
+  additional data and message. A `Vec` that finds no room still aborts the program.
 - **Constant time.** `ct::eq` is proved to be equality, not to take the same time on every input. A tag is
   compared with it, and nothing checks by machine that its running time is the same for every tag.
 - **The nonce rule.** A nonce must not repeat under one key; the proof cannot say so, and the doc of `aead.rt`
