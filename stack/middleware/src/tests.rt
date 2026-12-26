@@ -565,6 +565,7 @@ fn no_layer_can_panic_by_construction() {
         ("headers.rt", include_str!("headers.rt")),
         ("lib.rt", include_str!("lib.rt")),
         ("limit.rt", include_str!("limit.rt")),
+        ("security.rs", include_str!("security.rs")),
     ] {
         let found = no_panic::sites(source);
         assert!(found.is_empty(), "{file} can panic here: {found:?}");
