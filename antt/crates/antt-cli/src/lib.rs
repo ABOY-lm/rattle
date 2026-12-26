@@ -3854,12 +3854,13 @@ fn core_text(
     pool: antt_text::Pool,
     stack: antt_terms::StackBudget,
     kernel: Option<kernel::Given>,
+    step_limit: Option<u64>,
 ) -> antt_text::ide::CoreText {
     let open = move |g: antt_terms::Globals| {
         let chosen = Chosen::of(kernel, g.limits(), NativeSet::default());
         chosen.expect("no extension").core_session(g)
     };
-    antt_text::ide::CoreText::on(pool, stack, Box::new(open))
+    antt_text::ide::CoreText::on(pool, stack, Box::new(open)).with_step_limit(step_limit)
 }
 
 /// The front ends the editor commands answer from: the core text format (`.core.antt`, kernel
@@ -5089,7 +5090,7 @@ fn info(
     }
     printing_on_kernel_stack(out, move |stack, _, out| {
         // one analysis of one file: the calling thread alone (the answer is the same on any pool)
-        let core = core_text(antt_text::Pool::new(0), stack, kernel);
+        let core = core_text(antt_text::Pool::new(0), stack, kernel, step_limit);
         let held = kept_till_exit(std::rc::Rc::new(antt_elab::session::Held::new(false)));
         let mut surface = (info_surface(stack, no_cache, step_limit, natives).with_kernel(kernel))
             .holding(std::rc::Rc::clone(&held));
@@ -5327,7 +5328,7 @@ fn tokens(
     }
     let file = file.to_owned();
     on_kernel_stack(move |stack| {
-        let core = core_text(antt_text::Pool::new(0), stack, kernel);
+        let core = core_text(antt_text::Pool::new(0), stack, kernel, step_limit);
         let surface = info_surface(stack, no_cache, step_limit, natives)
             .with_whole_types(type_limit)
             .with_kernel(kernel);
@@ -5522,7 +5523,7 @@ fn lsp(registry: NativeRegistry, kernel: Option<kernel::Given>) -> ExitCode {
     on_kernel_stack(move |stack| {
         // the server's threads for checking documents, made once for the editor session; this
         // thread's stack budget, so a document too deep for it is a diagnostic, not a dead server
-        let core = core_text(antt_text::Pool::default_parallel(), stack, kernel);
+        let core = core_text(antt_text::Pool::default_parallel(), stack, kernel, None);
         // (no extension of its own, and the registry: each document's project file says which are enabled for it)
         let surface = antt_elab::ide::Surface::on_stack(stack)
             .past_holes()
