@@ -92,10 +92,10 @@ pub fn check(declared: &[Param], arguments: &[Arg]) -> Result<(), ArgError> {
 }
 
 /// The parameters of the entry of this name, in order. `None` if the module has no such entry, or declares a
-/// parameter that isn't one number, such as an array, or has preprocessor lines, which can hide
-/// from this reading what the driver compiles.
+/// parameter that isn't one number, such as an array, or has preprocessor lines or a quote inside a
+/// string, either of which can hide from this reading what the driver compiles.
 pub fn kernel_parameters(ptx: &str, kernel: &str) -> Option<Vec<Param>> {
-    let text = code_only(ptx);
+    let text = code_only(ptx)?;
     if text.lines().any(|line| line.trim_start().starts_with('#')) {
         return None;
     }
@@ -158,7 +158,9 @@ fn parameter(declaration: &str) -> Option<Param> {
 
 /// The text of a module without its comments, and with each string empty. PTX has the comments of C; a
 /// string, such as a file's name in `.file`, holds whatever its author likes, and is no declaration.
-fn code_only(text: &str) -> String {
+/// `None` for a `\"` in a string: whether the driver ends the string there isn't known here, and
+/// each reading hides other text.
+fn code_only(text: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(['/', '"']) {
@@ -177,6 +179,9 @@ fn code_only(text: &str) -> String {
                 escaped = c == '\\' && !escaped;
                 ends
             });
+            if string[..end.unwrap_or(string.len())].contains("\\\"") {
+                return None;
+            }
             rest = end.map_or("", |end| string[end..].strip_prefix('"').unwrap_or(&string[end..]));
             out.push_str("\"\"");
         } else {
@@ -185,5 +190,5 @@ fn code_only(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    out
+    Some(out)
 }
