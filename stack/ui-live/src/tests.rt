@@ -205,6 +205,23 @@ fn an_unknown_or_expired_session_gets_a_new_one() {
 }
 
 #[test]
+fn sessions_that_nobody_is_connected_to_lock_nobody_out() {
+    let (address, live) = serve(Live::new(|| 0).limits(Duration::from_secs(60), 2));
+    let mut dropped = Vec::new();
+    for _ in 0..2 {
+        let browser = Browser::open(&address, None);
+        dropped.push(browser.session.clone());
+        drop(browser);
+        thread::sleep(Duration::from_millis(200));
+    }
+    let third = Browser::open(&address, None);
+    assert_eq!(live.sessions(), 2);
+    // The one that left first made way; the other one is still there to come back to.
+    assert_eq!(Browser::open(&address, Some(&dropped[1])).session, dropped[1]);
+    assert!(!dropped.contains(&third.session));
+}
+
+#[test]
 fn a_second_connection_takes_the_session_over() {
     let (address, _live) = serve(Live::new(|| 0));
     let mut first = Browser::open(&address, None);

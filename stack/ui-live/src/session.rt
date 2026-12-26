@@ -165,13 +165,23 @@ where
             session.left = None;
             return Some((id.to_owned(), tree_frame(Some(id), session), false));
         }
-        if sessions.len() >= self.max {
+        // A session that nobody is connected to is no reason to turn a visitor away: else whoever
+        // connects and drops `max` times would hold every place.
+        if sessions.len() >= self.max && sessions.values().all(|s| s.left.is_none()) {
             return None;
         }
         let id = id::new().ok()?;
         let session = Session { runtime: Runtime::new((self.start)()), seq: 0, owner, left: None };
         let frame = tree_frame(Some(&id), &session);
+        // Full, so the one that has waited longest for its connection makes way.
+        let mut gone = None;
+        if sessions.len() >= self.max {
+            let longest = sessions.iter().filter_map(|(id, s)| Some((s.left?, id))).min().map(|(_, id)| id.clone());
+            gone = longest.and_then(|id| sessions.remove(&id));
+        }
         sessions.insert(id.clone(), session);
+        drop(sessions);
+        discard(gone);
         Some((id, frame, true))
     }
 
@@ -213,6 +223,12 @@ where
             session.left = Some(Instant::now());
         }
     }
+}
+
+/// Drops a session that is out of the map. That runs the app's code, so call this with the map not
+/// locked; a panic there is no reason to end the connection that came by, which has a session by now.
+fn discard<A: App>(gone: Option<Session<A>>) {
+    let _ = catch_unwind(AssertUnwindSafe(|| drop(gone)));
 }
 
 fn tree_frame<A: App>(id: Option<&str>, session: &Session<A>) -> String {
