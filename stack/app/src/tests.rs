@@ -439,7 +439,7 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
         assert!(with(key, good).is_ok(), "{key} {good:?} was refused");
     }
     let longer = "a".repeat(package::MAX_NAME + 1);
-    for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "a\nb"),
+    for (key, bad) in [("name", ""), ("name", ".Shop"), ("name", "Shop."), ("name", " Shop"), ("name", "a/b"), ("name", "a:b"), ("name", "..\\\\x"), ("name", "\\\\b"), ("name", "a\nb"),
                        ("name", ".."), ("name", &longer), ("id", "shop"), ("id", ""), ("id", "com..shop"), ("id", "com.shop."), ("id", "com.my_shop"),
                        ("id", "com.é"), ("version", ""), ("version", "1.2.3.4"), ("version", "1."), ("version", "v1"), ("version", "01"),
                        ("version", "1-beta"), ("macos", "11.x"), ("copyright", "a\0"), ("nmae", "Shop"),
