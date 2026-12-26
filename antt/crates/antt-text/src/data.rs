@@ -88,6 +88,8 @@ pub fn build_sig(
     }
     let mut teles: Vec<Vec<(String, TmId)>> = Vec::with_capacity(ns);
     let mut level: Option<Level> = None;
+    // (a binder of a shared type is kept once for each sort, twice over)
+    let mut kept = 0u64;
     for k in 0..ns {
         let sty = dc.sort_ty(k);
         let mut sc =
@@ -115,6 +117,17 @@ pub fn build_sig(
                 ));
             }
             _ => level = Some(l),
+        }
+        kept += indices.iter().map(|(x, _)| 2 * x.len() as u64).sum::<u64>();
+        if kept > MOST_INDEX_NAME_BYTES {
+            let limit = MOST_INDEX_NAME_BYTES >> 20;
+            return Err(err(
+                FrontErrorKind::ResourceLimit,
+                sty.span(),
+                format!(
+                    "`{decl_name}`: the names of the index binders of its sorts, kept for each sort, come to more than {limit} MiB (a limit of antt, not a judgment about the input)"
+                ),
+            ));
         }
         teles.push(indices);
     }
@@ -391,6 +404,9 @@ pub fn build_sig(
         cons,
     })
 }
+
+/// The most bytes that one declaration's copies of its index binders' names may take.
+const MOST_INDEX_NAME_BYTES: u64 = 64 << 20;
 
 /// `(δ₁ : Δ₁) → … → (δₖ : Δₖ) → Type ℓ` split into the telescope (each `Δᵢ` scoped under the earlier
 /// binders, as resolved) and `ℓ`; `None` if the chain does not end in a universe.
