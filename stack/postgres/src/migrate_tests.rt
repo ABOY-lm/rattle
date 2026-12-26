@@ -187,7 +187,14 @@ mod tests {
         }
 
         /// What comes before a record is written.
+        /// The question for the isolation level, answered with `level`.
+        fn says_its_isolation(&mut self, level: &str) {
+            assert_eq!(self.query().0, "SELECT pg_catalog.current_setting('transaction_isolation')");
+            self.answer(&[("current_setting", 25)], &[vec![Some(level.as_bytes())]], "SELECT 1", b'T');
+        }
+
         fn locks_its_table(&mut self) {
+            self.says_its_isolation("read committed");
             self.finds_its_table("public.schema_migrations", b'T');
             assert_eq!(self.query().0, "LOCK TABLE public.schema_migrations IN ROW EXCLUSIVE MODE");
             self.answer(&[], &[], "LOCK TABLE", b'T');
@@ -364,7 +371,7 @@ mod tests {
             assert!(values.is_empty());
             p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
             // Migration 1, each statement in one transaction with its record.
-            assert_eq!(p.query().0, "BEGIN");
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             let (sql, values) = p.query();
             assert_eq!(sql, sql1);
@@ -382,7 +389,7 @@ mod tests {
             assert_eq!(p.query().0, "COMMIT");
             p.answer(&[], &[], "COMMIT", b'I');
             // Migration 2.
-            assert_eq!(p.query().0, "BEGIN");
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             let (sql, values) = p.query();
             assert_eq!(sql, sql2);
@@ -484,7 +491,7 @@ mod tests {
                 b'I',
             );
             // Only migration 2 runs.
-            assert_eq!(p.query().0, "BEGIN");
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             let (sql, values) = p.query();
             assert_eq!(sql, sql2);
@@ -546,10 +553,11 @@ mod tests {
             p.finds_its_table("schema_migrations", b'I');
             assert_eq!(p.query().0, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
-            assert_eq!(p.query().0, "BEGIN");
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             assert_eq!(p.query().0, "CREATE TABLE a (id BIGINT)");
             p.answer(&[], &[], "CREATE TABLE", b'T');
+            p.says_its_isolation("read committed");
             p.finds_its_table("public.schema_migrations", b'T');
             assert_eq!(p.query().0, "LOCK TABLE public.schema_migrations IN ROW EXCLUSIVE MODE");
             p.answer(&[], &[], "LOCK TABLE", b'T');
@@ -689,7 +697,7 @@ mod tests {
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
             // The migration fails: the transaction rolls back, the lock is released.
-            assert_eq!(p.query().0, "BEGIN");
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             let (sql, _) = p.query();
             assert_eq!(sql, sql1);

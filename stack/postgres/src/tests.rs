@@ -1927,6 +1927,34 @@ fn one_row(db: &mut Connection) {
 }
 
 #[test]
+fn a_notification_that_arrives_with_the_reset_does_not_reach_the_next_borrower() {
+    let ended = Arc::new(AtomicUsize::new(0));
+    let many = Many::start(&ended, |_, p| {
+        p.trust_login();
+        while let Some((b'P', body)) = p.try_msg() {
+            for _ in 0..4 {
+                p.msg();
+            }
+            let end = body[1..].iter().position(|&b| b == 0).unwrap() + 1;
+            if &body[1..end] == b"DISCARD ALL" {
+                // NotificationResponse: pid 7, channel "c", payload "of the one before".
+                p.send(&frame(b'A', b"\0\0\0\x07c\0of the one before\0"));
+            }
+            p.answer(&[("n", 23)], &[vec![Some(&b"1"[..])]], "SELECT 1", b'I');
+        }
+    });
+    let pool = pool_of(&many, 1);
+    one_row(&mut pool.get().unwrap());
+    let mut next = pool.get().unwrap();
+    assert_eq!(many.accepted(), 1, "the same connection");
+    assert_eq!(next.pending_notifications(), 0);
+    assert_eq!(next.next_notification(Duration::from_millis(50)).unwrap(), None);
+    drop(next);
+    pool.close();
+    many.finish();
+}
+
+#[test]
 fn a_returned_connection_is_used_again_with_one_sign_in() {
     let many = Many::serving();
     let pool = pool_of(&many, 4);

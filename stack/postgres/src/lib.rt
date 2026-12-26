@@ -1022,13 +1022,18 @@ impl Connection {
     /// Starts a transaction. The guard rolls back when it is dropped without
     /// `commit`.
     pub fn transaction(&mut self) -> Result<Transaction<'_>, Error> {
+        self.transaction_with("BEGIN")
+    }
+
+    /// `transaction`, begun with the caller's statement: one that names an isolation level.
+    pub(crate) fn transaction_with(&mut self, begin: &str) -> Result<Transaction<'_>, Error> {
         if self.unusable {
             return Err(Error::Unusable);
         }
         if self.tx != TxStatus::Idle {
             return Err(Error::BadRequest("already in a transaction"));
         }
-        self.query("BEGIN", &[])?;
+        self.query(begin, &[])?;
         Ok(Transaction { conn: self, done: false })
     }
 

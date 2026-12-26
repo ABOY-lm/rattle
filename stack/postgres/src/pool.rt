@@ -336,12 +336,16 @@ impl Drop for PooledConnection {
             && conn.tx_status() == TxStatus::Idle
             && !shared.lock().closed
             && !reuse::reached_lifetime(&shared.pool, self.born, Instant::now());
-        if keep && conn.reset().is_err() {
-            let mut state = shared.lock();
-            state.open -= 1;
-            drop(state);
-            shared.free.notify_one();
-            return;
+        if keep {
+            if conn.reset().is_err() {
+                let mut state = shared.lock();
+                state.open -= 1;
+                drop(state);
+                shared.free.notify_one();
+                return;
+            }
+            // A notification that was on its way arrives with the answer of the reset.
+            conn.drop_notifications();
         }
         let mut state = shared.lock();
         let now = Instant::now();

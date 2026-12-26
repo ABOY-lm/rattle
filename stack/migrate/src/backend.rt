@@ -40,6 +40,10 @@ fn bad(what: &str) -> String {
 }
 
 impl Backend for Database {
+    fn in_transaction(&self) -> bool {
+        Database::in_transaction(self)
+    }
+
     fn begin(&mut self) -> Result<(), String> {
         self.execute("BEGIN", &[]).map(|_| ())
     }
@@ -99,6 +103,10 @@ impl Backend for Database {
 }
 
 impl Backend for postgres::Connection {
+    fn in_transaction(&self) -> bool {
+        self.tx_status() != postgres::TxStatus::Idle
+    }
+
     fn begin(&mut self) -> Result<(), String> {
         self.execute(BEGIN_POSTGRES, &[]).map_err(|e| e.to_string())?;
         self.execute("SELECT pg_catalog.pg_advisory_xact_lock($1::pg_catalog.int8)", &[&LOCK_KEY]).map(|_| ()).map_err(|e| e.to_string())
@@ -115,7 +123,7 @@ impl Backend for postgres::Connection {
 
     fn create_table(&mut self) -> Result<(), String> {
         let sql = format!(
-            "CREATE TABLE IF NOT EXISTS {TABLE} (version BIGINT PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at BIGINT NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS {TABLE} (version BIGINT PRIMARY KEY, name pg_catalog.text NOT NULL, checksum pg_catalog.text NOT NULL, applied_at BIGINT NOT NULL)"
         );
         self.execute(&sql, &[]).map(|_| ()).map_err(|e| e.to_string())
     }
@@ -143,6 +151,11 @@ impl Backend for postgres::Connection {
     }
 
     fn run(&mut self, statement: &str) -> Result<(), String> {
-        self.execute(statement, &[]).map(|_| ()).map_err(|e| e.to_string())
+        self.execute(statement, &[]).map_err(|e| e.to_string())?;
+        // What ended the runner's transaction would let the statements after it commit one by one.
+        if self.tx_status() != postgres::TxStatus::InTransaction {
+            return Err("the statement ended the transaction that the migration runs in".into());
+        }
+        Ok(())
     }
 }
