@@ -45,7 +45,12 @@ pub struct In<'b> {
     bytes: &'b [u8],
     shared: Vec<Box<dyn std::any::Any>>,
     depth: u32,
+    /// how many more elements of lists may take no bytes: the count of a list is bounded by the bytes only if each takes some
+    free: u32,
 }
+
+/// The most elements without bytes that one value may hold in its lists.
+const MOST_FREE: u32 = 1 << 16;
 
 pub fn bytes_of<T: Wire>(value: &T) -> Option<Vec<u8>> {
     bytes_moving(value, None)
@@ -73,6 +78,7 @@ pub fn value_moving<T: Wire>(bytes: &[u8], moving: Option<Moving>) -> Option<T> 
         bytes,
         shared: Vec::new(),
         depth: 0,
+        free: MOST_FREE,
     };
     T::take(&mut from).filter(|_| from.bytes.is_empty())
 }
@@ -147,7 +153,11 @@ impl<'b> In<'b> {
             // (no more room than the bytes could fill)
             let mut list = Vec::with_capacity(length.min(from.bytes.len()));
             for _ in 0..length {
+                let before = from.bytes.len();
                 list.push(T::take(from)?);
+                if from.bytes.len() == before {
+                    from.free = from.free.checked_sub(1)?;
+                }
             }
             Some(list)
         })
@@ -599,5 +609,27 @@ mod tests {
             }
         }
         bytes_of(&Temporaries).expect("carried");
+    }
+
+    #[derive(Debug)]
+    struct Nothing;
+
+    impl Wire for Nothing {
+        fn put(&self, _: &mut Out) -> Option<()> {
+            Some(())
+        }
+
+        fn take(_: &mut In<'_>) -> Option<Nothing> {
+            Some(Nothing)
+        }
+    }
+
+    #[test]
+    fn a_list_of_elements_without_bytes_is_bounded() {
+        let of =
+            |n: u64| value_of::<Vec<Nothing>>(&bytes_of(&n).expect("a number")).map(|it| it.len());
+        assert_eq!(of(3), Some(3));
+        assert_eq!(of(1 << 24), None);
+        assert_eq!(of(u64::MAX), None);
     }
 }
