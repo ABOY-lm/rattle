@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Open Rattle contributors.
 
 # Checks that an error advises only what applies, and that following its advice works.
 source "$(dirname "$0")/steps.sh"
@@ -110,6 +111,42 @@ told '#![total] use core::task::Poll;
     (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
     T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
   } { *left == *right }' 'goal eq-ends'
+
+# ---- Just the measure of a loop
+
+give() {
+  cat > "$work/Invariants.antt" <<END
+from RattleGenerated.Prelude use ThisTarget, length
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+from Rattle.app.crate.given use f-given
+abbrev pub f {𝓁} : f-given {$1}
+f = record { $2 }
+END
+}
+
+proofs+=(--antt "Invariants.antt=$work/Invariants.antt")
+down_by_one='#[total] fn f(mut index: usize) { while index > 0 { index -= 1; } }'
+size='loop-index-measure = λ now. now.index'
+give '𝓁' "$size"
+proved "$down_by_one"
+told "${down_by_one/ -= 1/ -= 0}" 'loop-index-smaller'
+
+# Without the invariant the head has lost the bound on the index. Follow the advice.
+read_back='#[total] fn f(xs: &[u32], mut index: usize) requires { index ≤ length xs.now }
+  { while index > 0 { index -= 1; let _ = xs[index]; } }'
+told "$read_back" 'in_bounds' 'give `loop-index = λ now.' 'beside `loop-index-measure`' '`{𝓁}` becomes `{𝓁, _}`'
+give '𝓁, _' "loop-index = λ now. now.index ≤ length now.xs.now; $size"
+proved "$read_back"
+
+give '𝓁, _' "$size; loop-count = λ now. now.count ≤ now.args.count; loop-count-measure = λ now. now.count"
+proved '#[total] fn f(mut index: usize, mut count: usize) {
+  while index > 0 { index -= 1; }
+  while count > 0 { count -= 1; }
+}'
+
+give '𝓁' "loop-indx = λ _. Unit; $size"
+told "$down_by_one" '`loop-indx` is not a field of record'
 
 # ---- A refused function's goals aren't also reported as missing
 

@@ -111,6 +111,12 @@ impl<'a> Builder<'a> {
                 text.push_str(&format!(
                     "  -- the invariant is ⊤; to keep a fact across turns, give `{head} = λ now. …` beside `{field}` in proofs/Invariants.antt\n"
                 ));
+                if !self.gives_claims() {
+                    text.push_str(&format!(
+                        "  -- add `, _` after `𝓁` in the levels of `{}-given`: `{{𝓁}}` becomes `{{𝓁, _}}`\n",
+                        self.name
+                    ));
+                }
             }
         }
         for &(name, record) in &self.asked.given_records {
