@@ -727,6 +727,10 @@ impl<'t, 'c, 'a, 'h> Trial<'t, 'c, 'a, 'h> {
             Some(Hint::Nth(k)) => Int::from(i128::from(k)),
             Some(Hint::Term(n)) if let Some(it) = self.s.told_value(n) => it,
             _ if self.is(LEAST) => Int::ZERO,
+            Some(Hint::Term(n)) if let Some(it) = self.a_free_place(n) => {
+                self.chosen |= LEAST;
+                it
+            }
             Some(Hint::Term(n)) if self.powers || self.is_recurred_on(n) => {
                 (self.chosen, self.small) = (self.chosen | LEAST, self.small + 1);
                 Int::from(self.small - 1)
@@ -745,6 +749,28 @@ impl<'t, 'c, 'a, 'h> Trial<'t, 'c, 'a, 'h> {
     fn is_recurred_on(&mut self, n: N) -> bool {
         let (all, s) = (self.s.users(n), &mut *self.s);
         (all.into_iter()).any(|it| s.recurs_on_a_number(it).is_some_and(|on| s.same(on, n)))
+    }
+
+    /// Where the case tells what a list has at this unknown place: the first place of which no other such call on the list tells.
+    fn a_free_place(&mut self, n: N) -> Option<Int> {
+        let s = &mut *self.s;
+        let (call, k) = s.users(n).into_iter().find_map(|it| {
+            let (head, args) = s.spine(it);
+            let k = args.iter().position(|&arg| s.same(arg, n))?;
+            (matches!(s.head(head), Head::Elim(_)) && s.form(it).is_some()).then_some((head, k))
+        })?;
+        let ty = s.type_head(s.kid(call, 0));
+        s.as_lists(ty)?;
+        let mut taken = Vec::new();
+        for it in s.equal.seen.so_far() {
+            let (head, args) = s.spine(it);
+            if s.same(head, call) && k < args.len() {
+                taken.extend(s.told_value(args[k]));
+            }
+        }
+        (0..=LONGEST as i128)
+            .map(Int::from)
+            .find(|it| !taken.contains(it))
     }
 
     fn is_compared(&self, n: N) -> bool {
