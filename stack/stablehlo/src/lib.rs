@@ -24,6 +24,18 @@ mod tests {
     }
 
     #[test]
+    fn concatenating_many_inputs_takes_time_in_proportion() {
+        let mut b = Builder::new("many", "main");
+        let x = b.param(f32_ty(&[1]));
+        let out = b.concatenate(vec![x; 100_000], 0);
+        let module = b.build(out).unwrap();
+        let started = std::time::Instant::now();
+        let y = eval_module(&module, &[TensorValue::f32(vec![1], vec![2.0]).unwrap()]).unwrap();
+        assert_eq!(y.as_floats().unwrap(), &vec![2.0; 100_000][..]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
     fn emits_and_evaluates_matmul() {
         let mut b = Builder::new("matmul_mod", "main");
         let a = b.param(f32_ty(&[2, 3]));

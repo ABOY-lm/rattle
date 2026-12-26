@@ -632,13 +632,7 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
 }
 
 fn find_concat_owner(offsets: &[usize], coord: usize) -> (usize, usize) {
-    let mut chosen = 0usize;
-    for (i, &off) in offsets.iter().enumerate() {
-        if off <= coord {
-            chosen = i;
-        } else {
-            break;
-        }
-    }
+    // The offsets never fall: the owner is the last that is not past `coord`.
+    let chosen = offsets.partition_point(|&off| off <= coord).saturating_sub(1);
     (chosen, offsets[chosen])
 }
