@@ -685,3 +685,36 @@ fn a_symlink_outside_the_crate_is_refused() {
     let error = run::generate(&root).err().unwrap_or_default();
     assert!(error.contains("leaves the crate"), "{error}");
 }
+
+/// Runs `work` and fails the test if it takes more than a minute.
+fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver.recv_timeout(std::time::Duration::from_secs(60)).expect("it went on for a minute")
+}
+
+#[test]
+fn a_constant_that_many_name_is_read_once() {
+    let mut source = "pub const C0: u64 = 1 - 1;\n".to_string();
+    for at in 1..=12 {
+        let twelve = vec![format!("C{}", at - 1); 12].join(" + ");
+        source.push_str(&format!("pub const C{at}: u64 = {twelve};\n"));
+    }
+    source.push_str("#[unsafe(no_mangle)]\npub extern \"C\" fn f() {}\n");
+    has(&within(move || header(&source)), "#define C12 0ull");
+}
+
+#[test]
+fn many_names_that_are_one_in_c_get_numbers() {
+    // Each of these is `_` in C.
+    let variants: String = (0..20_000u32).map(|at| format!("{},\n", char::from_u32(0x4e00 + at).unwrap())).collect();
+    let fields: String = (0..20_000u32).map(|at| format!("pub {}: u8,\n", char::from_u32(0x4e00 + at).unwrap())).collect();
+    let source = format!("#[repr(C)] pub enum E {{\n{variants}}}\n#[repr(C)] pub struct S {{\n{fields}}}\n#[unsafe(no_mangle)]\npub extern \"C\" fn f(e: E, s: S) {{}}\n");
+    let text = within(move || header(&source));
+    for line in ["E__ = 0,", "E___ = 1,", "E_____ = 3,", "E___4 = 4,", "uint8_t ___;", "uint8_t __4;", "uint8_t __19999;"] {
+        has(&text, line);
+    }
+    assert!(text.len() < 1 << 21, "{}", text.len());
+}
