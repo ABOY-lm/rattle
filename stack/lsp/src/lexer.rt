@@ -143,7 +143,8 @@ fn string_end(bytes: &[u8], start: usize) -> Option<usize> {
     while at < bytes.len() {
         match bytes[at] {
             b'\\' if !raw => at += 2,
-            b'"' if bytes[at + 1..].iter().take(hashes).filter(|&&b| b == b'#').count() == hashes => {
+            // The first byte that is no `#` ends the look: the whole rest, for each quote, is quadratic.
+            b'"' if bytes.get(at + 1..at + 1 + hashes).is_some_and(|after| after.iter().all(|&b| b == b'#')) => {
                 return Some(at + 1 + hashes);
             }
             _ => at += 1,
