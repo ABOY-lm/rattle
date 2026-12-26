@@ -933,6 +933,7 @@ class Farm:
     def __init__(self, options, number):
         self.options = options
         self.root = os.path.join(options.out, "work", f"farm-{number}")
+        self.path = None
         self.cache = os.path.join(options.out, "work", f"cache-{number}")
         need = set()
         for project in options.all_projects:
@@ -971,7 +972,9 @@ class Farm:
 
     def end(self):
         """After it: the file as the tree has it."""
-        self.put(None)
+        # (a file that could not be read was never begun: there is none to put back)
+        if self.path is not None:
+            self.put(None)
         shutil.rmtree(self.cache, ignore_errors=True)
 
     def put(self, text):
@@ -7258,6 +7261,12 @@ def cases():
             "the copy holds the libraries that the project names",
             os.path.exists(os.path.join(farm.root, "q", "src", "Lib.antt")),
         )
+        fresh = Farm(options, 1)
+        try:
+            fresh.end()
+            expect("a farm that began no file can end", True)
+        except AttributeError:
+            expect("a farm that began no file can end", False)
         farm.begin("p/src/Lib.antt")
         farm.put("something else")
         with open(os.path.join(tree, "p/src/Lib.antt"), encoding="utf8") as f:
