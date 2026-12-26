@@ -22,7 +22,7 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spec {
-    pub url: Url,
+    url: Url,
     method: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
@@ -56,6 +56,12 @@ impl Spec {
     pub fn body(mut self, body: Vec<u8>) -> Spec {
         self.body = body;
         self
+    }
+
+    /// The URL as `new` read it. It can't be changed afterwards: its host and target go into the
+    /// request as they are.
+    pub fn url(&self) -> &Url {
+        &self.url
     }
 
     pub fn method(&self) -> &str {
