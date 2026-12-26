@@ -3555,7 +3555,7 @@ struct SxPrinter<'a> {
 pub(crate) const PRINT_NODE_BUDGET: u64 = 5_000_000;
 
 /// How long one listing may be. A node may be written with a name of any length, so the count of nodes alone bounds no memory.
-pub(crate) const LISTING_BYTE_BUDGET: u64 = 1 << 29;
+pub const LISTING_BYTE_BUDGET: u64 = 1 << 29;
 
 impl SxPrinter<'_> {
     fn mark(&self, text: &str) -> String {

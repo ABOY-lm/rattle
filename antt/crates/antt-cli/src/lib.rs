@@ -3610,6 +3610,14 @@ fn print_artifact(file: &str, bytes: Vec<u8>, mut out: Out) -> ExitCode {
                 Ok((listing, left)) => {
                     text += &listing;
                     passed_over.extend(left);
+                    // (a part of a module has a listing a cluster: one size holds for all of them together)
+                    let most = antt_text::binary::LISTING_BYTE_BUDGET;
+                    if text.len() as u64 > most {
+                        say(format_args!(
+                            "antt: {file}: the listing would be longer than {most} bytes"
+                        ));
+                        return ExitCode::from(COULD_NOT_TELL);
+                    }
                 }
                 Err(e) => {
                     let (at_a_limit, unprintable) = (e.at_a_limit, refused(e.to_string()));
