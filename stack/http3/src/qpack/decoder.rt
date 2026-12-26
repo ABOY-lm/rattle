@@ -69,15 +69,36 @@ impl Decoder {
         let mut reader = Reader { bytes: &pending };
         while !reader.bytes.is_empty() {
             let start = reader.bytes;
-            match self.instruction(&mut reader) {
+            // An instruction is read only once all of it is here: reading the start of one again for each
+            // piece that arrives would decode its name each time.
+            match self.whole(Reader { bytes: start }).and_then(|()| self.instruction(&mut reader)) {
                 Ok(true) => {}
                 Err(Error::Truncated) => {
                     // No string is longer than the table, so this stays small.
-                    self.partial = start.to_vec();
+                    let used = pending.len() - start.len();
+                    pending.drain(..used);
+                    self.partial = pending;
                     return Ok(());
                 }
                 Ok(false) | Err(_) => return Err(ErrorCode::QPACK_ENCODER_STREAM_ERROR),
             }
+        }
+        Ok(())
+    }
+
+    /// Whether the instruction at the front has arrived whole, by the lengths it gives, with nothing decoded.
+    fn whole(&self, mut reader: Reader<'_>) -> Result<(), Error> {
+        let first = reader.peek()?;
+        let limit = usize::try_from(self.table.capacity()).unwrap_or(usize::MAX);
+        if first & 0x80 != 0 {
+            reader.integer(6)?;
+            reader.string_bytes(7, limit)?;
+        } else if first & 0x40 != 0 {
+            reader.string_bytes(5, limit)?;
+            reader.string_bytes(7, limit)?;
+        } else {
+            // A new capacity, or a copy of an entry: one integer of 5 bits.
+            reader.integer(5)?;
         }
         Ok(())
     }
