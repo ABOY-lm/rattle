@@ -63,7 +63,8 @@ pub fn url(issuer: &str) -> Option<String> {
 ///
 /// The `issuer` in it has to be the one asked for, byte for byte (section
 /// 4.3), so one provider cannot speak for another. Microsoft's `common`
-/// document fails here, as its issuer is a pattern: use `providers::MICROSOFT`.
+/// document names a pattern, `https://login.microsoftonline.com/{tenantid}/v2.0`:
+/// ask for that text and check the tokens with `id_token::Issuer::PerTenant`.
 pub fn read(text: &str, issuer: &str) -> Result<Document, Refused> {
     if text.len() > MAX_DOCUMENT {
         return Err(Refused::Malformed);

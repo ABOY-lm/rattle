@@ -15,12 +15,14 @@
 //! the payload is delivered exactly in both cases. A NUL byte cannot appear
 //! in either: the protocol's strings are NUL-terminated.
 //!
-//! Only `Connection::listen` and `Connection::unlisten` may change what the
+//! Only `Connection::listen` and `Connection::unlisten` record what the
 //! session listens on: `is_listen_statement` makes `query` refuse a raw
-//! `LISTEN` or `UNLISTEN`, so the pool's record of a connection is never
-//! wrong and a connection that listens is never handed to another caller.
-//! Both are refused while a transaction is open, because PostgreSQL applies
-//! them at commit and a rollback would make that record wrong.
+//! `LISTEN` or `UNLISTEN`. A `LISTEN` run from a `DO` block, a function or a
+//! trigger cannot be seen by the first keyword, so before keeping a
+//! connection that ran a statement the pool asks the server for its channels
+//! with `pg_listening_channels()`. Both are refused while a transaction is
+//! open, because PostgreSQL applies them at commit and a rollback would make
+//! the record wrong.
 
 use crate::error::Error;
 use std::collections::VecDeque;
@@ -117,7 +119,8 @@ fn first_keyword(sql: &str) -> &str {
             i += 1;
         }
         if i + 1 < bytes.len() && bytes[i] == b'-' && bytes[i + 1] == b'-' {
-            while i < bytes.len() && bytes[i] != b'\n' {
+            // PostgreSQL ends a line comment at a carriage return too.
+            while i < bytes.len() && !matches!(bytes[i], b'\n' | b'\r') {
                 i += 1;
             }
             continue;
@@ -148,9 +151,10 @@ fn first_keyword(sql: &str) -> &str {
 }
 
 /// Whether one statement is a raw `LISTEN` or `UNLISTEN`. `query` refuses
-/// these: only `Connection::listen` and `Connection::unlisten` may change what
-/// the session listens on, so the pool's record of a connection is never
-/// wrong. The first keyword is read after any whitespace and comments.
+/// these: `Connection::listen` and `Connection::unlisten` record what the
+/// session listens on. A `LISTEN` from nested SQL has another first keyword
+/// and is found by the pool's server check. The first keyword is read after
+/// any whitespace and comments.
 pub fn is_listen_statement(sql: &str) -> bool {
     let word = first_keyword(sql);
     word.eq_ignore_ascii_case("listen") || word.eq_ignore_ascii_case("unlisten")

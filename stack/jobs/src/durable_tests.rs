@@ -531,3 +531,26 @@ fn a_long_tail_of_zeros_is_cut_off() {
     std::fs::write(&path, [record, zeros, vec![1]].concat()).unwrap();
     assert!(matches!(Durable::open(&path), Err(Error::Corrupt)));
 }
+
+#[cfg(unix)]
+#[test]
+fn compaction_does_not_follow_a_symlink() {
+    let dir = tempdir("compact-link");
+    let path = dir.join("queue.log");
+    let mut q = Durable::open(&path).unwrap();
+    q.enqueue("a", b"1", 1).unwrap();
+    let other = dir.join("other");
+    std::fs::write(&other, b"precious").unwrap();
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".compact");
+    let tmp = PathBuf::from(name);
+    std::os::unix::fs::symlink(&other, &tmp).unwrap();
+    assert!(q.compact().is_err());
+    assert_eq!(std::fs::read(&other).unwrap(), b"precious");
+    // The queue still works, and compacts once the link is gone.
+    q.enqueue("b", b"2", 1).unwrap();
+    std::fs::remove_file(&tmp).unwrap();
+    q.compact().unwrap();
+    drop(q);
+    assert_eq!(Durable::open(&path).unwrap().pending(), 2);
+}

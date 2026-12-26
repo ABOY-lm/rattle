@@ -2,7 +2,7 @@
 //! of the calendar.
 
 use crate::calendar::Date;
-use crate::pattern::{format, parse};
+use crate::pattern::{format, format_with, parse, parse_with, Words};
 use crate::zone::Offset;
 use crate::DateTime;
 
@@ -175,4 +175,70 @@ fn literal_text_may_be_non_ascii() {
     let time = at(784_111_777, 0, 0);
     assert_eq!(format(time, "café %Y-%m-%d").as_deref(), Some("café 1994-11-06"));
     assert_eq!(parse("café 1994-11-06", "café %Y-%m-%d"), Some(midnight(1994, 11, 6)));
+}
+
+const CZECH: Words<'static> = Words {
+    weekdays: [
+        ("ne", "neděle"), ("po", "pondělí"), ("út", "úterý"), ("st", "středa"),
+        ("čt", "čtvrtek"), ("pá", "pátek"), ("so", "sobota"),
+    ],
+    months: [
+        ("led", "leden"), ("úno", "únor"), ("bře", "březen"), ("dub", "duben"),
+        ("kvě", "květen"), ("čvn", "červen"), ("čvc", "červenec"), ("srp", "srpen"),
+        ("zář", "září"), ("říj", "říjen"), ("lis", "listopad"), ("pro", "prosinec"),
+    ],
+};
+
+#[test]
+fn patterns_use_the_callers_short_and_full_names() {
+    let leap_day = midnight(2024, 2, 29);
+    for (pattern, text) in [("%a %d %b %Y", "čt 29 úno 2024"), ("%A %d %B %Y", "čtvrtek 29 únor 2024")] {
+        assert_eq!(format_with(leap_day, pattern, &CZECH).as_deref(), Some(text));
+        assert_eq!(parse_with(text, pattern, &CZECH), Some(leap_day));
+        assert_eq!(parse(text, pattern), None);
+    }
+    for text in ["pá 29 úno 2024", "Čt 29 úno 2024", "čt 29 Feb 2024", "čt 29 úno 2024!"] {
+        assert_eq!(parse_with(text, "%a %d %b %Y", &CZECH), None, "{text}");
+    }
+}
+
+#[test]
+fn the_rest_of_the_pattern_distinguishes_names_with_a_common_prefix() {
+    let june = midnight(2024, 6, 1);
+    let july = midnight(2024, 7, 1);
+    for (time, pattern, text) in [
+        (june, "%B %Y", "červen 2024"),
+        (july, "%B %Y", "červenec 2024"),
+        (june, "%Bec %Y", "červenec 2024"),
+    ] {
+        assert_eq!(format_with(time, pattern, &CZECH).as_deref(), Some(text));
+        assert_eq!(parse_with(text, pattern, &CZECH), Some(time));
+    }
+    let mut words = CZECH;
+    words.weekdays[2].0 = "T";
+    words.weekdays[4].0 = "Th";
+    let thursday = midnight(2024, 2, 29);
+    assert_eq!(format_with(thursday, "%a", &words).as_deref(), Some("Th"));
+    assert_eq!(parse_with("Th 29 úno 2024", "%a %d %b %Y", &words), Some(thursday));
+}
+
+#[test]
+fn an_empty_name_cannot_stand_for_a_month() {
+    let mut words = CZECH;
+    words.months[0].0 = "";
+    assert_eq!(parse_with("", "%b", &words), None);
+    assert_eq!(format_with(midnight(1970, 1, 1), "%b", &words), None);
+}
+
+#[test]
+fn two_possible_dates_are_refused() {
+    // 1 January 1970 was Thursday, 1 February was Sunday.
+    let mut words = CZECH;
+    words.months[0].1 = "A";
+    words.months[1].1 = "AB";
+    words.weekdays[4].1 = "BC";
+    words.weekdays[0].1 = "C";
+    assert_eq!(parse_with("ABC", "%B%A", &words), None);
+    assert_eq!(parse_with("A BC", "%B %A", &words), Some(midnight(1970, 1, 1)));
+    assert_eq!(parse_with("AB C", "%B %A", &words), Some(midnight(1970, 2, 1)));
 }

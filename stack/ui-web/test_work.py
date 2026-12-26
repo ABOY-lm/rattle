@@ -169,5 +169,5 @@ def run(directory):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         run(Path(work))

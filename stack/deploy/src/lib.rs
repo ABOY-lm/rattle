@@ -6,8 +6,9 @@
 //! Owns: `App`, its checks (`app`), and the writers: Fly.io's
 //! `fly.toml` (`fly`), a Cloud Run service (`cloud_run`), an Amazon ECS
 //! template (`ecs`), an Oracle Cloud container instance
-//! (`container_instances`) and a Kubernetes Deployment with its Service
-//! (`kubernetes`). Never absorbs: building or pushing the image (`cloud/Containerfile`), calling a host's API, or
+//! (`container_instances`), a Kubernetes Deployment with its Service
+//! (`kubernetes`), and a whole setup on Google Cloud with a database and a
+//! bucket (`google_setup`). Never absorbs: building or pushing the image (`cloud/Containerfile`), calling a host's API, or
 //! secrets (the host keeps them; a file here never holds one).
 //!
 //! The properties it keeps, tested in `tests.rs`: each file names the
@@ -23,6 +24,7 @@ pub mod cloud_run;
 pub mod container_instances;
 pub mod ecs;
 pub mod fly;
+pub mod google_setup;
 pub mod kubernetes;
 
 pub use app::{App, DeployError};

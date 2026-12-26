@@ -3,10 +3,8 @@
 
 //! Tests for the errors that must not depend on the rows a table holds:
 //! `sum` and `avg` refuse an argument known not to be a number — a negated
-//! or an arithmetic one over TEXT — before any row is read, and a plain
-//! SELECT refuses a column the table does not have in the select list,
-//! WHERE and ORDER BY, on an empty table as on a full one. The properties
-//! named in the docs of `aggregate.rs` and `lib.rs`.
+//! or an arithmetic one over TEXT — before any row is read. SELECT, UPDATE
+//! and DELETE refuse unknown columns even when no row matches.
 
 use crate::engine::{self, Output, Tables};
 use crate::parse;
@@ -119,4 +117,30 @@ fn a_plain_select_refuses_an_unknown_column_on_an_empty_table() {
         assert!(run(&mut t, sql).unwrap_err().contains("no column nope"), "{sql}");
     }
     assert_eq!(rows(&mut t, "SELECT x FROM e ORDER BY x DESC"), vec![vec![int(2)], vec![int(1)]]);
+}
+
+#[test]
+fn update_and_delete_refuse_unknown_columns_even_when_no_row_matches() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER)").unwrap();
+    for sql in [
+        "UPDATE t SET a = 1 WHERE nope = 1",
+        "UPDATE t SET a = nope",
+        "DELETE FROM t WHERE nope = 1",
+    ] {
+        assert_eq!(run(&mut t, sql).unwrap_err(), "no column nope", "{sql}");
+    }
+
+    run(&mut t, "INSERT INTO t VALUES (1, 12)").unwrap();
+    // Neither a missing key nor a scan that finds no match can hide a bad name.
+    for sql in [
+        "UPDATE t SET a = nope WHERE id = 7",
+        "UPDATE t SET id = id, a = a + nope WHERE a = 7",
+    ] {
+        assert_eq!(run(&mut t, sql).unwrap_err(), "no column nope", "{sql}");
+    }
+    // Check names, but only evaluate SET for rows that match.
+    assert_eq!(run(&mut t, "UPDATE t SET a = a / 0 WHERE id = 7").unwrap().changed, 0);
+    assert_eq!(run(&mut t, "DELETE FROM t WHERE id = 7").unwrap().changed, 0);
+    assert_eq!(rows(&mut t, "SELECT * FROM t"), vec![vec![int(1), int(12)]]);
 }

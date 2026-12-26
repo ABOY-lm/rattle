@@ -77,9 +77,9 @@ CHECKS = [
     },
     {
         "id": "antt-release-macos",
-        "label": "release build on macOS arm64 checks the standard library, twice (cold and cached)",
+        "label": "release build on Linux x86-64 and macOS arm64 checks the standard library, twice (cold and cached)",
         "owners": ["antt-crate-antt", "antt-crate-antt-cli", "rattle-library"],
-        "entry": "CI job: release build (macOS arm64)",
+        "entry": "python3 .github/scripts/antt_std_check.py (CI jobs: release build (Linux x86-64), release build (macOS arm64))",
         "environment": "host",
         "control": "not yet: no mutation has been run against the std check",
     },
@@ -87,7 +87,7 @@ CHECKS = [
         "id": "first-proof-tutorial",
         "label": "the first-proof tutorial shows what antt really prints",
         "owners": ["antt-crate-antt-cli"],
-        "entry": "python3 .github/scripts/first_proof.py (CI job: release build (macOS arm64))",
+        "entry": "python3 .github/scripts/first_proof.py (CI jobs: release build (Linux x86-64), release build (macOS arm64))",
         "environment": "host",
         "control": "not yet",
     },
@@ -165,6 +165,14 @@ CHECKS = [
         "control": "automatic: model_checks.py plants one wrong rule in each model and requires its build to fail in another file; win-model's plant.py changes recorded traces in 15 ways",
     },
     {
+        "id": "processor-models-on-hardware",
+        "label": "the Lean models of x86-64 and ARM64 allow what a real processor does, for the instructions and states that the comparison runs; not their AnTT copies",
+        "owners": ["arm64-model", "x86-model"],
+        "entry": "python3 -B .github/scripts/model_hardware.py x86, and arm64 (CI workflow: model-hardware, when a model or the comparison changes)",
+        "environment": "linux_host",
+        "control": "automatic: model_hardware.py plants one wrong rule in each model and requires the comparison to find it",
+    },
+    {
         "id": "windows-model-functions",
         "label": "the Windows model has every function that the compiler lets a program call, or says why not, and its Lean and AnTT tables agree",
         "owners": ["win-model"],
@@ -193,9 +201,9 @@ def tracked():
 
 
 def patched():
-    """Paths FORK-CHANGES.yaml says we edit; a patched vendored file is ours."""
-    text = (ROOT / "FORK-CHANGES.yaml").read_text()
-    return re.findall(r'^  - \{"path": "([^"]+)"', text, re.M)
+    """Paths FORK-CHANGES.yaml and the files of fork-changes/ say we edit; a patched vendored file is ours."""
+    lists = [ROOT / "FORK-CHANGES.yaml", *sorted((ROOT / "fork-changes").glob("*.yaml"))]
+    return [path for one in lists for path in re.findall(r'^  - \{"path": "([^"]+)"', one.read_text(), re.M)]
 
 
 PATCHED = patched()

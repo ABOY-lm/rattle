@@ -10,13 +10,14 @@ use crate::stored::{self, Input};
 use crate::{disk, messages, render, windows_link};
 use base::{ItemId, Name};
 use codegen::{BuildError, Unit};
+use debug_info::DebugInfo;
 use driver::{Diagnostic, Loaded, Session, Tests};
 use encoding::Encode;
 use engine::Mode;
 use files::Disk;
-use hosted::{Boundary, Image};
+use hosted::{Archive, Boundary, Image};
 use link::Rope;
-use link::elf::lines::{self, Position};
+use link::elf::lines;
 use link_versions::Versions;
 use mir_library::{Foreign, Layouts};
 use object::Object;
@@ -193,7 +194,7 @@ pub fn imports(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 pub fn link(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
     let (versions, inputs) = open_objects(arguments, pool)?;
     check_versions(&versions)?;
-    link_inputs(arguments, inputs, &[], pool)
+    link_inputs(arguments, inputs, &DebugInfo::new(), pool)
 }
 
 pub fn check_versions(objects: &[Versions]) -> Result<(), String> {
@@ -203,15 +204,15 @@ pub fn check_versions(objects: &[Versions]) -> Result<(), String> {
 }
 
 /// Loads only the code that stays, unless the program has an image. With `-g`, the functions that
-/// `positions` place get line tables.
+/// `debug_info` describes get tables for debuggers.
 #[unconfined]
 pub fn link_inputs(
     arguments: &Arguments<'_>,
     inputs: Vec<Input>,
-    positions: &[Position],
+    debug_info: &DebugInfo,
     pool: &Pool,
 ) -> Result<(), String> {
-    if arguments.is_windows {
+    if arguments.platform.is_windows() {
         return windows_link::link(arguments, inputs, pool);
     }
     if let Some(path) = arguments.image {
@@ -227,20 +228,20 @@ pub fn link_inputs(
     let program = codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(
         |error| link_error(arguments, &error),
     )?;
-    let program = with_debug_info(arguments, program, positions)?;
+    let program = with_debug_info(arguments, program, debug_info)?;
 
     let outcome = disk::write_executable(arguments.output, &program);
     parallel::leave(pool, program.into_runs());
     outcome
 }
 
-/// With `-g`, the file gets line tables for the functions that `positions` place, whose relative paths
-/// start at the working directory. No segment loads them, so the bytes that are loaded stay the same.
+/// With `-g`, the file gets tables for the functions that `debug_info` describes, whose files' relative
+/// paths start at the working directory. No segment loads them, so the bytes that are loaded stay the same.
 #[unconfined]
 pub fn with_debug_info(
     arguments: &Arguments<'_>,
     program: Rope,
-    positions: &[Position],
+    debug_info: &DebugInfo,
 ) -> Result<Rope, String> {
     if !arguments.has_debug_info {
         return Ok(program);
@@ -249,9 +250,9 @@ pub fn with_debug_info(
         Ok(path) => String::from(path.as_path().to_str().unwrap_or("")),
         Err(_) => String::new(),
     };
-    match lines::with_lines(program, positions, &directory) {
+    match lines::with_lines(program, debug_info, &directory) {
         Some(program) => Ok(program),
-        None => Err(format!("error: can't add line tables to {}", arguments.output)),
+        None => Err(format!("error: can't add debug information to {}", arguments.output)),
     }
 }
 
@@ -300,6 +301,28 @@ fn link_hosted(
         .join(program)
         .map_err(|error| image_error(path, &error))?;
     disk::write_executable(arguments.output, &executable)
+}
+
+#[unconfined]
+pub fn archive(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
+    let (versions, objects) = read_objects(arguments, pool)?;
+    check_versions(&versions)?;
+    let boundary = boundary_of(arguments, &objects)?;
+    let (limits, config) = (arguments.limits, arguments.runtime());
+    let failed = |error: hosted::Error| image_error(arguments.output, &error);
+
+    let room = runtime::table_bytes(config.table_space());
+    let mut archive = Archive::new(&boundary, room).map_err(failed)?;
+    let objects = adapters::add(objects, limits).map_err(
+        |error| format!("error: {}", messages::adapter_error(&error)),
+    )?;
+    let mut needed = pruned(objects, boundary.roots(), pool);
+    let stubs = archive.stubs(&boundary, &needed).map_err(failed)?;
+    needed.push(stubs);
+
+    let program = codegen::link_archive(needed, limits, config, arguments.foreign_stack, pool)
+        .map_err(|error| link_error(arguments, &error))?;
+    disk::write(arguments.output, &archive.finish(&program).map_err(failed)?)
 }
 
 fn boundary_of(arguments: &Arguments<'_>, objects: &[Object]) -> Result<Boundary, String> {
@@ -378,7 +401,7 @@ pub fn open_objects(
 pub fn link_error(arguments: &Arguments<'_>, error: &BuildError) -> String {
     let main = format!("{}::main", arguments.crate_name);
     match error {
-        BuildError::Link(error) if arguments.is_windows => {
+        BuildError::Link(error) if arguments.platform.is_windows() => {
             format!("error: {}", messages::windows_link_error(error, &main))
         }
         BuildError::Link(error) => format!("error: {}", messages::link_error(error, &main)),
@@ -477,7 +500,7 @@ fn load(
     session.set_lossy_casts(arguments.has_lossy_casts(arguments.crate_name));
     session.set_edition(arguments.edition_of(arguments.crate_name));
     session.set_variables(arguments.variables_of(arguments.crate_name));
-    session.set_windows(arguments.is_windows);
+    session.set_platform(arguments.platform);
     session.set_may_be_library(has_name(&arguments.library_crates, arguments.crate_name));
     let mut outcome = session.load(&Disk, root, pool);
     if outcome.is_ok() {

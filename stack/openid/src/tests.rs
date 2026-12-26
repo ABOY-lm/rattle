@@ -16,7 +16,12 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
+mod account;
+mod apple;
 mod certificates;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod desktop;
+mod known;
 
 const NOW: u64 = 1_800_000_000;
 const CLIENT: &str = "the app";
@@ -35,15 +40,28 @@ struct Behaviour {
     signs: (u8, &'static str),
     /// The keys that the provider shows.
     shows: Vec<(u8, &'static str)>,
-    /// A part of the claims, and what stands there instead.
+    /// Put in each key, with `{at}` for the provider's address.
+    key_members: &'static str,
+    /// Whether this is the app's secret, for the provider at this address.
+    secret: fn(&str, &str) -> bool,
+    /// The test's desktop registration has only a public client ID.
+    public: bool,
+    token_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+    /// The scope that the app has to ask for.
+    scope: &'static str,
+    /// A part of the claims, and what stands there instead, with `{at}` in both.
     claims: (&'static str, &'static str),
-    /// What each endpoint answers in place of its own answer.
-    documents: Option<(u16, &'static str)>,
+    issued_at: u64,
+    /// What each endpoint answers in place of its own answer; `{at}` works in the document.
+    documents: Option<(u16, String)>,
     keys: Option<(u16, &'static str)>,
     token: Option<(u16, &'static str)>,
     revoked: Option<(u16, &'static str)>,
-    /// What it tells about the person who holds the access token.
+    /// What it gives for a good code, in place of its own tokens.
+    tokens: Option<&'static str>,
+    /// What it tells about the person who holds the access token, and about their addresses.
     person: (u16, &'static str),
+    emails: (u16, &'static str),
     /// Each renewal ends the refresh token and gives a new one.
     rotates: bool,
 }
@@ -65,6 +83,8 @@ struct Inside {
     /// The `Authorization` field and the body of each token request.
     token_requests: Mutex<Vec<(Option<String>, String)>>,
     profile_requests: AtomicUsize,
+    /// The `User-Agent` field of each request for a token, a person or their addresses.
+    agents: Mutex<Vec<Option<String>>>,
     /// How many refresh tokens it gave, and the one that is good.
     refresh: Mutex<(usize, Option<String>)>,
 }
@@ -94,16 +114,16 @@ fn json(status: u16, text: &str) -> Response {
 }
 
 /// Whether the request shows the app's id, and its secret in one of the two places.
-fn is_the_app(authorization: Option<&str>, body: &str) -> bool {
-    let shown = authorization == Some(BASIC) || field(body, "client_secret").as_deref() == Some(SECRET);
+fn is_the_app(authorization: Option<&str>, body: &str, secret: impl Fn(&str) -> bool) -> bool {
+    let shown = authorization == Some(BASIC) || field(body, "client_secret").is_some_and(|shown| secret(&shown));
     shown && field(body, "client_id").as_deref() == Some(CLIENT)
 }
 
 impl Inside {
     fn document(&self) -> Response {
         let behaviour = lock(&self.behaviour);
-        if let Some((status, text)) = behaviour.documents {
-            return json(status, text);
+        if let Some((status, text)) = &behaviour.documents {
+            return json(*status, &text.replace("{at}", &self.issuer));
         }
         let at = &self.issuer;
         let extra = behaviour.document.replace("{at}", at);
@@ -118,22 +138,33 @@ impl Inside {
         if let Some((status, text)) = behaviour.keys {
             return json(status, text);
         }
+        let more = behaviour.key_members.replace("{at}", &self.issuer);
         let keys: Vec<String> = behaviour.shows.iter().map(|(n, kid)| {
             let point = certificates::key(*n).public_key();
             let (x, y) = (base64url::encode(&point[1..33]), base64url::encode(&point[33..]));
-            format!(r#"{{"kty":"EC","crv":"P-256","kid":"{kid}","x":"{x}","y":"{y}"}}"#)
+            format!(r#"{{{more}"kty":"EC","crv":"P-256","kid":"{kid}","x":"{x}","y":"{y}"}}"#)
         }).collect();
         json(200, &format!(r#"{{"keys":[{}]}}"#, keys.join(",")))
     }
 
     fn token(&self, authorization: Option<&str>, body: &str) -> Response {
         lock(&self.token_requests).push((authorization.map(str::to_string), body.to_string()));
-        let behaviour = lock(&self.behaviour);
+        let mut behaviour = lock(&self.behaviour);
+        if let Some((entered, resume)) = behaviour.token_gate.take() {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
         if let Some((status, text)) = behaviour.token {
             return json(status, text);
         }
         let no = |code: &str| json(400, &format!(r#"{{"error":"{code}"}}"#));
-        if !is_the_app(authorization, body) {
+        let client_matches = if behaviour.public {
+            authorization.is_none() && field(body, "client_secret").is_none()
+                && field(body, "client_id").as_deref() == Some(CLIENT)
+        } else {
+            is_the_app(authorization, body, |shown| (behaviour.secret)(&self.issuer, shown))
+        };
+        if !client_matches {
             return no("invalid_client");
         }
         if field(body, "grant_type").as_deref() == Some("refresh_token") {
@@ -156,18 +187,39 @@ impl Inside {
         if !good {
             return no("invalid_grant");
         }
+        if let Some(text) = behaviour.tokens {
+            return json(200, text);
+        }
         let claims = format!(
             r#"{{"iss":"{}","sub":"24400320","aud":"{CLIENT}","nonce":"{}","exp":{},"iat":{}}}"#,
-            self.issuer, one.nonce, NOW + 3600, NOW
+            self.issuer, one.nonce, behaviour.issued_at + 3600, behaviour.issued_at
         );
         let (old, new) = behaviour.claims;
-        assert!(claims.contains(old), "{old}");
+        let (old, new) = (old.replace("{at}", &self.issuer), new.replace("{at}", &self.issuer));
+        assert!(claims.contains(&old), "{old}");
         let (n, kid) = behaviour.signs;
-        let header = format!(r#"{{"alg":"ES256","kid":"{kid}"}}"#);
-        let input = format!("{}.{}", base64url::encode(header.as_bytes()), base64url::encode(claims.replace(old, new).as_bytes()));
+        let header = if kid.is_empty() { r#"{"alg":"ES256"}"#.to_string() } else { format!(r#"{{"alg":"ES256","kid":"{kid}"}}"#) };
+        let input = format!("{}.{}", base64url::encode(header.as_bytes()), base64url::encode(claims.replace(&old, &new).as_bytes()));
         let signature = base64url::encode(&certificates::key(n).sign(input.as_bytes()).to_bytes());
         let refresh = self.new_refresh_token();
         json(200, &format!(r#"{{"access_token":"an access token","token_type":"Bearer","expires_in":3600,"refresh_token":"{refresh}","id_token":"{input}.{signature}"}}"#))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn authorize_desktop(&self, request: &Request) -> Response {
+        let query = request.query.as_deref().unwrap();
+        let ask = |name: &str| field(query, name).unwrap();
+        assert_eq!(ask("response_type"), "code");
+        assert_eq!(ask("client_id"), CLIENT);
+        assert_eq!(ask("scope"), "openid email");
+        assert_eq!(ask("code_challenge_method"), "S256");
+        let redirect_uri = ask("redirect_uri");
+        let code = format!("code-{}", self.codes.fetch_add(1, Ordering::SeqCst));
+        let given = Given { code: code.clone(), challenge: ask("code_challenge"), redirect_uri: redirect_uri.clone(), nonce: ask("nonce") };
+        lock(&self.given).push(given);
+        let state = ask("state");
+        let issuer = self.issuer.replace(":", "%3A").replace("/", "%2F");
+        Response::new(302).header("Location", &format!("{redirect_uri}?code={code}&state={state}&iss={issuer}")).unwrap()
     }
 
     fn new_refresh_token(&self) -> String {
@@ -178,20 +230,25 @@ impl Inside {
         token
     }
 
-    fn profile(&self, authorization: Option<&str>) -> Response {
+    fn profile(&self, authorization: Option<&str>, which: fn(&Behaviour) -> (u16, &'static str)) -> Response {
         self.profile_requests.fetch_add(1, Ordering::SeqCst);
         if authorization != Some("Bearer an access token") {
             return json(401, "");
         }
-        let (status, text) = lock(&self.behaviour).person;
+        let (status, text) = which(&lock(&self.behaviour));
         json(status, text)
+    }
+
+    fn note_agent(&self, call: &Call) {
+        lock(&self.agents).push(call.request.header("User-Agent").map(str::to_string));
     }
 
     fn revoke(&self, authorization: Option<&str>, body: &str) -> Response {
         if let Some((status, text)) = lock(&self.behaviour).revoked {
             return json(status, text);
         }
-        if !is_the_app(authorization, body) {
+        let secret = lock(&self.behaviour).secret;
+        if !is_the_app(authorization, body, |shown| secret(&self.issuer, shown)) {
             return json(401, r#"{"error":"invalid_client"}"#);
         }
         // RFC 7009, section 2.2: a token that it does not know is no error.
@@ -210,12 +267,20 @@ impl Provider {
                 document: "",
                 signs: (7, "k1"),
                 shows: vec![(7, "k1")],
+                key_members: "",
+                secret: |_, shown| shown == SECRET,
+                public: false,
+                token_gate: None,
+                scope: "openid email",
                 claims: ("", ""),
+                issued_at: NOW,
                 documents: None,
                 keys: None,
                 token: None,
                 revoked: None,
+                tokens: None,
                 person: (200, r#"{"sub":"24400320"}"#),
+                emails: (404, ""),
                 rotates: false,
             }),
             given: Mutex::new(Vec::new()),
@@ -223,19 +288,36 @@ impl Provider {
             key_fetches: AtomicUsize::new(0),
             token_requests: Mutex::new(Vec::new()),
             profile_requests: AtomicUsize::new(0),
+            agents: Mutex::new(Vec::new()),
             refresh: Mutex::new((0, None)),
         });
-        let [documents, keys, token, profile, revoke] = [(); 5].map(|()| Arc::clone(&inside));
-        let router = Router::new()
-            .route("GET", "/.well-known/openid-configuration", Box::new(move |_: &Call| documents.document()) as Handler)
+        let [keys, token, profile, emails, revoke] = [(); 5].map(|()| Arc::clone(&inside));
+        let router = ["", "/common/v2.0", "/organizations/v2.0", known::ONE_TENANT].iter().fold(Router::new(), |router, start| {
+            let documents = Arc::clone(&inside);
+            router.route("GET", &format!("{start}/.well-known/openid-configuration"), Box::new(move |_: &Call| documents.document()) as Handler)
+        });
+        let router = router
             .route("GET", "/jwks", Box::new(move |_: &Call| keys.keys()) as Handler)
             .route("POST", "/token", Box::new(move |call: &Call| {
+                token.note_agent(call);
                 token.token(call.request.header("Authorization"), std::str::from_utf8(call.body).unwrap())
             }) as Handler)
-            .route("GET", "/userinfo", Box::new(move |call: &Call| profile.profile(call.request.header("Authorization"))) as Handler)
+            .route("GET", "/userinfo", Box::new(move |call: &Call| {
+                profile.note_agent(call);
+                profile.profile(call.request.header("Authorization"), |b| b.person)
+            }) as Handler)
+            .route("GET", "/emails", Box::new(move |call: &Call| {
+                emails.note_agent(call);
+                emails.profile(call.request.header("Authorization"), |b| b.emails)
+            }) as Handler)
             .route("POST", "/revoke", Box::new(move |call: &Call| {
                 revoke.revoke(call.request.header("Authorization"), std::str::from_utf8(call.body).unwrap())
             }) as Handler);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let router = {
+            let provider = Arc::clone(&inside);
+            router.route("GET", "/authorize", Box::new(move |call: &Call| provider.authorize_desktop(call.request)) as Handler)
+        };
         let tls = https::Tls::new(vec![certificates::server()], certificates::key(9)).unwrap();
         let running = https::server(listener, tls).unwrap();
         let stopper = running.stopper();
@@ -249,10 +331,12 @@ impl Provider {
     fn app(&self) -> App {
         App {
             issuer: self.inside.issuer.clone(),
+            token_issuer: TokenIssuer::Same,
             client_id: CLIENT.to_string(),
-            client_secret: Some(SECRET.to_string()),
+            client_secret: Secret::Text(SECRET.to_string()),
             redirect_uri: BACK.to_string(),
             scope: "openid email".to_string(),
+            extra: &[],
         }
     }
 
@@ -264,10 +348,12 @@ impl Provider {
     fn agree(&self, address: &str) -> String {
         let query = address.strip_prefix(&format!("{}/authorize?", self.inside.issuer)).expect(address);
         let ask = |name: &str| field(query, name).unwrap_or_else(|| panic!("no {name} in {query}"));
-        assert_eq!((ask("response_type"), ask("client_id"), ask("scope")), ("code".into(), CLIENT.into(), "openid email".into()));
+        assert_eq!((ask("response_type"), ask("client_id"), ask("scope")), ("code".into(), CLIENT.into(), lock(&self.inside.behaviour).scope.into()));
         assert_eq!((ask("code_challenge_method"), ask("redirect_uri")), ("S256".into(), BACK.into()));
         let code = format!("code-{}", self.inside.codes.fetch_add(1, Ordering::SeqCst));
-        let given = Given { code: code.clone(), challenge: ask("code_challenge"), redirect_uri: ask("redirect_uri"), nonce: ask("nonce") };
+        let given = Given { code: code.clone(), challenge: ask("code_challenge"), redirect_uri: ask("redirect_uri"), nonce: field(query, "nonce").unwrap_or_default() };
+        // Only an ID token has a place for it.
+        assert_eq!(given.nonce.is_empty(), !ask("scope").split(' ').any(|scope| scope == "openid"));
         lock(&self.inside.given).push(given);
         format!("code={code}&state={}", ask("state"))
     }
@@ -308,7 +394,7 @@ fn started(sign_in: &SignIn, cookies: &[&str], now: u64) -> (String, String) {
 /// A whole sign-in of a new browser.
 fn whole(provider: &Provider, sign_in: &SignIn, now: u64) -> Result<SignedIn, Error> {
     let (address, cookie) = started(sign_in, &[], now);
-    sign_in.finish(&request(Some(&provider.agree(&address)), &[&cookie]), now)
+    sign_in.finish(&request(Some(&provider.agree(&address)), &[&cookie]), b"", now)
 }
 
 fn refused(result: Result<SignedIn, Error>) -> Error {
@@ -328,7 +414,7 @@ fn a_person_signs_in() {
         assert!(rest.split("; ").any(|a| a.trim_start() == attribute), "{attribute} in {cookie}");
     }
     let back = provider.agree(header(&answer, "Location"));
-    let person = sign_in.finish(&request(Some(&back), &[value]), NOW + 60).unwrap();
+    let person = sign_in.finish(&request(Some(&back), &[value]), b"", NOW + 60).unwrap();
     assert_eq!((person.id.issuer(), person.id.subject()), (provider.inside.issuer.as_str(), "24400320"));
     assert_eq!(person.token.access_token, "an access token");
     // The secret went in the Authorization field, and nowhere else.
@@ -344,7 +430,7 @@ fn the_secret_goes_where_the_provider_reads_it() {
     provider.set(|b| b.document = r#""token_endpoint_auth_methods_supported":["client_secret_post"],"#);
     whole(&provider, &provider.connect().unwrap(), NOW).unwrap();
     // An app without a secret sends none; this provider then says no.
-    let public = SignIn::connect(App { client_secret: None, ..provider.app() }, certificates::roots(1), NOW).unwrap();
+    let public = SignIn::connect(App { client_secret: Secret::None, ..provider.app() }, certificates::roots(1), NOW).unwrap();
     assert_eq!(refused(whole(&provider, &public, NOW)), Error::TokenDenied("invalid_client".into()));
     let requests = lock(&provider.inside.token_requests);
     assert_eq!((requests[0].0.as_deref(), field(&requests[0].1, "client_secret").as_deref()), (None, Some(SECRET)));
@@ -374,12 +460,12 @@ fn settings_that_cannot_work_are_refused_before_anything_is_sent() {
 #[test]
 fn a_bad_document_or_key_set_is_refused_at_the_start() {
     let provider = Provider::new();
-    provider.set(|b| b.documents = Some((404, "{}")));
+    provider.set(|b| b.documents = Some((404, "{}".to_string())));
     assert_eq!(provider.connect().err(), Some(Error::Status(404)));
     // A redirect would name another address: it is an answer like any other that is not a 200.
-    provider.set(|b| b.documents = Some((302, "{}")));
+    provider.set(|b| b.documents = Some((302, "{}".to_string())));
     assert_eq!(provider.connect().err(), Some(Error::Status(302)));
-    provider.set(|b| b.documents = Some((200, r#"{"issuer":"https://other.example"}"#)));
+    provider.set(|b| b.documents = Some((200, r#"{"issuer":"https://other.example"}"#.to_string())));
     assert!(matches!(provider.connect().err(), Some(Error::Discovery(_))));
     provider.set(|b| b.documents = None);
     provider.set(|b| b.keys = Some((200, "[]")));
@@ -462,15 +548,15 @@ fn a_sign_in_is_finished_once() {
     let sign_in = provider.connect().unwrap();
     let (address, cookie) = started(&sign_in, &[], NOW);
     let back = provider.agree(&address);
-    sign_in.finish(&request(Some(&back), &[&cookie]), NOW).unwrap();
-    assert_eq!(refused(sign_in.finish(&request(Some(&back), &[&cookie]), NOW)), Error::NotStarted);
+    sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW).unwrap();
+    assert_eq!(refused(sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW)), Error::NotStarted);
     assert_eq!(provider.token_requests(), 1);
     // A sign-in that failed is used up too.
     let (address, cookie) = started(&sign_in, &[], NOW);
     let back = provider.agree(&address);
     let state = field(&back, "state").unwrap();
-    assert_eq!(refused(sign_in.finish(&request(Some(&format!("state={state}")), &[&cookie]), NOW)), Error::Redirect(oauth::RedirectRefused::Missing));
-    assert_eq!(refused(sign_in.finish(&request(Some(&back), &[&cookie]), NOW)), Error::NotStarted);
+    assert_eq!(refused(sign_in.finish(&request(Some(&format!("state={state}")), &[&cookie]), b"", NOW)), Error::Redirect(oauth::RedirectRefused::Missing));
+    assert_eq!(refused(sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW)), Error::NotStarted);
     assert_eq!(provider.token_requests(), 1);
 }
 
@@ -485,14 +571,14 @@ fn only_the_browser_that_started_can_finish() {
     let doubled = format!("{cookie}; {other}");
     // A person who follows a stranger's link: no cookie, their own, one that is not ours, or two.
     for cookies in [vec![], vec![other.as_str()], vec!["__Host-openid=x"], vec!["openid=x"], vec![doubled.as_str()], vec![cookie.as_str(), other.as_str()]] {
-        assert_eq!(refused(sign_in.finish(&request(Some(&back), &cookies), NOW)), Error::NotStarted, "{cookies:?}");
+        assert_eq!(refused(sign_in.finish(&request(Some(&back), &cookies), b"", NOW)), Error::NotStarted, "{cookies:?}");
     }
     for query in [None, Some(""), Some("code=code-0"), Some("code=code-0&state="), Some("code=code-0&state=x")] {
-        assert_eq!(refused(sign_in.finish(&request(query, &[&cookie]), NOW)), Error::NotStarted, "{query:?}");
+        assert_eq!(refused(sign_in.finish(&request(query, &[&cookie]), b"", NOW)), Error::NotStarted, "{query:?}");
     }
     assert_eq!(provider.token_requests(), 0);
     // None of that used it up.
-    sign_in.finish(&request(Some(&back), &[&cookie]), NOW).unwrap();
+    sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW).unwrap();
 }
 
 #[test]
@@ -508,8 +594,8 @@ fn two_tabs_of_one_browser_sign_in_side_by_side() {
         assert!(!two.contains(value) && !one[..i].contains(value), "{value}");
     }
     let (first, second) = (provider.agree(&first), provider.agree(&second));
-    sign_in.finish(&request(Some(&second), &[&cookie]), NOW + 2).unwrap();
-    sign_in.finish(&request(Some(&first), &[&cookie]), NOW + 2).unwrap();
+    sign_in.finish(&request(Some(&second), &[&cookie]), b"", NOW + 2).unwrap();
+    sign_in.finish(&request(Some(&first), &[&cookie]), b"", NOW + 2).unwrap();
 }
 
 #[test]
@@ -530,7 +616,7 @@ fn a_sign_in_waits_ten_minutes() {
     for (late, ok) in [(LIFETIME, true), (LIFETIME + 1, false)] {
         let (address, cookie) = started(&sign_in, &[], NOW);
         let back = provider.agree(&address);
-        let result = sign_in.finish(&request(Some(&back), &[&cookie]), NOW + late);
+        let result = sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW + late);
         assert_eq!(result.err(), (!ok).then_some(Error::NotStarted), "{late}");
     }
 }
@@ -569,7 +655,7 @@ fn a_person_or_a_provider_that_says_no() {
     let (address, cookie) = started(&sign_in, &[], NOW);
     let state = field(&provider.agree(&address), "state").unwrap();
     let query = format!("error=access_denied&error_description=no&state={state}");
-    assert_eq!(refused(sign_in.finish(&request(Some(&query), &[&cookie]), NOW)), Error::Denied("access_denied".into()));
+    assert_eq!(refused(sign_in.finish(&request(Some(&query), &[&cookie]), b"", NOW)), Error::Denied("access_denied".into()));
     assert_eq!(provider.token_requests(), 0);
     for (answer, error) in [
         ((400, r#"{"error":"invalid_grant"}"#), Error::TokenDenied("invalid_grant".into())),
@@ -593,7 +679,7 @@ fn the_issuer_in_the_address_is_checked_when_the_provider_says_it_sends_one() {
     for (more, ok) in [(String::new(), false), ("&iss=https%3A%2F%2Fother.example".into(), false), (format!("&iss={encoded}"), true)] {
         let (address, cookie) = started(&sign_in, &[], NOW);
         let back = provider.agree(&address) + &more;
-        let result = sign_in.finish(&request(Some(&back), &[&cookie]), NOW);
+        let result = sign_in.finish(&request(Some(&back), &[&cookie]), b"", NOW);
         assert_eq!(result.err(), (!ok).then_some(Error::Redirect(oauth::RedirectRefused::Issuer)), "{more}");
     }
 }
@@ -653,6 +739,8 @@ fn the_name_and_the_address_come_from_the_provider_and_may_be_missing() {
         provider.set(|b| b.person = (200, answer));
         assert_eq!(sign_in.profile(&person), Ok(profile), "{answer}");
     }
+    let verified = json::Value::Bool(true);
+    assert_eq!(Profile::read(|name| (name == "email_verified").then_some(&verified)), told(None, None, None));
 }
 
 #[test]
@@ -692,7 +780,7 @@ fn a_provider_without_a_profile_address_tells_what_is_in_the_id_token() {
     let sign_in = provider.connect().unwrap();
     let person = whole(&provider, &sign_in, NOW).unwrap();
     assert_eq!(sign_in.profile(&person), Ok(told(Some("Ada L."), None, None)));
-    assert_eq!(sign_in.revoke("a token"), Err(Error::NotOffered));
+    assert_eq!(sign_in.revoke("a token", NOW), Err(Error::NotOffered));
 }
 
 #[test]
@@ -700,18 +788,18 @@ fn a_renewal_leaves_the_refresh_token_to_use_next() {
     let (provider, sign_in, person) = signed_in("\"sub\":");
     let first = person.token.refresh_token.unwrap();
     // No new one comes: the old one stays.
-    let renewed = sign_in.renew(&first).unwrap();
+    let renewed = sign_in.renew(&first, NOW).unwrap();
     assert_eq!((renewed.access_token.as_str(), renewed.refresh_token.as_deref()), ("a newer one", Some(first.as_str())));
     assert_eq!(renewed.id_token, None, "nobody checked it");
     // A new one comes: it takes the place of the old one, which is dead.
     provider.set(|b| b.rotates = true);
-    let second = sign_in.renew(&first).unwrap().refresh_token.unwrap();
+    let second = sign_in.renew(&first, NOW).unwrap().refresh_token.unwrap();
     assert_ne!(first, second);
-    assert_eq!(sign_in.renew(&first), Err(Error::TokenDenied("invalid_grant".into())));
-    let third = sign_in.renew(&second).unwrap().refresh_token.unwrap();
+    assert_eq!(sign_in.renew(&first, NOW), Err(Error::TokenDenied("invalid_grant".into())));
+    let third = sign_in.renew(&second, NOW).unwrap().refresh_token.unwrap();
     assert_ne!(second, third);
     provider.set(|b| b.token = Some((503, "")));
-    assert_eq!(sign_in.renew(&third), Err(Error::Status(503)));
+    assert_eq!(sign_in.renew(&third, NOW), Err(Error::Status(503)));
 }
 
 #[test]
@@ -725,15 +813,15 @@ fn a_token_that_was_given_back_is_dead() {
         ((400, r#"{"error":"unsupported_token_type"}"#), Error::TokenDenied("unsupported_token_type".into())),
     ] {
         provider.set(|b| b.revoked = Some(answer));
-        assert_eq!(sign_in.revoke(&refresh), Err(error), "{answer:?}");
+        assert_eq!(sign_in.revoke(&refresh, NOW), Err(error), "{answer:?}");
     }
     provider.set(|b| b.revoked = None);
-    sign_in.revoke("another token").unwrap();
-    sign_in.renew(&refresh).unwrap();
-    sign_in.revoke(&refresh).unwrap();
-    assert_eq!(sign_in.renew(&refresh), Err(Error::TokenDenied("invalid_grant".into())));
+    sign_in.revoke("another token", NOW).unwrap();
+    sign_in.renew(&refresh, NOW).unwrap();
+    sign_in.revoke(&refresh, NOW).unwrap();
+    assert_eq!(sign_in.renew(&refresh, NOW), Err(Error::TokenDenied("invalid_grant".into())));
     // Twice is no error.
-    sign_in.revoke(&refresh).unwrap();
+    sign_in.revoke(&refresh, NOW).unwrap();
 }
 
 #[test]
@@ -742,9 +830,9 @@ fn an_app_whose_secret_goes_in_the_form_renews_and_gives_back_too() {
     provider.set(|b| b.document = r#""token_endpoint_auth_methods_supported":["client_secret_post"],"revocation_endpoint":"{at}/revoke","#);
     let sign_in = provider.connect().unwrap();
     let refresh = whole(&provider, &sign_in, NOW).unwrap().token.refresh_token.unwrap();
-    sign_in.renew(&refresh).unwrap();
-    sign_in.revoke(&refresh).unwrap();
-    assert_eq!(sign_in.renew(&refresh), Err(Error::TokenDenied("invalid_grant".into())));
+    sign_in.renew(&refresh, NOW).unwrap();
+    sign_in.revoke(&refresh, NOW).unwrap();
+    assert_eq!(sign_in.renew(&refresh, NOW), Err(Error::TokenDenied("invalid_grant".into())));
 }
 
 #[test]

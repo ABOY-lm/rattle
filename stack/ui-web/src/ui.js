@@ -183,6 +183,8 @@ function release(node) {
 const events = ["click", "input", "submit", "keydown", "compositionstart", "compositionend"];
 // The frame kind of any other event a listener names: a custom element's own.
 const CUSTOM = 4;
+// The answer to a page call the app awaits, by the call's number.
+const ANSWER = 255;
 
 const characters = text => Array.from(text).length;
 
@@ -250,6 +252,10 @@ typed.set(CONTACT, [1 << 16, e => e.numbers]);
 const PHASES = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
 const WAKE = 4;
 const LONG_PRESS = 500; // Milliseconds, as `gestures::LONG_PRESS`.
+
+// Runs the app's timers that are due. Not an event's name either.
+const TICK = "#tick";
+typed.set(TICK, [1 << 17, () => []]);
 
 // A page can make a `CustomEvent` with a standard name. Its data is its
 // detail, so it goes as a custom event.
@@ -345,6 +351,27 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         host.firstElementChild?.dispatchEvent(new CustomEvent("languagechange", {detail: navigator.languages}));
     }
 
+    // The window's size and the user's preferences, for `environment()`.
+    // They go before the app starts, and again when one changes, so the app
+    // reads them all at once. Only a changed value is sent.
+    const dark = view?.matchMedia?.("(prefers-color-scheme: dark)");
+    const calm = view?.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let told = "";
+    function tellEnvironment() {
+        const now = [view?.innerWidth ?? 0, view?.innerHeight ?? 0, dark?.matches ? 1 : 0, calm?.matches ? 1 : 0];
+        const key = now.join(" ");
+        if (key === told) return false;
+        told = key;
+        app.ui_environment(...now);
+        return true;
+    }
+    function sayEnvironment() {
+        host.firstElementChild?.dispatchEvent(new CustomEvent("window-change", {detail: {}}));
+    }
+    function environmentChanged() {
+        if (tellEnvironment()) sayEnvironment();
+    }
+
     // An attribute callback can fire before later moves in the same
     // frame. Only dispatch against the completed tree.
     let applying = false;
@@ -435,11 +462,18 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         for (const type of PHASES.slice(1)) page[change](type, follow, true);
     }
 
+    // The app's timers go by the page's clock, and the page wakes the app when
+    // the next one is due. It asks once at the start; an app without timers is
+    // not woken again.
+    let alarm = 0;
+    const tellTime = () => app.ui_clock?.(performance.now());
+    const tick = () => deliver(TICK, host, {type: TICK});
+
     // True if the app was asked: an element on the way up listens.
-    function deliver(type, target, event, pending, draft) {
+    function deliver(type, target, event, pending, draft, call) {
         const names = type === CONTACT ? GESTURES : [type];
         const path = [];
-        let handled = false;
+        let handled = type === TICK;
         // event.target is retargeted at a shadow boundary. The component's
         // internal nodes have no indices in the app's tree.
         for (let node = target; node !== host; node = node.parentNode) {
@@ -450,24 +484,24 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
             if (!parent) return;
             if (parent !== host) path.push(Array.prototype.indexOf.call(parent.childNodes, node));
         }
-        if (!handled) return;
+        if (!handled && call === undefined) return;
         let emitted = [], scripts = [];
         try {
             // Little-endian words: kind, child count, child indices, then
             // a pair of signed coordinates or the remaining UTF-8 bytes. A
             // custom event's name comes first, after its length.
             const short = events.indexOf(type);
-            const kind = short >= 0 && short < CUSTOM ? short : isTyped(event) ? typed.get(type)[0] : CUSTOM;
+            const kind = call !== undefined ? ANSWER : short >= 0 && short < CUSTOM ? short : isTyped(event) ? typed.get(type)[0] : CUSTOM;
             const text = kind === 1 ? draft ?? inputValue(target) : kind === 3 ? event.key :
-                kind === CUSTOM ? detailJson(event) : "";
+                kind === CUSTOM || kind === ANSWER ? detailJson(event) : "";
             const name = kind === CUSTOM ? encoder.encode(type) : null;
             const payload = name ? concat(name, encoder.encode(text)) :
-                kind > CUSTOM ? pack(event, target, encoder) : encoder.encode(text ?? "");
+                kind > CUSTOM && kind !== ANSWER ? pack(event, target, encoder) : encoder.encode(text ?? "");
             const offset = 8 + 4 * path.length + (name ? 4 : 0);
             const input = bytes(offset + (kind === 0 ? 8 : payload.length));
             const words = new DataView(input.buffer, input.byteOffset, input.byteLength);
             words.setUint32(0, kind, true);
-            words.setUint32(4, path.length, true);
+            words.setUint32(4, call ?? path.length, true);
             path.reverse().forEach((child, i) => words.setUint32(8 + 4 * i, child, true));
             if (name) words.setUint32(offset - 4, name.length, true);
             if (kind === 0) {
@@ -476,9 +510,14 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
             } else {
                 input.set(payload, offset);
             }
-            const [stop, prevent, patches, out = [], queued = []] = frame(app.ui_event());
+            tellTime();
+            const [stop, prevent, patches, out = [], queued = [], wait] = frame(app.ui_event());
             emitted = out;
             scripts = queued;
+            if (wait !== undefined) {
+                clearTimeout(alarm);
+                if (wait !== null) alarm = setTimeout(tick, wait);
+            }
             // A gesture is not the browser's, and has nothing to stop.
             if (stop) event?.stopPropagation?.();
             if (prevent) event?.preventDefault?.();
@@ -509,6 +548,7 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         for (const [op, name, value] of scripts) {
             if (!live) break;
             if (op === "run") run(name, value);
+            else if (op === "ask") ask(name, value);
             else channels.get(name)?.take(value);
         }
         return true;
@@ -517,15 +557,23 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
     // One snippet per channel name; each answer reaches the app as the
     // custom event `name` on its root element. As with a message port, a
     // post waits until the snippet sets `onmessage`. `signal` aborts when the
-    // app stops or another snippet takes the name.
+    // app stops or on the next task after another snippet takes the name.
     const channels = new Map();
     function run(name, code) {
-        const answer = detail => {
-            if (live) host.firstElementChild?.dispatchEvent(new CustomEvent(name, {detail}));
-        };
         let receive = null;
         const waiting = [];
         const end = new AbortController();
+        const take = message => receive ? receive(message) : waiting.push(message);
+        const port = {take, end};
+        // `send` belongs only to the current snippet; its own completion may
+        // still be due when another run takes the name in the same event.
+        // Once the next task starts, a replaced port is aborted and can no
+        // longer answer at all.
+        const answer = (detail, own = false) => {
+            if (live && !port.end.signal.aborted && (own || channels.get(name) === port)) {
+                host.firstElementChild?.dispatchEvent(new CustomEvent(name, {detail}));
+            }
+        };
         const channel = {
             signal: end.signal,
             send: message => answer({message: message ?? null}),
@@ -539,17 +587,26 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
                 while (receive && waiting.length) receive(waiting.shift());
             },
         };
-        const take = message => receive ? receive(message) : waiting.push(message);
-        const port = {take, end};
-        channels.get(name)?.end.abort();
+        const previous = channels.get(name);
+        if (previous) setTimeout(() => previous.end.abort(), 0);
         channels.set(name, port);
         // A later microtask, so the snippet never runs inside a dispatch.
         Promise.resolve()
             .then(() => new AsyncFunction("channel", code)(channel))
-            .then(result => answer({result: result ?? null}),
-                  error => answer({error: String(error?.message ?? error)}))
+            .then(result => answer({result: result ?? null}, true),
+                  error => answer({error: String(error?.message ?? error)}, true))
             .finally(() => {
                 if (channels.get(name) === port) channels.delete(name);
+            });
+    }
+
+    // A call the app awaits has no channel: its one answer goes back by number.
+    function ask(call, code) {
+        Promise.resolve()
+            .then(() => new AsyncFunction(code)())
+            .then(result => ({result: result ?? null}), error => ({error: String(error?.message ?? error)}))
+            .then(detail => {
+                if (live) deliver("answer", host, {detail}, undefined, undefined, call);
             });
     }
 
@@ -570,8 +627,11 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         page.removeEventListener("selectionchange", handleSelection);
         followAll(host, "removeEventListener");
         clearTimeout(wake);
+        clearTimeout(alarm);
         listening.clear();
         view?.removeEventListener("languagechange", languagesChanged);
+        view?.removeEventListener("resize", environmentChanged);
+        for (const preference of [dark, calm]) preference?.removeEventListener?.("change", environmentChanged);
         release(host);
         app.ui_stop();
         host.replaceChildren(saved);
@@ -580,6 +640,8 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
     try {
         // An app that gets its frames from another program has no such export.
         if (app.ui_languages) sendLanguages();
+        if (app.ui_environment) tellEnvironment();
+        tellTime();
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
@@ -597,6 +659,10 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         if (root) host.replaceChildren(root);
         for (const type of events) host.addEventListener(type, handle);
         if (app.ui_languages) view?.addEventListener("languagechange", languagesChanged);
+        if (app.ui_environment) {
+            view?.addEventListener("resize", environmentChanged);
+            for (const preference of [dark, calm]) preference?.addEventListener?.("change", environmentChanged);
+        }
         drain();
         if (first) listen(customNames(first, new Set()));
         else for (const node of host.querySelectorAll("*")) {
@@ -614,6 +680,11 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
                 if (host.contains(field)) deliver("input", field, undefined, pending, drafts.get(field));
             }
         }
+        // Wasm already has the browser's values, but the restored Window still has the server's.
+        if (hydrate && live && app.ui_environment) sayEnvironment();
+        // The first frame does not say when a timer it started is due. An app
+        // that takes no time has none.
+        if (live && app.ui_clock) tick();
     } catch (error) {
         if (live) unmount();
         else app.ui_stop();

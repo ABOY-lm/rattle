@@ -60,3 +60,11 @@ fn a_deadline_in_the_past_ends_at_once() {
     block_on(sleep(Duration::ZERO));
     assert!(start.elapsed() < Duration::from_secs(10));
 }
+
+#[test]
+fn the_longest_sleep_waits_and_does_not_panic() {
+    block_on(async {
+        assert_eq!(timeout(Duration::from_millis(20), sleep(Duration::MAX)).await, Err(Elapsed));
+        assert_eq!(timeout(Duration::MAX, async { 5 }).await, Ok(5));
+    });
+}

@@ -1,6 +1,6 @@
 # migrate
 
-Schema migrations for the embedded [`db`](../db/README.md) and for [`postgres`](../postgres/README.md): a list of numbered SQL scripts that brings a database up to the newest version, each script once. Std only, plus `crypto` for SHA-256. Tracking: [#281](https://github.com/openrattleorg/rattle/issues/281).
+Schema migrations for the embedded [`db`](../db/README.md) and for [`postgres`](../postgres/README.md): a list of numbered SQL scripts that brings a database up to the newest version, each script once. Std only, plus `crypto` for SHA-256. Issue: [#281](https://github.com/openrattleorg/rattle/issues/281).
 
 ```rust
 use migrate::Migration;

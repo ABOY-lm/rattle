@@ -35,10 +35,14 @@ def check(ok, what):
 class Phone:
     def __init__(self, chrome):
         self.chrome = chrome
+        self.clock = None
 
     def touch(self, kind, x=None, y=None):
         points = [] if x is None else [{"x": x, "y": y}]
-        self.chrome.page("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+        when = {} if self.clock is None else {"timestamp": self.clock}
+        self.chrome.page("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points, **when})
+        if kind == "touchEnd":
+            self.clock = None
 
     def tap(self, x, y):
         self.touch("touchStart", x, y)
@@ -51,13 +55,18 @@ class Phone:
 
     def move(self, x, start, end, *, rest):
         """Puts a finger down at `start` and moves it to `end`. With `rest`
-        it stops there, so that the lift is no fling."""
+        it stops there, so that the lift is no fling. The events carry their own
+        times until the lift: Chrome takes the finger's speed from them, so a slow
+        machine flings as far as a fast one."""
+        self.clock = time.time()
         self.touch("touchStart", x, start)
         for step in range(1, 11):
-            self.touch("touchMove", x, start + (end - start) * step / 10)
             time.sleep(0.016)
+            self.clock += 0.016
+            self.touch("touchMove", x, start + (end - start) * step / 10)
         if rest:
             time.sleep(0.3)
+            self.clock += 0.3
             self.touch("touchMove", x, end)
 
     def ask(self, expression):
@@ -223,5 +232,5 @@ mount(document.querySelector("main"), new WebAssembly.Instance(new WebAssembly.M
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         run(Path(work))

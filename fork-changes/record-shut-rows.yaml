@@ -1,0 +1,5 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "R101, R111, R131, E190 and E269 are shut (#1913, #1915, #1914, #1929, #1930)"}

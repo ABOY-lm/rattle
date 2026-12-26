@@ -1,6 +1,6 @@
 # metrics
 
-Metrics and health checks for the Rattle back end: counters, gauges and histograms that many threads update without a lock, the text that Prometheus reads, two health questions (alive, ready), and a wrapper that counts and times requests by route. Tracking: [#288](https://github.com/openrattleorg/rattle/issues/288). Logs and traces are [#283](https://github.com/openrattleorg/rattle/issues/283) and not here.
+Metrics and health checks for the Rattle back end: counters, gauges and histograms that many threads update without a lock, the text that Prometheus reads, two health questions (alive, ready), and a wrapper that counts and times requests by route. Issue: [#288](https://github.com/openrattleorg/rattle/issues/288). Logs and traces are [#283](https://github.com/openrattleorg/rattle/issues/283) and not here.
 
 ```rust
 use http::router::Router;
@@ -52,6 +52,8 @@ let registry = Registry::new();
 let text = registry.render();          // the current Prometheus text as a String
 // Use CONTENT_TYPE as the Content-Type header for the /metrics response.
 ```
+
+For a sender that writes another format, `registry.snapshot()` gives the same metrics as values; [`telemetry`](../telemetry/README.md) uses it.
 
 `render()` returns the current Prometheus text (format version 0.0.4) as a `String`. `CONTENT_TYPE` is `"text/plain; version=0.0.4; charset=utf-8"`, the value to use in the `Content-Type` header of the `/metrics` response. As described above, a scrape is not one instant: each series is read on its own, but a histogram is always consistent with itself.
 

@@ -1,6 +1,6 @@
 //! Each host's file, refused values and stable output.
 
-use crate::{cloud_run, container_instances, ecs, fly, kubernetes, App, DeployError};
+use crate::{cloud_run, container_instances, ecs, fly, google_setup, kubernetes, App, DeployError};
 
 fn notes() -> App {
     App::new("notes", "ghcr.io/openrattleorg/notes:1.0").unwrap()
@@ -246,4 +246,77 @@ fn ecs_and_oracle_values_stay_strings_whatever_they_look_like() {
             assert!(json.contains(&part), "{part} in\n{json}");
         }
     }
+}
+
+#[test]
+fn a_google_setup_keeps_the_database_and_the_bucket_private() {
+    let tf = google_setup::main_tf(&notes()).unwrap();
+    for line in [
+        "ipv4_enabled    = false",
+        "ssl_mode        = \"ENCRYPTED_ONLY\"",
+        "server_ca_mode  = \"GOOGLE_MANAGED_CAS_CA\"",
+        "public_access_prevention    = \"enforced\"",
+        "uniform_bucket_level_access = true",
+    ] {
+        assert!(tf.contains(line), "missing {line}");
+    }
+}
+
+#[test]
+fn a_google_setup_keeps_its_data_when_it_is_taken_down() {
+    let tf = google_setup::main_tf(&notes()).unwrap();
+    for line in ["  deletion_protection = true\n", "deletion_protection_enabled = true", "force_destroy               = false", "deletion_policy = \"ABANDON\""] {
+        assert!(tf.contains(line), "missing {line}");
+    }
+}
+
+/// The server signs in as its account. A password or a key would also stay in
+/// the tool's state file.
+#[test]
+fn a_google_setup_has_no_secret() {
+    let tf = google_setup::main_tf(&notes()).unwrap();
+    assert!(tf.contains("type           = \"CLOUD_IAM_SERVICE_ACCOUNT\""));
+    for line in tf.lines().filter(|line| !line.trim_start().starts_with('#')) {
+        for word in ["password", "secret", "service_account_key", "sensitive"] {
+            assert!(!line.contains(word), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_google_setup_runs_the_app_as_it_was_described() {
+    let app = notes().port(9000).unwrap().health("/ready").unwrap().instances(0, 5).unwrap().memory_mb(512).unwrap();
+    let tf = google_setup::main_tf(&app).unwrap();
+    for line in [
+        "image = \"ghcr.io/openrattleorg/notes:1.0\"\n",
+        "container_port = 9000\n",
+        "min_instance_count = 0\n",
+        "max_instance_count = 5\n",
+        "memory = \"512Mi\"\n",
+        "account_id   = \"notes-server\"\n",
+        "name                        = \"${var.project}-notes-files\"\n",
+    ] {
+        assert!(tf.contains(line), "missing {line}");
+    }
+    assert_eq!(tf.matches("path = \"/ready\"\n").count(), 2);
+}
+
+/// An image may hold an `@`, so it can look like a mark of the template.
+#[test]
+fn a_value_that_looks_like_a_mark_stays_as_it_is() {
+    let app = App::new("notes", "x@NAME@y@PORT@z").unwrap();
+    let tf = google_setup::main_tf(&app).unwrap();
+    assert!(tf.contains("image = \"x@NAME@y@PORT@z\"\n"));
+    assert!(!tf.replace("x@NAME@y@PORT@z", "").contains('@'));
+}
+
+#[test]
+fn google_gets_only_names_and_memory_that_fit() {
+    let named = |n: usize| google_setup::main_tf(&App::new(&"a".repeat(n), "x").unwrap());
+    assert!(named(23).is_ok());
+    assert_eq!(named(24), Err(DeployError::BadName("a".repeat(24))));
+    let with = |mb: u32| google_setup::main_tf(&notes().memory_mb(mb).unwrap());
+    assert!(with(1).unwrap().contains("memory = \"128Mi\""));
+    assert!(with(4096).unwrap().contains("memory = \"4096Mi\""));
+    assert_eq!(with(4097), Err(DeployError::BadNumber("memory")));
 }

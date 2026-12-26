@@ -15,6 +15,8 @@ Run: python3 -m unittest discover -s tests -v
 
 import json
 import os
+import random
+import shutil
 import stat
 import sys
 import tempfile
@@ -22,7 +24,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from test_cargo_rattle import _cwd, cargo_rattle, run_cargo_rattle
+from test_cargo_rattle import _cwd, cargo_rattle, no_compiler_around, run_cargo_rattle
 
 MANIFEST = '{"name": "tiny", "version": "0.1.0", "crates": {"tiny": {"path": ".", "deps": ["std"]}}}'
 
@@ -144,6 +146,60 @@ class Statistics(unittest.TestCase):
         self.assertEqual(v(-0.01, 0.09, 0.01), "Change within noise threshold.")
         self.assertEqual(v(-0.01, 0.01, 0.01), "Change within noise threshold.")
 
+    def test_a_change_below_the_measured_noise_is_no_regression(self):
+        self.assertEqual(cargo_rattle.bench_verdict(0.05, 0.09, 0.01, noise=0.06),
+                         "Change within noise threshold.")
+        self.assertEqual(cargo_rattle.bench_verdict(-0.09, -0.05, 0.01, noise=0.06),
+                         "Change within noise threshold.")
+        self.assertEqual(cargo_rattle.bench_verdict(0.07, 0.09, 0.01, noise=0.06),
+                         "Performance has regressed.")
+
+    def test_the_noise_is_the_spread_of_the_means_of_five_parts_in_time_order(self):
+        steps = [98.0, 99.0, 100.0, 101.0, 102.0]
+        slow_drift = [x for x in steps for _ in range(4)]
+        # the variance of the five means is 2.5, that of their mean 0.5, and two runs have two
+        self.assertAlmostEqual(cargo_rattle.bench_noise(slow_drift), 2.776 * 1.0 / 100)
+        quiet = [100.0] * 20
+        self.assertEqual(cargo_rattle.bench_noise(quiet), 0)
+        self.assertAlmostEqual(cargo_rattle.bench_noise(quiet, slow_drift),
+                               2.776 * 0.5 ** 0.5 / 100)
+        self.assertAlmostEqual(cargo_rattle.bench_noise(slow_drift, quiet),
+                               2.776 * 0.5 ** 0.5 / 100)
+        mixed = [98.0, 99.0, 101.0, 102.0] * 5  # spread as wide, and no part differs from another
+        self.assertEqual(cargo_rattle.bench_noise(mixed), 0)
+
+    def test_the_noise_of_a_run_of_any_length_uses_every_sample(self):
+        self.assertGreater(cargo_rattle.bench_noise([100.0] * 12 + [200.0]), 0)
+        self.assertGreater(cargo_rattle.bench_noise([200.0] + [100.0] * 12), 0)
+        self.assertGreater(cargo_rattle.bench_noise([100.0, 110.0]), 0)
+
+    def test_drift_makes_a_false_regression_only_without_the_measured_noise(self):
+        """One program timed on a machine whose speed wanders: how often is a change claimed?"""
+        rng = random.Random(7)
+
+        def run(speed):
+            samples = []
+            for _ in range(20):
+                speed = 0.9 * speed + rng.gauss(0, 0.02)
+                samples.append(100 * (1 + speed + rng.gauss(0, 0.005)))
+            return samples, speed
+
+        fixed = measured = 0
+        speed = 0.0
+        for _ in range(60):
+            old, speed = run(speed)
+            new, speed = run(speed)
+            low, _, high, p = cargo_rattle.bench_change(new, old)
+            for noise in (cargo_rattle._BENCH_NOISE,
+                          max(cargo_rattle._BENCH_NOISE, cargo_rattle.bench_noise(new, old))):
+                claimed = cargo_rattle.bench_verdict(low, high, p, noise).startswith("Performance")
+                if noise == cargo_rattle._BENCH_NOISE:
+                    fixed += claimed
+                else:
+                    measured += claimed
+        self.assertGreater(fixed, 20)
+        self.assertLess(measured * 5, fixed)
+
     def test_the_t_of_samples_with_no_spread_is_infinite_when_they_differ(self):
         self.assertEqual(cargo_rattle._t([1.0, 1.0], [1.0, 1.0]), 0.0)
         self.assertEqual(cargo_rattle._t([2.0, 2.0], [1.0, 1.0]), float("inf"))
@@ -153,16 +209,41 @@ class Statistics(unittest.TestCase):
 class Reports(unittest.TestCase):
     def test_a_first_run_has_the_time_line_and_no_change(self):
         lines = cargo_rattle.bench_report("fib", spread(12.5e6, step=0.002), None, micro="u")
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines), 2)
         self.assertRegex(lines[0], r"^fib {21}time:   \[12\.\d+ ms 12\.\d+ ms 12\.\d+ ms\]$")
+        self.assertRegex(lines[1], r"^ {24}noise:  2\.\d\d% \(this run: 2\.\d\d%; at least 2%\)$")
 
     def test_a_later_run_adds_the_change_and_the_verdict(self):
         lines = cargo_rattle.bench_report("fib", spread(20e6, step=0.002),
                                           spread(10e6, step=0.002))
-        self.assertEqual(len(lines), 3)
-        self.assertRegex(lines[1], r"^ {24}change: \[\+\d+\.\d+% \+\d+\.\d+% \+\d+\.\d+%\] "
+        self.assertEqual(len(lines), 4)
+        self.assertRegex(lines[1], r"^ {24}noise:  \d\.\d\d% \(this run and the last: ")
+        self.assertRegex(lines[2], r"^ {24}change: \[\+\d+\.\d+% \+\d+\.\d+% \+\d+\.\d+%\] "
                                    r"\(p = 0\.00 < 0\.05\)$")
-        self.assertEqual(lines[2], " " * 24 + "Performance has regressed.")
+        self.assertEqual(lines[3], " " * 24 + "Performance has regressed.")
+
+    def test_the_noise_shown_is_the_largest_of_the_three_and_decides_the_verdict(self):
+        old, new = spread(100e6, step=0.0005), spread(110e6, step=0.0005)
+        lines = cargo_rattle.bench_report("x", new, old)
+        self.assertIn("noise:  2.00% (", lines[1])
+        self.assertEqual(lines[3].strip(), "Performance has regressed.")
+        lines = cargo_rattle.bench_report("x", new, old, seen=[0.12, 0.31, 0.01])
+        self.assertIn("noise:  31.00% (", lines[1])
+        self.assertIn("; the same program before: 31.00%; at least 2%)", lines[1])
+        self.assertEqual(lines[3].strip(), "Change within noise threshold.")
+
+    def test_the_noise_measured_in_the_samples_decides_the_verdict(self):
+        old = [90e6, 95e6, 100e6, 105e6, 110e6]
+        old = [x for x in old for _ in range(4)]  # slower and slower
+        lines = cargo_rattle.bench_report("x", [x * 1.12 for x in old], old)
+        self.assertRegex(lines[1], r"noise:  14\.\d\d% \(this run and the last: 14\.\d\d%; at least")
+        self.assertIn("(p = 0.00 < 0.05)", lines[2])
+        self.assertEqual(lines[3].strip(), "Change within noise threshold.")
+
+    def test_a_difference_of_one_program_is_called_noise_and_never_a_change(self):
+        lines = cargo_rattle.bench_report("x", spread(200e6), spread(100e6), same_program=True)
+        self.assertEqual(lines[3].strip(), "The program is the same as in the last run: "
+                                           "this difference is noise.")
 
     def test_a_long_name_has_its_own_line(self):
         name = "a_name_that_is_longer_than_the_column"
@@ -173,8 +254,8 @@ class Reports(unittest.TestCase):
     def test_outliers_are_listed_after_the_rest(self):
         samples = [100.0 + i for i in range(20)] + [135.0, 1000.0]
         lines = cargo_rattle.bench_report("x", samples, None)
-        self.assertEqual(lines[1], "Found 2 outliers among 22 measurements (9.09%)")
-        self.assertEqual(lines[2:], ["  1 (4.55%) high mild", "  1 (4.55%) high severe"])
+        self.assertEqual(lines[2], "Found 2 outliers among 22 measurements (9.09%)")
+        self.assertEqual(lines[3:], ["  1 (4.55%) high mild", "  1 (4.55%) high severe"])
 
 
 class Saved(unittest.TestCase):
@@ -184,24 +265,34 @@ class Saved(unittest.TestCase):
         self.path = Path(self._dir.name) / "a" / "b" / "fib.json"
 
     def test_samples_survive_a_round_trip_and_the_file_has_lf_ends(self):
-        cargo_rattle.write_saved_samples(self.path, "fib", [1500.4, 2500.0, 3000.0])
-        self.assertEqual(cargo_rattle.read_saved_samples(self.path),
-                         ([1500.0, 2500.0, 3000.0], None))
+        cargo_rattle.write_saved_run(self.path, "fib", [1500.4, 2500.0, 3000.0], "ab", [0, 0.25])
+        self.assertEqual(cargo_rattle.read_saved_run(self.path),
+                         ({"samples": [1500.0, 2500.0, 3000.0], "program": "ab",
+                           "seen": [0, 0.25]}, None))
         data = self.path.read_bytes()
         self.assertNotIn(b"\r", data)
         self.assertEqual(json.loads(data)["bench"], "fib")
 
     def test_no_file_is_no_samples_and_no_complaint(self):
-        self.assertEqual(cargo_rattle.read_saved_samples(self.path), (None, None))
+        self.assertEqual(cargo_rattle.read_saved_run(self.path), (None, None))
+
+    def test_a_file_of_an_earlier_version_is_read_without_program_and_differences(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text('{"format": 1, "samples_ns": [1, 2]}', encoding="utf-8")
+        self.assertEqual(cargo_rattle.read_saved_run(self.path),
+                         ({"samples": [1.0, 2.0], "program": None, "seen": []}, None))
 
     def test_a_file_that_cannot_be_used_says_why(self):
         self.path.parent.mkdir(parents=True)
         for text in ("{", "[]", '{"format": 2, "samples_ns": [1, 2]}',
                      '{"format": 1, "samples_ns": [1]}', '{"format": 1, "samples_ns": [1, "x"]}',
-                     '{"format": 1, "samples_ns": [1, -5]}', '{"format": 1, "samples_ns": [1, NaN]}'):
+                     '{"format": 1, "samples_ns": [1, -5]}', '{"format": 1, "samples_ns": [1, NaN]}',
+                     '{"format": 1, "samples_ns": [1, 2], "program_sha256": 3}',
+                     '{"format": 1, "samples_ns": [1, 2], "same_program_differences": 3}',
+                     '{"format": 1, "samples_ns": [1, 2], "same_program_differences": [-1]}'):
             self.path.write_text(text, encoding="utf-8")
-            samples, why = cargo_rattle.read_saved_samples(self.path)
-            self.assertIsNone(samples, text)
+            saved, why = cargo_rattle.read_saved_run(self.path)
+            self.assertIsNone(saved, text)
             self.assertTrue(why, text)
 
 
@@ -235,11 +326,13 @@ done
 echo "build $bench" >> "$FAKE_LOG"
 echo "$all" >> "$FAKE_LOG.args"
 if grep -q COMPILE_ERROR "$bench"; then echo "error: the stand-in refuses this"; exit 1; fi
-status=0
-grep -q PANIC "$bench" && status=132
-grep -q FAIL "$bench" && status=1
+end="exit 0"
+grep -q PANIC "$bench" && end="exit 132"
+grep -q FAIL "$bench" && end="exit 1"
+grep -q TRAP "$bench" && end='ulimit -c 0; kill -TRAP $$'
+grep -q TRAP_WITH_TEXT "$bench" && end="echo 'panicked: boom' >&2; $end"
 mkdir -p "$(dirname "$out")"
-printf '#!/bin/sh\\necho "run %s" >> "$FAKE_LOG"\\npwd >> "$FAKE_LOG.cwd"\\necho "chatter on stdout"\\necho "chatter on stderr" >&2\\nsleep 0.005\\nexit %s\\n' "$bench" "$status" > "$out"
+printf '#!/bin/sh\\necho "run %s" >> "$FAKE_LOG"\\npwd >> "$FAKE_LOG.cwd"\\necho "chatter on stdout"\\necho "chatter on stderr" >&2\\nsleep 0.005\\n%s\\n' "$bench" "$end" > "$out"
 chmod +x "$out"
 """
 
@@ -302,17 +395,40 @@ class Running(unittest.TestCase):
         code, out, err = self.bench("--sample-size", "10")
         self.assertEqual(code, 0, out + err)
         self.assertRegex(out, r" {24}change: \[[-+]\d+\.\d+% [-+]\d+\.\d+% [-+]\d+\.\d+%\] \(p = ")
-        self.assertRegex(out, r"(?m)^ {24}(No change in performance detected|Change within noise "
-                              r"threshold|Performance has (improved|regressed))\.$")
+        self.assertIn("The program is the same as in the last run: this difference is noise.", out)
+
+    def test_differences_of_one_program_are_kept_and_count_as_noise_after_a_change(self):
+        self.benches(fib="fn main() {}\n")
+        self.bench("--sample-size", "10")
+        first = json.loads(self.saved("fib").read_text())
+        self.assertEqual(first["same_program_differences"], [])
+        for _ in range(6):
+            _, out, _ = self.bench("--sample-size", "10")
+        again = json.loads(self.saved("fib").read_text())
+        self.assertEqual(again["program_sha256"], first["program_sha256"])
+        self.assertEqual(len(again["same_program_differences"]), 5)  # the last five
+        again["same_program_differences"] = [50.0]
+        self.saved("fib").write_text(json.dumps(again))
+        # another program: ten times slower
+        fake = (self.compiler / "rattle").read_text().replace("sleep 0.005", "sleep 0.05")
+        (self.compiler / "rattle").write_text(fake)
+        code, out, err = self.bench("--sample-size", "10")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("The program is the same", out)
+        self.assertIn("the same program before: 5000.00%", out)
+        self.assertNotIn("Performance has", out)
+        changed = json.loads(self.saved("fib").read_text())
+        self.assertNotEqual(changed["program_sha256"], first["program_sha256"])
+        self.assertEqual(changed["same_program_differences"], [50.0])
 
     def test_saved_slow_samples_make_this_run_an_improvement(self):
         self.benches(fib="fn main() {}\n")
-        cargo_rattle.write_saved_samples(self.saved("fib"), "fib", spread(500e9, step=0.002))
+        cargo_rattle.write_saved_run(self.saved("fib"), "fib", spread(500e9, step=0.002), "", [])
         code, out, _ = self.bench("--sample-size", "10")
         self.assertEqual(code, 0, out)
         self.assertIn("Performance has improved.", out)
-        samples, _ = cargo_rattle.read_saved_samples(self.saved("fib"))
-        self.assertLess(max(samples), 100e9)  # this run replaced them (seconds, on however busy a machine)
+        saved, _ = cargo_rattle.read_saved_run(self.saved("fib"))
+        self.assertLess(max(saved["samples"]), 100e9)  # this run replaced them (seconds, on however busy a machine)
 
     def test_saved_samples_that_cannot_be_read_are_said_so_and_replaced(self):
         self.benches(fib="fn main() {}\n")
@@ -323,7 +439,7 @@ class Running(unittest.TestCase):
         self.assertIn("the saved samples", err)
         self.assertIn("unusable", err)
         self.assertNotIn("change:", out)
-        self.assertEqual(cargo_rattle.read_saved_samples(self.saved("fib"))[1], None)
+        self.assertEqual(cargo_rattle.read_saved_run(self.saved("fib"))[1], None)
 
     def test_the_program_runs_in_the_package_folder_and_builds_with_every_crate(self):
         self.benches(fib="fn main() {}\n")
@@ -335,6 +451,19 @@ class Running(unittest.TestCase):
         self.assertTrue(any(a.startswith("app=") and a.endswith(",core,std,tiny") for a in args))
         self.assertTrue(any(a.startswith("tiny=%s," % (self.package / "src" / "lib.rt"))
                             for a in args))
+
+    def test_a_cycle_between_crates_is_refused_before_building(self):
+        write(self.package, {
+            "Rattle.json": '{"name": "tiny", "version": "0.1.0", "crates": {"a": {"path": ".", "deps": ["b"]}, "b": {"path": ".", "deps": ["a"]}}}',
+            "src/lib.rt": "pub fn f() {}\n",
+            "benches/fib.rt": "fn main() {}\n"})
+        code, out, err = self.bench("--no-run")
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(out, "")
+        self.assertIn("the crates need each other in a circle: a -> b -> a", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.calls("build"), [])
+        self.assertFalse((self.package / "target").exists())
 
     def test_no_run_builds_and_never_runs_nor_saves(self):
         self.benches(fib="fn main() {}\n", sort="fn main() {}\n")
@@ -390,9 +519,10 @@ class Running(unittest.TestCase):
     def test_without_a_compiler_it_is_refused_before_any_output_even_with_no_run(self):
         self.benches(fib="fn main() {}\n")
         for extra in ([], ["--no-run"]):
-            code, out, err = self.bench(*extra, compiler=False)
+            with no_compiler_around():
+                code, out, err = self.bench(*extra, compiler=False)
             self.assertEqual(code, 1)
-            self.assertIn("no compiler to build them", err)
+            self.assertIn("no Rattle compiler found to build 1 benchmark:", err)
             self.assertEqual(out, "")
         self.assertEqual(self.calls("build"), [])
 
@@ -402,6 +532,105 @@ class Running(unittest.TestCase):
         code, out, err = self.bench()
         self.assertEqual(code, 1)
         self.assertIn("depends on serde", err)
+
+    def test_invalid_deps_are_refused_before_any_output_or_folder(self):
+        self.benches(fib="fn main() {}\n")
+        for key in ("deps", "test_deps"):
+            for value in ("5", '"std"', '["std", 5]', "null", '{"std": true}'):
+                with self.subTest(key=key, value=value):
+                    manifest = MANIFEST.replace('"deps": ["std"]', '"%s": %s' % (key, value))
+                    write(self.package, {"Rattle.json": manifest})
+                    shutil.rmtree(self.package / "target", ignore_errors=True)
+                    self.log.write_text("")
+                    code, out, err = self.bench("--no-run")
+                    self.assertEqual(code, 1)
+                    self.assertEqual(out, "")
+                    self.assertIn("`%s` of the crate `tiny`" % key, err)
+                    self.assertIn("has to be a list of crate names", err)
+                    self.assertNotIn("Traceback", err)
+                    self.assertEqual(self.calls("build"), [])
+                    self.assertFalse((self.package / "target").exists())
+
+    def test_invalid_crates_container_is_refused_before_any_output_or_folder(self):
+        for label, value in (("null", "null"), ("list", "[]"),
+                             ("text", '"tiny"'), ("number", "5"), ("bool", "true"),
+                             ("empty", "{}")):
+            with self.subTest(container=label):
+                self.benches(fib="fn main() {}\n")
+                text = '{"name": "tiny", "version": "0.1.0", "crates": %s}' % value
+                write(self.package, {"Rattle.json": text})
+                shutil.rmtree(self.package / "target", ignore_errors=True)
+                self.log.write_text("")
+                code, out, err = self.bench("--no-run")
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertIn("`crates` of", err)
+                self.assertIn("has to be an object with at least one crate", err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.calls("build"), [])
+                self.assertFalse((self.package / "target").exists())
+
+    def test_invalid_crate_entries_are_refused_before_any_output_or_folder(self):
+        for label, crates, files, where, detail in (
+                ("number", '{"tiny": 5}', {"src/lib.rt": "pub fn f() {}\n"},
+                 "the crate `tiny` of", "has to be an object, named"),
+                ("null", '{"tiny": null}', {"src/lib.rt": "pub fn f() {}\n"},
+                 "the crate `tiny` of", "has to be an object, named"),
+                ("list", '{"tiny": []}', {"src/lib.rt": "pub fn f() {}\n"},
+                 "the crate `tiny` of", "has to be an object, named"),
+                ("text", '{"tiny": "tiny"}', {"src/lib.rt": "pub fn f() {}\n"},
+                 "the crate `tiny` of", "has to be an object, named"),
+                ("bad name", '{"Bad": {"path": ".", "deps": ["std"]}}',
+                 {"src/lib.rt": "pub fn f() {}\n"},
+                 "the crate `Bad` of", "has to be an object, named"),
+                ("no root", '{"tiny": {"path": ".", "deps": ["std"]}}',
+                 {"src/other.rt": "pub fn f() {}\n"},
+                 "the crate `tiny` of", "has no src/main.rt and no src/lib.rt in"),
+                ("both roots", '{"tiny": {"path": ".", "deps": ["std"]}}',
+                 {"src/lib.rt": "pub fn f() {}\n", "src/main.rt": "fn main() {}\n"},
+                 "the crate `tiny` of", "has both src/main and src/lib")):
+            with self.subTest(entry=label):
+                shutil.rmtree(self.package, ignore_errors=True)
+                write(self.package, {"Rattle.json": '{"name": "tiny", "version": "0.1.0", '
+                                                   '"crates": %s}' % crates,
+                                     "benches/fib.rt": "fn main() {}\n", **files})
+                shutil.rmtree(self.package / "target", ignore_errors=True)
+                self.log.write_text("")
+                code, out, err = self.bench("--no-run")
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertIn(where, err)
+                self.assertIn(detail, err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.calls("build"), [])
+                self.assertFalse((self.package / "target").exists())
+
+    def test_a_malformed_manifest_is_refused_when_no_benchmark_is_selected(self):
+        for label, manifest, files, argv, where, detail in (
+                ("no benches, empty crates",
+                 '{"name": "tiny", "version": "0.1.0", "crates": {}}', {}, (),
+                 "`crates` of", "has to be an object with at least one crate"),
+                ("no benches, non-object crate",
+                 '{"name": "tiny", "version": "0.1.0", "crates": {"tiny": 5}}', {}, (),
+                 "the crate `tiny` of", "has to be an object, named"),
+                ("filter matches nothing, list crates",
+                 '{"name": "tiny", "version": "0.1.0", "crates": []}',
+                 {"src/lib.rt": "pub fn f() {}\n", "benches/fib.rt": "fn main() {}\n"}, ("zzz",),
+                 "`crates` of", "has to be an object with at least one crate"),
+                ("filter matches nothing, empty crate",
+                 '{"name": "tiny", "version": "0.1.0", "crates": {"tiny": {"path": "empty"}}}',
+                 {"benches/fib.rt": "fn main() {}\n"}, ("zzz",),
+                 "the crate `tiny` of", "has no src/main.rt and no src/lib.rt in")):
+            with self.subTest(label=label):
+                shutil.rmtree(self.package, ignore_errors=True)
+                write(self.package, {"Rattle.json": manifest, **files})
+                self.log.write_text("")
+                code, out, err = self.bench("--no-run", *argv)
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertIn(where, err)
+                self.assertIn(detail, err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.calls("build"), [])
+                self.assertFalse((self.package / "target").exists())
+
 
     def test_outside_a_package_it_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, _cwd(Path(tmp).resolve()):
@@ -428,6 +657,27 @@ class Running(unittest.TestCase):
         self.assertEqual(len(self.calls("build")), 1)  # b is not even built
         self.assertFalse(self.saved("a").exists())
 
+    def test_only_a_sigtrap_without_panic_text_gets_the_note(self):
+        for body in ("TRAP", "TRAP_WITH_TEXT"):
+            with self.subTest(body=body):
+                self.benches(a=body)
+                code, out, err = self.bench("--sample-size", "10")
+                self.assertEqual(code, 101, err)
+                self.assertIn("(status -5)\n", out)
+                self.assertIn("chatter on stderr", out)
+                if body == "TRAP":
+                    self.assertIn("chatter on stderr\nnote: if no panic message is printed above, "
+                                  "the program probably ran out of stack or heap", out)
+                    self.assertTrue(out.endswith("A call to breakpoint() can also cause SIGTRAP.\n"), out)
+                else:
+                    self.assertIn("panicked: boom", out)
+                    self.assertNotIn("runtime limit", out)
+
+    def test_a_panic_header_before_the_displayed_tail_still_suppresses_the_note(self):
+        tail = "x" * 2000
+        report = cargo_rattle._run_failure("a", -5, "panicked: boom\n" + tail)
+        self.assertEqual(report.split("\n", 1)[1], tail)
+
     def test_a_panic_is_called_a_panic(self):
         self.benches(a="PANIC\n")
         code, out, _ = self.bench("--sample-size", "10")
@@ -448,7 +698,7 @@ class Running(unittest.TestCase):
 REAL = os.environ.get("RATTLE_COMPILER")
 
 
-@unittest.skipUnless(REAL and sys.platform.startswith("linux"),
+@unittest.skipUnless(REAL and sys.platform != "win32",
                      "set RATTLE_COMPILER to a compiler package (rattle and std/) to run these")
 class WithTheRealCompiler(unittest.TestCase):
     """A real build and a real timing of a program that uses the package's library."""
@@ -485,6 +735,15 @@ class WithTheRealCompiler(unittest.TestCase):
         code, out, err = self.bench()
         self.assertEqual(code, 0, out + err)
         self.assertIn("change:", out)
+        # two builds of one source are one file, so what differs is noise and is called that
+        self.assertIn("The program is the same as in the last run: this difference is noise.", out)
+        source = self.package / "benches" / "sum.rt"
+        source.write_text(source.read_text().replace("i < 1000", "i < 2000")
+                          .replace("499500", "1999000"))
+        code, out, err = self.bench()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("; the same program before: ", out)
+        self.assertNotIn("The program is the same", out)
 
     def test_a_wrong_program_fails_and_exits_101(self):
         (self.package / "benches" / "sum.rt").write_text(

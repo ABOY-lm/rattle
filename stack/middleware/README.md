@@ -1,6 +1,6 @@
 # middleware
 
-Layers around [`server`](../server/README.md) handlers: CORS, gzip, a rate limit and protection against cross-site request forgery. Tracking: [#276](https://github.com/openrattleorg/rattle/issues/276).
+Layers around [`server`](../server/README.md) handlers: CORS, gzip, a rate limit and protection against cross-site request forgery. Issue: [#276](https://github.com/openrattleorg/rattle/issues/276).
 
 ## What a middleware is
 

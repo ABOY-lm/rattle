@@ -11,27 +11,41 @@
 //! nosniff`, `ETag`, `Last-Modified` and `Accept-Ranges: bytes`; the
 //! preconditions come before `Range` (section 13.2.2, and 14.2: a `Range` is
 //! ignored when the answer would be 304); a 304 carries the `ETag` and
-//! `Last-Modified` and no body (section 15.4.5), a 412 nothing; one satisfiable
+//! `Last-Modified` and no body (section 15.4.5), a 412 neither; one satisfiable
 //! range is 206 with `Content-Range: bytes first-last/length` and exactly
 //! those bytes; an unsatisfiable one is 416 with `Content-Range: bytes */length`;
 //! `Range` is only for `GET` (section 14.2), so `HEAD` says what `GET`
 //! says, whole; with `If-Range` false, `Range` is ignored and the whole file
-//! goes out.
+//! goes out; a compressed form goes out only when `Accept-Encoding` asks for
+//! its coding, and then `ETag`, `Content-Range` and the length are those of
+//! the form, `Content-Type` that of the original, and `Content-Encoding` is on
+//! the 200 and the 206; where there was a form to choose, every answer of
+//! `plan` says `Vary: Accept-Encoding`; `If-Range` with a date is false
+//! wherever a file may have forms, also when it has none now: `gzip` gives its
+//! file the time of the original, so the date may be that of a form which was
+//! sent before and is gone.
 
 use crate::condition::{self, Conditions, Validators, Verdict};
 use crate::mime;
 use crate::range::{self, Selection};
+use http::negotiate;
 use http::request::Request;
 
-/// What is known of the file.
+/// What is known of the file that is sent: the original, or a compressed form of it.
 #[derive(Clone, Copy, Debug)]
 pub struct Meta<'a> {
-    /// The last name of the path, for the content type.
+    /// The last name of the path, for the content type: that of the original.
     pub name: &'a str,
     pub len: u64,
     /// The modification time: seconds since the epoch, and nanoseconds.
     pub secs: i64,
     pub nanos: u32,
+    /// The content coding of a compressed form, None for the original.
+    pub coding: Option<&'a str>,
+    /// Whether `Accept-Encoding` chose between the original and other forms.
+    pub varies: bool,
+    /// Whether the file may have, or have had, compressed forms: then a date does not tell them apart.
+    pub may_have_forms: bool,
 }
 
 /// The answer, as data.
@@ -51,9 +65,30 @@ pub fn check_method(method: &str) -> Option<Plan> {
     }
 }
 
+/// Which of the compressed `forms` (their codings, the preferred first) to
+/// send, or None for the original. At equal weight a form goes before the
+/// original. A request that refuses every form and the original gets the
+/// original, as it does from a file without forms.
+pub fn choose_form(request: &Request, forms: &[&'static str]) -> Option<&'static str> {
+    let accept = negotiate::parse(&field(request, "accept-encoding").unwrap_or_default());
+    // No field, an empty one or one that cannot be read: `choose_encoding` would take the first offer.
+    if accept.is_empty() {
+        return None;
+    }
+    let mut offers = forms.to_vec();
+    offers.push("identity");
+    let chosen = negotiate::choose_encoding(&accept, &offers)?;
+    forms.iter().copied().find(|coding| *coding == chosen)
+}
+
 /// The answer to `request` (a `GET` or `HEAD`) for the file `meta`, at `now`.
 pub fn plan(request: &Request, meta: &Meta, now: i64) -> Plan {
-    let v = Validators::new(meta.len, meta.secs, meta.nanos, now);
+    let mut v = Validators::new(meta.len, meta.secs, meta.nanos, now);
+    if let Some(coding) = meta.coding {
+        // Length and time can be the same in two forms.
+        v.opaque = format!("{}-{coding}", v.opaque);
+    }
+    v.date_strong = v.date_strong && !meta.may_have_forms;
     let conditions = Conditions {
         if_match: field(request, "if-match"),
         if_unmodified_since: field(request, "if-unmodified-since"),
@@ -61,10 +96,17 @@ pub fn plan(request: &Request, meta: &Meta, now: i64) -> Plan {
         if_modified_since: field(request, "if-modified-since"),
         if_range: field(request, "if-range"),
     };
-    let validators = vec![("ETag", v.etag()), ("Last-Modified", crate::date::format(v.last_modified))];
+    let mut headers = Vec::new();
+    if meta.varies {
+        headers.push(("Vary", "Accept-Encoding".to_string()));
+    }
+    let validators = [("ETag", v.etag()), ("Last-Modified", crate::date::format(v.last_modified))];
     match condition::evaluate(&request.method, &conditions, &v, now) {
-        Verdict::NotModified => return Plan { status: 304, headers: validators, body: None },
-        Verdict::PreconditionFailed => return Plan { status: 412, headers: Vec::new(), body: None },
+        Verdict::NotModified => {
+            headers.extend(validators);
+            return Plan { status: 304, headers, body: None };
+        }
+        Verdict::PreconditionFailed => return Plan { status: 412, headers, body: None },
         Verdict::Proceed => {}
     }
     let wanted = field(request, "range");
@@ -74,13 +116,19 @@ pub fn plan(request: &Request, meta: &Meta, now: i64) -> Plan {
         Some(value) if applies => range::select(value, meta.len),
         _ => Selection::Whole,
     };
-    let mut headers = validators;
     match selection {
         Selection::Unsatisfiable => {
-            return Plan { status: 416, headers: vec![("Content-Range", format!("bytes */{}", meta.len))], body: None };
+            headers.push(("Content-Range", format!("bytes */{}", meta.len)));
+            return Plan { status: 416, headers, body: None };
         }
-        Selection::Whole => {}
-        Selection::Partial { first, last } => headers.push(("Content-Range", format!("bytes {first}-{last}/{}", meta.len))),
+        Selection::Whole => headers.extend(validators),
+        Selection::Partial { first, last } => {
+            headers.extend(validators);
+            headers.push(("Content-Range", format!("bytes {first}-{last}/{}", meta.len)));
+        }
+    }
+    if let Some(coding) = meta.coding {
+        headers.push(("Content-Encoding", coding.to_string()));
     }
     headers.push(("Content-Type", mime::content_type(meta.name).to_string()));
     headers.push(("X-Content-Type-Options", "nosniff".to_string()));

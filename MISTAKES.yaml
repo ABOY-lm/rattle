@@ -2,6 +2,40 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH::STEP, RT-/OPT- id)
 enforcement:
+  a-check-ran-a-file-nobody-owns:
+  - test:.github/scripts/test_tree_checks.py::test_every_file_a_check_runs_has_an_owner
+  a-hook-failed-without-a-name:
+  - test:.github/scripts/test_pre_push_hook.py::test_a_failed_control_is_named_in_what_the_push_prints
+  - test:.github/scripts/test_ci_controls.py::test_a_push_runs_the_controls_of_what_it_changes_and_the_new_rows
+  a-log-typed-by-hand-stopped-after-a-day:
+  - test:.github/scripts/test_plan.py::test_the_release_notes_are_the_tags
+  - gate:.github/scripts/floor_docs.py
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+  - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
+  a-not-yet-sentence-outlived-its-issue:
+  - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
+  - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
+  a-proof-not-tried-was-called-failed:
+  - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
+  - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
+  - gate:.github/scripts/ci_controls.py
+  a-proof-was-judged-by-an-old-main:
+  - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
+  - gate:.github/scripts/ci_controls.py
+  a-rule-rested-on-a-step-that-is-skipped:
+  - test:.github/scripts/test_floor_docs.py::test_a_rule_held_only_by_a_step_that_needs_a_secret_is_refused
+  a-ruling-waited-without-an-issue:
+  - test:.github/scripts/test_root_yaml.py::test_a_ruling_that_waits_names_its_issue
+  - test:.github/scripts/test_root_yaml.py::test_an_implemented_ruling_names_a_check_that_exists
+  a-run-on-a-mac-kept-a-test-slot:
+  - test:.github/scripts/test_ci_slots.py::test_a_run_with_only_mac_jobs_left_takes_no_slot
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_fills_the_slot_of_a_run_with_only_a_mac_left
+  a-time-limit-cut-the-steps-after-it:
+  - test:.github/scripts/test_land_queue.py::test_a_killed_landing_leaves_nothing_in_the_way_of_the_next
+  - test:.github/scripts/test_land_queue.py::test_a_landing_stopped_after_its_merge_still_publishes_the_site
+  - test:.github/scripts/test_land_queue.py::test_the_approval_of_a_commit_that_the_landing_pushed_counts
+  - test:.github/scripts/test_land_queue.py::test_a_stopped_command_ends_with_all_it_started
+  - gate:.github/scripts/ci_controls.py
   a-workflow-failed-every-run-unseen:
   - test:.github/scripts/test_ci_slots.py::test_a_workflow_that_failed_every_time_is_named
   - test:.github/scripts/test_ci_slots.py::test_each_issue_is_greeted_in_its_own_line_by_a_step_of_ours
@@ -21,6 +55,9 @@ enforcement:
   - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
   - test:.github/scripts/test_platform_lanes.py::test_the_lanes_wait_for_the_gate
   - gate:.github/scripts/platform_lanes.py
+  an-old-red-judgement-held-a-green-head:
+  - test:.github/scripts/test_land_pr.py::test_an_old_red_run_beside_a_green_one_judges_again
+  - gate:.github/scripts/ci_controls.py
   bot-greets-its-own-branch:
   - test:.github/scripts/test_automerge_gate.py::test_the_bots_own_branch_gets_no_first_contribution_note
   - gate:.github/scripts/ci_controls.py
@@ -33,9 +70,16 @@ enforcement:
   - test:.github/scripts/test_ci_queue.py::test_the_gates_that_the_sweep_knows_are_those_our_workflows_start_on_a_branch
   branch-switched-under-a-running-land:
   - gate:tools/maintainer/land-pr.sh
+  browser-tests-never-ran-on-a-runner:
+  - test:.github/scripts/test_check_branch.py::test_the_browser_tests_find_the_browser_target
+  - test:.github/scripts/test_stack_scope.py::test_antt_yml_feeds_the_stack_job_from_the_scope
+  - test:.github/scripts/test_check.py::test_the_browser_tests_of_ci_run_here
+  - gate:.github/scripts/ci_controls.py
   build-output-committed:
   - test:.github/scripts/test_tracked_binaries.py::test_a_staged_build_output_fails_and_is_named
   - test:.github/scripts/test_tracked_binaries.py::test_a_large_executable_is_refused
+  - test:.github/scripts/test_tracked_binaries.py::test_the_repo_checks_run_it
+  - test:.github/scripts/test_tracked_binaries.py::test_the_landing_runs_it_before_the_push
   - gate:.github/scripts/tracked_binaries.py
   case-blind-test-trees:
   - test:antt/crates/antt-elab/src/tests/the_walk/behind_a_row.rs::a_path_goes_down_behind_each_of_several_rows
@@ -73,13 +117,17 @@ enforcement:
   - gate:.github/scripts/free_ports.py
   - test:.github/scripts/test_free_ports.py::test_bind_then_drop_on_later_lines_is_refused
   - test:.github/scripts/test_free_ports.py::test_no_comment_excuses_a_probe_for_a_closed_port
-  - test:stack/postgres/src/tests.rs::a_closed_port_refuses_and_is_given_to_nobody_while_it_is_held
+  - test:.github/scripts/test_free_ports.py::test_a_listener_from_a_helper_that_is_dropped_is_refused
+  - test:stack/postgres/src/tests.rs::nobody_answers_at_the_closed_port
   - test:stack/server/src/tests.rs::a_stopped_servers_port_is_given_to_no_other_test
   codeql-in-the-repo:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_missing_codeql_workflow_is_refused
   - test:.github/scripts/test_workflow_limits.py::test_codeql_on_pull_requests_is_refused
   - workflow:.github/workflows/codeql.yml::analyze (${{ matrix.language }})
+  commands-of-a-document-ran-beside-a-token:
+  - test:.github/scripts/test_plan.py::test_a_command_of_the_tree_runs_where_no_token_is
+  - test:.github/scripts/test_plan.py::test_the_words_of_the_probes_say_only_which_items_pass
   common-feature-shown-as-only-one-has-it:
   - test:.github/scripts/test_support_matrix.py::test_sign_in_is_its_own_table_with_a_row_for_each_provider
   deadline-missed-by-a-rounding-error:
@@ -87,6 +135,7 @@ enforcement:
   design-note-keeps-0000:
   - test:.github/scripts/test_naming.py::test_a_second_design_note_without_its_number_is_refused
   - test:.github/scripts/test_naming.py::test_a_design_note_missing_from_the_index_is_refused
+  - test:.github/scripts/test_naming.py::test_a_design_note_named_outside_a_row_a_reader_sees_is_refused
   - lint:.github/scripts/naming.py
   edits-split-into-wrong-pr:
   - workflow:.github/workflows/antt.yml::Build
@@ -95,7 +144,7 @@ enforcement:
   executable-edit-read-as-mode-change:
   - test:.github/scripts/test_automerge_gate.py::test_editing_an_executable_that_stays_executable_merges
   finished-work-waits-for-one-machine:
-  - workflow:.github/workflows/check-branch.yml::The whole check
+  - workflow:.github/workflows/check-branch.yml::The check
   - test:.github/scripts/test_check_branch.py::test_a_branch_gets_the_whole_check_on_a_runner
   - test:.github/scripts/test_check_branch.py::test_a_stall_is_told_within_two_hours
   - test:.github/scripts/test_check_branch.py::test_the_rules_for_maintainers_say_where_to_check
@@ -103,7 +152,8 @@ enforcement:
   - gate:tools/hooks/pre-push
   - workflow:.github/workflows/landing.yml::Gate
   fork-changes-row-missing:
-  - workflow:.github/workflows/antt.yml::FORK-CHANGES.yaml lists every upstream file we change
+  - gate:.github/scripts/fork_changes.py
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-push
   fork-row-rewritten-by-every-pull-request:
   - test:.github/scripts/test_fork_changes.py::test_a_reason_said_twice_for_one_file_is_refused
@@ -119,6 +169,11 @@ enforcement:
   generated-file-held-file-counts:
   - test:.github/scripts/test_redtest_checklist.py::test_a_new_file_in_an_existing_module_changes_nothing
   - test:.github/scripts/test_redtest_checklist.py::test_the_committed_file_holds_no_file_count
+  green-apart-red-together:
+  - gate:.github/scripts/tree_checks.py
+  - test:.github/scripts/test_land_pr.py::test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request
+  - test:.github/scripts/test_tree_checks.py::test_two_changes_that_are_green_apart_fail_together
+  - test:.github/scripts/test_tree_checks.py::test_the_callers_run_the_list_and_keep_none_of_their_own
   guard-is-a-file-that-exists:
   - gate:.github/scripts/mistakes.py
   - test:.github/scripts/test_mistakes.py::test_a_workflow_ref_names_a_step_or_a_job_that_is_there
@@ -128,11 +183,11 @@ enforcement:
   invented-name:
   - lint:.github/scripts/naming.py
   - test:.github/scripts/test_naming.py::test_an_invented_crate_folder_is_refused
-  - workflow:.github/workflows/antt.yml::Names follow Rust, never invented ones (NAMING.yaml)
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   job-without-time-limit:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_job_without_a_timeout_is_refused
-  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   key-in-repo:
   - workflow:.github/workflows/trusted-base.yml::No key, token or key file in any commit of the PR
   - gate:tools/hooks/pre-commit
@@ -140,9 +195,33 @@ enforcement:
   key-scan-skipped-behind-a-red-gate:
   - lint:.github/scripts/workflow_limits.py
   - test:.github/scripts/test_workflow_limits.py::test_a_gate_that_an_earlier_failure_skips_is_refused
-  - workflow:.github/workflows/antt.yml::Every job has a time limit, every workflow a concurrency group
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   land-pr-ran-pr-scripts-before-sha-check:
   - test:.github/scripts/test_land_pr.py::test_reviewed_head_is_checked_before_any_pr_code_runs
+  landed-before-its-proof-ran:
+  - gate:.github/scripts/landing_proofs.py
+  - test:.github/scripts/test_landing_proofs.py::test_proved_code_waits_for_every_crates_run
+  - test:.github/scripts/test_trusted_base.py::test_a_missing_proof_run_fails_the_required_check
+  - gate:.github/scripts/ci_controls.py
+  landed-beside-a-red-run:
+  - gate:.github/scripts/red_runs.py
+  - test:.github/scripts/test_red_runs.py::test_a_red_run_beside_ci_ok_holds
+  - test:.github/scripts/test_trusted_base.py::test_a_red_run_of_another_workflow_fails_the_required_check
+  landed-over-a-request-for-changes:
+  - gate:.github/scripts/review_hold.py
+  - test:.github/scripts/test_land_pr.py::test_standing_request_stops_the_merge_call
+  - test:.github/scripts/test_land_pr.py::test_reviews_are_read_after_the_checks_and_before_the_merge
+  - test:.github/scripts/test_trusted_base.py::test_standing_request_fails_the_required_check
+  - gate:.github/scripts/ci_controls.py
+  landing-lived-in-a-session:
+  - test:.github/scripts/test_land_queue.py::test_a_pull_request_that_waits_never_holds_a_ready_one
+  - test:.github/scripts/test_land_queue.py::test_every_landing_goes_through_land_pr
+  - test:.github/scripts/test_land_queue.py::test_a_landing_that_waits_too_long_is_left_for_the_next_pass
+  - gate:.github/scripts/ci_controls.py
+  landing-queue-took-a-part-for-the-whole:
+  - test:.github/scripts/test_land_queue.py::test_a_run_of_only_some_of_the_crates_does_not_stand_for_the_rest
+  - test:.github/scripts/test_land_queue.py::test_a_branch_that_is_already_there_does_not_stop_its_run
+  - test:.github/scripts/test_land_queue.py::test_a_forks_commit_is_never_stored_as_a_branch_of_ours
   ledger-only-its-own-reader-could-read:
   - test:.github/scripts/test_mistakes.py::test_the_real_file_is_plain_yaml
   - test:.github/scripts/test_mistakes.py::test_text_another_yaml_reader_refuses_is_named
@@ -191,6 +270,9 @@ enforcement:
   - test:.github/scripts/test_mistakes.py::test_two_branches_that_each_add_a_lesson_merge_without_a_conflict
   - test:.github/scripts/test_mistakes.py::test_resolve_settles_a_real_conflict
   - test:.github/scripts/test_land_pr.py::test_generated_conflicts_resolve_themselves
+  old-base-blamed-the-change-for-main:
+  - test:.github/scripts/test_tree_checks.py::test_a_pull_request_is_compared_with_the_main_it_is_merged_with
+  - gate:.github/scripts/ci_controls.py
   own-pushes-crowd-out-contributors:
   - gate:.github/scripts/ci_slots.py
   - workflow:.github/workflows/ci-sweep.yml::Start the runs that wait for a slot, in a fair order
@@ -210,15 +292,21 @@ enforcement:
   - test:.github/scripts/test_trusted_base.py::test_what_could_take_the_repo_over_stays_the_owners
   - gate:.github/scripts/trusted_base.py
   - workflow:.github/workflows/trusted-base.yml::A change to the trusted base says why it is sound
+  page-shown-before-it-hears-a-click:
+  - test:stack/app/src/tests.rs::the_starter_button_can_be_pressed_only_once_its_script_listens
+  - gate:stack/app/test.py
   pair-of-changes-merged-untested:
   - test:.github/scripts/test_automerge_bot.py::test_two_changes_that_only_break_together_are_held
   - gate:tools/maintainer/land-pr.sh
   plan-in-three-places-and-rows-on-closed-issues:
   - test:.github/scripts/test_plan.py::test_the_real_files_pass
   - test:.github/scripts/test_plan.py::test_a_pull_request_that_closes_an_issue_settles_its_rows
+  - test:.github/scripts/test_plan.py::test_a_commit_closes_an_issue_like_the_description_does
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
   platform-numbers-in-syscalls:
   - test:antt/kernels/proved/store/src/raw/tests.rs::what_a_reset_gives_back_reads_as_zero
+  proofs-waited-for-a-hand:
+  - test:.github/scripts/test_land_queue.py::test_a_missing_proof_is_started_once
   pull-request-nobody-ran-the-checks-on:
   - test:.github/scripts/test_pr_box.py::test_no_line_is_sent_back_with_the_command
   - test:.github/scripts/test_pr_box.py::test_the_agent_declares_it_too
@@ -242,17 +330,24 @@ enforcement:
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
-  - workflow:.github/workflows/antt.yml::The reference semantics' copy of the compiler's types is up to date (MISTAKES.yaml reference-copy-stale)
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   refused-rerun-holds-the-line:
   - test:.github/scripts/test_ci_slots.py::test_a_run_github_refuses_to_start_takes_no_slot
   - test:.github/scripts/test_ci_slots.py::test_a_pull_request_with_conflicts_takes_no_slot
   refused-step-left-the-run-green:
   - test:.github/scripts/test_automerge_bot.py::test_a_refused_checklist_fails_the_run_after_the_merging
+  required-check-on-a-scarce-machine:
+  - test:.github/scripts/test_ci_queue.py::test_no_merge_waits_for_a_mac
   required-job-fetches-once:
   - test:.github/scripts/test_ci_queue.py::test_the_required_checks_try_a_download_again
   run-status-queued-read-as-not-started:
   - test:.github/scripts/test_ci_queue.py::test_queued_does_not_mean_not_started
   - test:.github/scripts/test_ci_queue.py::test_past_the_job_read_limit_a_run_counts_as_started
+  runaway-control-takes-the-runner:
+  - test:.github/scripts/test_stack_controls.py::test_a_program_that_fills_the_memory_is_stopped
+  - test:.github/scripts/test_stack_controls.py::test_a_program_that_takes_too_long_is_stopped_with_what_it_started
+  - test:.github/scripts/test_stack_controls.py::test_the_control_that_ran_away_is_named_and_its_change_undone
+  - gate:.github/scripts/ci_controls.py
   runner-count-written-in-five-places:
   - test:.github/scripts/test_ci_slots.py::test_only_the_budget_says_how_many_runners_there_are
   same-question-two-answers:
@@ -266,6 +361,9 @@ enforcement:
   - test:.github/scripts/test_functionality_checklist.py::test_the_steps_of_a_part_done_row_come_in_two_lists
   - test:.github/scripts/test_support_matrix.py::test_the_published_grid_has_a_count_in_every_cell_and_no_proof_level_codes
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
+  site-grid-text-over-the-next-cell:
+  - test:.github/scripts/test_site_fit.py::test_no_text_leaves_its_table_cell_at_any_width
+  - test:.github/scripts/test_site_fit.py::test_the_rules_that_let_the_text_out_are_seen
   site-grid-turned-into-cards:
   - test:.github/scripts/test_support_matrix.py::test_the_site_table_stays_a_grid_on_a_phone
   site-grid-without-the-features:
@@ -282,9 +380,17 @@ enforcement:
   - test:.github/scripts/test_stack_scope.py::test_every_real_control_is_in_scope_when_its_planted_file_changes
   - test:.github/scripts/test_stack_scope.py::test_antt_yml_feeds_the_stack_job_from_the_scope
   - test:.github/scripts/test_ci_queue.py::test_a_pull_request_runs_only_the_controls_its_crates_can_break
+  - test:.github/scripts/test_ci_queue.py::test_a_file_moved_out_of_a_crate_still_counts_there
   - gate:.github/scripts/stack_scope.py
+  stack-was-rattle-in-name-only:
+  - gate:.github/scripts/source_language.py
+  - test:.github/scripts/test_source_language.py::test_a_module_with_two_files_is_refused
+  - test:.github/scripts/test_source_language.py::test_one_more_test_hidden_from_rattle_is_refused
+  - test:.github/scripts/test_source_language.py::test_a_rust_file_that_only_rustc_reaches_is_refused
+  - test:.github/scripts/test_source_language.py::test_a_crate_that_rattle_would_never_build_is_refused
+  - workflow:.github/workflows/antt.yml::Build the stack with Rattle and run its tests
   stale-tree-commit-drops-files:
-  - workflow:.github/workflows/antt.yml::Every relative Markdown link points at a file that exists
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:.github/scripts/md_links.py
   - gate:.github/scripts/support_matrix.py
   stalled-merging-unnoticed:
@@ -294,6 +400,13 @@ enforcement:
   - test:.github/scripts/test_ci_slots.py::test_the_alarm_is_one_issue_that_opens_and_closes
   - test:.github/scripts/test_ci_slots.py::test_the_sweep_pumps_and_watches_from_main
   - test:.github/scripts/test_ci_slots.py::test_the_report_is_written_daily_from_main
+  stuck-scan-runs-left-unsaid:
+  - gate:.github/scripts/ci_queue.py
+  - test:.github/scripts/test_ci_queue.py::test_default_setup_turned_on_again_fails_the_sweep_and_old_runs_are_said
+  - test:.github/scripts/test_ci_queue.py::test_a_run_of_any_workflow_left_queued_for_a_day_fails_the_sweep
+  sweep-cancelled-runs-that-held-machines:
+  - test:.github/scripts/test_ci_slots.py::test_a_run_that_holds_a_machine_ends_only_for_a_contributor_who_waits
+  - test:.github/scripts/test_ci_slots.py::test_the_sweep_leaves_a_run_with_machines_while_no_contributor_waits
   sweep-waits-in-the-queue-it-sweeps:
   - test:.github/scripts/test_ci_queue.py::test_every_rule_names_a_test_that_exists
   - test:.github/scripts/test_ci_queue.py::test_every_limit_is_read_by_the_collector
@@ -312,10 +425,32 @@ enforcement:
   - gate:.github/scripts/free_ports.py
   - test:.github/scripts/test_free_ports.py::test_a_port_from_a_dropped_listener_is_refused
   - test:.github/scripts/test_free_ports.py::test_the_tree_has_none
-  - workflow:.github/workflows/antt.yml::No test picks a port by dropping its listener (MISTAKES.yaml test-port-picked-then-dropped)
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
+  test-writes-down-what-the-code-did:
+  - test:stack/db/src/tests.rs::select_orders_limits_offsets_and_counts
+  - test:stack/db/src/having_tests.rs::count_star_picked_alone_makes_having_legal_without_group_by
+  - gate:stack/controls.py
+  tests-that-no-job-runs:
+  - test:.github/scripts/test_check.py::test_every_folder_of_python_tests_in_stack_has_a_step
+  - test:.github/scripts/test_check.py::test_ci_runs_what_check_runs
+  - workflow:.github/workflows/antt.yml::The tests of cargo rattle
+  the-same-failed-runs-took-every-read:
+  - test:.github/scripts/test_ci_slots.py::test_a_run_behind_a_dozen_failed_ones_is_read_within_two_sweeps
+  the-slot-step-missed-a-new-import:
+  - test:.github/scripts/test_ci_slots.py::test_the_admit_step_fetches_every_file_it_imports
   three-dot-diff-hides-merge-result:
   - test:.github/scripts/test_automerge_gate.py::test_a_revert_hidden_by_two_merge_bases_is_seen
   - test:.github/scripts/test_trusted_base.py::test_a_revert_hidden_by_two_merge_bases_is_seen
+  time-limit-at-observed-time:
+  - test:.github/scripts/test_ci_slots.py::test_a_required_job_over_half_its_limit_is_named
+  - test:.github/scripts/test_ci_slots.py::test_the_report_opens_one_issue_for_it
+  - gate:.github/scripts/ci_controls.py
+  - workflow:.github/workflows/ci-report.yml::Report
+  unsafe-code-with-no-owner:
+  - test:.github/scripts/test_unsafe_owners.py::test_no_unsafe_code_of_the_tree_lacks_an_owner
+  - test:.github/scripts/test_unsafe_owners.py::test_without_their_owners_the_unsafe_crates_beneath_the_kernel_are_named
+  - gate:.github/scripts/unsafe_owners.py
+  - gate:.github/scripts/ci_controls.py
   vague-model-declaration:
   - gate:.github/scripts/model_declaration.py
   - test:.github/scripts/test_model_declaration.py::test_a_bare_tool_or_a_bare_model_fails
@@ -327,17 +462,67 @@ enforcement:
   - gate:.github/scripts/flaky_tests.py
   - test:.github/scripts/test_flaky_tests.py::test_a_tight_elapsed_bound_is_refused
   - test:.github/scripts/test_flaky_tests.py::test_the_tree_has_none
+  watching-starts-after-what-it-watches-was-read:
+  - test:stack/app/src/tests.rs::an_edit_before_the_page_asks_for_changes_reloads_it
+  - gate:stack/app/test.py
   windows-reserved-path:
-  - workflow:.github/workflows/antt.yml::Every tracked path can be checked out on Windows
+  - lint:.github/scripts/windows_paths.py
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
   workflow-group-not-stopped:
   - gate:tools/hooks/pre-push
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
   workflow-lint-only-in-ci:
-  - workflow:.github/workflows/antt.yml::actionlint
+  - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
+  - test:.github/scripts/test_pre_commit_hook.py::test_a_staged_broken_workflow_is_refused_when_only_the_working_copy_is_repaired
+  - test:.github/scripts/test_pre_commit_hook.py::test_a_staged_good_workflow_passes_when_the_working_copy_is_broken
 # key -> cause, prevention, guards; a fix commit adds or cites one with a Mistake: KEY trailer
 lessons:
+  a-check-ran-a-file-nobody-owns:
+    cause: A check of the whole tree ran a program that CODEOWNERS gave no owner, so a change of it needed no person to read it
+    prevention: Every program that a check runs has an owner, held by a test over the list of checks
+    guards: [.github/scripts/test_tree_checks.py in the repo checks job]
+  a-hook-failed-without-a-name:
+    cause: 'The pre-push hook ran every planted bug, 15 minutes and more, on each push that touched one CI file, and threw the output away: a failed push named no control, so the whole run had to be made again to learn which one it was (26 Dec 2026)'
+    prevention: A hook runs what the push changes and prints the last lines of what failed; the repo checks job runs all of it
+    guards: [.github/scripts/test_pre_push_hook.py, .github/scripts/test_ci_controls.py, its planted bug in ci_controls.py]
+  a-log-typed-by-hand-stopped-after-a-day:
+    cause: 'FIXLOG.yaml was filled by hand on 20 Dec 2026 and never again, RELEASE_NOTES.yaml had two entries for tags that do not exist, and MYTHOS-QUESTIONS.yaml never had a row. A reader could not tell an empty log from a forgotten one.'
+    prevention: 'No list repeats by hand what git or GitHub already knows. FIXLOG.yaml says how to ask the history, the release notes are compared with the tags, and a retired document cannot come back.'
+    guards: ['plan.py --tags in plan-drift.yml; RETIRED in floor_docs.py']
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+    cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
+    prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
+    guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
+  a-not-yet-sentence-outlived-its-issue:
+    cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
+    prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
+    guards: ['plan.py --issues in plan-drift.yml, which opens one issue that lists the sentences and closes itself']
+  a-proof-not-tried-was-called-failed:
+    cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
+    prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
+    guards: [.github/scripts/test_prove_crates.py, its planted bugs in ci_controls.py]
+  a-proof-was-judged-by-an-old-main:
+    cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
+    prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
+    guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-rule-rested-on-a-step-that-is-skipped:
+    cause: 'OPERATIONS.yaml named as the only check of a rule a workflow step that needs a secret. The secret is not set, so the step published nothing and was green on every run.'
+    prevention: 'A rule needs at least one check that runs without a secret.'
+    guards: ['floor_docs.py on every pull request']
+  a-ruling-waited-without-an-issue:
+    cause: 'Seven rulings in OPTIMIZE.yaml said pending-implementation and named no issue. Four of them had landed or were overtaken and still said pending, and what the finished ones named as their check was a sentence that no script could look up.'
+    prevention: 'A ruling that waits names its open issue, and a finished one names checks that exist, in the form MISTAKES.yaml uses.'
+    guards: ['root_yaml.py on every pull request; plan.py says when the issue of a waiting ruling closes']
+  a-run-on-a-mac-kept-a-test-slot:
+    cause: 'A run gave its test slot back while its last job waited for a Mac and took it again when the Mac started, and it kept the slot while only ci-ok was left; so on 24 Dec 2026 three runs that held no Linux machine took three of the four slots, and 15 runs waited'
+    prevention: 'A run takes a slot only while a job other than ci-ok that runs on no Mac is unfinished; the admit step, the pump and the cancelling of the sweep all count with in_the_way of ci_slots.py, which reads the labels of the jobs'
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job]
+  a-time-limit-cut-the-steps-after-it:
+    cause: 'The landing queue got a time limit so that one landing cannot hold the others. The limit kills land-pr.sh at any point, and nobody listed what is lost there: the commit it had pushed was not approved in the eyes of the next pass, git''s locks and a half merged tree stopped every later pass, and a merge just before the limit left the web page unpublished (26 Dec 2026)'
+    prevention: 'A time limit on a command comes with an answer for each step it can cut: the next pass reads the approval that the script recorded, removes what a killed git left, and finishes what follows a merge. Each has a test'
+    guards: [.github/scripts/test_land_queue.py, its planted bugs in ci_controls.py]
   a-workflow-failed-every-run-unseen:
     cause: The greeting for a first issue failed on every run for days (52 failed and 48 cancelled of the last 100, none passed, read 23 Dec 2026). The action it used wanted a second message the workflow never gave, and all issues shared one waiting line so a newer issue cancelled the older one's run. Nobody saw it, because a run started by an issue or a schedule shows on no pull request and nothing counted them
     prevention: A run that no pull request shows needs its own alarm; the daily usage report now opens one issue naming each workflow that failed three or more times in a day outside pull requests without passing once, and closes it when that stops. The greeting is a plain step of ours with one line per issue
@@ -354,6 +539,10 @@ lessons:
     cause: platforms.yml built Linux arm64 and both Windows lanes, about an hour of runners, on every push to every pull request that touched antt/ (83 runs in one day), though the lanes do not gate a merge; with only so many runners at once, 100 runs waited and core could not merge (22 Dec 2026)
     prevention: each push to main builds every lane; a pull request builds them only when platform_lanes.py finds a platform path or a changed line that names a platform, or the label platforms
     guards: [.github/scripts/test_platform_lanes.py in the repo checks job, ci_controls.py control on platform_lanes.py]
+  an-old-red-judgement-held-a-green-head:
+    cause: 'trusted-base runs again on each review and edit, and is red by design until the approval is there. GitHub counts the last run of every check suite, so a red one from before the approval refused the merge of a commit whose newest run was green (HTTP 405), and a person had to start each old run again (26 Dec 2026)'
+    prevention: 'ci_ok.py --rerun, which land-pr.sh asks before each merge, starts every older red run of the check once more, one at a time, and each judges the pull request as it is now'
+    guards: [.github/scripts/test_land_pr.py, its planted bug in ci_controls.py]
   bot-greets-its-own-branch:
     cause: 'The merge bot rebuilds its one-file checklist branch after each merge and starts that branch''s checks itself, but GitHub also makes runs for the pull request that wait for approval. approve-ci judged those like a stranger''s first runs, so the bot''s own pull request carried the note ''CI for a first contribution waits for a maintainer: the author is blocked or is a bot'', and every pass re-read the spare runs (seen 22 Dec 2026)'
     prevention: approve-ci leaves the bot's own branch alone and says nothing there; a bot from elsewhere, or a fork that only borrows the branch name, is still told why it waits
@@ -374,10 +563,14 @@ lessons:
     cause: 'A fork PR''s land ran its antt tests for minutes in the background on branch land-595, and a new topic branch was made in the same checkout meanwhile; it started from land-595, so landing it (#599) merged #595 before its tests had passed, and the moved tree made those tests read the old files'
     prevention: Run one landing at a time in the one checkout, and start no branch while a background land is running; wait for its notice first
     guards: [tools/maintainer/land-pr.sh refuses while another land-N branch is in the checkout]
+  browser-tests-never-ran-on-a-runner:
+    cause: check-branch.yml added the WebAssembly target only to the toolchain that antt/ pins, and check.py builds stack/ with the runner's default one, so every branch checked there reported its browser tests as NOT RUN and passed; no pull request job ran them either, and they ran only on a maintainer's computer (23 Dec 2026)
+    prevention: the stack job of antt.yml runs them for each change that reaches them, both workflows add the target to the toolchain that is used, and a test that opens Chrome is found by what it says instead of listed by hand
+    guards: [.github/scripts/stack_browser.py, .github/scripts/stack_scope.py, stack job of antt.yml]
   build-output-committed:
     cause: '#1069 was committed with `git add -A` in a checkout where the macOS bootstrap had left build/rattle and build/libantt_facade.dylib, so main took about 110 MB of binaries; removing them does not shrink a clone, since the history keeps them (found 22 Dec 2026 while merging #998)'
-    prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook and the repo checks job both run it, and the macOS bootstrap's build/ folder is ignored
-    guards: [.github/scripts/tracked_binaries.py in the repo checks job and tools/hooks/pre-commit, .github/scripts/test_tracked_binaries.py]
+    prevention: tracked_binaries.py refuses, in the index, any ELF, Mach-O, PE or ar file over 64 KiB and any file over 8 MB; the pre-commit hook runs it and tree_checks.py lists it for the repo checks job, land-pr.sh and the merge bot, and the macOS bootstrap's build/ folder is ignored
+    guards: [.github/scripts/tracked_binaries.py in tree_checks.py and tools/hooks/pre-commit, tools/maintainer/land-pr.sh, .github/scripts/test_tracked_binaries.py]
   case-blind-test-trees:
     cause: Test trees wrote src/R.antt beside src/r.antt and src/D/K/lib.antt beside the folder text Lib.antt, and a file name that is not UTF-8; macOS's APFS ignores case and refuses such names, so three antt-elab tests failed there only (#447)
     prevention: Give the files of one test tree names that differ by more than case, and where a test is about a name the system cannot hold, assert the system's refusal there instead
@@ -411,13 +604,17 @@ lessons:
     prevention: Stop a closed pull request's runs with no runner (pr-closed.yml only joins the gate's group, ci-sweep.yml cancels the rest through the API and force-cancels a run that still waits), let pushes to main share one group that never cancels a started run, judge a run of main by what main changed since the commit whose ci-ok last passed, and start nothing on a push to any other branch
     guards: [.github/scripts/test_ci_queue.py and test_pr_closed.py in the repo checks job, .github/workflows/ci-sweep.yml every ten minutes and at each close, tools/hooks/pre-push]
   closed-port-by-dropping-a-listener:
-    cause: Tests that wanted a port nobody listens on bound port 0, dropped the listener and connected; another test of the same run could be given that port, and then the connection was not refused. free_ports.py let them through, by its free-port-probe comment or because the drop was a line of its own (22 Dec 2026)
-    prevention: Take the local port of a connection that the test holds open (closed_port in stack/postgres/src/tests.rs); free_ports.py follows a named listener to its drop, and no comment excuses a probe; a test that knocks at a server it has stopped starts it with own_listener (stack/server/src/tests.rs), whose port no bind of port 0 is given
+    cause: Tests that wanted a port nobody listens on bound port 0, dropped the listener and connected; another test of the same run could be given that port, and then the connection was not refused. free_ports.py let them through, by its free-port-probe comment or because the drop was a line of its own (22 Dec 2026). The local port of a connection held open, used instead, was no closed port either, since Linux can pick it for a connection to that same port, which then connects to itself (three failed runs on 22 and 23 Dec 2026)
+    prevention: Connect to port 0, which no socket ever has (CLOSED_PORT in stack/postgres/src/tests.rs), or to port 1 where a URL refuses 0; free_ports.py follows a named listener to its drop, also one that a helper made, and no comment excuses a probe; a test that knocks at a server it has stopped starts it with own_listener (stack/server/src/tests.rs), whose port no bind of port 0 is given
     guards: [.github/scripts/free_ports.py in the repo checks job, test_free_ports.py, ci_controls.py control on free_ports.py]
   codeql-in-the-repo:
     cause: GitHub's CodeQL default setup scanned eight languages, C, C++, Java and Kotlin among them, on every pull request ref; its dynamic runs cannot be cancelled through the API, so 335 of them, 204 for PRs already merged, sat in the queue ahead of every PR's checks on the free runners (21 Dec 2026)
     prevention: Code scanning is .github/workflows/codeql.yml, reviewed like any workflow; it scans the languages the repo is written in, on push to main and weekly, never on a pull request, one scan at a time with only the newest push waiting; default setup stays off, and a scan from codeql.yml fails if it is turned back on
     guards: [.github/scripts/workflow_limits.py --check in the repo checks job, .github/scripts/test_workflow_limits.py, codeql workflow]
+  commands-of-a-document-ran-beside-a-token:
+    cause: 'A new daily job ran the done_when commands of TODO.yaml with a token that may write issues. Taking the token out of their environment did not help: a command could still read it from the process or the files of the job. A reviewer saw it on the pull request (26 Dec 2026).'
+    prevention: 'Commands that come from a file of the tree run in a job of their own with contents: read and no token. The job that may write takes only words from it, and believes them only for the items that it finds itself.'
+    guards: [test_plan.py, its planted bug in ci_controls.py]
   common-feature-shown-as-only-one-has-it:
     cause: Signing in with GitHub and with Entra ID were listed under "only one provider has it", though nearly every provider offers sign-in (the owner, 22 Dec 2026)
     prevention: Sign-in has its own table with a row for each provider; a feature that several providers offer is compared across them and never goes in the table of things only one has
@@ -474,6 +671,10 @@ lessons:
     cause: 'REDTEST-CHECKLIST.yaml is generated and held the number of tracked files, of files in each class, harness and module; every pull request that added one file changed those lines, so 31 of 76 open pull requests conflicted in this file at once, 287 commits in three days only regenerated it, and main''s own copy was stale between landings (measured 22 Dec 2026)'
     prevention: 'A generated file that is committed holds only what a reviewer must see change: here the modules and which checks cover them. Anything that changes with every added file is printed on request (redtest_checklist.py --inventory), never committed'
     guards: [test_redtest_checklist.py Stable tests in the repo checks job]
+  green-apart-red-together:
+    cause: 'The checks of a pull request run on its merge with main as main was then. #1583 brought a check of the root YAML documents and #1608, checked before that landed, a line that the new check refuses: both were green and main was red. The merge bot, the landing script and the workflow each had their own list of quick checks, and none of the first two held the new one (24 Dec 2026)'
+    prevention: tree_checks.py holds the one list of the quick checks. The workflow, tools/check.py, the merge bot and land-pr.sh all run it, and the last two run it on the tree that the merge makes, with main as it is right before the merge call
+    guards: [.github/scripts/test_land_pr.py Landing tests, .github/scripts/test_tree_checks.py, .github/scripts/ci_controls.py]
   guard-is-a-file-that-exists:
     cause: A lesson could name a workflow file as its guard, and the check passed as long as the file existed; two lessons had nothing else, and two named antt.yml though their step had moved to landing.yml
     prevention: A workflow guard names its step or job (workflow:PATH::NAME), and mistakes.py refuses a name that is not there
@@ -502,6 +703,26 @@ lessons:
     cause: land-pr.sh merged main into the PR and ran the repo checks, which are the PR's own copies of .github/scripts, before it checked that the head was the reviewed commit, so a push after the review ran unread code on the maintainer's machine
     prevention: Check the reviewed head right after fetching the PR, before any step runs a file from it
     guards: [.github/scripts/test_land_pr.py in the repo checks job]
+  landed-before-its-proof-ran:
+    cause: 'No check of a pull request runs the long proofs, and no check said so. #1288 landed while the proofs of the crate it changed were still queued, and #1618 changed the solver of antt with every check green and nobody asked for a proof. Both broke a proof on main: compiler/cli, and library/std (24 Dec 2026)'
+    prevention: landing_proofs.py names the crates whose proofs a change needs, with the users of a changed contract; trusted-base, a required check, fails until prove-crates.yml has passed them at that commit, or at one since which nothing that a proof reads changed but by a merge of main, and prints the command that starts the run. prove-main.yml proves the rest on main at night
+    guards: [.github/scripts/test_landing_proofs.py, .github/scripts/test_trusted_base.py, .github/scripts/ci_controls.py]
+  landed-beside-a-red-run:
+    cause: 'ci-ok holds only the jobs of its own workflow, and nothing said so at the landing. #1652 and #1645 landed while the checks "rattle/tests programs" and "stack/crypto proofs", which are workflows of their own, were red (24 Dec 2026)'
+    prevention: red_runs.py reads every other workflow that a pull request started at its newest commit; trusted-base, a required check, fails while a job there is red or still going, whichever way the merge is made, and the sweep starts it again when they have ended
+    guards: [.github/scripts/test_red_runs.py, .github/scripts/test_trusted_base.py, .github/scripts/ci_controls.py]
+  landed-over-a-request-for-changes:
+    cause: The landing script waited for the checks and never read the reviews, no required check read them either, and the merge bot forgot a request once it was dismissed, whoever dismissed it. So a request for changes by a maintainer did not stop a merge (23 Dec 2026)
+    prevention: review_hold.py says which requests still hold; trusted-base, a required check, fails on one, the merge bot waits for it, and land-pr.sh reads the reviews right before the merge call, with the roles from main. Only the reviewer's approval ends a request, or a dismissal or a substitute's approval by a core maintainer outside the author's side that answers each point at the exact head
+    guards: [.github/scripts/test_review_hold.py, .github/scripts/test_land_pr.py Landing tests, .github/scripts/ci_controls.py]
+  landing-lived-in-a-session:
+    cause: 'Landings by the owner''s account were made by loops in a working session, outside the repository. Each loop waited for one pull request and kept the ready ones behind it waiting, and when the session ended nothing landed at all: 4 merges in 12 hours with 28 green pull requests open (26 Dec 2026)'
+    prevention: 'One pass over all open pull requests lives in the repository: tools/maintainer/land-queue.py lands what is ready through land-pr.sh, and names for each other one what it waits for. It never waits itself'
+    guards: [.github/scripts/test_land_queue.py, its planted bugs in ci_controls.py]
+  landing-queue-took-a-part-for-the-whole:
+    cause: 'The landing queue took any proof run at a commit for all of its crates, so a crate that no run named was never started; a branch that an earlier pass had made stopped the next start for good; and it stored the commits of forks among the branches of this repository, so their proof runs were started without the branch they need and failed at once (26 Dec 2026)'
+    prevention: Each crate is looked up by its own newest run, a branch that already exists is used, and a fetched pull request is stored under refs/pull. A state read from GitHub is compared with everything it has to cover, never only found
+    guards: [.github/scripts/test_land_queue.py, its planted bugs in ci_controls.py]
   ledger-only-its-own-reader-could-read:
     cause: 'MISTAKES.yaml is read by a small reader of its own, which took any text after the first colon. Ten values held a colon or a # that ends a value in YAML, so every other YAML reader refused the file or lost the end of a lesson, and no check said so.'
     prevention: mistakes.py refuses a value that plain YAML would not read as written, and says to put it in quotes.
@@ -542,6 +763,10 @@ lessons:
     cause: 'Every fix adds a lesson to MISTAKES.yaml, and every one was added at the end of its map (mistakes.py --add-stubs did the same), so any two open pull requests with a lesson conflicted in the same lines: 14 of 76 open pull requests on 22 Dec 2026, each needing a hand merge by the one session that lands, and a pull request with a conflict gets no CI run'
     prevention: 'A file that many pull requests add to is kept in a fixed order (here: keys in alphabetical order, checked), so two additions land in different places and git merges them; the landing script resolves what still conflicts with mistakes.py --resolve, which keeps both sides and stops only when both changed one lesson'
     guards: [mistakes.py order and written-twice checks in the repo checks job and land-pr.sh, test_mistakes.py OrderTest and MergeTest]
+  old-base-blamed-the-change-for-main:
+    cause: The quick checks compared a pull request with the main its event named, which is the main it last saw, while the tree they read was merged with today's main; so on 26 Dec 2026 a proof of the wasm model was refused for issues that other commits had closed
+    prevention: In a pull request's run, tree_checks.py compares with the first parent of the merge that GitHub made, which is the main the tree really has
+    guards: [.github/scripts/test_tree_checks.py and its planted bug in ci_controls.py in the repo checks job]
   own-pushes-crowd-out-contributors:
     cause: Nothing limited how many runs one account could have waiting, and GitHub starts jobs in no order we choose; on 22 Dec 2026 37 pull request test runs waited for about 7 machines, 16 of them from our own agents' pushes, so a contributor's first job waited a median 28 minutes and up to 67, and the merge bot's own run waited 30 and was pushed out of its place 355 times in a day by the run-finished events of every test run
     prevention: Every pull request test run first asks ci_slots.py (the base branch's copy) for a slot; at most pr_runs run at once, one pusher holds at most author_runs, maintainers and their agents never take the last contributor_runs, and a run that must wait ends in seconds and is restarted by the sweep in fair order, people who are not maintainers first; the sweep cancels what a pusher starts beyond their share, the owner's account included; the merge bot starts only on a passed gate run and holds its place per job
@@ -550,18 +775,26 @@ lessons:
     cause: The ruleset lets the core team merge any PR past code-owner review, but trusted_base.py held a PR to the owner's paths only when its author was a core maintainer, so a core maintainer could merge a second account's PR, or push to the owner's own PR, that rewrote .github/workflows, CODEOWNERS or MAINTAINERS (21 Dec 2026)
     prevention: Judge the files, never the author; a PR touching a path whose CODEOWNERS line lacks the core team fails for everyone, the owner included, and only the owner's admin merge (land-pr) lands it; widen the core team's paths in CODEOWNERS instead of trusting who wrote the PR
     guards: [.github/scripts/test_trusted_base.py test_the_owners_paths_fail_whoever_wrote_the_pr in the repo checks job, trusted-base workflow]
+  page-shown-before-it-hears-a-click:
+    cause: 'The page of app new showed an enabled button while the scripts that listen to it were still loading, so a click then was lost, for people too; stack/app/test.py clicked as soon as the text showed and lost three clicks on a slow runner (24 Dec 2026)'
+    prevention: A control that needs a script is disabled in the markup and enabled by that script after it listens; a browser test waits for that state, not for the text, and holds a script back once to prove it
+    guards: [first_click in stack/app/test.py, the control on app/src/template.rs in stack/controls.py]
   pair-of-changes-merged-untested:
     cause: A pull request was green on its own base and merged after main had moved a file it linked to, so main failed on a broken link that neither change had alone
     prevention: The merge bot runs the quick checks of the whole tree on what the merge would make, with main's own scripts, and holds the pull request when one fails; land-pr.sh does the same for a maintainer
     guards: [test_automerge_bot.py and its planted bug in ci_controls.py, tools/maintainer/land-pr.sh]
   plan-in-three-places-and-rows-on-closed-issues:
-    cause: 'The order of work was written in three places that no check compared: PLAN.yaml, the now-next-8-weeks table of ROADMAP.yaml and the Start here issue. On 22 Dec 2026 they disagreed, and two of them named closed issues. In the same way thirteen open checklist rows pointed at closed issues: the work landed or was dropped, the issue was closed, and the row still said No, so the support tables undercounted and nobody could tell what was left.'
+    cause: 'The order of work was written in three places that no check compared: PLAN.yaml, the now-next-8-weeks table of ROADMAP.yaml and the Start here issue. On 22 Dec 2026 they disagreed, and two of them named closed issues. In the same way thirteen open checklist rows pointed at closed issues: the work landed or was dropped, the issue was closed, and the row still said No, so the support tables undercounted and nobody could tell what was left. On 24 Dec 2026 seven more rows lost their issue: the closing words stood in the messages of four commits, and only the pull request''s description was read.'
     prevention: 'One place for each thing: issues say what to build, checklist rows say whether it is done, PLAN.yaml alone orders it. A pull request that closes an issue settles what points at it in the same pull request.'
-    guards: [plan.py runs in the repo job with the pull request's description and refuses a row, goal or chore left on an issue it closes; plan-drift.yml asks GitHub daily which issues are closed and opens one self-closing issue that lists what still points at them.]
+    guards: [plan.py runs in the repo job with the pull request's description and the messages of its commits and refuses a row, goal or chore left on an issue it closes; plan-drift.yml asks GitHub daily which issues are closed and opens one self-closing issue that lists what still points at them.]
   platform-numbers-in-syscalls:
     cause: The proved kernel's heap passed Linux's mmap flag and madvise advice numbers on every Unix, so macOS refused it; and macOS's MADV_DONTNEED keeps the bytes that Linux's zeroes, which the memo cells rely on
     prevention: Give each system its own named constants for mmap and madvise, and check what a call promises (pages read as zero) with a test on that system, not only that it returns 0
     guards: [antt/kernels/proved/store/src/raw/tests.rs what_a_reset_gives_back_reads_as_zero on macOS]
+  proofs-waited-for-a-hand:
+    cause: 'A pull request that changes proved code lands only with a passed proof run, and only a person started one, for each commit by hand. Green pull requests waited for days for a run that nobody had started (26 Dec 2026)'
+    prevention: The pass that lands also starts the proof run that a green and approved commit lacks, once for each commit, and says when one failed
+    guards: [.github/scripts/test_land_queue.py]
   pull-request-nobody-ran-the-checks-on:
     cause: The guides said a pull request needs no checks first, and every push started all CI jobs at once, so changes that a local run would have refused took hours of the shared runners and about 70 runs waited (22 Dec 2026); the box that asks for a green run then sat for a day in a large unmerged pull request while the owner believed it was on
     prevention: tools/check.py runs what the required jobs run and prints a line naming the commit; until a pull request's description has it no long job starts and trusted-base fails, and the long jobs also wait for the quick checks. A new required CI step joins tools/check.py in the same change, and a gate the owner asked for lands as a pull request of its own
@@ -594,6 +827,10 @@ lessons:
     cause: GitHub refused the merge bot's checklist pull request (HTTP 403, a repository setting) and the bot only logged it so that merging went on; the run stayed green and nobody heard of it
     prevention: A step that may fail without stopping the rest still ends the run red once the rest is done
     guards: [test_automerge_bot.py and its planted bug in ci_controls.py]
+  required-check-on-a-scarce-machine:
+    cause: A required check ran on a free GitHub-hosted Mac, and GitHub had none for hours at a time; of 148 runs that asked for one 125 got none, no run ever failed on the Mac alone, and nothing merged meanwhile (22 to 24 Dec 2026)
+    prevention: A required check runs only on machines that are always there; a check that needs a scarce machine runs on a timer and before a release
+    guards: [.github/scripts/test_ci_queue.py test_no_merge_waits_for_a_mac and its planted bugs in ci_controls.py, .github/workflows/macos-build.yml]
   required-job-fetches-once:
     cause: The required repo checks download a tool and fetch the original repository with one try each, so one failed download turns every open pull request red
     prevention: A download in a required job is tried again, with a wait between the tries
@@ -602,6 +839,10 @@ lessons:
     cause: A workflow run reads queued again each time its next job waits for a runner, so a rule that cancels queued runs of main would have cancelled runs that were half done, and the merge bot needs finished runs of main
     prevention: Decide whether a run started from its jobs, never from the run's status, and when the jobs cannot be read count the run as started
     guards: [.github/scripts/test_ci_queue.py started tests in the repo checks job]
+  runaway-control-takes-the-runner:
+    cause: 'The whole check of the HTTP/3 branch lost its CI machine twice while the planted bugs of stack/ ran. controls.py put no limit on the memory of a test, so a bug that takes a limit away could fill the machine, and the lost machine left no log that named the bug (23 Dec 2026)'
+    prevention: A tool that runs code with a planted bug limits the memory and the time of every program that code starts, stops the whole process group, and names the bug it stopped
+    guards: [.github/scripts/test_stack_controls.py StopsTestsThatRunAway in the repo checks job, ci_controls.py controls on stack/controls.py]
   runner-count-written-in-five-places:
     cause: GitHub raised the organization's limit from 20 machines to 40 on 22 Dec 2026 and .github/ci-budget.yaml was changed, but GC.yaml, ci-sweep.yml, pr-closed.yml and ci_queue.py each still said '20 free runners', because each had its own copy of the number
     prevention: 'A number that changes lives in one file: only .github/ci-budget.yaml states how many runners there are, and the other files point to it'
@@ -618,6 +859,10 @@ lessons:
     cause: 'After #806 the phone grid still split headers letter by letter (the generic 14px uppercase th rule overrode the small table font), and cells showed bare words and proof-level codes such as A2 instead of how far each one is. Repeated on 22 Dec 2026: a cell about one feature said only "In dev", from a list typed by hand, and browser events that had a test in a browser still said it. The fix then wrote "Roadmap" and "Works today" where a count belonged, and the owner asked for 25/150 and 152/152 there too'
     prevention: Every cell is generated with a count, "N/M features", "N/M checks" or "N/M checkpoints", from FUNCTIONALITY-CHECKLIST.yaml, so M grows as rows are added; a feature that is part done lists its done_steps and open_steps there and its cell counts those, any other feature has two standard checkpoints (three on a UI platform); what is unfinished is in development, never roadmap; proof-level codes stay in the roadmap; on a phone the whole table, headers included, scales with the screen width like a zoomed-out desktop grid
     guards: [.github/scripts/test_support_matrix.py count, code and phone tests in the repo checks job, support_matrix.py --check]
+  site-grid-text-over-the-next-cell:
+    cause: 'On a phone the counts in the UI tables on openrattle.org ran over the next cell (1,417 of 4,435 cells at 390px, 1,151 on a desktop; the owner, 24 Dec 2026). The platform columns forbade line breaks since they held one word (22 Dec), and the next day the cells became "2/3 checkpoints" with nobody looking at the page. The test for phones only searched style.css for words, so it stayed green; it had the name of a check and measured nothing'
+    prevention: A change to how the page looks is measured in a browser, not read from its style sheet. The tables use the automatic layout, where no column is narrower than its longest word, and fit.js shrinks a table that is then too wide
+    guards: [.github/scripts/test_site_fit.py loads the built page in Chrome at eight widths and measures every cell in the repo checks job]
   site-grid-turned-into-cards:
     cause: 'To keep words whole on phones, the support tables on openrattle.org were turned into stacked cards below 900px (4f1e8b281); the owner wants the row-and-column grid, like a spreadsheet, at every width, with small text on phones being fine. Repeated on 22 Dec 2026: each grid was split into two-column tables below 960px and in the README to make the text bigger, which read as bullet lists, and the test was rewritten to demand the split'
     prevention: Keep table.support a grid at every width; on narrow screens shrink the text and padding, never change the table's display, hide its header, or split a grid into several tables; the README gets one drawing per table (readme-table-scrolls-sideways)
@@ -632,8 +877,12 @@ lessons:
     guards: [stack/postgres/src/tests.rs a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline on macOS]
   stack-controls-run-whole-on-every-pr:
     cause: every pull request touching stack/ ran all 1484 negative controls on five runners, each also rebuilding and testing every crate (about an hour of runners), whatever one crate it changed; with only so many runners at once core could not merge (22 Dec 2026)
-    prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them; a shared stack file, the workflow or the scope script runs everything, and so does every run on main; the crate tests run once, on the first part
+    prevention: stack_scope.py gives a pull request the controls of the crates it changes and every crate built on them, on one part for every 300 of them, and of the crates whose rows it changes in controls.py or test.sh; any other change to a shared stack file, the workflow or the scope script runs everything; a push to main is judged the same way by what main changed since its last green run, and every control runs after a red run and in the whole run that main-whole.yml asks of main once a day; the crate tests run once, on the first part
     guards: [.github/scripts/test_stack_scope.py in the repo checks job, test_ci_queue.py WhatAPushToMainStarts, ci_controls.py control on stack_scope.py]
+  stack-was-rattle-in-name-only:
+    cause: "stack/ was written as Rattle's Rust dialect (.rs files, which the Rattle compiler reads as Rattle), but CI built and tested it with rustc alone, and stack/rattle.sh, the build with Rattle, was run by hand. rustc accepts more than Rattle does, so the code drifted and nothing turned red: from 21 Dec 2026 stack/http had head.rt beside head.rs, which Rattle refuses, so http and the crates built on it did not build with Rattle on main; lsp did not build either, the tests of https and gpu did not, and tests were kept out of the Rattle build with #[cfg(panic = \"unwind\")]. The stack's own README called it plain Rust in one place and Rattle's dialect in another, and on 24 Dec 2026 a reader asked whether we were writing Rust at all."
+    prevention: "A crate of stack/ is Rattle only if the Rattle compiler builds it and runs its tests in a required job (stack-rattle in ci-ok). A .rs file is allowed where that job builds it; a file gets the ending .rt with its first contract. source_language.py refuses a .rs file or a Cargo crate in a new place, a crate that test.sh does not name, a module with two files, and one more test hidden from Rattle."
+    guards: [".github/scripts/source_language.py in the repo checks job, with --base on a pull request", ".github/scripts/test_source_language.py", "the job stack-rattle of antt.yml, a need of ci-ok", "ci_controls.py controls on source_language.py"]
   stale-tree-commit-drops-files:
     cause: A commit built from an old tree silently dropped the site platform table and README grid that later PRs had added, restored in PR 152
     prevention: Build each commit from the current main; CI checks that the support grid, FAQ markup and Markdown links still match their sources
@@ -642,6 +891,14 @@ lessons:
     cause: The merge bot stopped merging for hours while green pull requests waited, and nothing said so; the only sign was contributors asking
     prevention: The sweep opens one issue titled Merging has stalled when a pull request the gate would merge has waited stall_hours with no merge, updates it instead of opening more and closes it at the next merge; ci-report.yml keeps one issue that shows daily who and what used the machines
     guards: [.github/scripts/test_ci_slots.py alarm and report tests and their planted bugs in ci_controls.py, ci_slots.py watch in .github/workflows/ci-sweep.yml, .github/workflows/ci-report.yml daily]
+  stuck-scan-runs-left-unsaid:
+    cause: 'GitHub left 335 runs of CodeQL default setup queued, with no jobs, from 20 Dec 2026, and refuses to cancel, force-cancel or delete them; why is unknown. The sweep passed over them without a word, so nobody asked GitHub until the count looked like a stuck CI (25 Dec 2026)'
+    prevention: The sweep fails when a run of any workflow is still queued after ghost_after_hours, or default setup makes a new one, and says each time how many old ones nothing can end. Before a source of runs is turned off, its queued runs are cancelled
+    guards: [.github/workflows/ci-sweep.yml Sweep step, .github/scripts/test_ci_queue.py]
+  sweep-cancelled-runs-that-held-machines:
+    cause: 'The sweep cancelled every run beyond a pusher''s share, also when nobody waited for a machine, so one pull request''s test run was cancelled twice after 12 and 5 minutes of work (24 Dec 2026); it also counted a run that only waits for a Mac, which the admit step leaves out, so the sweep could cancel what admit had just let in'
+    prevention: 'A run beyond the share that holds a machine is cancelled only while a person who is not a maintainer waits for one; admit and the sweep count the same runs'
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job]
   sweep-waits-in-the-queue-it-sweeps:
     cause: The only sweep ran as an Actions job, so when 110 runs piled up it waited in the same queue it was meant to clear, and core maintainers could not merge for hours while the owner cleared runs by hand (21 Dec 2026); code scanning's default-setup runs needed a force-cancel the sweep never gave them
     prevention: 'GC.yaml is the policy, one rule per thing collected, each with a test; ci_queue.py is the one collector and reads its limits from GC.yaml; any core maintainer''s desktop runs the same collector every five minutes (tools/gc/gc.py install: launchd, systemd or Task Scheduler) with a fine-grained token limited to the repository''s Actions, so the sweep never needs a free runner and never rests on one machine'
@@ -658,13 +915,37 @@ lessons:
     cause: stack/tls's two OpenSSL tests each bound port 0, read the number, dropped the listener and handed it to openssl s_server; run at once, both could end on one port, one server took both clients and reset one (Connection reset by peer), so main's antt run failed and the automerge bot held every PR as main-red
     prevention: Never pass a port from a dropped listener; keep the listener, or let the server bind port 0 itself and read back the port it prints (s_server prints ACCEPT host:port without -quiet); a test that wants a closed port holds one (closed-port-by-dropping-a-listener)
     guards: [.github/scripts/free_ports.py in the repo checks job, test_free_ports.py]
+  test-writes-down-what-the-code-did:
+    cause: stack/db applied LIMIT and OFFSET to the rows count(*) counted, so SELECT count(*) ... LIMIT 2 over three rows gave 2; two tests asserted that 2, taken from what the code returned, and so held the fault in place (24 Dec 2026)
+    prevention: Take the value a test expects from the rule (here SQL, where LIMIT applies to the rows a query returns), never from a run of the code under test; write the rule beside the assertion and add the edge that tells the two readings apart (LIMIT 0 returns no row)
+    guards: [stack/db/src/tests.rs select_orders_limits_offsets_and_counts, two planted bugs for LIMIT and OFFSET in stack/controls.py]
+  tests-that-no-job-runs:
+    cause: stack/cargo-rattle grew to over 500 Python tests while the stack job of the pull request ran only the Rust crates, so a green pull request said nothing about them and only tools/check.py ran them (found 22 Dec 2026)
+    prevention: A folder of tests lands with the CI step that runs it; tools/check.py names for each step the CI job that runs the same command, and a test compares the two, so --before-ci can leave out only what CI runs
+    guards: [.github/scripts/test_check.py in the repo checks job, the cargo rattle step of the stack job in antt.yml]
+  the-same-failed-runs-took-every-read:
+    cause: The pump gave its job reads to whoever had waited longest among the failed runs, so a dozen that may not start again kept every other one unread at every sweep
+    prevention: The line begins further on at every ten minutes and only its start is read, held by a test with more failed runs than reads
+    guards: [.github/scripts/test_ci_slots.py in the repo checks job]
+  the-slot-step-missed-a-new-import:
+    cause: 'ci_slots.py began to import red_runs.py (#1952) while the slot step of antt.yml still fetched ci_slots.py alone, so "does this touch antt" failed on every pull request based on the new main (25 Dec 2026); the pull request itself ran the old base''s copy and passed'
+    prevention: The step fetches every file its script imports, and a test imports it from those files alone
+    guards: [.github/scripts/test_ci_slots.py in the repo checks job]
   three-dot-diff-hides-merge-result:
     cause: The auto-merge gate, trusted-base and the antt path filter judged a PR by a three-dot diff, which reads from one merge base; with two (a criss-cross history) a merge commit could revert a trusted file that the real merge changes yet the diff never shows
     prevention: Judge what the merge itself makes (git merge-tree --write-tree, then a two-dot diff from the base to that tree) and treat a conflict as unreadable, never a three-dot diff
     guards: [.github/scripts/test_automerge_gate.py and test_trusted_base.py criss-cross tests in the repo checks job]
+  time-limit-at-observed-time:
+    cause: The time limit of the stack tests stood at their usual run time, 15 minutes, so a slow machine cut off parts whose every control had passed and the required check went red with nothing wrong; raised to 25, it was too close again within days (21 to 23 Dec 2026)
+    prevention: A required job gets at least twice the time of its slowest run; the daily report reads a day of runs and opens one issue naming each required job over half its limit
+    guards: [.github/scripts/test_ci_slots.py NearLimit tests and their planted bugs in ci_controls.py, .github/workflows/ci-report.yml daily]
+  unsafe-code-with-no-owner:
+    cause: CODEOWNERS left all of antt/crates/ open but the crates that it names, so three crates with unsafe code that are built into one program with the kernel (antt-appendvec, antt-process-sys, antt-values) had no owner, and the bot would have merged a change to them with no maintainer
+    prevention: Give each such crate an owner, and fail the repo checks when a Cargo package that is built with owned code has no owner and does not forbid unsafe code
+    guards: [.github/scripts/unsafe_owners.py, run by test_unsafe_owners.py in the repo checks job and by the merge bot on the merged tree]
   vague-model-declaration:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
-    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
+    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too; no OS, device or specs are asked for, as they are private (26 Dec 2026)
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
   vm-core-dump-in-checkout:
     cause: An x86-64 test crashing under Rosetta in the Colima VM wrote a 1 GB core file into the bind-mounted checkout (antt/kernels/proved/core)
@@ -674,6 +955,10 @@ lessons:
     cause: Tests of stack/ asserted that something took less than 150 ms to 2 s; on a busy runner a thread can wait that long before it runs, so they could fail with nothing wrong (22 Dec 2026)
     prevention: Make the wrong behavior take at least twice the bound and the bound at least 3 s, or assert an order, a count or an exact value computed from instants the test chose
     guards: [.github/scripts/flaky_tests.py, run by test_flaky_tests.py in the repo checks job, ci_controls.py control on flaky_tests.py]
+  watching-starts-after-what-it-watches-was-read:
+    cause: 'app serve took its first look at the files when the script of the page connected, after the page had been read, so an edit in between was in neither and never showed; found while the browser test was made to work on a slow runner (24 Dec 2026)'
+    prevention: Take the state to compare with before the thing is read, send its mark along, and let the watcher compare with that mark when it starts; the test makes its change exactly between the two
+    guards: [early_edit in stack/app/test.py, the controls on watch::mark in stack/controls.py]
   windows-reserved-path:
     cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (#33)
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
@@ -684,5 +969,5 @@ lessons:
     guards: [tools/hooks/pre-push runs test_pr_closed.py and test_ci_queue.py when the push touches .github/workflows/, repo checks job in antt.yml]
   workflow-lint-only-in-ci:
     cause: '#1129 and the platform gate split $CRATES and $LABELS into words on purpose, unquoted; actionlint''s shellcheck runs only in the repo checks job, which nobody ran before landing, so main failed repo checks and every open pull request with it (22 Dec 2026)'
-    prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on any staged workflow when actionlint is installed
-    guards: [actionlint step of the repo checks job, tools/hooks/pre-commit]
+    prevention: deliberate splitting carries a shellcheck disable=SC2086 line that says why; the pre-commit hook runs actionlint on the staged tree, written to a temporary folder, when a workflow is staged and actionlint is installed
+    guards: [actionlint step of the repo checks job, tools/hooks/pre-commit, .github/scripts/test_pre_commit_hook.py]

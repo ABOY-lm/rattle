@@ -221,7 +221,6 @@ impl Table {
                 at += 1;
                 kept
             });
-            self.reset_slots();
             return changed;
         };
         let mut new_position = vec![0usize; self.rows.len()];
@@ -304,7 +303,6 @@ enum BoundExpr {
 #[derive(Clone, Debug)]
 enum BoundPick {
     All,
-    Count,
     Expr(BoundExpr),
 }
 
@@ -324,7 +322,6 @@ impl BoundExprs {
                 .iter()
                 .map(|pick| match pick {
                     Pick::All => Ok(BoundPick::All),
-                    Pick::Count => Ok(BoundPick::Count),
                     Pick::Expr(expr, _) => Ok(BoundPick::Expr(bind_expr(expr, table)?)),
                 })
                 .collect::<Result<_, String>>()?,
@@ -722,7 +719,6 @@ fn column_names(table: &Table, picks: &[Pick]) -> Vec<String> {
             // A joined column is `q.col` inside; its name outside is `col`.
             Pick::All => columns.extend(table.columns.iter().map(|c| c.name.rsplit('.').next().unwrap_or(&c.name).to_string())),
             Pick::Expr(_, label) => columns.push(label.clone()),
-            Pick::Count => columns.push("count".into()),
         }
     }
     columns
@@ -786,6 +782,13 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
         Statement::Update { table: name, set, filter } => {
             let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
             let targets: Vec<(usize, &Expr)> = set.iter().map(|(n, e)| Ok((table.column(n)?, e))).collect::<Result<_, String>>()?;
+            // A key lookup or a scan may find no row on which to evaluate SET.
+            for (_, expr) in &targets {
+                aggregate::check_columns(expr, &table.columns)?;
+            }
+            if let Some(f) = filter {
+                aggregate::check_columns(f, &table.columns)?;
+            }
             let mut updates: Vec<(usize, Vec<Value>)> = Vec::new();
             {
                 let stage = |i: usize, updates: &mut Vec<(usize, Vec<Value>)>| -> Result<(), String> {
@@ -819,6 +822,9 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
         }
         Statement::Delete { table: name, filter } => {
             let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
+            if let Some(f) = filter {
+                aggregate::check_columns(f, &table.columns)?;
+            }
             let keep = match primary_key_match(table, filter, params) {
                 PkMatch::None => return Ok(Output::default()),
                 PkMatch::Rows(indices) => {
@@ -863,14 +869,10 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                 &joined
             };
             let Exprs { picks, filter, group, having, order } = &exprs;
-            // A bare `count(*)` picked on its own is an aggregate too: with
-            // HAVING present the query runs as grouped, so HAVING is
-            // evaluated over the one implicit group instead of being ignored.
             let grouped = !group.is_empty()
                 || picks.iter().any(|p| matches!(p, Pick::Expr(e, _) if aggregate::has_agg(e)))
                 || having.as_ref().map_or(false, aggregate::has_agg)
-                || order.iter().any(|(e, _)| aggregate::has_agg(e))
-                || (having.is_some() && picks.iter().any(|p| *p == Pick::Count));
+                || order.iter().any(|(e, _)| aggregate::has_agg(e));
             let bound_filter = if grouped { filter.as_ref().map(|expr| bind_expr(expr, table)).transpose()? } else { None };
             let bound = if grouped { Some(BoundExprs::bind(&exprs, table)?) } else { None };
             let pk_match = if joins.is_empty() { primary_key_match(table, filter, params) } else { PkMatch::Scan };
@@ -922,11 +924,7 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                 for (e, _) in order {
                     aggregate::check_columns(e, &table.columns)?;
                 }
-                // One output row per table row, and `count(*)` picked alone.
-                let counting = picks.iter().any(|p| *p == Pick::Count);
-                if counting && picks.iter().any(|p| *p != Pick::Count) {
-                    return Err("count(*) can't be picked with anything else".into());
-                }
+                // One output row per table row.
                 let (skip, take) = window(offset, limit, table, params)?;
                 if !order.is_empty() {
                     let mut keyed = Vec::with_capacity(rows.len());
@@ -945,10 +943,6 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                     keyed.sort_by(|a, b| compare_order(&a.0, &b.0, order).then_with(|| a.2.cmp(&b.2)));
                     rows = keyed.into_iter().map(|(_, row, _)| row).collect();
                 }
-                if counting {
-                    let n = rows.len().saturating_sub(skip).min(take);
-                    return Ok(Output { columns: vec!["count".into(); picks.len()], rows: vec![vec![Value::Int(n as i64); picks.len()]], changed: 0 });
-                }
                 let columns = column_names(table, picks);
                 let mut out = Vec::new();
                 for row in rows.into_iter().skip(skip).take(take) {
@@ -957,7 +951,6 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                         match pick {
                             Pick::All => values.extend(row.iter().cloned()),
                             Pick::Expr(expr, _) => values.push(eval(expr, table, Scope::Row(row), params)?),
-                            Pick::Count => {}
                         }
                     }
                     out.push(values);
@@ -1031,7 +1024,6 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                 for pick in bpicks {
                     match pick {
                         BoundPick::All => return Err("SELECT * can't be used with GROUP BY or an aggregate".into()),
-                        BoundPick::Count => values.push(Value::Int(g.len() as i64)),
                         BoundPick::Expr(e) => values.push(eval_bound(e, Scope::Group(&g[..]), params)?),
                     }
                 }

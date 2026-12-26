@@ -11,7 +11,9 @@ GitHub itself refuses a merge without the required checks, for the owner as
 for everyone; this asks first, so a landing waits instead of being refused.
 --rerun starts a failed check once more, one time: trusted-base fails on the
 owner's paths until the owner's approval is on the commit, and nothing starts
-it again when that approval arrives.
+it again when that approval arrives. Then it does the same for each older run of
+the check that is still red: GitHub refuses the merge while one is, though a newer
+run passed. One goes at a time, for trusted-base.yml cancels the run before it.
 
 Exit 0: the check, reported by GitHub Actions, passed on SHA. 1: it ended any
 other way. 2: no verdict yet, or GitHub could not be asked.
@@ -43,6 +45,16 @@ def verdict(runs, check=CHECK, after=0):
     return "passed" if run["conclusion"] == "success" else "failed"
 
 
+def old_red(runs, check=CHECK):
+    """The red runs of the check beside the newest one, oldest first: the last run of each check suite counts for GitHub."""
+    last = {}
+    for run in sorted(runs, key=lambda r: r["id"]):
+        if run["name"] == check and run["app"]["id"] == ACTIONS:
+            last[(run.get("check_suite") or {}).get("id")] = run
+    return [r for r in sorted(last.values(), key=lambda r: r["id"])[:-1]
+            if r["status"] == "completed" and r["conclusion"] not in ("success", "neutral", "skipped")]
+
+
 def gh(*args):
     out = subprocess.run(["gh", "api", *args], capture_output=True, text=True, timeout=60)
     if out.returncode:
@@ -68,7 +80,7 @@ def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
     if len(shas) != 1 or len(shas[0]) != 40:
         print("usage: ci_ok.py FULL_SHA [--check NAME] [--rerun] [--wait]", file=sys.stderr)
         return 2
-    sha, start, after = shas[0], clock(), 0
+    sha, start, after, once_more, judged = shas[0], clock(), 0, again, set()
     while True:
         try:
             runs = ask(sha, check)
@@ -79,6 +91,13 @@ def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
                 rerun(failed)
                 after, now = failed["id"], "pending"
                 print(f"{check}: failed on {sha[:9]}; started once more")
+            old = [r for r in old_red(runs, check) if r["check_suite"]["id"] not in judged] if once_more else []
+            if now == "passed" and old:
+                after, now = newest(runs, check, after)["id"], "pending"
+                judged.add(old[0]["check_suite"]["id"])
+                again = False  # what comes back from here on has had its second run
+                rerun(old[0])
+                print(f"{check}: an older run on {sha[:9]} is red beside the newer one; started once more")
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
             print(f"{check}: could not ask GitHub: {e}", file=sys.stderr)
             now = "pending"

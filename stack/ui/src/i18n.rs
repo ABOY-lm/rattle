@@ -10,8 +10,9 @@
 //! locale for a user's list of languages. `translate`
 //! reports a missing message; `text` uses the message key as the last resort
 //! so a view can always display something; `format` looks up a message as
-//! `text` does and fills `{name}` placeholders in a single pass. Write `{{`
-//! and `}}` for literal `{` and `}`.
+//! `text` does and fills `{name}` placeholders in a single pass, and
+//! `format_plural` does that with the plural form. Write `{{` and `}}` for
+//! literal `{` and `}`.
 
 mod choose;
 mod direction;

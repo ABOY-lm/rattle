@@ -1,5 +1,7 @@
 schema: todo
 document: TODO
+row_shapes:
+  items: [id, task, done_when, refs]
 rule: Each row is open work with one done_when probe and live refs.
 items:
 - id: linux-ci-green
@@ -15,5 +17,5 @@ items:
 - id: arm64-s2-model
   task: ARM64 plan stage S2 (#7) - A64 integer user-mode model in Lean with AnTT twin, co-simulated on this Mac's native ARM64 and against Sail-arm (read its BSD-3-Clause-Clear license first)
   done_when:
-    command: test -d arm-model
-  refs: [x86-model/x86/lean]
+    command: "grep -A3 'id: proofs-arm64-model$' FUNCTIONALITY-CHECKLIST.yaml | grep -q 'openrattle: \"Yes\"'"
+  refs: [arm64-model, x86-model/x86/lean]

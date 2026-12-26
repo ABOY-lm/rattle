@@ -27,7 +27,7 @@ pub use lazy_lock::LazyLock;
 pub use mutex::{
     Condvar, Leveled, Listener, Mutex, MutexGuard, MutexGuardDyn, RefMutex, Unleveled, WaitTimeoutResult,
 };
-pub use once::Once;
+pub use once::{Once, OnceState};
 pub use once_lock::OnceLock;
 pub use rw_lock::{
     RefRwLock, RwLock, RwLockReadGuard, RwLockReadGuardDyn, RwLockWriteGuard, RwLockWriteGuardDyn, TryLockError,

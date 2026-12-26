@@ -65,9 +65,12 @@ def rfc_errors(root, files):
                       f"number of its pull request, as in rfcs/0058-front-end.md, and add it to the index in rfcs/README.md")
     index = root / "rfcs" / "README.md"
     listed = index.read_text(encoding="utf-8") if index.exists() else ""
+    # Only a table row a reader sees counts: not a link in a sentence or in a comment.
+    rows = re.sub(r"(?s)<!--.*?(-->|\Z)", "", listed).splitlines()
     for path in notes:
-        if path not in waiting and f"({path[5:]})" not in listed:
-            errors.append(f"{path}: the index in rfcs/README.md has no row for it")
+        row = f"| [{path[5:].split('-')[0]}]({path[5:]}) |"
+        if path not in waiting and not any(line.startswith(row) for line in rows):
+            errors.append(f"{path}: the index in rfcs/README.md has no row for it, one that starts with {row}")
     return errors
 
 

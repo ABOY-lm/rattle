@@ -82,6 +82,33 @@ impl Translations {
         self.catalog.plural(locale, key, number)
     }
 
+    /// The message for `key`, or `key` itself, with its placeholders filled
+    /// from `values` (see `Catalog::format`), without subscribing.
+    pub fn format(&self, key: &str, values: &[(&str, &str)]) -> String {
+        self.catalog.format(self.locale(), key, values)
+    }
+
+    /// [`Self::format`], and subscribe `reader` to locale changes. Read again
+    /// after each wake to keep the subscription.
+    pub fn read_format(&mut self, key: &str, values: &[(&str, &str)], reader: Reader) -> String {
+        let _ = self.values.read(self.locale, reader);
+        self.format(key, values)
+    }
+
+    /// The message for `number` of `key`, or `key` itself, with its
+    /// placeholders filled (see `Catalog::format_plural`), without
+    /// subscribing.
+    pub fn format_plural(&self, key: &str, number: impl Display, values: &[(&str, &str)]) -> String {
+        self.catalog.format_plural(self.locale(), key, number, values)
+    }
+
+    /// [`Self::format_plural`], and subscribe `reader` to locale changes. Read
+    /// again after each wake to keep the subscription.
+    pub fn read_format_plural(&mut self, key: &str, number: impl Display, values: &[(&str, &str)], reader: Reader) -> String {
+        let _ = self.values.read(self.locale, reader);
+        self.format_plural(key, number, values)
+    }
+
     /// Change to the first of `wanted` that the catalog has (see
     /// `Catalog::choose`), such as the languages of the user's browser.
     pub fn choose_locale<'w>(&mut self, wanted: impl IntoIterator<Item = &'w str>) {
