@@ -130,7 +130,7 @@ pub fn lock_trusted_table(conn: &mut Connection, name: &str) -> Result<String, E
     let level = conn.query("SELECT pg_catalog.current_setting('transaction_isolation')", &[])?;
     let level = level.get(0).map(|row| row.get_text(0)).transpose()?.flatten();
     if !matches!(level, Some("read committed" | "read uncommitted")) {
-        return Err(Error::BadRequest("the table can only be locked in a READ COMMITTED transaction"));
+        return Err(Error::BadRequest("the table can only be locked in a READ COMMITTED transaction: run SET TRANSACTION ISOLATION LEVEL READ COMMITTED as its first statement"));
     }
     let Some(table) = trusted_table(conn, name)? else { return Err(missing) };
     // (`CREATE TRIGGER` waits for this lock, and an `INSERT` takes the same.)
