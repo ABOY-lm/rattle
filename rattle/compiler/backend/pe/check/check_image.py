@@ -21,6 +21,7 @@ def main(path):
     check("signature at e_lfanew", d[pe:pe+4] == b"PE\0\0")
     c = pe + 4
     machine, nsec, stamp, symptr, nsym, optsize, chars = struct.unpack_from("<HHIIIHH", d, c)
+    check("at most 96 sections, as the loader takes", nsec <= 96)
     check("machine is AMD64", machine == 0x8664)
     check("time stamp is 0 (reproducible)", stamp == 0)
     check("no symbol table", symptr == 0 and nsym == 0)
@@ -74,8 +75,16 @@ def main(path):
     text = by[".text"]
     check("entry point is in .text and executable", text[2] <= entry < text[2] + text[1] and text[5] & 0x20000000)
     check("BaseOfCode is .text", code_base == text[2])
-    # Imports.
+    # Imports. Many entries may name the same bytes, so the work is bounded by the file's size, not by what it names.
     imports = {}
+    names, seen = {}, [0, 0, 0]   # descriptors, thunks, bytes of names
+    def text(at):
+        if at not in names:
+            end = d.find(b"\0", at, at + len(d) - seen[2] + 1)
+            check("names end, and together are no longer than the file", end >= 0)
+            seen[2] += end - at
+            names[at] = d[at:end].decode()
+        return names[at]
     ioff, isz = dirs[1]
     check("import directory present", ioff != 0)
     p = rva_to_off(ioff); iat_lo, iat_hi = 1 << 62, 0
@@ -83,17 +92,21 @@ def main(path):
         lookup, stamp_, chain, name_rva, iat = struct.unpack_from("<IIIII", d, p)
         if lookup == 0 and name_rva == 0 and iat == 0 and stamp_ == 0 and chain == 0: break
         check("import directory entry has zero stamp and chain", stamp_ == 0 and chain == 0)
-        dll = d[rva_to_off(name_rva):].split(b"\0")[0].decode()
+        seen[0] += 1
+        check("import descriptors stay inside the directory", 20*(seen[0]+1) <= isz)
+        dll = text(rva_to_off(name_rva))
         funcs = []
         q, r = rva_to_off(lookup), rva_to_off(iat)
         while True:
             e, f = u64(q), u64(r)
             check("IAT starts equal to the lookup table", e == f)
             if e == 0: break
+            seen[1] += 1
+            check("the file has room for every import (8 bytes in each table)", 16*seen[1] <= len(d))
             check("imports by name (bit 63 clear)", e >> 63 == 0)
             h = rva_to_off(e)
             check("hint/name entries are 2-aligned", e % 2 == 0)
-            funcs.append((d[h+2:].split(b"\0")[0].decode(), iat + 8*len(funcs)))
+            funcs.append((text(h+2), iat + 8*len(funcs)))
             q += 8; r += 8
         iat_lo, iat_hi = min(iat_lo, iat), max(iat_hi, iat + 8*(len(funcs)+1))
         imports[dll] = funcs
@@ -142,12 +155,13 @@ def main(path):
         check(f"place {pl:#x} holds an address inside the image", base <= v < base + size_image)
     # A heuristic for a missing relocation: an 8-aligned number in a data section that points into the image has to
     # be a relocated place, or it would be wrong when the image is not at its preferred address.
+    relocated = set(places)
     for (name, vsize, va, rawsize, rawptr, flags) in secs:
         if flags & 0x20 or name in (".idata", ".reloc") or not rawsize: continue
         for k in range(0, min(vsize, rawsize) - 7, 8):
             v = u64(rawptr + k)
             if base <= v < base + size_image:
-                check(f"{name}+{k:#x} holds an address in the image but is not in .reloc", va + k in places)
+                check(f"{name}+{k:#x} holds an address in the image but is not in .reloc", va + k in relocated)
     print("OK", path, "build id", hash_.hex(), "sections", [s[0] for s in secs],
           "imports", {k: [f for f, _ in v] for k, v in imports.items()}, "places", [hex(x) for x in places])
 
