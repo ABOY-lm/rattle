@@ -13,7 +13,7 @@ let text = json::encode(&value); // {"name":"rattle","stars":5}
 | Accepts exactly RFC 8259: no trailing commas, leading zeros, lone surrogates or text after the value | What we accept, every other JSON reader accepts too |
 | Nesting deeper than 128 is refused | A hostile body cannot overflow the stack |
 | A key written twice is refused | Readers that keep the first and readers that keep the last can't be made to disagree |
-| Object keys keep their written order | `encode(decode(t))` changes only whitespace |
+| Object keys keep their written order | `encode(decode(t))` does not reorder them. It can change more than whitespace: a number is read as an `f64` (`1e2` is written as `100`, `9007199254740993` as `9007199254740992`), and a string's escapes may change (`\/` is written as `/`) |
 | A number that is not finite is written as `null` | JSON has no `Infinity` or `NaN`; this matches `JSON.stringify` |
 
 `json::quote(text, &mut out)` writes one string. A program that puts its JSON together from strings alone, as `ui-web` does its frames, then carries no number formatting.
