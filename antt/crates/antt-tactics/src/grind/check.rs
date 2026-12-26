@@ -905,6 +905,21 @@ impl<'t, 'c, 'a, 'h> Trial<'t, 'c, 'a, 'h> {
         found
     }
 
+    /// The value, and the fields of its constructor, each with its type: a call that may find no element gives `some` of one.
+    fn within(&mut self, v: Val, ty: Val) -> Vec<(Val, Val)> {
+        let (mut all, value) = (vec![(v, ty)], self.force(v));
+        if let View::Con(c, fields) = self.s.view(value)
+            && !self.is_a_number(ty)
+        {
+            let (at, fields) = (self.s.tc.m.con_ref(c).at, Vec::from_iter(fields.iter()));
+            for (k, &field) in fields.iter().enumerate() {
+                let its = self.s.tc.m.entry_type(ty, at, k, |_, j| fields[j]);
+                all.push((field, its));
+            }
+        }
+        all
+    }
+
     /// A list at which the calls on it have the values that the case tells, if it tells any.
     fn a_list(&mut self, ty: Val, n: N) -> Option<Tm> {
         let (end, more, rest) = self.s.as_lists(ty).filter(|_| !self.is(LEAST))?;
@@ -955,26 +970,27 @@ impl<'t, 'c, 'a, 'h> Trial<'t, 'c, 'a, 'h> {
             let mut left = missed(self, list);
             // (an element that a call reads is put at the first place where that mends the call)
             while let Some(&(_, wanted, its)) = left.first() {
-                let fits = (0..link.len()).filter(|&k| k != rest).find(|&k| {
-                    let field = self
-                        .s
-                        .tc
-                        .m
-                        .entry_type(ty, at, k, |m, j| m.later_in(self.empty.env, link[j]));
-                    self.s.tc.m.conv_ty(0, field, its)
-                });
-                let mended = fits.and_then(|k| {
-                    let element = quoted(self.s.tc.m, self.empty, wanted, its)?;
-                    (0..length)
-                        .filter(|&j| links[j][k] == link[k])
-                        .find_map(|j| {
-                            let mut new = links.clone();
-                            new[j][k] = element;
-                            let it = of_links(self, &new);
-                            let now = missed(self, it);
-                            (now.len() < left.len()).then_some((new, it, now))
-                        })
-                });
+                let mended =
+                    self.within(wanted, its)
+                        .into_iter()
+                        .find_map(|(part, its)| {
+                            let k = (0..link.len()).filter(|&k| k != rest).find(|&k| {
+                                let field = self.s.tc.m.entry_type(ty, at, k, |m, j| {
+                                    m.later_in(self.empty.env, link[j])
+                                });
+                                self.s.tc.m.conv_ty(0, field, its)
+                            })?;
+                            let element = quoted(self.s.tc.m, self.empty, part, its)?;
+                            (0..length)
+                                .filter(|&j| links[j][k] == link[k])
+                                .find_map(|j| {
+                                    let mut new = links.clone();
+                                    new[j][k] = element;
+                                    let it = of_links(self, &new);
+                                    let now = missed(self, it);
+                                    (now.len() < left.len()).then_some((new, it, now))
+                                })
+                        });
                 let Some(it) = mended else { break };
                 (links, list, left) = it;
             }

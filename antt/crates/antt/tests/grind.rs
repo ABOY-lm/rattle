@@ -1990,6 +1990,39 @@ fn a_false_goal_is_refuted_at_values_that_the_kernel_has_checked() {
     }
 }
 
+/// A list is made of what reads of it give. The facts lie in a field of their own, as one that no term in sight takes.
+#[test]
+fn a_list_is_found_from_optional_elements() {
+    let at = "abbrev at : List ℕ → ℕ → Option ℕ
+at [] _ = none
+at (a ∷ _) zero = some a
+at (_ ∷ l) (suc i) = at l i
+
+";
+    let known = "l : List ℕ; facts : record {two : len l ≡ 2}; it : record {value : ℕ; is : at l 1 ≡ some value}";
+    let text = format!(
+        "{at}t : (known : record {{{known}}}) → at known.l 0 ≡ some known.it.value
+t known = grind_qf
+
+u : (known : record {{{known}; below : (i a : ℕ) → at l i ≡ some a → a < 256}}) → at known.l 0 ≡ some known.it.value
+u known = grind_qf
+
+v : (l : List ℕ) (a : ℕ) → len l ≡ 3 → at l 0 ≡ some 7 → at l 2 ≡ some a → a ≡ 7
+v l a three first last = grind_qf
+"
+    );
+    let said = report("optional-elements", &text);
+    for (name, row) in [
+        ("t", "`known.l` = `"),
+        ("u", "`known.l` = `"),
+        ("v", "`a` = `"),
+    ] {
+        let (_, code, words) = &said[name];
+        assert_eq!(code, "grind-goal-fails", "{name}: {words}");
+        assert!(words.contains(row), "{name}: {words}");
+    }
+}
+
 /// The proof comes of a search that follows `grind`'s turn, and larger factors would make the check of values run on.
 #[test]
 fn other_values_take_nothing_from_a_later_search() {
