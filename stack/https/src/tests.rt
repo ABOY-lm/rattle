@@ -55,8 +55,15 @@ fn pki() -> Option<Pki> {
     if !installed("openssl") {
         return None;
     }
-    let dir = std::env::temp_dir().join(format!("https-test-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&dir).unwrap();
+    // A random name, and an entry that is there already is an error: in the shared temporary directory
+    // a link under a name that could be foreseen would choose where the key is written.
+    let count = COUNT.fetch_add(1, Ordering::SeqCst);
+    let random = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), count);
+    let dir = std::env::temp_dir().join(format!("https-test-{}-{random:016x}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).unwrap();
     let pki = Pki { chain: dir.join("chain.pem"), key: dir.join("key.pem"), ca: dir.join("ca.pem"), dir };
     std::fs::write(pki.dir.join("ext.cnf"), "subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n").unwrap();
     let d = &pki.dir;
