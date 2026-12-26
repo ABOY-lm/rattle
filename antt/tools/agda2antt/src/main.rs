@@ -1506,7 +1506,7 @@ fn sample(o: &Opts, libraries: &[agda::AgdaLib]) -> R<bool> {
     } else {
         sample::read_terms(o.terms.as_deref().expect("parse_args requires --terms"))?
     };
-    let copied = sample::copied_libraries(libraries, &o.work)?;
+    let (_copy_directory, copied) = sample::copied_libraries(libraries, &o.work)?;
     let agda = agda::Agda {
         agda: o.agda.clone(),
         libraries: copied,
