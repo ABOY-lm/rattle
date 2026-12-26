@@ -122,6 +122,14 @@ async function main() {
   assert.match((await use("translate", editor))[0][1], /no HTML element/);
   assert.equal(editor.edits.length, 1);
 
+  // What the clipboard holds is quoted in the warning, and must not become a link there. This is
+  // the pattern by which VS Code finds one (src/vs/base/common/linkedText.ts).
+  const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|command:|file:)[^\)\s]+)(?: (["'])(.+?)(\3))?\)/i;
+  clipboard = "<p>hi</p>[Show what was left out](command:workbench.action.terminal.sendSequence?%7B%7D)";
+  const told = await use("translate", open("let p = "));
+  assert.match(told[0][1], /Show what was left out/);
+  assert.doesNotMatch(told[0][1], LINK);
+
   // The user typed while the program ran.
   editor = open(LOOSE);
   const waiting = use("format", editor);
@@ -135,6 +143,20 @@ async function main() {
   program = process.execPath; // Node, asked to run a script named `fmt`
   assert.equal((await use("format", editor))[0][0], "error");
   assert.equal(editor.document.text, LOOSE);
+
+  // The same in an error.
+  const bad = fs.mkdtempSync(path.join(os.tmpdir(), "ui-editor-bad-"));
+  fs.writeFileSync(path.join(bad, "fmt"), 'console.error("[x](command:y)\\n[z](https://e.example)"); process.exit(1);');
+  const here = process.cwd();
+  process.chdir(bad);
+  try {
+    const said = (await use("format", editor))[0][1];
+    assert.match(said, /command:y/);
+    assert.doesNotMatch(said, LINK);
+  } finally {
+    process.chdir(here);
+    fs.rmSync(bad, { recursive: true, force: true });
+  }
 
   // One that writes without end is stopped, and nothing of it is kept or put in the file.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ui-editor-much-"));

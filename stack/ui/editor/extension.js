@@ -106,14 +106,19 @@ async function translate(editor) {
   return said;
 }
 
+// What the program says quotes the page it was given, which may come from the
+// clipboard. VS Code makes a link, to a command too, of `[words](target)` in a
+// message, so no `](` is left in one.
+const plain = (text) => `ui: ${text}`.replace(/\s+/g, " ").replaceAll("](", "] (");
+
 function activate(context) {
   for (const [name, command] of Object.entries({ format, translate })) {
     context.subscriptions.push(vscode.commands.registerTextEditorCommand(`rattle-ui.${name}`, async (editor) => {
       try {
         const said = await command(editor);
-        if (said) vscode.window.showWarningMessage(`ui: ${said}`);
+        if (said) vscode.window.showWarningMessage(plain(said));
       } catch (error) {
-        vscode.window.showErrorMessage(`ui: ${error.message}`);
+        vscode.window.showErrorMessage(plain(error.message));
       }
     }));
   }
