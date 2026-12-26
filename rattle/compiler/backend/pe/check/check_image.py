@@ -75,16 +75,15 @@ def main(path):
     text = by[".text"]
     check("entry point is in .text and executable", text[2] <= entry < text[2] + text[1] and text[5] & 0x20000000)
     check("BaseOfCode is .text", code_base == text[2])
-    # Imports. Many entries may name the same bytes, so the work is bounded by the file's size, not by what it names.
+    # Imports. Many entries may name the same bytes. Each use of a name is counted, so that the work, and what is printed
+    # at the end, are bounded by the file's size, not by what it names.
     imports = {}
-    names, seen = {}, [0, 0, 0]   # descriptors, thunks, bytes of names
+    seen = [0, 0, 0]   # descriptors, thunks, bytes of names
     def text(at):
-        if at not in names:
-            end = d.find(b"\0", at, at + len(d) - seen[2] + 1)
-            check("names end, and together are no longer than the file", end >= 0)
-            seen[2] += end - at
-            names[at] = d[at:end].decode()
-        return names[at]
+        end = d.find(b"\0", at, at + len(d) - seen[2] + 1)
+        check("names end, and together are no longer than the file", end >= 0)
+        seen[2] += end - at
+        return d[at:end].decode()
     ioff, isz = dirs[1]
     check("import directory present", ioff != 0)
     p = rva_to_off(ioff); iat_lo, iat_hi = 1 << 62, 0

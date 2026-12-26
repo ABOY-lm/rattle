@@ -98,6 +98,12 @@ class CheckImage(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("room for every import", done.stdout)
 
+    def test_a_name_that_many_imports_use_is_counted_each_time(self):
+        # One name of 10,000 bytes for 5,000 imports: 50 MB of names to print, from a file of less than 100 KB.
+        done = self.read(image(names=("n" * 10_000,) * 5_000))
+        self.assertEqual(done.returncode, 1, done.stderr[-500:])
+        self.assertIn("no longer than the file", done.stdout)
+
     def test_descriptors_outside_the_directory_are_refused(self):
         done = self.read(image(dlls=3, directory=40))
         self.assertIn("stay inside the directory", done.stdout)
