@@ -561,3 +561,72 @@ fn grouped_queries_match_a_map_model() {
         ]
     );
 }
+
+#[test]
+fn repeated_insert_delete_does_not_grow_indexes() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER)").unwrap();
+    for cycle in 0..200 {
+        for i in 0..50 {
+            let id = i64::from(i);
+            run_with(&mut t, "INSERT INTO t VALUES (?, ?)", &[int(id), int(i64::from(cycle))]).unwrap();
+        }
+        let table = t.get("t").unwrap();
+        let (rows, key_index, key_order) = table.index_sizes();
+        assert_eq!(rows, 50, "cycle {cycle}: rows");
+        assert_eq!(key_index, 50, "cycle {cycle}: key_index");
+        assert_eq!(key_order, 50, "cycle {cycle}: key_order");
+        run(&mut t, "DELETE FROM t WHERE id >= 0").unwrap();
+        let table = t.get("t").unwrap();
+        let (rows, key_index, key_order) = table.index_sizes();
+        assert_eq!(rows, 0, "cycle {cycle}: rows after delete");
+        assert_eq!(key_index, 0, "cycle {cycle}: key_index after delete");
+        assert_eq!(key_order, 0, "cycle {cycle}: key_order after delete");
+    }
+}
+
+#[test]
+#[ignore]
+fn range_benchmark_narrow_and_wide() {
+    use std::time::Instant;
+
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER)").unwrap();
+    for i in 0..100_000i64 {
+        run_with(&mut t, "INSERT INTO t VALUES (?, ?)", &[int(i), int(i)]).unwrap();
+    }
+
+    // Narrow range: about 100 rows (single comparison, index-planned).
+    let start = Instant::now();
+    let mut narrow = 0usize;
+    for _ in 0..200 {
+        let out = run_with(&mut t, "SELECT id, v FROM t WHERE id < ?", &[int(100)]).unwrap();
+        narrow = out.rows.len();
+    }
+    let narrow_elapsed = start.elapsed();
+
+    // Wide range: about 95,000 of 100,000 rows (single comparison, index-planned).
+    let start = Instant::now();
+    let mut wide = 0usize;
+    for _ in 0..20 {
+        let out = run_with(&mut t, "SELECT id, v FROM t WHERE id >= ?", &[int(5_000)]).unwrap();
+        wide = out.rows.len();
+    }
+    let wide_elapsed = start.elapsed();
+
+    // Ten range updates (single comparison, index-planned).
+    let start = Instant::now();
+    let mut changed = 0usize;
+    for k in 0..10i64 {
+        let out = run(&mut t, &format!("UPDATE t SET v = {} WHERE id >= 90000", k)).unwrap();
+        changed += out.changed;
+    }
+    let update_elapsed = start.elapsed();
+
+    eprintln!("narrow range rows={narrow} 200x took {:?}", narrow_elapsed);
+    eprintln!("wide range rows={wide} 20x took {:?}", wide_elapsed);
+    eprintln!("ten range updates changed={changed} took {:?}", update_elapsed);
+    assert_eq!(narrow, 100);
+    assert_eq!(wide, 95_000);
+    assert_eq!(changed, 100_000);
+}

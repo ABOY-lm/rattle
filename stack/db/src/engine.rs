@@ -38,12 +38,8 @@ pub struct Table {
     pub rows: Vec<Vec<Value>>,
     /// A primary key's value to its row position. Empty without a key.
     key_index: HashMap<Value, usize>,
-    /// The same keys in order to a stable row slot, for range lookups.
+    /// The same keys in order to their row position, for range lookups.
     key_order: BTreeMap<Value, usize>,
-    /// Each row's stable slot, parallel to `rows`.
-    row_slots: Vec<usize>,
-    /// The current row position of each slot. A deleted row leaves its slot unused.
-    row_at: Vec<usize>,
 }
 
 impl Table {
@@ -53,29 +49,26 @@ impl Table {
 
     /// An empty table. It cannot have a key to look up yet.
     pub(crate) fn empty(columns: Vec<ColumnDef>) -> Table {
-        Table { columns, rows: Vec::new(), key_index: HashMap::new(), key_order: BTreeMap::new(), row_slots: Vec::new(), row_at: Vec::new() }
+        Table { columns, rows: Vec::new(), key_index: HashMap::new(), key_order: BTreeMap::new() }
     }
 
     /// A table before check has validated it and reindex has built its key map.
     pub(crate) fn from_parts(columns: Vec<ColumnDef>, rows: Vec<Vec<Value>>) -> Table {
-        Table { columns, rows, key_index: HashMap::new(), key_order: BTreeMap::new(), row_slots: Vec::new(), row_at: Vec::new() }
+        Table { columns, rows, key_index: HashMap::new(), key_order: BTreeMap::new() }
     }
 
     fn primary_key_column(&self) -> Option<usize> {
         self.columns.iter().position(|c| c.primary_key)
     }
 
-    /// Gives the rows fresh slots 0..n, before any key points at them.
-    pub(crate) fn reset_slots(&mut self) {
-        let len = self.rows.len();
-        self.row_slots = (0..len).collect();
-        self.row_at = (0..len).collect();
+    #[cfg(test)]
+    pub(crate) fn index_sizes(&self) -> (usize, usize, usize) {
+        (self.rows.len(), self.key_index.len(), self.key_order.len())
     }
 
     pub(crate) fn reindex(&mut self) {
         self.key_index.clear();
         self.key_order.clear();
-        self.reset_slots();
         if let Some(pk) = self.primary_key_column() {
             for (at, row) in self.rows.iter().enumerate() {
                 let key = row[pk].clone();
@@ -144,15 +137,13 @@ impl Table {
     /// Appends rows that check_added accepted and records their keys.
     fn append(&mut self, added: Vec<Vec<Value>>) {
         let start = self.rows.len();
-        let first_slot = self.row_at.len();
-        self.row_slots.extend(first_slot..first_slot + added.len());
-        self.row_at.extend(start..start + added.len());
         if let Some(pk) = self.primary_key_column() {
             let keys: Vec<Value> = added.iter().map(|row| row[pk].clone()).collect();
             self.rows.extend(added);
             for (offset, key) in keys.into_iter().enumerate() {
-                self.key_order.insert(key.clone(), first_slot + offset);
-                self.key_index.insert(key, start + offset);
+                let at = start + offset;
+                self.key_order.insert(key.clone(), at);
+                self.key_index.insert(key, at);
             }
         } else {
             self.rows.extend(added);
@@ -177,7 +168,6 @@ impl Table {
         };
         let old_keys: Vec<Value> = updates.iter().map(|(at, _)| self.rows[*at][pk].clone()).collect();
         let new_keys: Vec<Value> = updates.iter().map(|(_, row)| row[pk].clone()).collect();
-        let slots: Vec<usize> = updates.iter().map(|(at, _)| self.row_slots[*at]).collect();
         // Remove every old key first, so moving or swapping keys is allowed.
         for key in &old_keys {
             self.key_index.remove(key);
@@ -193,7 +183,7 @@ impl Table {
         }
         if conflict.is_some() {
             for (i, key) in old_keys.iter().enumerate() {
-                self.key_order.insert(key.clone(), slots[i]);
+                self.key_order.insert(key.clone(), updates[i].0);
             }
         }
         if let Some(error) = conflict {
@@ -202,10 +192,10 @@ impl Table {
             }
             return Err(error);
         }
-        for (((at, row), key), slot) in updates.into_iter().zip(new_keys).zip(slots) {
+        for ((at, row), key) in updates.into_iter().zip(new_keys) {
             self.rows[at] = row;
             self.key_index.insert(key.clone(), at);
-            self.key_order.insert(key, slot);
+            self.key_order.insert(key, at);
         }
         Ok(changed)
     }
@@ -228,25 +218,21 @@ impl Table {
         for (old_at, kept) in keep.iter().enumerate() {
             if *kept {
                 new_position[old_at] = next;
-                let slot = self.row_slots[old_at];
-                self.row_at[slot] = next;
                 next += 1;
             } else {
-                self.key_index.remove(&self.rows[old_at][pk]);
-                self.key_order.remove(&self.rows[old_at][pk]);
+                let key = &self.rows[old_at][pk];
+                self.key_index.remove(key);
+                self.key_order.remove(key);
             }
         }
         for position in self.key_index.values_mut() {
             *position = new_position[*position];
         }
+        for position in self.key_order.values_mut() {
+            *position = new_position[*position];
+        }
         let mut at = 0usize;
         self.rows.retain(|_| {
-            let kept = keep[at];
-            at += 1;
-            kept
-        });
-        let mut at = 0usize;
-        self.row_slots.retain(|_| {
             let kept = keep[at];
             at += 1;
             kept
@@ -619,15 +605,15 @@ fn flip_comparison(op: Op) -> Op {
 fn primary_key_range(table: &Table, op: Op, value: &Value) -> Vec<usize> {
     let mut rows = Vec::new();
     match op {
-        Op::Lt => rows.extend(table.key_order.range(..value.clone()).map(|(_, &slot)| table.row_at[slot])),
-        Op::Le => rows.extend(table.key_order.range(..=value.clone()).map(|(_, &slot)| table.row_at[slot])),
+        Op::Lt => rows.extend(table.key_order.range(..value.clone()).map(|(_, &at)| at)),
+        Op::Le => rows.extend(table.key_order.range(..=value.clone()).map(|(_, &at)| at)),
         Op::Gt => rows.extend(
             table
                 .key_order
                 .range((std::ops::Bound::Excluded(value.clone()), std::ops::Bound::Unbounded))
-                .filter_map(|(_, &slot)| table.row_at.get(slot).copied()),
+                .map(|(_, &at)| at),
         ),
-        Op::Ge => rows.extend(table.key_order.range(value.clone()..).filter_map(|(_, &slot)| table.row_at.get(slot).copied())),
+        Op::Ge => rows.extend(table.key_order.range(value.clone()..).map(|(_, &at)| at)),
         _ => unreachable!("primary_key_range takes a comparison"),
     }
     // The index yields key order. The engine returns rows in table order.
