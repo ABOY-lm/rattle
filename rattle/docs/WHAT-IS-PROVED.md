@@ -28,7 +28,7 @@ The second theorem is [`IsCompiledFrom`](../compiler/backend/refinement/linux/sp
 - **Resources.** The process may end as `overflowed` at any call that reserves stack, a thread-local or tables ([`runs_out`](../logic/semantics/machine/src/Machine.antt#L58)). So an executable that overflows at once meets every contract. Run it to see that it gets anywhere. Memory and thread requests are bounded only as totals ([`DETAILS.md`](../compiler/backend/refinement/DETAILS.md#limits)).
 - **Time.** Nothing bounds how long anything takes.
 - **Kills.** `is_allowed` is about runs never killed. A killed process keeps safety, `always` and `main`'s limit, but not `ensures`.
-- **Windows.** `is_for_linux` is Linux's. A Windows build has no proof step ([`windows.md`](windows.md), lines 9 and 134).
+- **Windows.** `is_for_linux` is Linux's. A Windows build has no proof step ([`windows.md`](windows.md#what-is-missing), the row "Proofs").
 - **Foreign code.** The link to your contract needs `IsVerified`, which has no foreign code ([`IsBuiltFrom`](../compiler/backend/codegen/specs/Program.antt#L82), [guarantees README](../logic/guarantees/README.md), line 44).
 - **Builds with no verdict.** `rattle build`, `--unproved` and linked objects have no theorem ([details](THREAT_MODEL_DETAILS.md), lines 38 and 49). Nothing says that a build succeeds.
 - **Your contracts.** `ensures true` is proved by anything, so read `specs/`. The trace holds the bytes that each call sent, not what a file ends up holding.
