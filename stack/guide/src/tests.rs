@@ -503,3 +503,107 @@ fn any_other_tls_setting_is_refused_with_what_to_change() {
     let error = database::config_from(&var, &|_| Ok("just some text\n".to_string())).unwrap_err();
     assert!(error.starts_with("PGSSLROOTCERT: notes.txt: no certificate could be read"), "{error}");
 }
+
+/// A new folder for one test, for this user alone. One that is there already is never used: the next name is tried.
+#[cfg(all(panic = "unwind", target_os = "linux"))]
+fn new_folder(name: &str) -> std::path::PathBuf {
+    let mut new = std::fs::DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
+    (0..)
+        .map(|number| std::env::temp_dir().join(format!("{name}-{}-{number}", std::process::id())))
+        .find(|dir| match new.create(dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("{}: {error}", dir.display()),
+        })
+        .unwrap()
+}
+
+// Rattle's std can't start a program. test-tls.sh runs here with a stand-in for docker; openssl is the real one.
+#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[test]
+fn the_tls_test_keeps_its_private_keys_for_their_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    // This file is guide/src/tests.rs.
+    let guide = std::path::Path::new(file!()).ancestors().nth(2).unwrap();
+    let work = new_folder("guide-tls");
+    let docker = work.join("docker");
+    std::fs::write(&docker, "#!/bin/sh\ncase \"$*\" in *'show ssl'*) echo on ;; *'select 1'*) echo 1 ;; esac\n").unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let ran = std::process::Command::new("bash")
+        .arg(guide.join("test-tls.sh"))
+        .env("PATH", format!("{}:{}", work.display(), std::env::var("PATH").unwrap()))
+        .env("TMPDIR", &work)
+        // What the containers see of the keys.
+        .env("GUIDE_TEST_COMMAND", "cd \"$GUIDE_CERTS\" && stat -c '%a %n' -- *.key")
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&work).unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "600 server.key\n");
+}
+
+/// Makes a root and a certificate for `localhost`, serves one sign-in that fails with words that repeat what the
+/// connection string holds, and prints what neon_live then says.
+#[cfg(all(panic = "unwind", target_os = "linux"))]
+const REFUSING_SERVER: &str = r#"
+import os, socket, ssl, struct, subprocess, sys, threading
+neon, work = sys.argv[1], sys.argv[2]
+os.chdir(work)
+def openssl(*args):
+    subprocess.run(["openssl", *args], check=True, capture_output=True)
+ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1", "-nodes"]
+openssl("req", "-x509", *ec, "-keyout", "root.key", "-out", "root.pem", "-days", "2", "-subj", "/CN=Test root",
+        "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign")
+openssl("req", *ec, "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost")
+open("server.ext", "w").write("subjectAltName=DNS:localhost\nkeyUsage=critical,digitalSignature\n"
+                              "extendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n")
+openssl("x509", "-req", "-in", "server.csr", "-CA", "root.pem", "-CAkey", "root.key", "-CAcreateserial",
+        "-days", "2", "-sha384", "-extfile", "server.ext", "-out", "server.pem")
+listener = socket.create_server(("127.0.0.1", 0))
+def serve():
+    plain, _ = listener.accept()
+    plain.recv(8)
+    plain.sendall(b"S")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain("server.pem", "server.key")
+    with context.wrap_socket(plain, server_side=True) as tls:
+        tls.recv(4096)
+        words = b"sign-in of probe_user with probe_secret to probe_base at localhost refused"
+        fields = b"SFATAL\0VFATAL\0C28000\0M" + words + b"\0\0"
+        tls.sendall(b"E" + struct.pack(">I", len(fields) + 4) + fields)
+        tls.recv(4096)
+threading.Thread(target=serve, daemon=True).start()
+port = listener.getsockname()[1]
+open("connection", "w").write(f"postgresql://probe_user:probe_secret@localhost:{port}/probe_base\n")
+ran = subprocess.run([neon, "connection", "root.pem", "no-program", "--no-pooled"], capture_output=True, text=True, timeout=60)
+sys.stdout.write(ran.stderr)
+"#;
+
+#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[test]
+fn neon_live_prints_no_name_from_the_first_refusal() {
+    use std::process::Command;
+    let guide = std::path::Path::new(file!()).ancestors().nth(2).unwrap();
+    let libraries = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let rlib = libraries.join("libpostgres.rlib");
+    assert!(rlib.exists(), "no {}: run through stack/test.sh", rlib.display());
+    let work = new_folder("guide-neon");
+    let program = work.join("neon_live");
+    let built = Command::new("rustc")
+        .args(["--edition", "2024", "-L"])
+        .arg(&libraries)
+        .arg("--extern")
+        .arg(format!("postgres={}", rlib.display()))
+        .arg(guide.join("neon_live.rs"))
+        .arg("-o")
+        .arg(&program)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let ran = Command::new("python3").args(["-I", "-c", REFUSING_SERVER]).arg(&program).arg(&work).output().unwrap();
+    std::fs::remove_dir_all(&work).unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(said.contains("sign-in of <user> with <password> to <database> at <host> refused"), "{said}");
+}
