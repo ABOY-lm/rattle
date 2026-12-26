@@ -105,6 +105,7 @@ pub fn check(source: &str) -> Vec<Finding> {
 /// The findings as an editor reads them, one per line:
 /// `path:line:column: warning[rule]: message; fix: ...`.
 pub fn report(path: &str, source: &str) -> String {
+    let path = crate::render::shown_name(path);
     check(source)
         .iter()
         .map(|f| format!("{path}:{}:{}: warning[{}]: {}; fix: {}\n", f.line, f.column, f.rule.name(), f.message(), f.fix()))

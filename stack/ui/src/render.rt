@@ -107,6 +107,26 @@ fn render_node(node: &Node, out: &mut String) {
     out.push('>');
 }
 
+/// `name`, a file's or folder's, as one line of a report can hold it: a
+/// character that would end the line or drive the terminal is written as
+/// `\u{..}`, and every other one is kept.
+pub fn shown_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if drives_line(c) {
+            let _ = write!(out, "\\u{{{:x}}}", c as u32);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A control, a line or paragraph separator, or a mark that reorders the line.
+fn drives_line(c: char) -> bool {
+    c.is_control() || matches!(c as u32, 0x061c | 0x200e | 0x200f | 0x2028..=0x202e | 0x2066..=0x2069)
+}
+
 /// Renders the text content of `element` for a terminal.
 ///
 /// This minimal renderer concatenates text nodes in tree order and ignores
@@ -133,10 +153,7 @@ fn render_terminal_into(element: &Element, out: &mut String) {
 
 fn escape_terminal(text: &str, out: &mut String) {
     for c in text.chars() {
-        let unsafe_char = c.is_control()
-            || matches!(c as u32, 0x061c | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
-            || matches!(c, '\u{2028}' | '\u{2029}');
-        if unsafe_char {
+        if drives_line(c) {
             let _ = write!(out, "\\u{{{:x}}}", c as u32);
         } else if c == '\\' {
             out.push_str("\\\\");
