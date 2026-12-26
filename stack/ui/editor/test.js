@@ -8,6 +8,9 @@
 
 const assert = require("node:assert/strict");
 const Module = require("node:module");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const manifest = require("./package.json");
 
 const EndOfLine = { LF: 1, CRLF: 2 };
@@ -131,6 +134,20 @@ async function main() {
   assert.match((await use("format", editor))[0][1], /cannot start .*rattle-ui\.program/);
   program = process.execPath; // Node, asked to run a script named `fmt`
   assert.equal((await use("format", editor))[0][0], "error");
+  assert.equal(editor.document.text, LOOSE);
+
+  // One that writes without end is stopped, and nothing of it is kept or put in the file.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ui-editor-much-"));
+  fs.writeFileSync(path.join(folder, "fmt"),
+    'const some = "x".repeat(1 << 20); for (let i = 0; i < 40; i++) process.stdout.write(some);');
+  const before = process.cwd();
+  process.chdir(folder);
+  try {
+    assert.match((await use("format", editor))[0][1], /wrote more than 32 MiB/);
+  } finally {
+    process.chdir(before);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
   assert.equal(editor.document.text, LOOSE);
 }
 
