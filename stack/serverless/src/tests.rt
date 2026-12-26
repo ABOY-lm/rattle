@@ -291,8 +291,8 @@ fn a_typed_handler_answers_and_goes_on_after_each_bad_event() {
         [
             ("id-1/response", r#"{"quotient":0.25}"#),
             ("id-2/error", r#"{"errorMessage":"Text(Refused { at: 0, why: \"not a value\" })","errorType":"BadEvent"}"#),
-            ("id-3/error", r#"{"errorMessage":"Shape(Mismatch(\"missing field\"))","errorType":"BadEvent"}"#),
-            ("id-4/error", r#"{"errorMessage":"Shape(Mismatch(\"expected a number\"))","errorType":"BadEvent"}"#),
+            ("id-3/error", r#"{"errorMessage":"Shape(Mismatch { why: \"missing field\", field: Some(\"divisor\") })","errorType":"BadEvent"}"#),
+            ("id-4/error", r#"{"errorMessage":"Shape(Mismatch { why: \"expected a number\", field: Some(\"divisor\") })","errorType":"BadEvent"}"#),
             ("id-5/error", r#"{"errorMessage":"the divisor must not be negative","errorType":"HandlerError"}"#),
             // 0 / 0 is NaN, which JSON does not have.
             ("id-7/response", r#"{"quotient":null}"#),

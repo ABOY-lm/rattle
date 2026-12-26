@@ -63,7 +63,7 @@ fn main() {
 
 | What happens | What the caller gets |
 |---|---|
-| The event is not JSON, or does not fit the input type | An error of type `BadEvent` |
+| The event is not JSON, or does not fit the input type | An error of type `BadEvent`. If a field is missing or does not fit, it names the field |
 | The handler returns `Err(HandlerError(reason))` | An error of type `HandlerError` with the reason, so keep internal details out of it |
 | A number in the output is NaN or infinite | `null`, as `json::encode` writes it everywhere. A reader takes it back with an `Option<f64>` field. If you want an error instead, check `is_finite()` and return `Err` |
 | The handler panics | The process ends, so return `Err` instead |

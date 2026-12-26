@@ -10,7 +10,7 @@ use json::Wire;
 
 /// Why a handler has no answer. Whoever invoked the function reads this text,
 /// unlike that of `server::Failure`, so keep internal details out of it. It is
-/// `'static`, so nothing from the event can get into it.
+/// `'static`, so nothing from the event gets into it by accident.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandlerError(pub &'static str);
 
