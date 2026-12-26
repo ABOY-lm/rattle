@@ -319,12 +319,13 @@ impl<'a> Writer<'a> {
 
     /// A parameter or a field, which is two if it is a slice. Says whether it is never null.
     fn places(&mut self, module: usize, name: &str, ty: &Type, docs: Vec<String>, found: &mut Vec<Place>, taken: &mut Names, depth: usize) -> Result<bool, No> {
-        let free = claim(in_c(name), taken);
+        // A name is taken only where a place gets it: what takes no place leaves it to the next one.
         if let Type::Reference(mutable, to) = ty && let Type::Slice(element) = &**to {
             let element = self.settle(module, element, true, depth + 1)?.ty;
             if element == CType::Nothing {
                 return unsaid("a slice of what takes no place");
             }
+            let free = claim(in_c(name), taken);
             let length = claim(format!("{free}_len"), taken);
             found.push(Place { name: free, ty: CType::Pointer(*mutable, Box::new(element)), docs });
             found.push(Place { name: length, ty: CType::Base("size_t".to_string()), docs: Vec::new() });
@@ -334,7 +335,7 @@ impl<'a> Writer<'a> {
         match settled.ty {
             CType::Nothing => {}
             CType::Base(base) if base == "void" => return unsaid("`c_void` by value"),
-            ty => found.push(Place { name: free, ty, docs }),
+            ty => found.push(Place { name: claim(in_c(name), taken), ty, docs }),
         }
         Ok(settled.never_null)
     }

@@ -718,3 +718,10 @@ fn many_names_that_are_one_in_c_get_numbers() {
     }
     assert!(text.len() < 1 << 21, "{}", text.len());
 }
+
+#[test]
+fn a_field_that_takes_no_place_takes_no_name() {
+    // Both names are `_` in C, and only the second is written.
+    let source = "#[repr(C)] pub struct S { pub é: core::marker::PhantomData<u8>, pub ü: u8 }\n#[unsafe(no_mangle)]\npub extern \"C\" fn f(s: S) {}\n";
+    has(&header(source), "uint8_t _;");
+}
