@@ -885,8 +885,10 @@ impl Parser {
             }
         }
         // C11 lets a typedef be written again for the type that it already is, as in `typedef A B; typedef B A;`.
-        // Keeping the first meaning keeps `resolve` from going round.
-        if self.header.typedefs.contains_key(&name) && self.header.resolve(&kind) == self.header.resolve(&Type::Named(name.clone())) {
+        // Keeping the first meaning keeps `resolve` from going round. C refuses one that is written again as
+        // another type, but only when the check runs, after the module is written: so only a type that names no
+        // other takes the first one's place, or `typedef int A; typedef A *A;` would be walked without end.
+        if self.header.typedefs.contains_key(&name) && (!matches!(kind, Type::Scalar(_) | Type::Void | Type::Refused(_)) || self.header.resolve(&kind) == self.header.resolve(&Type::Named(name.clone()))) {
             self.item(Item::Typedef(name), file);
             return;
         }

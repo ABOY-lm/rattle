@@ -326,7 +326,10 @@ enum order last(void);
 #[test]
 fn the_c_compiler_agrees_with_every_layout_and_constant() {
     let folder = folder("agrees");
-    let written = run::generate(&options(&folder, SAMPLE, &[])).unwrap();
+    // What a file that is only included declares is not written. This one would be left out with a
+    // reason, so that writing it shows with any compiler, whatever its own headers declare.
+    fs::write(folder.join("theirs.h"), "int theirs(int, ...);\n").unwrap();
+    let written = run::generate(&options(&folder, &format!("#include \"theirs.h\"\n{SAMPLE}"), &[])).unwrap();
     assert!(written.left_out.is_empty(), "{:?}", written.left_out);
     for needed in ["sizeof(struct shape) == ", "offsetof(struct shape, extra) == ", "(SCALE) == 8", "LAST == 9,", "sizeof(GREETING) == 6"] {
         assert!(written.check.contains(needed), "{needed} in {}", written.check);
@@ -393,6 +396,20 @@ fn a_typedef_written_again_for_the_type_it_is_does_not_loop() {
         assert!(text.contains("pub type A = c_int;"), "{text}");
     }
     has("typedef int A; typedef A B; typedef B A; struct s { A x; }; void f(struct s *p, B b);", "pub fn f(p: *mut s, b: B);");
+}
+
+#[test]
+fn a_typedef_written_again_to_name_itself_does_not_loop() {
+    // C refuses each of these, but only when the check runs, after the module is written.
+    for header in [
+        "typedef int A; typedef A *A; void f(void (*p)(A));",
+        "typedef int A; typedef A A[2]; void f(A *p);",
+        "typedef int A; typedef A B; typedef B *A; void f(void (*p)(A));",
+        "typedef int A; struct s { A x; }; typedef struct s A; void f(A x);",
+    ] {
+        let text = within(move || rattle(header));
+        assert!(text.contains("pub fn f("), "{header}: {text}");
+    }
 }
 
 #[test]
