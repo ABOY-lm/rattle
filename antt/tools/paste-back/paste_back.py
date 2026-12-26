@@ -494,7 +494,7 @@ def lay(source, edits):
     after the last, owner) is returned: antt's spans count bytes."""
     out, ranges, at, size = [], [], 0, 0
     for start, end, parts in sorted(edits, key=lambda e: (e[0], e[1])):
-        # (an edit that runs backwards, or over another, would write the text's own pieces again and again)
+        # (an edit that runs backward, or over another, would write the text's own pieces again and again)
         if type(start) is not int or type(end) is not int or not at <= start <= end <= len(source):  # fmt: skip
             raise ValueError("an edit lies outside the text, or over another edit")
         for owner, piece in [(None, source[at:start])] + parts:
