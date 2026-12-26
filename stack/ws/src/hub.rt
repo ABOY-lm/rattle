@@ -28,7 +28,7 @@
 //! No I/O: the caller takes messages from a subscriber and writes them to
 //! its socket.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -83,7 +83,8 @@ struct Inner {
     /// Room name to the queues of its subscribers, in join order. A
     /// subscriber in several rooms appears in each of them with the same
     /// queue: one queue serves every room the subscriber is in.
-    rooms: HashMap<String, Vec<Arc<Mutex<Queue>>>>,
+    /// A tree and not a hash table: clients may pick the names, and Rattle's hash table has a fixed seed.
+    rooms: BTreeMap<String, Vec<Arc<Mutex<Queue>>>>,
 }
 
 #[derive(Debug)]
@@ -135,7 +136,7 @@ impl Drop for LeavesOnDrop {
 impl Hub {
     pub fn new(limits: Limits) -> Hub {
         Hub {
-            inner: Arc::new(Mutex::new(Inner { limits, rooms: HashMap::new() })),
+            inner: Arc::new(Mutex::new(Inner { limits, rooms: BTreeMap::new() })),
         }
     }
 
