@@ -34,6 +34,35 @@ fn own_listener() -> TcpListener {
 }
 
 #[test]
+fn a_reason_that_standard_error_does_not_take_changes_no_answer() {
+    const UNREAD: &str = "STACK_SERVER_UNREAD";
+    const NAME: &str = "tests::a_reason_that_standard_error_does_not_take_changes_no_answer";
+    if std::env::var_os(UNREAD).is_some() {
+        // Standard input ends once the reader of standard error is gone: from then on each write to it fails.
+        std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+        // After a panic, the first answer would close the connection.
+        let out = exchange(&router(Arc::new(AtomicUsize::new(0))), b"GET /fails HTTP/1.1\r\nHost: a\r\n\r\nGET /works HTTP/1.1\r\nHost: a\r\n\r\n");
+        assert_eq!((status(&out), answers(&out)), ("500", 2), "{out}");
+        assert!(out.ends_with("fine"), "{out}");
+        return;
+    }
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture", "--test-threads", "1"])
+        .env(UNREAD, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    drop(child.stdin.take());
+    let run = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && text.contains("1 passed"), "{} {text}", run.status);
+}
+
+#[test]
 fn a_stopped_servers_port_is_given_to_no_other_test() {
     let ports: Vec<u16> = (0..50).map(|_| own_listener().local_addr().unwrap().port()).collect();
     // Dropped each time, and still never the same one, nor one that port 0 can give.

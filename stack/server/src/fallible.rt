@@ -38,7 +38,10 @@ where
     Box::new(move |call: &Call| match handler(call) {
         Ok(response) => response,
         Err(Failure(reason)) => {
-            eprintln!("server: a handler failed: {reason}");
+            // Not `eprintln!`, which panics when standard error can't be written (its disk is full, or who read it has
+            // ended): a program that Rattle built would end there, and the server with it.
+            let line = format!("server: a handler failed: {reason}\n");
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
             Response::text(500, "internal server error")
         }
     })
