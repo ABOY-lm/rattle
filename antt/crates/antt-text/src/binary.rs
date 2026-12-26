@@ -3103,8 +3103,11 @@ pub(crate) fn print_within(
                         let mut below = Vec::new();
                         for _ in 0..r.uint()? {
                             within!(r);
-                            below.push(p.reference(r.uint()?));
+                            let it = p.reference(r.uint()?);
+                            spend(it.len() + 2);
+                            below.push(it);
                         }
+                        within!(r);
                         let below = below.join(", ");
                         format!("-- {head}: its body was left out; it rests on [{below}]\n\n")
                     }
