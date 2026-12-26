@@ -3611,7 +3611,13 @@ fn print_artifact(file: &str, bytes: Vec<u8>, mut out: Out) -> ExitCode {
                     text += &listing;
                     passed_over.extend(left);
                 }
-                Err(e) => return refused(e.to_string()),
+                Err(e) => {
+                    let (at_a_limit, unprintable) = (e.at_a_limit, refused(e.to_string()));
+                    return match at_a_limit {
+                        true => ExitCode::from(COULD_NOT_TELL),
+                        false => unprintable,
+                    };
+                }
             }
         }
         // the reads blob at the body's end (format 12), in words

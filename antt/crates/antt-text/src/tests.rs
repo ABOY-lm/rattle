@@ -5402,6 +5402,15 @@ fn hand_made_binary_bodies_are_refused_cleanly() {
         text.ends_with("\n-- f : (Type 1)\n\n") && left.len() == 1,
         "{text:.200}"
     );
+    // a long name written at each of 2¹⁰ places is past a size of 16 KiB long before the nodes run out
+    let long = "n".repeat(100);
+    let mut nodes: Vec<&[u8]> = vec![ty1, &[tag::VAR, 0]];
+    nodes.extend(std::iter::repeat_n(&[tag::APP, 1, 1][..], 10));
+    nodes.push(&[tag::LAM, 1, 1]);
+    let wide = body(&["f", &long], &[], &def(&nodes, 0, 12));
+    let e = crate::binary::print_within(&wide, stack, 1 << 14).expect_err("too long");
+    assert!(e.at_a_limit && e.message.contains("longer than"), "{e}");
+    assert!(crate::binary::print_within(&wide, stack, 1 << 30).is_ok());
     // the other refusals that are the listing's own: each finds the bytes at fault
     let refused = |bytes: &[u8]| {
         let e = print_listing(bytes).expect_err("no listing");
@@ -6927,4 +6936,21 @@ fn a_refusal_too_deep_to_print_keeps_its_kind() {
     });
     assert_eq!(refusal.kind, ErrorKind::ExpectedFunction);
     assert_eq!(refusal.message, crate::session::TOO_DEEP);
+}
+
+/// A decoder copies a name at each place that uses it: past the allowance of its body it stops.
+#[test]
+fn a_body_whose_names_are_used_at_too_many_places_is_refused() {
+    let mut bytes = crate::binary::MAGIC.to_vec();
+    // two names, `f` and one of 1 MiB; the level 1; no references; one definition with 100 level parameters of that name
+    bytes.extend([2, 1, b'f', 0x80, 0x80, 0x40]);
+    bytes.extend(std::iter::repeat_n(b'u', 1 << 20));
+    bytes.extend([1, 1, 0, 0, 1, 0, 0, 100]);
+    bytes.extend([1; 100]);
+    bytes.extend([1, 1, crate::binary::tag::TYPE, 0, 0, 0]);
+    let mut g = judged(antt_terms::Globals::on(antt_terms::StackBudget::UNLIMITED));
+    let e = crate::binary::decode(&bytes, &mut g, "", &crate::binary::Bodyless::Refused, None)
+        .err()
+        .expect("refused");
+    assert!(e.at_a_limit && e.message.contains("names"), "{e}");
 }
