@@ -40,9 +40,9 @@ fn go(args: &Args) -> Result<bool, String> {
     if let Some(file) = &args.body_file {
         spec = spec.body(std::fs::read(file).map_err(|e| format!("{file}: {e}"))?);
     }
-    let addresses: Vec<_> = (spec.url().host.as_str(), spec.url().port)
+    let addresses: Vec<_> = (spec.url.host.as_str(), spec.url.port)
         .to_socket_addrs()
-        .map_err(|e| format!("{}: {e}", spec.url().host))?
+        .map_err(|e| format!("{}: {e}", spec.url.host))?
         .collect();
     check_target(&addresses, args.public)?;
     let config = Config {

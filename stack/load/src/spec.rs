@@ -22,7 +22,7 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spec {
-    url: Url,
+    pub url: Url,
     method: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
@@ -58,12 +58,6 @@ impl Spec {
         self
     }
 
-    /// The URL as `new` read it. It can't be changed afterwards: its host and target go into the
-    /// request as they are.
-    pub fn url(&self) -> &Url {
-        &self.url
-    }
-
     pub fn method(&self) -> &str {
         &self.method
     }
@@ -75,7 +69,9 @@ impl Spec {
     }
 
     pub fn to_bytes(&self, keep_alive: bool) -> Vec<u8> {
-        let mut out = format!("{} {} HTTP/1.1\r\nHost: {}\r\n", self.method, self.url.target, self.url.authority());
+        // `url` is public, so what `new` checked may have been changed since.
+        let (target, authority) = (visible(&self.url.target), visible(&self.url.authority()));
+        let mut out = format!("{} {target} HTTP/1.1\r\nHost: {authority}\r\n", self.method);
         for (name, value) in &self.headers {
             out.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -90,6 +86,20 @@ impl Spec {
         bytes.extend_from_slice(&self.body);
         bytes
     }
+}
+
+/// `text` with every byte that is not visible ASCII percent-encoded, so that it can't end or split a
+/// line of the request. What `Url::parse` gives stays as it is.
+fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_graphic() {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// RFC 9110 `token` characters, used by methods and field names.

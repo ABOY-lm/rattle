@@ -128,9 +128,14 @@ fn nothing_the_caller_gives_can_split_or_add_a_request() {
     assert!(Spec::new("", "http://h/").is_err());
     assert!(Spec::new("CONNECT", "http://h/").is_err());
     assert!(Spec::new("GET", "https://h/").is_err());
-    // The URL can be read and not changed: what `new` checked is what is sent.
-    let url = spec("GET", "http://h:8080/a");
-    assert_eq!((url.url().host.as_str(), url.url().port, url.url().target.as_str()), ("h", 8080, "/a"));
+    // The URL can be changed after `new`: what is written still can't end a line.
+    let mut changed = spec("GET", "http://h/");
+    changed.url.target = "/a HTTP/1.1\r\nX: 1\r\n\r\nGET /b".to_string();
+    changed.url.host = "h\r\nX: 2".to_string();
+    assert_eq!(
+        String::from_utf8(changed.to_bytes(true)).unwrap(),
+        "GET /a%20HTTP/1.1%0D%0AX:%201%0D%0A%0D%0AGET%20/b HTTP/1.1\r\nHost: [h%0D%0AX:%202]\r\n\r\n"
+    );
     let s = spec("GET", "http://h/");
     for name in ["Host", "host", "Content-Length", "TRANSFER-ENCODING", "Connection", "", "A B", "A:B", "A\r\nB"] {
         assert!(s.clone().header(name, "x").is_err(), "{name:?}");
