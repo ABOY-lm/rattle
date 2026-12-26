@@ -486,12 +486,17 @@ class Run:
         yield group
 
 
+def file_name(label):
+    """The label as the name of one file: a name in Lean may hold any character between « and », a path's parts too."""
+    return label.replace("%", "%25").replace("/", "%2F").replace("\0", "%00") + ".txt"
+
+
 def recheck(call, folder, labels):
     """Runs antt-core, and files its output: the axioms, then one file for each label.
     Gives the exit status, the last line, the number of items, and for each label the theorem with the definition that its type names."""
     folder.mkdir()
     files = (
-        open(folder / f"{x}.txt", "w", encoding="utf-8") for x in ["axioms", *labels]
+        open(folder / file_name(x), "w", encoding="utf-8") for x in ["axioms", *labels]
     )
     f, found, recent, line, items = next(files), [], deque(maxlen=40), "", ""
     with subprocess.Popen(call, stdout=subprocess.PIPE, encoding="utf-8") as p:
