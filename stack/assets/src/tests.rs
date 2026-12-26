@@ -720,3 +720,15 @@ fn srcset_takes_only_names_with_a_plain_width() {
     assert_eq!(manifest.srcset("", "LICENSE"), None);
     assert_eq!(width_name("img/a.b.jpg", 5), "img/a.b.5w.jpg");
 }
+
+#[test]
+fn a_very_long_chain_of_imports_is_followed_and_a_circle_at_its_end_is_named() {
+    let chain = 100_000;
+    let mut files: BTreeMap<String, Vec<u8>> =
+        (0..chain).map(|at| (format!("{at}.css"), format!("@import \"{}.css\";", at + 1).into_bytes())).collect();
+    files.insert(format!("{chain}.css"), Vec::new());
+    assert_eq!(crate::hash_all(&files, &Options::default()).unwrap().len(), chain + 1);
+    files.insert(format!("{chain}.css"), format!("@import \"{}.css\";", chain - 1).into_bytes());
+    let Err(AssetError::Circle { sheets }) = crate::hash_all(&files, &Options::default()) else { panic!("no circle") };
+    assert_eq!(sheets, [format!("{}.css", chain - 1), format!("{chain}.css"), format!("{}.css", chain - 1)]);
+}
