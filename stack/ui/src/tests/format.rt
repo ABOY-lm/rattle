@@ -93,3 +93,17 @@ fn markup_nested_past_the_limit_is_left_as_written() {
         assert_eq!((out.text == source, out.skipped), (true, vec![1]), "{n}");
     }
 }
+
+#[test]
+fn a_line_comment_never_takes_the_brace_or_arrow_after_it() {
+    for body in ["{ x // why\n }", "if y // why\n { \"z\" }", "for a in b // why\n { \"z\" }",
+        "match y // why\n { _ => { \"z\" } }", "match y { _ // why\n => { \"z\" } }"]
+    {
+        let source = format!("fn a() {{\n    markup!(div {{ {body} }});\n}}\n");
+        let formatted = format(&source);
+        assert_eq!((formatted.text.as_str(), formatted.skipped), (source.as_str(), vec![2]), "{body}");
+    }
+    // Where no brace follows on its line, the comment stays and the markup is laid out.
+    let fine = format("fn a() { markup!(div { { /* why */ x /* too */ } }); }");
+    assert!(fine.skipped.is_empty() && fine.text.contains("{ /* why */ x /* too */ }"), "{}", fine.text);
+}

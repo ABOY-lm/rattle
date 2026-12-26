@@ -299,6 +299,13 @@ impl Markup<'_> {
         Span { start: self.tokens[from].start, end: self.tokens[to - 1].end }
     }
 
+    /// Whether what ends before the token `end` ends in a `//` comment. The
+    /// printer puts a brace or an arrow after it on the same line, which the
+    /// comment would take with it, so such markup is left as written.
+    fn ends_in_line_comment(&self, end: usize) -> bool {
+        self.tokens[end - 1].kind == Kind::Comment && self.text(end - 1).starts_with("//")
+    }
+
     /// The whole invocation: one element, nothing after it.
     fn root(&mut self) -> Option<Item> {
         let (item, next) = self.element(0)?;
@@ -357,7 +364,7 @@ impl Markup<'_> {
                 i = value_end;
             } else if word == "if" || word == "for" || word == "match" {
                 let brace = self.top_level(i + 1, end, "{")?;
-                if brace == i + 1 {
+                if brace == i + 1 || self.ends_in_line_comment(brace) {
                     return None;
                 }
                 let head = self.span(i + 1, brace);
@@ -393,7 +400,7 @@ impl Markup<'_> {
                 i += 1;
             } else if word == "{" {
                 let close = self.close_of(i)?;
-                if close == i + 1 {
+                if close == i + 1 || self.ends_in_line_comment(close) {
                     return None;
                 }
                 items.push(Item::Expr(self.span(i + 1, close)));
@@ -457,7 +464,7 @@ impl Markup<'_> {
                 return None;
             }
             let arrow = self.top_level(i, end, "=>")?;
-            if arrow == i || self.text(arrow + 1) != "{" {
+            if arrow == i || self.ends_in_line_comment(arrow) || self.text(arrow + 1) != "{" {
                 return None;
             }
             let close = self.close_of(arrow + 1)?;
