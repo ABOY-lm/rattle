@@ -76,8 +76,9 @@ impl Decoder {
                 Err(Error::Truncated) => {
                     // No string is longer than the table, so this stays small.
                     let used = pending.len() - start.len();
-                    pending.drain(..used);
-                    self.partial = pending;
+                    // Without what was read, and without its room: a large piece would else stay allocated
+                    // until the peer ends the last instruction of it.
+                    self.partial = if used > 0 { pending[used..].to_vec() } else { pending };
                     return Ok(());
                 }
                 Ok(false) | Err(_) => return Err(ErrorCode::QPACK_ENCODER_STREAM_ERROR),
@@ -274,4 +275,20 @@ fn push(fields: &mut Vec<Header>, left: &mut u64, name: &[u8], value: &[u8], sen
     *left = left.checked_sub(size).ok_or(Error::HeaderListTooLarge)?;
     fields.push(Header { name: name.to_vec(), value: value.to_vec(), sensitive });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Decoder;
+
+    #[test]
+    fn an_unfinished_instruction_keeps_no_room_of_the_piece_it_came_in() {
+        let mut decoder = Decoder::new(4096, 0, 4096);
+        // Set Dynamic Table Capacity 0, many times over, then the first byte of a longer one.
+        let mut piece = vec![0x20; 100_000];
+        piece.push(0x3f);
+        decoder.read_encoder_stream(&piece).unwrap();
+        assert_eq!(decoder.partial, [0x3f]);
+        assert!(decoder.partial.capacity() < 1000, "{}", decoder.partial.capacity());
+    }
 }
