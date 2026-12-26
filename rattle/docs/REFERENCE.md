@@ -455,6 +455,12 @@ count_above = record {
 
 This loop needs no measure. One that does has a second field, such as `loop-index-measure = λ now. length now.bytes - now.index`.
 
+In a `#[total]` function you can give just the measure of a loop whose invariant would be `⊤`.
+Write the field directly in the record. If no other field states a proposition, the record type
+takes just `{𝓁}`, not `{𝓁, _}`. For example, [each_index](../compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt)
+needs `loop-index-smaller` but no `loop-index-init` or `loop-index-preserved`. The measure must still
+decrease on every step back to the head, and the body must be safe without assuming any extra facts.
+
 ### Axioms
 
 By default a proof can use no axiom. To allow excluded middle or choice, list it in the crate's rule:
