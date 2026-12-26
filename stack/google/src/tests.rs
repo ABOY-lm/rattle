@@ -336,3 +336,17 @@ fn no_part_of_pubsub_can_panic_by_construction() {
     let found = no_panic::sites(include_str!("pubsub.rs"));
     assert!(found.is_empty(), "{found:?}");
 }
+
+/// 100,000 names, the last one there already: found without comparing every name with every other one.
+#[test]
+fn a_name_twice_among_many_fields_or_attributes_is_found_quickly() {
+    let names: Vec<String> = (0..100_000).chain([99_999]).map(|i| format!("a{i:06}")).collect();
+    let document: Vec<(String, Field)> = names.iter().map(|name| (name.clone(), Field::Bool(true))).collect();
+    let attributes: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "")).collect();
+    let start = std::time::Instant::now();
+    let refused = put(&google().loopback(9), "notes", "n1", &document);
+    assert!(matches!(refused, Err(Error::BadInput(_))), "{refused:?}");
+    let refused = pubsub::publish(&google().loopback(9), "news", b"", &attributes);
+    assert!(matches!(refused, Err(Error::BadInput(_))), "{refused:?}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(20), "{:?}", start.elapsed());
+}

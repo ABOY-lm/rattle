@@ -79,8 +79,9 @@ pub fn publish(google: &Google, topic: &str, data: &[u8], attributes: &[(&str, &
     let mut message = vec![("data", string(&base64::encode(data)))];
     if !attributes.is_empty() {
         let mut fields: Vec<(String, Value)> = Vec::with_capacity(attributes.len());
+        let mut names = std::collections::BTreeSet::new();
         for (key, value) in attributes {
-            if key.is_empty() || fields.iter().any(|(other, _)| other == key) {
+            if key.is_empty() || !names.insert(*key) {
                 return Err(Error::BadInput("an attribute has no name, or a name twice"));
             }
             fields.push((key.to_string(), string(value)));
