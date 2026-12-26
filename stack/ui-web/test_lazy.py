@@ -56,6 +56,19 @@ try {
     // A fresh instance: the state starts over, but nothing is fetched again.
     if (lazy.shadowRoot.querySelector("button").textContent !== "Light") throw new Error("chunk kept old state");
     if (await requests() !== 1) throw new Error("settings.wasm fetched " + await requests() + " times");
+    // Plain HTML can write any src: all but a relative .wasm path is refused.
+    const bad = [location.origin + "/settings.wasm", "//" + location.host + "/settings.wasm",
+        "data:application/wasm;base64,AGFzbQEAAAA=", "x/../settings.wasm", "settings.wasm?x", ""];
+    const refused = [];
+    addEventListener("unhandledrejection", event => refused.push(event.reason.message));
+    for (const src of bad) {
+        const element = document.createElement("ui-lazy");
+        element.setAttribute("src", src);
+        document.body.append(element);
+    }
+    await new Promise(done => setTimeout(done, 500));
+    const kept = refused.filter(message => message.endsWith("not a relative path to a .wasm file"));
+    if (kept.length !== bad.length) throw new Error("accepted a source: " + kept.length + " refused, " + refused);
     await fetch("result", {method: "POST", body: "passed"});
 } catch (error) {
     await fetch("result", {method: "POST", body: error.stack});
