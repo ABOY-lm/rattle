@@ -82,3 +82,14 @@ fn text_beyond_ascii_is_read_whole_in_comments_strings_and_names() {
     assert_eq!(texts.last(), Some(&"// ü"));
     assert_eq!(format(source).text, source.replace("p{ \"día ✓\" }", "p { \"día ✓\" }"));
 }
+
+#[test]
+fn markup_nested_past_the_limit_is_left_as_written() {
+    let nested = |n: usize| format!("fn f() {{ markup!({}{}) }}\n", "div { ".repeat(n), "}".repeat(n));
+    assert!(format(&nested(128)).skipped.is_empty());
+    for n in [129, 100_000] {
+        let source = nested(n);
+        let out = format(&source);
+        assert_eq!((out.text == source, out.skipped), (true, vec![1]), "{n}");
+    }
+}

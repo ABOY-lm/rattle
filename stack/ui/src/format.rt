@@ -22,6 +22,10 @@
 /// The column a line should not pass.
 pub const WIDTH: usize = 100;
 
+/// The most braces inside one another in an invocation that is laid out. The
+/// reader and the printer go one call deeper for each, and the stack is small.
+const MAX_DEPTH: usize = 128;
+
 /// The formatted text, and the line of each `markup!` left as written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Formatted {
@@ -60,7 +64,8 @@ pub fn format(source: &str) -> Formatted {
         }
         scanned = start;
         let mut reader = Markup { source, tokens: &tokens[open + 1..close] };
-        match reader.root() {
+        let too_deep = depth(reader.tokens, source) > MAX_DEPTH;
+        match if too_deep { None } else { reader.root() } {
             Some(root) => {
                 let mut out = String::new();
                 let base = source[line_start..start].chars().take_while(|c| *c == ' ').count();
@@ -77,6 +82,20 @@ pub fn format(source: &str) -> Formatted {
     }
     text.push_str(&source[copied..]);
     Formatted { text, skipped }
+}
+
+/// How many braces stand inside one another, at the most.
+fn depth(tokens: &[Token], source: &str) -> usize {
+    let (mut now, mut most) = (0usize, 0);
+    for token in tokens {
+        match token.text(source) {
+            "{" => now += 1,
+            "}" => now = now.saturating_sub(1),
+            _ => {}
+        }
+        most = most.max(now);
+    }
+    most
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
