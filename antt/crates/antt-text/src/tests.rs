@@ -553,6 +553,19 @@ fn a_long_binder_of_a_type_that_many_sorts_share_is_refused() {
     assert_eq!(e.kind, FrontErrorKind::ResourceLimit, "{e}");
 }
 
+/// The places count too: a short name takes few bytes, and each sort keeps a place for each binder of the type.
+#[test]
+fn many_short_binders_of_a_type_that_many_sorts_share_are_refused() {
+    let binders = Vec::from_iter((0..1000).map(|k| format!("i{k}"))).join(" ");
+    let sorts = Vec::from_iter((0..2000).map(|k| format!("S{k}"))).join(" | ");
+    let e = load(&format!(
+        "data {sorts} : ({binders} : Type 0) → Type 1 where\n  c : (A : Type 0) → S0 A\n"
+    ))
+    .err()
+    .expect("refused");
+    assert_eq!(e.kind, FrontErrorKind::ResourceLimit, "{e}");
+}
+
 /// Block comments nest, and the lexer and the cut into declarations agree on where one ends.
 #[test]
 fn block_comments_nest() {
