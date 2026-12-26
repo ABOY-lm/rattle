@@ -723,22 +723,23 @@ fn login_page(status: u16, message: Option<&str>) -> Response {
 }
 ```
 
-A browser sends a form from any site to any site, with your cookie. `SameSite=Lax` stops the cookie on most of those, and this check is a second layer: a POST whose `Origin` is not our own `Host`, or that the browser marks as from another site (`Sec-Fetch-Site`), is refused.
+A browser sends a form from any site to any site, with your cookie. `SameSite=Lax` stops the cookie on most of those, and this check is a second layer: a POST whose `Origin` is not our own `Host` (or is `http://` when the app is `Secure`), or that the browser marks as from another site (`Sec-Fetch-Site`), is refused.
 
 <!-- file: stack/guide/src/lib.rs -->
 ```rust
 /// A request that a browser sent for another site. Browsers say so in
 /// `Origin` (the page that sent it) and `Sec-Fetch-Site`. `curl` sends
 /// neither, and is let through.
-fn cross_site(call: &Call) -> bool {
+fn cross_site(app: &App, call: &Call) -> bool {
     let request = call.request;
     if let Some(site) = request.header("Sec-Fetch-Site") {
         if site != "same-origin" && site != "none" {
             return true;
         }
     }
+    // With a `Secure` cookie the app is reached over TLS, and an `http://` page of its name is another site.
     match (request.header("Origin"), request.header("Host")) {
-        (Some(origin), Some(host)) => origin.split_once("://").map(|(_, rest)| rest) != Some(host),
+        (Some(origin), Some(host)) => !http::origin::is_this_site(origin, host, app.settings.secure),
         (Some(_), None) => true,
         (None, _) => false,
     }
@@ -770,7 +771,7 @@ fn api_list(app: &App, _: &Call) -> Response {
 }
 
 fn api_add(app: &App, call: &Call) -> Response {
-    if cross_site(call) {
+    if cross_site(app, call) {
         return Response::text(403, "cross-site request");
     }
     if app.user(call).is_none() {
@@ -792,7 +793,7 @@ fn api_add(app: &App, call: &Call) -> Response {
 }
 
 fn add_from_form(app: &App, call: &Call) -> Response {
-    if cross_site(call) {
+    if cross_site(app, call) {
         return Response::text(403, "cross-site request");
     }
     if app.user(call).is_none() {
@@ -868,7 +869,7 @@ fn new_hash(settings: &Settings, password: &str) -> Result<String, String> {
 }
 
 fn sign_up(app: &App, call: &Call) -> Response {
-    if cross_site(call) {
+    if cross_site(app, call) {
         return Response::text(403, "cross-site request");
     }
     let (name, password) = match credentials(call) {
@@ -890,7 +891,7 @@ fn sign_up(app: &App, call: &Call) -> Response {
 }
 
 fn log_in(app: &App, call: &Call) -> Response {
-    if cross_site(call) {
+    if cross_site(app, call) {
         return Response::text(403, "cross-site request");
     }
     let (name, password) = match credentials(call) {
@@ -921,7 +922,7 @@ fn log_in(app: &App, call: &Call) -> Response {
 <!-- file: stack/guide/src/lib.rs -->
 ```rust
 fn log_out(app: &App, call: &Call) -> Response {
-    if cross_site(call) {
+    if cross_site(app, call) {
         return Response::text(403, "cross-site request");
     }
     let gone = SetCookie::delete(app.cookie_name()).secure(app.settings.secure).add_to(redirect("/"));

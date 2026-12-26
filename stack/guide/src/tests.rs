@@ -351,6 +351,8 @@ fn a_post_from_another_site_is_refused_and_changes_nothing() {
         vec![("Sec-Fetch-Site", "cross-site")],
         vec![("Sec-Fetch-Site", "same-site")],
         vec![("Origin", "http://shop.test.evil.test")],
+        // The cookie is `Secure`, so a page over plain HTTP is another site.
+        vec![("Origin", "http://shop.test")],
     ] {
         let mut all = vec![("Cookie", cookie.as_str())];
         all.extend(headers.iter().copied());
@@ -363,7 +365,7 @@ fn a_post_from_another_site_is_refused_and_changes_nothing() {
     assert!(site.notes().is_empty());
     assert!(site.store.lock().unwrap().hash_of("eve").unwrap().is_none());
     // Our own pages, and tools that send no such field, are let through.
-    for headers in [vec![("Origin", "http://shop.test")], vec![("Sec-Fetch-Site", "same-origin")], vec![("Sec-Fetch-Site", "none")]] {
+    for headers in [vec![("Origin", "https://shop.test")], vec![("Sec-Fetch-Site", "same-origin")], vec![("Sec-Fetch-Site", "none")]] {
         let mut all = vec![("Cookie", cookie.as_str())];
         all.extend(headers.iter().copied());
         assert_eq!(site.ask("POST", "/api/notes", &all, body).status, 201, "{headers:?}");
