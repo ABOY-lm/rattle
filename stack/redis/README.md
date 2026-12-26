@@ -159,7 +159,7 @@ Commands are written as an array of bulk strings, each argument with its own len
 
 `QueueLimits` (for `into_subscriber`): `max_messages` 1,000 and `max_message_bytes` 64 MiB, for the messages that arrive while a call of the subscriber waits for its confirmation. A single message is bounded by the parser limits, as every reply is.
 
-Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+Looking up a host name counts toward `connect_timeout` too. `std` cannot give the lookup itself a time limit, so it runs in a thread of its own. If the deadline passes first, `connect` returns `Error::Timeout` and leaves the lookup to finish alone.
 
 ## Not here yet
 
