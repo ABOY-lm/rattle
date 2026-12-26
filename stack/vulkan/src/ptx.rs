@@ -61,6 +61,11 @@ struct Kernel {
 /// The most registers a kernel may declare: what SPIR-V allows a function to have of local variables.
 const MAX_REGISTERS: usize = 524_287;
 
+/// The most bytes that the names of a kernel's registers may take together. Each name repeats the prefix of its
+/// declaration, and PTX sets no longest length for a name (it asks for at least 1024 characters), so the number of
+/// registers alone does not bound what they take.
+const MAX_REGISTER_NAMES: u64 = 32 << 20;
+
 /// The names of the kernels of a PTX module.
 pub fn kernels(ptx: &str) -> Vec<String> {
     ptx.lines()
@@ -108,6 +113,7 @@ fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
         }
     }
     let mut ended = false;
+    let mut name_bytes = 0u64;
     for raw in body.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with("//") {
@@ -133,6 +139,12 @@ fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
             // Each register is a name and a variable, made before any instruction is read.
             if kernel.registers.len().saturating_add(count as usize) > MAX_REGISTERS {
                 return no(format!("more than {MAX_REGISTERS} registers"));
+            }
+            // As long as the longest of them, for each: counted before any name is made.
+            let longest = prefix.len() as u64 + count.to_string().len() as u64;
+            name_bytes = name_bytes.saturating_add(u64::from(count).saturating_mul(longest));
+            if name_bytes > MAX_REGISTER_NAMES {
+                return no(format!("register names of more than {MAX_REGISTER_NAMES} bytes"));
             }
             kernel.registers.extend((0..count).map(|n| (ty, format!("{prefix}{n}"))));
             continue;
