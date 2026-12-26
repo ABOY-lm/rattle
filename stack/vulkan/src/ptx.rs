@@ -58,6 +58,9 @@ struct Kernel {
     labels: HashMap<String, usize>,
 }
 
+/// The most registers a kernel may declare: what SPIR-V allows a function to have of local variables.
+const MAX_REGISTERS: usize = 524_287;
+
 /// The names of the kernels of a PTX module.
 pub fn kernels(ptx: &str) -> Vec<String> {
     ptx.lines()
@@ -127,6 +130,10 @@ fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
             };
             let count: u32 = count.parse().map_err(|_| Unsupported(line.to_string()))?;
             let ty = register_type(ty)?;
+            // Each register is a name and a variable, made before any instruction is read.
+            if kernel.registers.len().saturating_add(count as usize) > MAX_REGISTERS {
+                return no(format!("more than {MAX_REGISTERS} registers"));
+            }
             kernel.registers.extend((0..count).map(|n| (ty, format!("{prefix}{n}"))));
             continue;
         }

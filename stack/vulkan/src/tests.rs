@@ -116,8 +116,11 @@ fn spirv_val_accepts_all_shaders_when_installed() {
     if !status.success() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("rattle_vulkan_spv_test_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    // A new folder, or none: the temporary folder is everybody's, and what another user put
+    // there before, such as a link where a shader is written, is not to be used.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("rattle_vulkan_spv_test_{}_{now}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
     for (name, words) in [
         ("vector_add.spv", emit_vector_add(LOCAL_SIZE_X)),
         ("saxpy.spv", emit_saxpy(LOCAL_SIZE_X)),
@@ -192,4 +195,13 @@ fn executes_compute_kernels_when_vulkan_available() {
     assert!(relu_out[5].is_nan());
     assert_eq!(relu_out[6].to_bits(), pos_zero);
     assert!(relu_out[7].is_infinite() && relu_out[7] > 0.0);
+}
+
+#[test]
+fn a_register_declaration_past_the_limit_is_refused_before_it_is_expanded() {
+    for count in ["524288", "4294967295"] {
+        let text = format!(".visible .entry k(\n)\n{{\n    .reg .u32 %r<{count}>;\n    ret;\n}}\n");
+        let error = ptx::translate(&text, "k").expect_err("too many registers").to_string();
+        assert!(error.contains("registers"), "{error}");
+    }
 }
