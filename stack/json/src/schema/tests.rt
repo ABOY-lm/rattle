@@ -641,3 +641,118 @@ fn a_long_text_and_a_long_list_are_within_the_work_limit() {
     let list = Value::Object(vec![("items of a list".into(), Value::Array(vec![Value::Null; 50_000]))]);
     assert_eq!(schema(r##"{"additionalProperties":{"items":true}}"##).validate(&list), vec![]);
 }
+
+fn object(entries: Vec<(&str, Value)>) -> Value {
+    Value::Object(entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect())
+}
+
+fn string(text: &str) -> Value {
+    Value::String(text.to_string())
+}
+
+/// `{"$defs": {name: target, ...}, "allOf": [{"$ref": "#/$defs/" + name}, ... count times]}`
+fn many_refs(defs: Vec<(&str, Value)>, name: &str, count: usize) -> Value {
+    let one = object(vec![("$ref", string(&format!("#/$defs/{name}")))]);
+    object(vec![("$defs", object(defs)), ("allOf", Value::Array(vec![one; count]))])
+}
+
+/// Runs `work` and fails if it took longer than work that grows with the size of its input ever would.
+fn quickly<T>(work: impl FnOnce() -> T) -> T {
+    let started = std::time::Instant::now();
+    let result = work();
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "took {:?}", started.elapsed());
+    result
+}
+
+#[test]
+fn reading_many_required_names_takes_time_in_proportion() {
+    let names = (0..200_000).map(|i| string(&format!("name-{i}"))).collect();
+    let schema = object(vec![("required", Value::Array(names))]);
+    assert!(quickly(|| Schema::read(&schema)).is_ok());
+}
+
+#[test]
+fn reading_many_refs_to_many_defs_takes_time_in_proportion() {
+    let names: Vec<String> = (0..100_000).map(|i| format!("d{i}")).collect();
+    let defs = names.iter().map(|name| (name.as_str(), Value::Bool(true))).collect();
+    let schema = many_refs(defs, "d99999", 100_000);
+    assert!(quickly(|| Schema::read(&schema)).is_ok());
+}
+
+#[test]
+fn reading_values_under_a_long_key_takes_time_in_proportion() {
+    let subschemas = (0..40_000).map(|i| (format!("p{i}"), Value::Bool(true))).collect();
+    let inner = object(vec![("properties", Value::Object(subschemas))]);
+    let long = "k".repeat(1 << 25);
+    let schema = object(vec![("properties", object(vec![(long.as_str(), inner)]))]);
+    assert!(quickly(|| Schema::read(&schema)).is_ok());
+
+    // A refusal still says where it is.
+    let wrong = object(vec![("properties", object(vec![("a/b", object(vec![("items", Value::Null)]))]))]);
+    assert_eq!(Schema::read(&wrong).unwrap_err().at, "/properties/a~1b/items");
+}
+
+#[test]
+fn comparing_arrays_that_differ_early_does_not_copy_them_first() {
+    // Arrays are compared from the end, so these differ at the first step.
+    let zeros = vec![Value::Number(0.0); 500_000];
+    let mut other = zeros.clone();
+    other[499_999] = Value::Number(1.0);
+    let never = object(vec![("not", object(vec![("const", Value::Array(zeros))]))]);
+    let schema = Schema::read(&many_refs(vec![("n", never)], "n", 15_000)).unwrap();
+    let instance = Value::Array(other);
+    assert_eq!(quickly(|| schema.validate(&instance)), vec![]);
+}
+
+#[test]
+fn required_names_against_an_empty_object_spend_work() {
+    let names = (0..50_000).map(|i| string(&format!("name-{i}"))).collect();
+    let required = object(vec![("required", Value::Array(names))]);
+    let schema = Schema::read(&many_refs(vec![("r", required)], "r", 10_000)).unwrap();
+    let errors = quickly(|| schema.validate(&Value::Object(Vec::new())));
+    assert!(errors.len() == super::MAX_ERRORS && errors[0].keyword == "required", "{}", errors.len());
+    let one = object(vec![("not", object(vec![("required", Value::Array((0..200_000).map(|i| string(&format!("n{i}"))).collect()))]))]);
+    let schema = Schema::read(&one).unwrap();
+    let errors = schema.validate(&Value::Object(Vec::new()));
+    assert_eq!(errors, vec![issue("", "not", "limit reached while checking the negated schema")]);
+}
+
+#[test]
+fn no_properties_to_look_for_costs_nothing_for_each_key() {
+    let none = object(vec![("properties", object(vec![]))]);
+    let schema = Schema::read(&many_refs(vec![("n", none)], "n", 20_000)).unwrap();
+    let instance = Value::Object((0..200_000).map(|i| (format!("k{i}"), Value::Null)).collect());
+    assert_eq!(quickly(|| schema.validate(&instance)), vec![]);
+}
+
+#[test]
+fn a_long_ref_spends_work_at_every_hop() {
+    let long = "d".repeat(100_000);
+    let hop = object(vec![("$ref", string(&format!("#/$defs/{long}")))]);
+    let defs = vec![(long.as_str(), Value::Bool(true)), ("a", hop)];
+    let schema = Schema::read(&many_refs(defs, "a", 5_000)).unwrap();
+    let errors = quickly(|| schema.validate(&Value::Null));
+    assert!(errors.iter().any(|e| e.why == "validation work limit reached"), "{}", errors.len());
+}
+
+#[test]
+fn nan_is_inside_no_bound_and_outside_none() {
+    let nan = Value::Number(f64::NAN);
+    for keyword in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"] {
+        let bound = object(vec![(keyword, Value::Number(1.0))]);
+        let errors = Schema::read(&bound).unwrap().validate(&nan);
+        assert_eq!(errors.len(), 1, "{keyword}");
+        assert_eq!(errors[0].keyword, keyword);
+        // Under `not` as well: NaN is not thereby outside the range.
+        let negated = object(vec![("type", string("number")), ("not", bound.clone())]);
+        let errors = Schema::read(&negated).unwrap().validate(&nan);
+        assert_eq!(errors, vec![issue("", "not", "limit reached while checking the negated schema")], "{keyword}");
+        // A NaN bound would bound nothing.
+        assert!(Schema::read(&object(vec![(keyword, nan.clone())])).is_err(), "{keyword}");
+    }
+    // Infinity compares, and NaN is a number where no bound is asked for.
+    let above = schema(r##"{"minimum":0}"##);
+    assert!(above.validate(&Value::Number(f64::INFINITY)).is_empty());
+    assert!(!above.validate(&Value::Number(f64::NEG_INFINITY)).is_empty());
+    assert!(schema(r##"{"type":"number"}"##).validate(&nan).is_empty());
+}
