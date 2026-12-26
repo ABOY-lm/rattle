@@ -592,3 +592,20 @@ fn svg_integration_points_and_prefixed_names_follow_the_parser() {
         assert_eq!(attr_namespace(name, HTML_NS), None, "{name}");
     }
 }
+
+#[test]
+fn a_patch_sets_only_attributes_that_the_builder_would_take() {
+    let built = Element::node(Node::new("a").unwrap().attr("href", "/here").unwrap());
+    let bad: [&[(&str, &str)]; 4] = [
+        &[("href", "javascript:alert(1)")],
+        &[("x><script>alert(1)</script", "")],
+        &[("id", "1"), ("ID", "2")],
+        &[("title", "ok"), ("href", " java\tscript:x")],
+    ];
+    for list in bad {
+        let mut tree = built.clone();
+        let attrs = list.iter().map(|&(n, v)| (n.to_string(), v.to_string())).collect();
+        assert!(apply(&mut tree, &[Patch::SetAttrs { path: vec![], attrs }]).is_err(), "{list:?}");
+        assert_eq!(tree, built, "{list:?}");
+    }
+}
