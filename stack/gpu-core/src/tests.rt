@@ -186,3 +186,14 @@ fn the_worker_refuses_oversized_or_incomplete_inputs_before_launch() {
         assert_eq!(result.unwrap_err().kind(), error);
     }
 }
+
+#[test]
+fn text_in_a_string_or_behind_the_preprocessor_is_no_declaration() {
+    let spoofed = "
+.file 1 \"x .entry add(.param .u32 a) \\\" // /*\"
+.visible .entry add(.param .u64 a) { ret; }
+";
+    assert_eq!(kernel_parameters(spoofed, "add"), Some(vec![Param::Bits(64)]));
+    let hidden = "#if 0\n.entry add(.param .u32 a) { ret; }\n#endif\n.entry add(.param .u64 a) { ret; }\n";
+    assert_eq!(kernel_parameters(hidden, "add"), None);
+}
