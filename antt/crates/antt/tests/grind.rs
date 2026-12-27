@@ -1990,6 +1990,38 @@ fn a_false_goal_is_refuted_at_values_that_the_kernel_has_checked() {
     }
 }
 
+/// The type of what a call gives may be told by a name. Its values are found all the same.
+#[test]
+fn a_list_is_found_from_elements_of_a_named_type() {
+    let text = "abbrev Found : Type 0
+Found = Option ℕ
+
+abbrev Read : Type 0 → Type 0
+Read A = Option A
+
+abbrev find : List ℕ → ℕ → Found
+find [] _ = none
+find (a ∷ _) zero = some a
+find (_ ∷ l) (suc i) = find l i
+
+abbrev read : List ℕ → ℕ → Read ℕ
+read [] _ = none
+read (a ∷ _) zero = some a
+read (_ ∷ l) (suc i) = read l i
+
+t : (l : List ℕ) (a : ℕ) → len l ≡ 2 → find l 1 ≡ some a → find l 0 ≡ some a
+t l a two one = grind_qf
+
+u : (l : List ℕ) (a : ℕ) → len l ≡ 2 → read l 1 ≡ some a → read l 0 ≡ some a
+u l a two one = grind_qf
+";
+    let said = report("named-elements", text);
+    for name in ["t", "u"] {
+        let (_, code, words) = &said[name];
+        assert_eq!(code, "grind-goal-fails", "{name}: {words}");
+    }
+}
+
 /// A list is made of what reads of it give. The facts lie in a field of their own, as one that no term in sight takes.
 #[test]
 fn a_list_is_found_from_optional_elements() {

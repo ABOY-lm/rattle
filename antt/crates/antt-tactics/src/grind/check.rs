@@ -933,8 +933,10 @@ impl<'t, 'c, 'a, 'h> Trial<'t, 'c, 'a, 'h> {
 
     /// The value, and the fields of its constructor, each with its type: a call that may find no element gives `some` of one.
     fn within(&mut self, v: Val, ty: Val) -> Vec<(Val, Val)> {
-        let (mut all, value) = (vec![(v, ty)], self.force(v));
+        let mut all = vec![(v, ty)];
+        let (value, ty) = (self.force(v), self.force(ty));
         if let View::Con(c, fields) = self.s.view(value)
+            && matches!(self.s.view(ty), View::Data(..))
             && !self.is_a_number(ty)
         {
             let (at, fields) = (self.s.tc.m.con_ref(c).at, Vec::from_iter(fields.iter()));
