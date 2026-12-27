@@ -422,4 +422,22 @@ This doesn't:
     }
 ",
     ),
+    (
+        "malformed-attribute",
+        "\
+The compiler knows the attribute, but its arguments or value have the wrong form.
+Check which arguments the attribute takes and how they are spelled. For example,
+the crate attribute `#![total(derives)]` takes the word `derives`, with a final `s`.
+
+This gives the error:
+
+    #![total(derive)]
+    fn main() {}
+
+This doesn't:
+
+    #![total(derives)]
+    fn main() {}
+",
+    ),
 ];

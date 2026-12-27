@@ -178,6 +178,7 @@ impl Error {
         match self {
             Error::Borrows(error) => error.code(),
             Error::Elaborate(elaborate::Error::LosesLinear, _) => Some("lost-value"),
+            Error::Resolve(resolve::Error::MalformedAttribute) => Some("malformed-attribute"),
             Error::Syntax(syntax::Error::ChainedComparison) => Some("chained-comparison"),
             Error::Elaborate(elaborate::Error::NotExhaustive, _) | Error::MissingVariants { .. } =>
                 Some("missing-arm"),
