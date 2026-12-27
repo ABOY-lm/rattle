@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Rattle Foundation contributors, 2026.
 
 mod combine;
 mod defaulting;
@@ -287,6 +288,7 @@ impl<T> Option<T> {
     #[inline]
     pub fn ok_or<E: Drop>(self, error: E) -> Result<T, E>
         ensures { result ≡ elim self [ Some value ↦ Ok value | None ↦ Err error ] }
+        ensures drops_unused { (value : T) → self ≡ Some value → E-Drop.dropped error }
     {
         match self {
             Some(value) => Ok(value),
