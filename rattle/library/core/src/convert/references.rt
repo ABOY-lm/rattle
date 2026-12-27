@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Viewing a value as another. Text and slices aren't types, so each has traits of its own.
@@ -32,8 +33,14 @@ pub trait AsSlice<T> {
         ensures { as_ref_gives self.now result.now };
 }
 
+#[default_in_dyn]
 pub trait AsMutSlice<T> {
-    fn as_mut(&mut self) -> &mut [T];
+    ghost as_mut_gives: { Self → List T → Type 0 } = { λ _ _. ⊤ };
+    ghost writes_back: { Self → List T → (after : Self) → Type 0 } = { λ _ _ _. ⊤ };
+
+    fn as_mut(&mut self) -> &mut [T]
+        ensures { as_mut_gives self.old result.old }
+        ensures { writes_back self.old result.new self.new };
 }
 
 // ---- Text, slices and arrays
@@ -73,6 +80,9 @@ impl<T> AsSlice<T> for &mut [T] {
 }
 
 impl<T> AsMutSlice<T> for &mut [T] {
+    ghost as_mut_gives = { λ it items. items ≡ it.old };
+    ghost writes_back = { λ it items after. (after.old ≡ items) × (after.new ≡ it.new) };
+
     fn as_mut(&mut self) -> &mut [T] {
         self
     }
@@ -87,6 +97,9 @@ impl<T, const N: usize> AsSlice<T> for [T; N] {
 }
 
 impl<T, const N: usize> AsMutSlice<T> for [T; N] {
+    ghost as_mut_gives = { λ it items. items ≡ it };
+    ghost writes_back = { λ _ items after. after ≡ items };
+
     fn as_mut(&mut self) -> &mut [T] {
         self
     }
@@ -145,6 +158,11 @@ impl<T, S: AsMut<T>> AsMut<T> for &mut S {
 }
 
 impl<T, S: AsMutSlice<T>> AsMutSlice<T> for &mut S {
+    ghost as_mut_gives = { λ it. S-AsMutSlice.as_mut_gives it.old };
+    ghost writes_back = {
+        λ it items after. S-AsMutSlice.writes_back it.old items after.old × (after.new ≡ it.new)
+    };
+
     fn as_mut(&mut self) -> &mut [T] {
         S::as_mut(&mut **self)
     }
