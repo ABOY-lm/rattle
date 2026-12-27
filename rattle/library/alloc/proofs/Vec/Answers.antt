@@ -54,7 +54,6 @@ vec-impl-Clone-for-Vec-T-A-clone g = record {
   allocator-allowed = λ _ cause. inr (only_bound cause);
   with_capacity_in-copy-ends = λ _ ends. (ends.1, tt);
   with_capacity_in-copy-allowed = λ _ cause. inr (only_bound cause);
-  deref-ends = λ _ ends. (ends.1, tt);
   extend_from_slice-ends = λ known ends. rw known.deref.ensures.value ends;
   extend_from_slice-allowed = λ known cause. rw known.deref.ensures.value at cause;
   returns = λ known.
