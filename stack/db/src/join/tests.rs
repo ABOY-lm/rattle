@@ -64,6 +64,76 @@ fn null_never_matches() {
     assert_eq!(rows(&mut t, "SELECT count(*) FROM item JOIN sale ON item.id = sale.item_id"), vec![vec![int(3)]]);
     // Cake's price and the fourth total are both NULL.
     assert_eq!(rows(&mut t, "SELECT count(*) FROM item JOIN sale ON item.price = sale.total"), vec![vec![int(2)]]);
+    assert_eq!(
+        rows(&mut t, "SELECT item.name, sale.id FROM item LEFT JOIN sale ON item.price = sale.total"),
+        vec![vec![text("tea"), int(1)], vec![text("cake"), Value::Null], vec![text("bread"), int(3)]]
+    );
+}
+
+#[test]
+fn a_left_join_agrees_with_a_nested_loop() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE a (k INTEGER)").unwrap();
+    run(&mut t, "CREATE TABLE b (k INTEGER, label TEXT NOT NULL)").unwrap();
+    assert!(rows(&mut t, "SELECT * FROM a LEFT JOIN b ON 1").is_empty());
+    run(&mut t, "INSERT INTO a VALUES (2), (1), (NULL), (2), (3)").unwrap();
+    // Try the empty right table first, then duplicate matches and a missing key.
+    for populated in [false, true] {
+        if populated {
+            run(&mut t, "INSERT INTO b VALUES (1, 'x'), (3, 'y'), (1, 'z')").unwrap();
+        }
+        let mut expected = Vec::new();
+        for a in &t.get("a").unwrap().rows {
+            let mut matched = false;
+            for b in &t.get("b").unwrap().rows {
+                if a[0] != Value::Null && a[0] == b[0] {
+                    expected.push(vec![a[0].clone(), b[0].clone(), b[1].clone()]);
+                    matched = true;
+                }
+            }
+            if !matched {
+                expected.push(vec![a[0].clone(), Value::Null, Value::Null]);
+            }
+        }
+        for on in ["a.k = b.k", "b.k = a.k", "a.k = b.k AND 1"] {
+            assert_eq!(rows(&mut t, &format!("SELECT * FROM a LEFT JOIN b ON {on}")), expected, "{on}");
+        }
+    }
+}
+
+#[test]
+fn a_left_join_keeps_an_unmatched_row_before_where_filters_it() {
+    let mut t = shop();
+    // Bread has a sale, but none over 4. Cake has no sale at all.
+    let query = "SELECT i.name, s.id FROM item i LEFT OUTER JOIN sale s ON i.id = s.item_id";
+    assert_eq!(
+        rows(&mut t, &format!("{query} AND s.total > 4")),
+        vec![vec![text("tea"), int(2)], vec![text("cake"), Value::Null], vec![text("bread"), Value::Null]]
+    );
+    assert_eq!(rows(&mut t, &format!("{query} WHERE s.total > 4")), vec![vec![text("tea"), int(2)]]);
+    assert_eq!(rows(&mut t, &format!("{query} WHERE s.id IS NULL")), vec![vec![text("cake"), Value::Null]]);
+    // A later join sees the NULLs, and only count(*) counts the unmatched row.
+    assert_eq!(
+        rows(&mut t, "SELECT count(*), count(s.id), count(p.id) FROM item i \
+                      LEFT JOIN sale s ON i.id = s.item_id LEFT JOIN item p ON s.item_id = p.id"),
+        vec![vec![int(4), int(3), int(3)]]
+    );
+}
+
+#[test]
+fn only_the_right_columns_become_nullable_in_a_left_join() {
+    let t = shop();
+    // LEFT and OUTER still work as explicit aliases.
+    let sql = "SELECT * FROM item AS left LEFT JOIN sale AS outer ON left.id = outer.item_id";
+    let (statement, _) = parse::parse(sql).unwrap();
+    let parse::Statement::Select { table, alias, joins, picks, filter, group, having, order, .. } = statement else {
+        panic!("expected SELECT");
+    };
+    let mut exprs = super::Exprs { picks, filter, group, having, order };
+    let joined = super::joined(&t, &table, alias.as_deref(), &joins, &mut exprs, &[]).unwrap();
+    joined.check().unwrap();
+    assert!(joined.columns[0].not_null);
+    assert!(!joined.columns[3].not_null);
 }
 
 #[test]
@@ -169,11 +239,13 @@ fn the_on_condition_takes_parameters_and_reports_its_errors() {
 }
 
 #[test]
-fn only_inner_joins_are_read() {
+fn unsupported_and_incomplete_joins_are_refused() {
     for sql in [
-        "SELECT * FROM a LEFT JOIN b ON 1",
-        "SELECT * FROM a RIGHT JOIN b ON 1",
-        "SELECT * FROM a CROSS JOIN b",
+        "SELECT * FROM a LEFT b ON 1",
+        "SELECT * FROM a LEFT JOIN b",
+        "SELECT * FROM a OUTER JOIN b ON 1",
+        "SELECT * FROM a LEFT INNER JOIN b ON 1",
+        "SELECT * FROM a CROSS JOIN b ON 1",
         "SELECT * FROM a x NATURAL JOIN b",
         "SELECT * FROM a JOIN b",
         "SELECT * FROM a INNER b ON 1",
@@ -183,6 +255,142 @@ fn only_inner_joins_are_read() {
     ] {
         assert!(parse::parse(sql).is_err(), "{sql}");
     }
+}
+
+
+#[test]
+fn a_cross_join_is_the_product() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE a (x INTEGER)").unwrap();
+    run(&mut t, "CREATE TABLE b (y INTEGER, label TEXT NOT NULL)").unwrap();
+    run(&mut t, "INSERT INTO a VALUES (1), (2), (3)").unwrap();
+    run(&mut t, "INSERT INTO b VALUES (10, 'p'), (20, 'q')").unwrap();
+    let mut expected = Vec::new();
+    for a in &t.get("a").unwrap().rows {
+        for b in &t.get("b").unwrap().rows {
+            let mut row = a.clone();
+            row.extend(b.clone());
+            expected.push(row);
+        }
+    }
+    assert_eq!(rows(&mut t, "SELECT * FROM a CROSS JOIN b"), expected);
+    // The product counts toward the row and work limits.
+    assert_eq!(rows(&mut t, "SELECT count(*) FROM a CROSS JOIN b"), vec![vec![int(6)]]);
+}
+
+#[test]
+fn a_cross_join_is_bounded_by_work_and_rows() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE a (x INTEGER)").unwrap();
+    let values: Vec<String> = (0..6000).map(|i| format!("({i})")).collect();
+    run(&mut t, &format!("INSERT INTO a VALUES {}", values.join(","))).unwrap();
+    // 36 million pairs: the product is refused before any is built.
+    refused(&mut t, "SELECT count(*) FROM a p CROSS JOIN a q", &MAX_JOIN_WORK.to_string());
+}
+
+#[test]
+fn a_right_join_agrees_with_a_nested_loop() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE a (k INTEGER)").unwrap();
+    run(&mut t, "CREATE TABLE b (k INTEGER, label TEXT NOT NULL)").unwrap();
+    run(&mut t, "INSERT INTO a VALUES (2), (1), (NULL), (2), (3)").unwrap();
+    for populated in [false, true] {
+        if populated {
+            run(&mut t, "INSERT INTO b VALUES (1, 'x'), (3, 'y'), (1, 'z'), (4, 'w')").unwrap();
+        }
+        let mut expected = Vec::new();
+        let a_rows = t.get("a").unwrap().rows.clone();
+        let b_rows = t.get("b").unwrap().rows.clone();
+        let mut b_matched = vec![false; b_rows.len()];
+        for a in &a_rows {
+            for (bi, b) in b_rows.iter().enumerate() {
+                if a[0] != Value::Null && a[0] == b[0] {
+                    let mut row = a.clone();
+                    row.extend(b.clone());
+                    expected.push(row);
+                    b_matched[bi] = true;
+                }
+            }
+        }
+        for (bi, b) in b_rows.iter().enumerate() {
+            if !b_matched[bi] {
+                let mut row = vec![Value::Null; 1];
+                row.extend(b.clone());
+                expected.push(row);
+            }
+        }
+        for on in ["a.k = b.k", "b.k = a.k", "a.k = b.k AND 1"] {
+            assert_eq!(rows(&mut t, &format!("SELECT * FROM a RIGHT JOIN b ON {on}")), expected, "{on}");
+            assert_eq!(rows(&mut t, &format!("SELECT * FROM a RIGHT OUTER JOIN b ON {on}")), expected, "{on}");
+        }
+    }
+}
+
+#[test]
+fn a_full_join_agrees_with_a_nested_loop() {
+    let mut t = Tables::new();
+    run(&mut t, "CREATE TABLE a (k INTEGER)").unwrap();
+    run(&mut t, "CREATE TABLE b (k INTEGER, label TEXT NOT NULL)").unwrap();
+    run(&mut t, "INSERT INTO a VALUES (2), (1), (NULL), (3)").unwrap();
+    run(&mut t, "INSERT INTO b VALUES (1, 'x'), (4, 'y'), (1, 'z')").unwrap();
+    let mut expected = Vec::new();
+    let a_rows = t.get("a").unwrap().rows.clone();
+    let b_rows = t.get("b").unwrap().rows.clone();
+    let mut b_matched = vec![false; b_rows.len()];
+    for a in &a_rows {
+        let mut matched = false;
+        for (bi, b) in b_rows.iter().enumerate() {
+            if a[0] != Value::Null && a[0] == b[0] {
+                let mut row = a.clone();
+                row.extend(b.clone());
+                expected.push(row);
+                matched = true;
+                b_matched[bi] = true;
+            }
+        }
+        if !matched {
+            let mut row = a.clone();
+            row.extend(vec![Value::Null, Value::Null]);
+            expected.push(row);
+        }
+    }
+    for (bi, b) in b_rows.iter().enumerate() {
+        if !b_matched[bi] {
+            let mut row = vec![Value::Null];
+            row.extend(b.clone());
+            expected.push(row);
+        }
+    }
+    for on in ["a.k = b.k", "b.k = a.k", "a.k = b.k AND 1"] {
+        assert_eq!(rows(&mut t, &format!("SELECT * FROM a FULL JOIN b ON {on}")), expected, "{on}");
+        assert_eq!(rows(&mut t, &format!("SELECT * FROM a FULL OUTER JOIN b ON {on}")), expected, "{on}");
+    }
+}
+
+#[test]
+fn right_and_full_joins_make_the_unmatched_side_nullable() {
+    let t = shop();
+    let (statement, _) = parse::parse("SELECT * FROM item i RIGHT JOIN sale s ON i.id = s.item_id").unwrap();
+    let parse::Statement::Select { table, alias, joins, picks, filter, group, having, order, .. } = statement else {
+        panic!("expected SELECT");
+    };
+    let mut exprs = super::Exprs { picks, filter, group, having, order };
+    let joined = super::joined(&t, &table, alias.as_deref(), &joins, &mut exprs, &[]).unwrap();
+    joined.check().unwrap();
+    // Right join: left side becomes nullable, right side keeps its own.
+    assert!(!joined.columns[0].not_null);
+    assert!(joined.columns[3].not_null);
+
+    let (statement, _) = parse::parse("SELECT * FROM item i FULL JOIN sale s ON i.id = s.item_id").unwrap();
+    let parse::Statement::Select { table, alias, joins, picks, filter, group, having, order, .. } = statement else {
+        panic!("expected SELECT");
+    };
+    let mut exprs = super::Exprs { picks, filter, group, having, order };
+    let joined = super::joined(&t, &table, alias.as_deref(), &joins, &mut exprs, &[]).unwrap();
+    joined.check().unwrap();
+    // Full join: both sides become nullable.
+    assert!(!joined.columns[0].not_null);
+    assert!(!joined.columns[3].not_null);
 }
 
 #[test]
@@ -195,8 +403,20 @@ fn a_join_is_bounded_in_work_width_and_number() {
     refused(&mut t, "SELECT count(*) FROM a p JOIN a q ON p.x < q.x", &MAX_JOIN_WORK.to_string());
     // The same tables matched by key look at 6000 pairs.
     assert_eq!(rows(&mut t, "SELECT count(*) FROM a p JOIN a q ON p.x = q.x"), vec![vec![int(6000)]]);
-    let many: Vec<String> = (0..=MAX_JOINS).map(|i| format!("JOIN a t{i} ON 1")).collect();
-    refused(&mut t, &format!("SELECT count(*) FROM a {}", many.join(" ")), "tables at most");
+
+    // The first table does not count toward the limit on JOIN clauses.
+    run(&mut t, "CREATE TABLE b (x INTEGER)").unwrap();
+    let joins: Vec<String> = (0..MAX_JOINS).map(|i| format!("JOIN b t{i} ON 1")).collect();
+    let sql = format!("SELECT count(*) FROM b {}", joins.join(" "));
+    assert_eq!(rows(&mut t, &sql), vec![vec![int(0)]]);
+    refused(&mut t, &format!("{sql} JOIN b extra ON 1"), "JOIN clauses");
+
+    // Every key is NULL, so the left join builds 6000 rows of width 2.
+    // The next join costs 6 per pair (3 columns and 3 nodes in ON).
+    // 6000 * (2 + 833 * 6) uses the whole budget even without the 833 key reads.
+    run(&mut t, &format!("INSERT INTO b VALUES {}", vec!["(NULL)"; 833].join(","))).unwrap();
+    refused(&mut t, "SELECT count(*) FROM a LEFT JOIN b ON a.x = b.x JOIN b c ON 0 = 1", &MAX_JOIN_WORK.to_string());
+
     let wide: Vec<String> = (0..MAX_JOIN_COLUMNS / 2 + 1).map(|i| format!("c{i} INTEGER")).collect();
     run(&mut t, &format!("CREATE TABLE w ({})", wide.join(","))).unwrap();
     refused(&mut t, "SELECT count(*) FROM w p JOIN w q ON 1", "columns at most");

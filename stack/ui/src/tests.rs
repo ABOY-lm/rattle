@@ -4,10 +4,10 @@
 mod a11y;
 mod css_module;
 mod direction;
-mod editor;
 mod format;
 mod html;
 mod i18n;
+mod island;
 mod lint;
 mod markup;
 mod page_assets;
@@ -21,41 +21,6 @@ mod utility;
 use crate::diff::{apply, diff, Patch};
 use crate::element::{BuildError, Element, Node};
 use crate::render::{render_terminal, render_to_string};
-
-/// A folder of its own for each use, deleted when the test ends, also when it fails. The process id alone is no
-/// name of its own: every test of this binary runs in one process, side by side.
-// A build with Rattle leaves it out with the tests that compile a page (see markup.rs).
-#[cfg(panic = "unwind")]
-struct Scratch(std::path::PathBuf);
-
-#[cfg(panic = "unwind")]
-impl Scratch {
-    fn new(name: &str) -> Scratch {
-        static USED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = USED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("ui-{name}-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Scratch(path)
-    }
-}
-
-#[cfg(panic = "unwind")]
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-#[test]
-#[cfg(panic = "unwind")]
-fn two_scratch_folders_of_one_name_are_two_and_go_when_dropped() {
-    let (a, b) = (Scratch::new("twice"), Scratch::new("twice"));
-    assert_ne!(a.0, b.0);
-    std::fs::write(a.0.join("page.rs"), "a").unwrap();
-    let gone = a.0.clone();
-    drop(a);
-    assert!(!gone.exists() && b.0.exists());
-}
 
 /// A small deterministic generator, so a failure reproduces from its seed.
 struct Rng(u64);

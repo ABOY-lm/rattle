@@ -3,7 +3,7 @@
 //!
 //! Not named `head.rs`: Rattle refuses a module that has both a `.rs` and a `.rt` file.
 
-// BEGIN src/head.rt, without its clauses. The test `proved::text_is_that_of_head_rt` checks it.
+// BEGIN src/head.rt, without its clauses. .github/scripts/proved_text.py checks it.
 /// A field line: its name is `start..name_end`, its value (without the blanks around it) `value_start..value_end`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -312,90 +312,3 @@ pub fn read(text: &[u8], limit: usize) -> Option<Read> {
     Some(Read { method_end, target_start, target_end, major, minor, fields, used })
 }
 // END src/head.rt
-
-/// The test that ties the rustc text above to the proved one: `src/head.rt` without its contracts. It is
-/// not in `mod tests`, which `stack/controls.py` reads for the failures that a planted bug causes.
-#[cfg(test)]
-mod proved {
-    /// `rt` without what rustc can't read: its header (comments that start `//!`, and blank lines), the
-    /// dialect and target lines, `ghost` imports, `#[total]` and `#[never_panics]`, loop labels, and each
-    /// `requires` or `ensures` clause, to the line where its braces close. A `{` that is alone on its line
-    /// goes back to the line before.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_attribute = false;
-        for line in rt.lines() {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                continue;
-            }
-            if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                continue;
-            }
-            if text.starts_with("#![dialect(") || text.starts_with("#![targets(") || text.starts_with("ghost {") {
-                // The blank line that follows one of these goes with it.
-                after_attribute = true;
-                continue;
-            }
-            if text == "#[total]" || text == "#[never_panics]" {
-                continue;
-            }
-            if after_attribute && line.is_empty() {
-                after_attribute = false;
-                continue;
-            }
-            after_attribute = false;
-            if line == "{" && !out.is_empty() {
-                out.last_mut().unwrap().push_str(" {");
-                continue;
-            }
-            out.push(without_label(line));
-        }
-        let header = out.iter().take_while(|l| l.starts_with("//!") || l.is_empty()).count();
-        out.drain(..header);
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    /// `line` without a loop label: `'name: for` is `for`.
-    fn without_label(line: &str) -> String {
-        let mut out = String::new();
-        let mut rest = line;
-        while let Some(at) = rest.find('\'') {
-            let after = &rest[at + 1..];
-            let name = after.chars().take_while(|c| c.is_ascii_lowercase() || *c == '_').count();
-            let tail = &after[name..];
-            let is_label = name > 0 && tail.starts_with(": ") && ["for", "while", "loop"].iter().any(|k| {
-                tail[2..].starts_with(k) && !tail[2 + k.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
-            });
-            if is_label {
-                out.push_str(&rest[..at]);
-                rest = &tail[2..];
-            } else {
-                out.push_str(&rest[..at + 1]);
-                rest = after;
-            }
-        }
-        out.push_str(rest);
-        out
-    }
-
-    #[test]
-    fn text_is_that_of_head_rt() {
-        let here = include_str!("read_head.rs");
-        let begin = here.lines().position(|l| l.starts_with("// BEGIN src/head.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END src/head.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("head.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from src/head.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "read_head.rs and src/head.rt have different lengths");
-    }
-}

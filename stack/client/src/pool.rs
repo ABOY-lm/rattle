@@ -32,7 +32,7 @@
 //! is not retried, because the request was delivered.
 //!
 //! Like the rest of this crate, these files are Rattle's Rust dialect
-//! (`.rs`), so rustc builds them today.
+//! (`.rs`), so Rattle builds them.
 
 use crate::request::Request;
 use crate::response::Framing;

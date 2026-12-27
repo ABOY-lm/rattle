@@ -105,9 +105,9 @@ class SameAsCi(unittest.TestCase):
                 self.assertNotIn("continue-on-error", ci.jobs[step.job])
                 jobs_named.add(step.job)
             for step in here[repo:]:
-                for job in ("antt", "stack"):
+                for job in ("antt", "stack", "stack-rattle"):
                     self.assertNotIn((step.cwd, plain(step.cmd)), ci.commands(job), f"{files}: {step.name}")
-        self.assertEqual(jobs_named, {"antt", "stack"})
+        self.assertEqual(jobs_named, {"antt", "stack", "stack-rattle"})
 
     def test_every_folder_of_python_tests_in_stack_has_a_step(self):
         folders = {p.parent.relative_to(ROOT).as_posix() for p in (ROOT / "stack").glob("*/tests/test_*.py")}
@@ -129,16 +129,12 @@ class SameAsCi(unittest.TestCase):
 
     def test_the_browser_tests_of_ci_run_here(self):
         self.assertIn("stack_browser.py $TESTS", self.jobs["stack"])
-        for files, wanted in ((["stack/test.sh"], ["app/test.py", "ui-web/test.py", "ui-web/test_lazy.py"]),
-                              (["stack/ui-pwa/src/lib.rs"], ["ui-pwa/test.py"]), (["stack/postgres/src/lib.rs"], [])):
-            steps = [s.cmd for s in C.stack_steps(files, "BASE") if s.name == "browser tests"]
-            self.assertEqual(len(steps), 1 if wanted else 0, files)
-            for test in wanted:
-                self.assertIn(test, steps[0])
-        # A changed runner is tried out before a pull request asks CI to use it.
-        for own in ("stack_scope.py", "stack_browser.py"):
-            names = [s.name for s in C.steps_for([".github/scripts/" + own], "BASE", "UP")]
-            self.assertIn("browser tests", names)
+        files = ["stack/ui-pwa/src/lib.rs"]
+        scope = C.stack_scope(files, "BASE")
+        for wanted in ("ui-pwa/test.py ui-web/test.py", ""):  # (which ones: test_stack_scope.py)
+            with mock.patch.object(C, "stack_scope", return_value={**scope, "stack_browser": wanted}):
+                steps = [s.cmd for s in C.stack_steps(files, "BASE") if s.name == "browser tests"]
+            self.assertEqual([step[-2:] for step in steps], [wanted.split()] if wanted else [])
 
 
 class Scope(unittest.TestCase):
@@ -196,13 +192,17 @@ class Report(unittest.TestCase):
         self.assertEqual(many[:32], [*(f"FAIL: {n}" for n in range(30)), "(60 more lines like these)", "(the last 40 of 130 lines)"])
         self.assertEqual(many[32:], ["end"] * 40)
 
-    def run_main(self, codes, *argv, files="docs/a.md", conflict=0):
+    def run_main(self, codes, *argv, files="docs/a.md", conflict=0, heads=("0123456789ab",), statuses=("",)):
         said, self.ran = [], []
-        answers = {"status": "", "merge-base": "b" * 40, "merge-tree": "t" * 40, "diff": files + "\n",
-                   "rev-list": "0", "rev-parse": "0123456789ab"}
+        answers = {"merge-base": "b" * 40, "merge-tree": "t" * 40, "diff": files + "\n", "rev-list": "0"}
+        heads, statuses = list(heads), list(statuses)
+
+        def take(values):
+            return values.pop(0) if len(values) > 1 else values[0]
 
         def git(*a, check=True):
-            return mock.Mock(stdout=answers[a[0]], returncode=conflict if a[0] == "merge-tree" else 0)
+            out = take(heads) if a[0] == "rev-parse" else take(statuses) if a[0] == "status" else answers[a[0]]
+            return mock.Mock(stdout=out, returncode=conflict if a[0] == "merge-tree" else 0)
 
         def run(step):
             self.ran.append(step.name)
@@ -222,7 +222,7 @@ class Report(unittest.TestCase):
         self.assertEqual((code, pr_box.named(said)), (0, ["0123456789ab"]))
         self.assertIn("`tools/check.py --before-ci` passed at", said)
         self.assertEqual(self.ran, [s.name for s in C.repo_steps("BASE", "UP") if not s.missing])
-        self.assertRegex(said, "left to the pull request's CI: stack crate tests, .*cargo rattle, browser tests")
+        self.assertRegex(said, "left to the pull request's CI: stack crate tests, .*cargo rattle")
 
     def test_before_ci_runs_what_no_job_of_ci_runs(self):
         with mock.patch.object(C.shutil, "which", lambda name: name), mock.patch.object(C.tree_checks, "missing", lambda *_: None):
@@ -241,6 +241,34 @@ class Report(unittest.TestCase):
         self.assertEqual((code, pr_box.named(said)), (1, []))
         self.assertEqual(pr_box.named(self.run_main(1, "--before-ci")[1]), [])
         self.assertEqual(pr_box.named(self.run_main(0, "--quick")[1]), [])
+
+    def test_a_commit_made_during_the_checks_gets_no_green_line(self):
+        # The first rev-parse is before the steps, the second after: a commit landed meanwhile.
+        for argv in ([], ["--before-ci"]):
+            code, said = self.run_main(0, *argv, heads=("0123456789ab", "fedcba987654"))
+            self.assertEqual(code, 1, argv)
+            self.assertEqual(pr_box.named(said), [], argv)
+            self.assertIn("HEAD moved from 0123456789ab to fedcba987654", said)
+            self.assertIn("there is no receipt for it", said)
+            code, said = self.run_main(0, *argv)
+            self.assertEqual((code, pr_box.named(said)), (0, ["0123456789ab"]), argv)
+
+    def test_a_tree_changed_during_the_checks_gets_no_green_line(self):
+        for argv in ([], ["--before-ci"]):
+            code, said = self.run_main(0, *argv, statuses=("", " M docs/a.md"))
+            self.assertEqual(code, 1, argv)
+            self.assertEqual(pr_box.named(said), [], argv)
+            self.assertIn("the working tree changed", said)
+            self.assertIn("there is no receipt for it", said)
+            code, said = self.run_main(0, *argv)
+            self.assertEqual((code, pr_box.named(said)), (0, ["0123456789ab"]), argv)
+
+    def test_a_merge_with_main_gets_no_line_if_head_moved_during_the_checks(self):
+        branch, ours = "a" * 40, "d" * 40
+        with mock.patch.object(C, "merge_of", lambda commit, main_ref: ours if commit == branch else None):
+            code, said = self.run_main(0, "--merge-of", branch, heads=("0123456789ab", "fedcba987654"))
+        self.assertEqual((code, pr_box.named(said)), (1, []))
+        self.assertIn("HEAD moved from 0123456789ab to fedcba987654", said)
 
     def test_a_merge_with_main_names_the_branch_and_not_the_merge(self):
         branch, ours = "a" * 40, "d" * 40

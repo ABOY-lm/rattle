@@ -4,8 +4,8 @@
 //! text (`datetime.rs`) and the typed getters by dotted path. Never
 //! absorbs: writing TOML.
 //!
-//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so rustc
-//! builds them today; contracts come when a file is renamed to `.rt`.
+//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so Rattle
+//! builds them; contracts come when a file is renamed to `.rt`.
 //!
 //! The properties it keeps, tested in `tests.rs`: `parse` reads tables,
 //! arrays of tables, inline tables, arrays, all four string forms,

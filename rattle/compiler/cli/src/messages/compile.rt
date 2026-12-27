@@ -82,6 +82,9 @@ pub fn compile_error(error: &Error) -> String {
         Error::ContractInRsFile => String::from(
             "a `.rs` file can't have a contract or ghost code; rename it to `.rt` and add `#![dialect(Rust)]`",
         ),
+        Error::ContractBesideConditions => String::from(
+            "a file with `#![conditional]` can't have a contract or ghost code, since a condition could leave it out; move it to a file without that line",
+        ),
         Error::DialectInRsFile => String::from("a `.rs` file's name already picks its dialect"),
         Error::Reached(limit) => String::from(limit.message()),
         Error::ConstantTooDeep => String::from(

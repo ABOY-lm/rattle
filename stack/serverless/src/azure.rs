@@ -5,9 +5,12 @@
 //! body is JSON, `{"Data", "Metadata"}`. For an HTTP trigger `Data` holds the
 //! client's request, and the answer goes back inside JSON too.
 //!
-//! Owns: the port, and those two shapes.
-//! Never absorbs: the data of other triggers (a queue, a timer): the app gets
-//! the host's own POST and answers it.
+//! A call of another trigger (a queue, a timer) is the host's own POST, and the
+//! app answers it. Its handlers stand in a router of their own, apart from the
+//! app's pages.
+//!
+//! Owns: the port, those two shapes, and which router a call belongs to.
+//! Never absorbs: the data of other triggers.
 
 use crate::event::BadEvent;
 use crate::request::{is_framing, refusal, target_of, unchanged, Request};
@@ -25,13 +28,24 @@ const TRIGGER: &str = "req";
 const OUTPUT: &str = "res";
 
 /// Serves `router` to the Functions host on this machine, until the listener
-/// fails. For `enableForwardingHttpRequest` use `run_forwarded`.
+/// fails. A call of a trigger other than HTTP is answered with 404: for those
+/// use `run_with_calls`, and for `enableForwardingHttpRequest` `run_forwarded`.
 pub fn run(router: Router<Handler>) -> io::Result<()> {
-    serve(listener()?, router)
+    run_with_calls(router, Router::new())
+}
+
+/// Like `run`, for a function app with other triggers too. Their calls go to
+/// `calls`, as `POST /FunctionName`, and the clients' requests to `router`.
+pub fn run_with_calls(router: Router<Handler>, calls: Router<Handler>) -> io::Result<()> {
+    serve(listener()?, router, calls)
 }
 
 /// Like `run`, where `host.json` has the host send the client's own request
 /// (`enableForwardingHttpRequest` or `enableProxyingHttpRequest`).
+///
+/// The host sends the calls of other triggers to the same `router`. If the app
+/// has some, give the HTTP trigger a route with a prefix, so that the clients'
+/// paths and the functions' names stay apart (see the README).
 pub fn run_forwarded(router: Router<Handler>) -> io::Result<()> {
     server::serve(listener()?, router)
 }
@@ -40,15 +54,15 @@ fn listener() -> io::Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, crate::port("FUNCTIONS_CUSTOMHANDLER_PORT")?.unwrap_or(8080)))
 }
 
-/// Serves `router` to the Functions host at `listener`.
-pub fn serve(listener: TcpListener, router: Router<Handler>) -> io::Result<()> {
-    server::serve(listener, Router::new().fallback(Box::new(move |call| invoke(call, &router).unwrap_or_else(|bad| refusal(&bad)))))
+/// Serves `router` and `calls` to the Functions host at `listener`.
+pub fn serve(listener: TcpListener, router: Router<Handler>, calls: Router<Handler>) -> io::Result<()> {
+    server::serve(listener, Router::new().fallback(Box::new(move |call| invoke(call, &router, &calls).unwrap_or_else(|bad| refusal(&bad)))))
 }
 
-fn invoke(call: &Call, router: &Router<Handler>) -> Result<Response, BadEvent> {
+fn invoke(call: &Call, router: &Router<Handler>, calls: &Router<Handler>) -> Result<Response, BadEvent> {
     let event = std::str::from_utf8(call.body).ok().and_then(|text| json::decode(text).ok()).ok_or(BadEvent::NotJson)?;
     let Some(data @ Value::Object(_)) = event.get("Data") else { return Err(BadEvent::Missing("Data")) };
-    let Some(trigger) = data.get(TRIGGER) else { return unchanged(call, router) };
+    let Some(trigger) = data.get(TRIGGER) else { return unchanged(call, calls) };
     let text = |name: &'static str| trigger.get(name).and_then(Value::as_str).ok_or(BadEvent::Missing(name));
     let mut request = Request::new(text("Method")?, &target_of(text("Url")?))?;
     match trigger.get("Headers") {

@@ -237,6 +237,10 @@ MIT or Apache-2.0. See third_party/once_cell.
 - core's LazyCell follows its unsync::Lazy in the same way, and core's sync/set_once.rt has the states and
   steps of its cell.
 
+num-bigint 0.4.6
+MIT or Apache-2.0. See library/third_party/num-bigint.
+- library/unproved/num_bigint is adapted from its BigUint: what AnTT uses of it, with 64-bit digits.
+
 RustCrypto's sha2 0.11.1
 MIT or Apache-2.0. Copyright (c) 2016-2026 The RustCrypto Project Developers, 2016 Artyom Pavlov,
 2009-2013 Mozilla Foundation and 2006-2009 Graydon Hoare. See third_party/sha2.

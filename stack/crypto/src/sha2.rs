@@ -12,7 +12,7 @@
 //! `sha512/src/sha512.rt` without its contracts, which Rattle proves equal to
 //! FIPS 180-4 (`sha512/specs/Lib.antt`).
 
-// BEGIN src/sha256.rt, without its clauses. The test `proved::text_is_that_of_sha256_rt` checks it.
+// BEGIN src/sha256.rt, without its clauses. .github/scripts/proved_text.py checks it.
 const H256: [u32; 8] = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
@@ -156,7 +156,7 @@ impl Default for Sha256 {
 }
 // END src/sha256.rt
 
-// BEGIN sha512/src/sha512.rt, without its clauses. The test `proved::text_is_that_of_sha512_rt` checks it.
+// BEGIN sha512/src/sha512.rt, without its clauses. .github/scripts/proved_text.py checks it.
 const H512: [u64; 8] = [
     0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b,
     0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f,
@@ -541,74 +541,4 @@ mod tests {
         );
     }
 
-}
-
-/// The proof is of `src/sha256.rt`, and rustc builds this file: the code
-/// between the marks must be that file's. This test is not in `tests`, whose
-/// failures `stack/controls.py` counts: a control that plants a bug between
-/// the marks wants only the test of the behavior to fail.
-#[cfg(test)]
-mod proved {
-    /// `src/sha256.rt` without what rustc can't read: its header (inner
-    /// attributes, comments, `ghost` imports and blank lines), and each
-    /// `requires` or `ensures` clause, to the line where its braces close. A
-    /// signature whose clauses go takes back the `{` that followed them.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let header = |l: &str| {
-            l.starts_with("#![") || l.starts_with("//") || l.starts_with("ghost {") || l.trim().is_empty()
-        };
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_clause = false;
-        for line in rt.lines().skip_while(|l| header(l)) {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                after_clause = depth == 0;
-            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                after_clause = depth == 0;
-            } else if after_clause && text == "{" {
-                out.last_mut().expect("a signature before its clauses").push_str(" {");
-                after_clause = false;
-            } else {
-                out.push(line.to_string());
-                after_clause = false;
-            }
-        }
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    #[test]
-    fn text_is_that_of_sha256_rt() {
-        let here = include_str!("sha2.rs");
-        let begin = here.lines().position(|l| l.starts_with("// BEGIN src/sha256.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END src/sha256.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("sha256.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from src/sha256.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "sha2.rs and src/sha256.rt have different lengths");
-    }
-
-    /// The same for SHA-512 and SHA-384, whose proof is of `sha512/src/sha512.rt`.
-    // Rattle's `include_str!` reads no file outside `src/`, so only rustc runs this (stack/rattle.sh).
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn text_is_that_of_sha512_rt() {
-        let here = include_str!("sha2.rs");
-        let begin = here.lines().position(|l| l.starts_with("// BEGIN sha512/src/sha512.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END sha512/src/sha512.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("../sha512/src/sha512.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from sha512/src/sha512.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "sha2.rs and sha512/src/sha512.rt have different lengths");
-    }
 }

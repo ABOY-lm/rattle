@@ -20,7 +20,9 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 
 A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. A `.rt` file has only `cfg(test)`, so no other condition can add or remove a contract. A contract may still name an item that one chooses, or get an argument from such a macro.
 
-What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) before any other pass, so it is neither checked nor proved. The exception is `test`, since [a build proves a crate both ways](../runner/README.md#tests-are-proved). The target [fixes](../../compiler/syntax/expand/src/conditions.rt) every condition but `test`, `debug_assertions` and the features, and no `target_feature` holds. A rule's `crate_features` sets the features, `debug_assertions = False` turns those off, and its verdict covers only that choice. A `debug_assert!` that is off is still checked, as a branch that isn't taken.
+A `.rt` file has every condition too if `#![conditional]` is among its first attributes, in the Rust dialect or outside it. In return, it can't have a contract or ghost code, not even under a condition that is false. The line speaks for its own file only, so a submodule in a file of its own needs the line itself, or can have contracts without it.
+
+What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) before any other pass, so it is neither checked nor proved. The exception is `test`, since [a build proves a crate both ways](../runner/README.md#tests-are-proved). The target [fixes](../../compiler/syntax/expand/src/conditions.rt) every condition but `test`, `debug_assertions` and the features, and no `target_feature` holds. For the same reason `#[target_feature(enable = "..")]` on a function changes nothing, `is_x86_feature_detected!` always gives `false`, and the few functions of `std::arch::x86_64` are portable code, with an `imm8` as an ordinary argument. A rule's `crate_features` sets the features, `debug_assertions = False` turns those off, and its verdict covers only that choice. A `debug_assert!` that is off is still checked, as a branch that isn't taken.
 
 `env!` and `option_env!` read only what a rule's `crate_env` gives, in a file of either kind, and never the compiler's environment.
 
@@ -244,6 +246,7 @@ Besides [what both dialects lack](../../docs/REFERENCE.md#what-is-missing), it r
 - **An operator after a block that starts a statement,** even if the block is a fragment in the rules of another crate's macro.
 - **`derive(Debug)` beside a constant or a unit struct named `__formatter` or `__field_0`.**
 - **An impl of a trait for `dyn A`,** and `str`, a slice or a `dyn` as the argument of a trait such as `PartialEq`. Write them for a reference or a `Box`.
+- **An alias of a slice anywhere but right after `&` or `&mut`,** such as in a `Box`, or as another alias's type. Write the slice.
 - **A method's `where I: Iterator<Item = u8>` that has to reach `Self`.** Under its impl's or its trait's `I: Iterator`, that is a second impl, so a field of type `I::Item` isn't a `u8`. Give the method an impl of its own.
 - **Calling a closure that passes on a `Pin<&mut T>` from outside it,** unless the closure's variable is `mut` or the closure is `move`.
 - **Sending a future whose variable isn't `Send`,** if it was moved before each `await`, but is filled again and borrowed after one.

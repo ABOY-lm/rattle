@@ -6,7 +6,7 @@
 //! fills the buffer it is given and always returns TRUE. A result of 0 is not expected, but this module
 //! still reports it, so that no caller has to trust a page.
 //!
-//! `kind = "raw-dylib"` makes `rustc` write the import itself: no import library, no build script, no
+//! `kind = "raw-dylib"` makes the compiler write the import itself: no import library, no build script, no
 //! dependency. There is no stable `std` function for this (`std::random` is nightly-only).
 
 use std::os::raw::c_int;

@@ -14,7 +14,7 @@
 
 antt/ is not read: its tests are upstream's, and each writes a path of its own.
 
-Usage: python3 -B .github/scripts/flaky_tests.py [FILE...]  (default: tracked stack/**/*.rs)
+Usage: python3 -B .github/scripts/flaky_tests.py [FILE...]  (default: tracked stack/**/*.rs and *.rt)
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def problems(path: str, text: str) -> list[str]:
 def main(argv: list[str]) -> int:
     # (run from any folder: a relative one would list nothing and pass)
     paths = argv or [str(ROOT / p) for p in subprocess.run(
-        ["git", "ls-files", "-z", "stack/*.rs"], cwd=ROOT, capture_output=True, check=True, text=True).stdout.split("\0") if p]
+        ["git", "ls-files", "-z", "stack/*.rs", "stack/*.rt"], cwd=ROOT, capture_output=True, check=True, text=True).stdout.split("\0") if p]
     found = []
     for path in filter(None, paths):
         try:

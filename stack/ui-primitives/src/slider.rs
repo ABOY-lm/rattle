@@ -7,6 +7,68 @@ use crate::part::Part;
 use crate::Key;
 use ui::element::{BuildError, Element};
 
+/// The meaning of a key on a slider: move by stops, or jump to an end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Move {
+    /// Move by this many stops (negative goes down).
+    Steps(i128),
+    /// Jump to the minimum.
+    Min,
+    /// Jump to the maximum.
+    Max,
+}
+
+/// The slider move a key means, or `None` for keys a slider ignores.
+pub(crate) fn movement(key: Key) -> Option<Move> {
+    Some(match key {
+        Key::Right | Key::Up => Move::Steps(1),
+        Key::Left | Key::Down => Move::Steps(-1),
+        Key::PageUp => Move::Steps(10),
+        Key::PageDown => Move::Steps(-10),
+        Key::Home => Move::Min,
+        Key::End => Move::Max,
+        _ => return None,
+    })
+}
+
+/// Snap `value` into `min..=max` to the nearest stop: each step from the
+/// minimum, and the maximum. Halves round up. Worked in `i128` so the full
+/// `i64` range cannot overflow.
+pub(crate) fn snap(min: i64, max: i64, step: i64, value: i64) -> i64 {
+    let max = max.max(min);
+    let step = step.max(1);
+    let (min128, max128, step128) = (i128::from(min), i128::from(max), i128::from(step));
+    let offset = i128::from(value.clamp(min, max)) - min128;
+    let below = offset - offset % step128;
+    // Above the last step on the grid, the maximum is the next stop.
+    let above = (below + step128).min(max128 - min128);
+    let nearer = if above - offset <= offset - below { above } else { below };
+    i64::try_from(min128 + nearer).unwrap_or(max)
+}
+
+/// The value `delta` stops from `value` on the grid, clamped to
+/// `min..=max`. The maximum counts as its own stop even when it sits off
+/// the step grid.
+pub(crate) fn step_by(min: i64, max: i64, step: i64, value: i64, delta: i128) -> i64 {
+    let max = max.max(min);
+    let step = step.max(1);
+    let (min128, max128, step128) = (i128::from(min), i128::from(max), i128::from(step));
+    let offset = i128::from(value) - min128;
+    // Round up so an off-grid maximum is counted as its own stop.
+    let index = (offset + step128 - 1) / step128;
+    let next = min128 + (index + delta).max(0) * step128;
+    i64::try_from(next.min(max128)).unwrap_or(max)
+}
+
+/// Apply a slider `movement` to `value` inside `min..=max`.
+pub(crate) fn moved(min: i64, max: i64, step: i64, value: i64, key: Key) -> Option<i64> {
+    Some(match movement(key)? {
+        Move::Steps(delta) => step_by(min, max, step, value, delta),
+        Move::Min => min,
+        Move::Max => max,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slider {
     min: i64,
@@ -42,25 +104,8 @@ impl Slider {
     /// stop (halves round up): stops are each step from the minimum, and
     /// the maximum. Returns the value kept.
     pub fn set(&mut self, value: i64) -> i64 {
-        // Worked in i128 so the full i64 range cannot overflow.
-        let (min, max, step) = (i128::from(self.min), i128::from(self.max), i128::from(self.step));
-        let offset = i128::from(value.clamp(self.min, self.max)) - min;
-        let below = offset - offset % step;
-        // Above the last step on the grid, the maximum is the next stop.
-        let above = (below + step).min(max - min);
-        let nearer = if above - offset <= offset - below { above } else { below };
-        self.value = i64::try_from(min + nearer).unwrap_or(self.max);
+        self.value = snap(self.min, self.max, self.step, value);
         self.value
-    }
-
-    /// Move by a number of stops, including a partial step to the maximum.
-    fn step_by(&self, delta: i128) -> i64 {
-        let (min, max, step) = (i128::from(self.min), i128::from(self.max), i128::from(self.step));
-        let offset = i128::from(self.value) - min;
-        // Round up so an off-grid maximum is counted as its own stop.
-        let index = (offset + step - 1) / step;
-        let next = min + (index + delta).max(0) * step;
-        i64::try_from(next.min(max)).unwrap_or(self.max)
     }
 
     /// A key on the slider. Returns whether the value changed.
@@ -68,18 +113,12 @@ impl Slider {
         if self.disabled {
             return false;
         }
-        let before = self.value;
-        let to = match key {
-            Key::Right | Key::Up => self.step_by(1),
-            Key::Left | Key::Down => self.step_by(-1),
-            Key::PageUp => self.step_by(10),
-            Key::PageDown => self.step_by(-10),
-            Key::Home => self.min,
-            Key::End => self.max,
-            _ => return false,
+        let Some(to) = moved(self.min, self.max, self.step, self.value, key) else {
+            return false;
         };
+        let changed = to != self.value;
         self.value = to;
-        self.value != before
+        changed
     }
 
     /// The slider, named `label`. `value_text`, when given, is what a

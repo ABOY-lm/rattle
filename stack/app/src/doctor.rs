@@ -4,28 +4,15 @@
 //! What `app doctor` asks of a machine, and what it makes of the answers.
 //!
 //! An app of plain pages needs no tools: `new`, `serve` and `bundle` do
-//! all of it. An app written with `ui` is compiled to WebAssembly, and that
-//! needs rustc, a linker, rustc's WebAssembly library and Python (for
-//! `ui-web/build.py`). Chrome is only for the tests that open a browser.
-//!
-//! The linker and the WebAssembly library are found by compiling a small
-//! program, not by looking for files: a build that works is the only sign
-//! that holds on every system.
+//! all of it. An app written with `ui` is compiled, and that needs the Rattle
+//! compiler and Python (for the scripts beside the crates). Chrome is only for
+//! the tests that open a browser.
 //!
 //! Pure: `examine` gets the answers from the function it is given.
 //! `run::doctor` is the one that starts programs.
 
-/// The first rustc that knows edition 2024, which the stack is written in.
-pub const RUSTC: (u32, u32) = (1, 85);
-
 /// The oldest Python that the repository's scripts are kept working on.
 pub const PYTHON: (u32, u32) = (3, 9);
-
-/// The target of a browser app.
-pub const WASM: &str = "wasm32-unknown-unknown";
-
-const NATIVE_PROGRAM: &str = "fn main() {}\n";
-const WASM_LIBRARY: &str = "#[unsafe(no_mangle)]\npub extern \"C\" fn answer() -> usize {\n    String::from(\"ready\").len()\n}\n";
 
 /// The system, as far as the questions and the advice depend on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,9 +27,6 @@ pub enum System {
 pub struct Ask<'a> {
     pub program: &'a str,
     pub args: &'a [&'a str],
-    /// What it reads on standard input. When there is any, the program is a
-    /// compiler, and its result has to go to a file that is then deleted.
-    pub source: &'a str,
 }
 
 /// What came of it.
@@ -61,8 +45,6 @@ pub enum State {
     Ready,
     /// Not there, too old, or not working; `fix` says how to get it.
     Missing { fix: String },
-    /// Not looked at, since something it needs is missing.
-    Skipped,
 }
 
 /// One line of the report.
@@ -78,29 +60,7 @@ pub struct Finding {
 /// Looks for each tool in turn. `chrome` is the value of `CHROME`, which
 /// the browser tests take before any other.
 pub fn examine(system: System, chrome: Option<&str>, ask: &mut dyn FnMut(&Ask) -> Answer) -> Vec<Finding> {
-    let rustc = rustc(ask);
-    let compiles = rustc.state == State::Ready;
-    let mut findings = vec![rustc];
-    for (name, args, source, fix) in [
-        ("native programs", &["--edition=2024", "-"][..], NATIVE_PROGRAM, linker_fix(system)),
-        (
-            "WebAssembly",
-            &["--edition=2024", "--target", WASM, "--crate-type=cdylib", "-Cpanic=abort", "-"][..],
-            WASM_LIBRARY,
-            "run: rustup target add wasm32-unknown-unknown (or, without rustup, install your system's package of it)",
-        ),
-    ] {
-        findings.push(if compiles {
-            match ask(&Ask { program: "rustc", args, source }) {
-                Answer::Said(_) => ready(name, "a small program compiles".into()),
-                Answer::Failed(said) => missing(name, error_line(&said), fix),
-                Answer::Absent => missing(name, "rustc is gone".into(), RUSTC_FIX),
-            }
-        } else {
-            Finding { name, detail: "not checked: it needs rustc".into(), state: State::Skipped, optional: false }
-        });
-    }
-    findings.push(python(system, ask));
+    let mut findings = vec![rattle(ask), python(system, ask)];
     // The browser tests don't run on Windows, and Chrome there answers
     // `--version` by opening a window.
     if system != System::Windows {
@@ -123,7 +83,6 @@ pub fn report(findings: &[Finding]) -> String {
             (State::Ready, _) => "ok",
             (State::Missing { .. }, false) => "missing",
             (State::Missing { .. }, true) => "optional",
-            (State::Skipped, _) => "skipped",
         };
         text.push_str(&format!("{word:<8}  {:<width$}  {}\n", finding.name, finding.detail));
         if let State::Missing { fix } = &finding.state {
@@ -138,18 +97,12 @@ pub fn report(findings: &[Finding]) -> String {
     text
 }
 
-const RUSTC_FIX: &str = "install it from https://rustup.rs, or run: rustup update stable";
-
-fn linker_fix(system: System) -> &'static str {
-    match system {
-        System::Mac => "run: xcode-select --install",
-        System::Windows => "install the Visual Studio Build Tools, with \"Desktop development with C++\"",
-        System::Other => "install a C compiler, which brings the linker: gcc or clang, from your system's packages",
+/// The compiler has no `--version` yet: that it starts is what there is to know.
+fn rattle(ask: &mut dyn FnMut(&Ask) -> Answer) -> Finding {
+    match ask(&Ask { program: "rattle", args: &["--help"] }) {
+        Answer::Absent => missing("Rattle", "not found".into(), "put the Rattle compiler on the path: https://github.com/openrattleorg/rattle says how to get it"),
+        _ => ready("Rattle", "the compiler is on the path".into()),
     }
-}
-
-fn rustc(ask: &mut dyn FnMut(&Ask) -> Answer) -> Finding {
-    versioned("rustc", &["rustc"], RUSTC, RUSTC_FIX, ask)
 }
 
 fn python(system: System, ask: &mut dyn FnMut(&Ask) -> Answer) -> Finding {
@@ -162,7 +115,7 @@ fn python(system: System, ask: &mut dyn FnMut(&Ask) -> Answer) -> Finding {
 fn versioned(name: &'static str, programs: &[&str], least: (u32, u32), fix: &str, ask: &mut dyn FnMut(&Ask) -> Answer) -> Finding {
     let mut wrong = None;
     for program in programs {
-        let detail = match ask(&Ask { program, args: &["--version"], source: "" }) {
+        let detail = match ask(&Ask { program, args: &["--version"] }) {
             Answer::Said(said) => match version(&said) {
                 Some(found) if found >= least => return ready(name, first_line(&said)),
                 Some(_) => format!("{} is too old: {}.{} or later is needed", first_line(&said), least.0, least.1),
@@ -188,7 +141,7 @@ fn browser(system: System, chrome: Option<&str>, ask: &mut dyn FnMut(&Ask) -> An
             programs.extend(["google-chrome", "chromium", "chromium-browser", "chrome"]);
         }
     }
-    let found = programs.iter().find_map(|program| match ask(&Ask { program, args: &["--version"], source: "" }) {
+    let found = programs.iter().find_map(|program| match ask(&Ask { program, args: &["--version"] }) {
         Answer::Said(said) => Some(first_line(&said)),
         _ => None,
     });
@@ -208,7 +161,7 @@ fn missing(name: &'static str, detail: String, fix: &str) -> Finding {
 }
 
 /// The first two numbers of the first word that starts with a digit:
-/// `rustc 1.98.0 (88d9e12ae 2026-08-18)` is (1, 98).
+/// `Python 3.14.2` is (3, 14).
 fn version(said: &str) -> Option<(u32, u32)> {
     let word = said.split_whitespace().find(|word| word.starts_with(|c: char| c.is_ascii_digit()))?;
     let mut numbers = word.split(|c: char| !c.is_ascii_digit());
@@ -219,7 +172,7 @@ fn first_line(said: &str) -> String {
     shown(said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or(""))
 }
 
-/// The line of a failed program that says why: a compiler's `error` line,
+/// The line of a failed program that says why: one that starts with `error`,
 /// else the first.
 fn error_line(said: &str) -> String {
     match said.lines().map(str::trim).find(|line| line.starts_with("error")) {

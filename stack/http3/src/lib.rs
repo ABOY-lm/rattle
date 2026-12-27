@@ -11,7 +11,7 @@
 //!
 //! All of it is pure: no sockets, no clocks, no threads and no `unsafe`. Like
 //! the rest of `stack/`, these files use Rattle's Rust dialect (`.rs`), so
-//! `rustc` builds them today; contracts come when moved to `.rt`.
+//! Rattle builds them; contracts come when moved to `.rt`.
 
 pub mod error;
 pub mod frame;

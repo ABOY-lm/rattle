@@ -1,6 +1,6 @@
 # rpc
 
-Server functions: write a function once, call it from the client like a local one, and it runs on the server over HTTP. Each function picks its wire format: JSON, CBOR (RFC 8949) or MessagePack. Tracking: [#258](https://github.com/openrattleorg/rattle/issues/258), [#339](https://github.com/openrattleorg/rattle/issues/339), [#340](https://github.com/openrattleorg/rattle/issues/340), [#341](https://github.com/openrattleorg/rattle/issues/341), [#336](https://github.com/openrattleorg/rattle/issues/336).
+Server functions: write a function once, call it from the client like a local one, and it runs on the server over HTTP. Each function picks its wire format: JSON, CBOR (RFC 8949) or MessagePack. Issue: [#258](https://github.com/openrattleorg/rattle/issues/258), [#339](https://github.com/openrattleorg/rattle/issues/339), [#340](https://github.com/openrattleorg/rattle/issues/340), [#341](https://github.com/openrattleorg/rattle/issues/341), [#336](https://github.com/openrattleorg/rattle/issues/336).
 
 ```rust
 rpc::server_fn! {
@@ -156,7 +156,7 @@ let router = rpc::mount_with(router, vec![list::route(), save::route()], state);
 
 ## Client and server builds
 
-`server_fn!` always writes `name::call`. The route and the function body are written only under `--cfg rpc_server` (or in tests), so a client build does not hold the body, its constants or its secrets. A test compiles [`src/tests/shop.rs`](src/tests/shop.rs) both ways and looks for a secret string in each object file.
+`server_fn!` always writes `name::call`. The route and the function body are written only under `--cfg rpc_server` (or in tests), so a client build does not hold the body, its constants or its secrets. No test compares the two builds yet: a test under Rattle cannot start a compiler.
 
 ## What it does not do
 
@@ -167,7 +167,7 @@ let router = rpc::mount_with(router, vec![list::route(), save::route()], state);
 
 ## Limits
 
-Whole numbers must fit in ±2^53 (they travel as JSON numbers); larger ones are refused on both sides. Nesting deeper than the JSON depth limit is refused, a length longer than the input, or arrays and maps that together promise more items than the input has bytes, is refused before any allocation, and a map with one key twice is refused. A function name is used once per router; `mount` panics on a second. The text of a non-200 answer is cut to 200 bytes in `Error::Status`.
+Integers must be within ±(2^53 - 1), since they travel as JSON numbers. The side that reads refuses a larger one; the side that writes rounds it, so send such a number as a `String`. Nesting deeper than the JSON depth limit is refused, a length longer than the input, or arrays and maps that together promise more items than the input has bytes, is refused before any allocation, and a map with one key twice is refused. A function name is used once per router; `mount` panics on a second. The text of a non-200 answer is cut to 200 bytes in `Error::Status`.
 
 ## Tests
 

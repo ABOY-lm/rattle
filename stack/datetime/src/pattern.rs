@@ -1,10 +1,12 @@
 //! Dates and times written by a pattern, with strftime-like fields.
 //!
-//! Owns: `format` and `parse` for a pattern of literal text and `%` fields.
+//! Owns: formatting and parsing a pattern of literal text and `%` fields.
+//! `format` and `parse` use English names. Pass `Words` to `format_with`
+//! and `parse_with` for names in another language.
 //! Never absorbs: the calendar (`calendar`), the zones (`zone`) or the
 //! clock; the caller passes the `DateTime` and the pattern.
 //!
-//! The fields, all in English: `%Y` the year (four digits), `%m` the month,
+//! The fields: `%Y` the year (four digits), `%m` the month,
 //! `%d` the day, `%H` the hour, `%M` the minute, `%S` the second, `%f` the
 //! fraction of a second, `%z` the UTC offset, `%a` and `%A` the abbreviated
 //! and full weekday name, `%b` and `%B` the abbreviated and full month
@@ -25,17 +27,27 @@ use crate::calendar::{Date, Weekday};
 use crate::zone::Offset;
 use crate::DateTime;
 
-const SHORT_WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const LONG_WEEKDAYS: [&str; 7] = [
-    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-];
-const SHORT_MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-const LONG_MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
-];
+/// The abbreviated and full names used by a pattern, in that order.
+pub struct Words<'a> {
+    /// `%a` and `%A`, starting with Sunday.
+    pub weekdays: [(&'a str, &'a str); 7],
+    /// `%b` and `%B`, starting with January.
+    pub months: [(&'a str, &'a str); 12],
+}
+
+/// The names used by `format` and `parse`.
+pub const ENGLISH: Words<'static> = Words {
+    weekdays: [
+        ("Sun", "Sunday"), ("Mon", "Monday"), ("Tue", "Tuesday"), ("Wed", "Wednesday"),
+        ("Thu", "Thursday"), ("Fri", "Friday"), ("Sat", "Saturday"),
+    ],
+    months: [
+        ("Jan", "January"), ("Feb", "February"), ("Mar", "March"), ("Apr", "April"),
+        ("May", "May"), ("Jun", "June"), ("Jul", "July"), ("Aug", "August"),
+        ("Sep", "September"), ("Oct", "October"), ("Nov", "November"), ("Dec", "December"),
+    ],
+};
+
 const WEEKDAYS: [Weekday; 7] = [
     Weekday::Sunday,
     Weekday::Monday,
@@ -78,6 +90,15 @@ enum Kind {
 }
 
 impl Field {
+    fn name<'a>(self, pair: (&'a str, &'a str)) -> Option<&'a str> {
+        let name = match self {
+            Field::ShortWeekday | Field::ShortMonth => pair.0,
+            Field::LongWeekday | Field::LongMonth => pair.1,
+            _ => return None,
+        };
+        (!name.is_empty()).then_some(name)
+    }
+
     fn kind(self) -> Kind {
         match self {
             Field::Year => Kind::Year,
@@ -151,6 +172,12 @@ fn tokenize(pattern: &str) -> Option<Vec<Token>> {
 /// `time` written by `pattern`, or `None` if the pattern is not valid. See
 /// the module documentation for the fields.
 pub fn format(time: DateTime, pattern: &str) -> Option<String> {
+    format_with(time, pattern, &ENGLISH)
+}
+
+/// Like `format`, with the caller's month and weekday names. Returns
+/// `None` if a name the pattern needs is empty.
+pub fn format_with(time: DateTime, pattern: &str, words: &Words) -> Option<String> {
     let tokens = tokenize(pattern)?;
     let (hour, minute, second) = time.time();
     let date = time.date();
@@ -171,14 +198,12 @@ pub fn format(time: DateTime, pattern: &str) -> Option<String> {
                     out.push_str(if trimmed.is_empty() { "0" } else { trimmed });
                 }
                 Field::Offset => push_offset(&mut out, time.offset()),
-                Field::ShortWeekday => {
-                    out.push_str(SHORT_WEEKDAYS[date.weekday().from_sunday() as usize])
+                Field::ShortWeekday | Field::LongWeekday => {
+                    out.push_str(field.name(words.weekdays[date.weekday().from_sunday() as usize])?)
                 }
-                Field::LongWeekday => {
-                    out.push_str(LONG_WEEKDAYS[date.weekday().from_sunday() as usize])
+                Field::ShortMonth | Field::LongMonth => {
+                    out.push_str(field.name(words.months[(date.month() - 1) as usize])?)
                 }
-                Field::ShortMonth => out.push_str(SHORT_MONTHS[(date.month() - 1) as usize]),
-                Field::LongMonth => out.push_str(LONG_MONTHS[(date.month() - 1) as usize]),
             },
         }
     }
@@ -207,37 +232,20 @@ fn push_offset(out: &mut String, offset: Offset) {
 /// named weekday is not the date's weekday, or text is left over. Fields
 /// the pattern does not name read as 1970-01-01 00:00:00 UTC.
 pub fn parse(text: &str, pattern: &str) -> Option<DateTime> {
-    let tokens = tokenize(pattern)?;
-    let mut rest = text;
-    let mut parts = Parts {
-        year: None,
-        month: None,
-        day: None,
-        hour: None,
-        minute: None,
-        second: None,
-        nanos: None,
-        offset: None,
-        weekday: None,
-    };
-    for token in &tokens {
-        rest = match token {
-            Token::Text(literal) => {
-                if !rest.starts_with(literal.as_str()) {
-                    return None;
-                }
-                &rest[literal.len()..]
-            }
-            Token::Field(field) => parse_field(*field, rest, &mut parts)?,
-        };
+    parse_with(text, pattern, &ENGLISH)
+}
+
+/// Like `parse`, with the caller's month and weekday names. Only nonempty
+/// names match. If more than one date fits the whole text, returns `None`.
+pub fn parse_with(text: &str, pattern: &str, words: &Words) -> Option<DateTime> {
+    match read(text, &tokenize(pattern)?, words, Parts::default())? {
+        Parsed::One(time) => Some(time),
+        Parsed::Ambiguous => None,
     }
-    if !rest.is_empty() {
-        return None;
-    }
-    parts.build()
 }
 
 /// The fields a pattern named, before the defaults are applied.
+#[derive(Clone, Copy, Default)]
 struct Parts {
     year: Option<i64>,
     month: Option<u32>,
@@ -272,10 +280,23 @@ impl Parts {
     }
 }
 
-/// Read one field at the start of `text`, store it in `parts`, and return
-/// the rest of `text`. The range checks happen in `Parts::build`.
-fn parse_field<'a>(field: Field, text: &'a str, parts: &mut Parts) -> Option<&'a str> {
-    match field {
+// Keep an ambiguous match distinct from a failed one when trying another name.
+enum Parsed {
+    One(DateTime),
+    Ambiguous,
+}
+
+/// A pattern has at most nine fields, with at most one literal between
+/// fields. Only the two name fields can have more than one match.
+fn read(text: &str, tokens: &[Token], words: &Words, mut parts: Parts) -> Option<Parsed> {
+    let Some((token, tail)) = tokens.split_first() else {
+        return if text.is_empty() { parts.build().map(Parsed::One) } else { None };
+    };
+    let field = match token {
+        Token::Text(literal) => return read(text.strip_prefix(literal.as_str())?, tail, words, parts),
+        Token::Field(field) => *field,
+    };
+    let rest = match field {
         Field::Year => {
             let (year, rest) = take_digits(text, 4)?;
             parts.year = Some(i64::from(year));
@@ -343,27 +364,31 @@ fn parse_field<'a>(field: Field, text: &'a str, parts: &mut Parts) -> Option<&'a
                 _ => None,
             }
         }
-        Field::ShortWeekday => {
-            let (index, rest) = take_name(text, &SHORT_WEEKDAYS)?;
-            parts.weekday = Some(WEEKDAYS[index]);
-            Some(rest)
+        Field::ShortWeekday | Field::LongWeekday | Field::ShortMonth | Field::LongMonth => {
+            let weekday = matches!(field, Field::ShortWeekday | Field::LongWeekday);
+            let names: &[(&str, &str)] = if weekday { &words.weekdays } else { &words.months };
+            // A shorter name can be right even when a longer one matches:
+            // the next literal might supply the extra letters.
+            let mut found = None;
+            for (index, &pair) in names.iter().enumerate() {
+                let Some(name) = field.name(pair) else { continue };
+                let Some(rest) = text.strip_prefix(name) else { continue };
+                if weekday {
+                    parts.weekday = Some(WEEKDAYS[index]);
+                } else {
+                    parts.month = Some(index as u32 + 1);
+                }
+                if let Some(parsed) = read(rest, tail, words, parts) {
+                    if found.is_some() {
+                        return Some(Parsed::Ambiguous);
+                    }
+                    found = Some(parsed);
+                }
+            }
+            return found;
         }
-        Field::LongWeekday => {
-            let (index, rest) = take_name(text, &LONG_WEEKDAYS)?;
-            parts.weekday = Some(WEEKDAYS[index]);
-            Some(rest)
-        }
-        Field::ShortMonth => {
-            let (index, rest) = take_name(text, &SHORT_MONTHS)?;
-            parts.month = Some(index as u32 + 1);
-            Some(rest)
-        }
-        Field::LongMonth => {
-            let (index, rest) = take_name(text, &LONG_MONTHS)?;
-            parts.month = Some(index as u32 + 1);
-            Some(rest)
-        }
-    }
+    }?;
+    read(rest, tail, words, parts)
 }
 
 /// `width` ASCII digits at the start of `text`, and the rest of it.
@@ -377,17 +402,6 @@ fn take_digits(text: &str, width: usize) -> Option<(u32, &str)> {
         value = value * 10 + u32::from(b - b'0');
     }
     Some((value, &text[width..]))
-}
-
-/// The index of the first name in `names` that `text` starts with, and the
-/// rest of `text`.
-fn take_name<'a>(text: &'a str, names: &[&str]) -> Option<(usize, &'a str)> {
-    for (index, name) in names.iter().enumerate() {
-        if text.starts_with(*name) {
-            return Some((index, &text[name.len()..]));
-        }
-    }
-    None
 }
 
 #[cfg(test)]

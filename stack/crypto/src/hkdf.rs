@@ -42,7 +42,7 @@
 use crate::hmac::{HmacSha256, TAG_LEN};
 use std::fmt;
 
-// BEGIN hkdf/src/hkdf.rt, without its clauses. The test `proved::text_is_that_of_hkdf_rt` checks it.
+// BEGIN hkdf/src/hkdf.rt, without its clauses. .github/scripts/proved_text.py checks it.
 /// The length of the hash, and so of `extract`'s output and of a block of `expand`.
 pub const HASH_LEN: usize = TAG_LEN;
 
@@ -364,63 +364,5 @@ mod tests {
             let mut long = vec![0; MAX_OUTPUT + 1];
             assert_eq!(expand_label(&[1; 32], b"key", b"", &mut long), Err(Error::OutputTooLong));
         }
-    }
-}
-
-/// The test that ties the rustc text of HKDF to the proved one. It is not in `mod tests`, which
-/// `stack/controls.py` reads for the failures that a planted bug causes.
-#[cfg(test)]
-mod proved {
-    /// `hkdf/src/hkdf.rt` without what rustc can't read or reads elsewhere: its header (inner
-    /// attributes, comments but not doc comments, `ghost` imports, `use` lines and blank lines), and
-    /// each `requires` or `ensures` clause, to the line where its braces close. A signature whose
-    /// clauses go takes back the `{` that followed them.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let header = |l: &str| {
-            l.starts_with("#![")
-                || (l.starts_with("//") && !l.starts_with("///"))
-                || l.starts_with("ghost {")
-                || l.starts_with("use ")
-                || l.trim().is_empty()
-        };
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_clause = false;
-        for line in rt.lines().skip_while(|l| header(l)) {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                after_clause = depth == 0;
-            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                after_clause = depth == 0;
-            } else if after_clause && text == "{" {
-                out.last_mut().expect("a signature before its clauses").push_str(" {");
-                after_clause = false;
-            } else {
-                out.push(line.to_string());
-                after_clause = false;
-            }
-        }
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    // Rattle's `include_str!` reads no file outside `src/`, so only rustc runs this (stack/rattle.sh).
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn text_is_that_of_hkdf_rt() {
-        let here = include_str!("hkdf.rs");
-        let begin = here.lines().position(|l| l.starts_with("// BEGIN hkdf/src/hkdf.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END hkdf/src/hkdf.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("../hkdf/src/hkdf.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from hkdf/src/hkdf.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "hkdf.rs and hkdf/src/hkdf.rt have different lengths");
     }
 }

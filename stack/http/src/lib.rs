@@ -6,8 +6,8 @@
 //! clock, no thread. The `server` crate does the I/O and calls
 //! this crate, so everything here can be proved.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod chunked;
 pub mod negotiate;

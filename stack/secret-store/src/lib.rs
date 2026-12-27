@@ -13,8 +13,8 @@
 //! machine; a name, version or region that isn't one is refused before anything
 //! is sent; and an answer about another secret or version is refused.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod aws;
 pub mod azure;

@@ -74,7 +74,7 @@
 //! outside review, and nothing checks by machine that its running time is
 //! independent of the secrets.
 
-// BEGIN poly1305/src/poly1305.rt, without its clauses. The test `proved::text_is_that_of_poly1305_rt` checks it.
+// BEGIN poly1305/src/poly1305.rt, without its clauses. .github/scripts/proved_text.py checks it.
 /// Bytes in a one-time key: `r` (16) then `s` (16).
 pub const KEY_LEN: usize = 32;
 /// Bytes in a tag.
@@ -554,64 +554,5 @@ mod tests {
             h[0] += delta;
             assert_eq!(value(&freeze(h)), mod_p(value(&h)));
         }
-    }
-}
-
-#[cfg(test)]
-mod proved {
-    /// `poly1305/src/poly1305.rt` without what rustc can't read or reads elsewhere: its header
-    /// (inner attributes, comments but not doc comments, `ghost` imports, `use` lines and blank
-    /// lines), and each `requires` or `ensures` clause, to the line where its braces close. A
-    /// signature whose clauses go takes back the `{` that followed them.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let header = |l: &str| {
-            l.starts_with("#![")
-                || (l.starts_with("//") && !l.starts_with("///"))
-                || l.starts_with("ghost {")
-                || l.starts_with("use ")
-                || l.trim().is_empty()
-        };
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_clause = false;
-        for line in rt.lines().skip_while(|l| header(l)) {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                after_clause = depth == 0;
-            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                after_clause = depth == 0;
-            } else if after_clause && text == "{" {
-                out.last_mut().expect("a signature before its clauses").push_str(" {");
-                after_clause = false;
-            } else {
-                out.push(line.to_string());
-                after_clause = false;
-            }
-        }
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    // Rattle's `include_str!` reads no file outside `src/`, so only rustc runs this (stack/rattle.sh).
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn text_is_that_of_poly1305_rt() {
-        let here = include_str!("poly1305.rs");
-        let begin = here
-            .lines()
-            .position(|l| l.starts_with("// BEGIN poly1305/src/poly1305.rt"))
-            .expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END poly1305/src/poly1305.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("../poly1305/src/poly1305.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from poly1305/src/poly1305.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "poly1305.rs and poly1305/src/poly1305.rt have different lengths");
     }
 }

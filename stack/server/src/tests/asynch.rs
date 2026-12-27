@@ -5,7 +5,7 @@
 //! pipe (which `exchange` checks one byte at a time and all at once) and to a server of this mode, and the two
 //! answers must be the same bytes.
 
-use super::{answers, dechunk, exchange, own_listener, read_answer, router, sized, status, streams};
+use super::{answers, asks_for_an_interim_status_then_hi, dechunk, exchange_to_its_end, interim, interim_exchanges, own_listener, read_answer, router, sized, status, streams};
 use crate::{AsyncConfig, Call, Handler, Report, Server, Stopper, MAX_BODY, MAX_REQUESTS, MAX_UPGRADED};
 use http::response::Response;
 use http::router::Router;
@@ -112,7 +112,8 @@ fn parity(make: &dyn Fn(Arc<AtomicUsize>) -> Router<Handler>, requests: &[Vec<u8
     let pipe_router = make(Arc::new(AtomicUsize::new(0)));
     let server = up(make(Arc::new(AtomicUsize::new(0))), config(LONG));
     for request in requests {
-        let want = exchange(&pipe_router, request);
+        // (An answer that breaks off is the same bytes too.)
+        let (want, _) = exchange_to_its_end(&pipe_router, request);
         let got = ask(server.address, request);
         assert_eq!(got, want, "{}", lossy(request));
     }
@@ -240,7 +241,18 @@ fn a_streamed_response_gets_the_answer_of_the_thread_mode() {
     parity(&|_| sized(), &requests);
 }
 
-/// No panic is involved, so this test runs the same under rustc and Rattle.
+#[test]
+fn a_status_under_200_that_hands_nothing_over_is_answered_501() {
+    let pulled = Arc::new(AtomicUsize::new(0));
+    let server = up(interim(Arc::clone(&pulled)), config(LONG));
+    for (request, want) in interim_exchanges() {
+        assert_eq!(ask(server.address, request.as_bytes()), want, "{request}");
+    }
+    assert_eq!(pulled.load(Ordering::SeqCst), 0, "no piece is read");
+    asks_for_an_interim_status_then_hi(server.address);
+}
+
+/// No panic is involved.
 #[test]
 fn a_head_request_gets_no_body_after_a_body_error() {
     // A malformed or short body: the thread mode answers a HEAD with its head only (it still knows the method),

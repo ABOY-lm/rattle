@@ -1,6 +1,6 @@
 # notes
 
-The example app of the stack, with accounts: people sign up and sign in, and each one sees and edits only their own notes, which are still there after a restart. [`ui`](../ui/README.md) renders the page on the server, [`json`](../json/README.md) reads and writes the API, [`http`](../http/README.md) routes, [`server`](../server/README.md) owns the socket, [`db`](../db/README.md) keeps everything in one file, [`auth`](../auth/README.md) hashes the passwords and [`session`](../session/README.md) signs the cookie. Copy it to start your own.
+The example app of the stack, with accounts: people sign up and sign in, and each one sees and edits only their own notes, which are still there after a restart. [`ui`](../ui/README.md) renders the page on the server, [`json`](../json/README.md) reads and writes the API, [`http`](../http/README.md) routes, [`server`](../server/README.md) owns the socket, [`db`](../db/README.md) keeps everything in one file, [`orm`](../orm/README.md) reads and writes it, [`auth`](../auth/README.md) hashes the passwords and [`session`](../session/README.md) signs the cookie. Copy it to start your own.
 
 From the repository root, build and start the app. Use an absolute output
 path because `stack/test.sh` changes into `stack/` before building.
@@ -70,7 +70,7 @@ A form shows a `429` or `503` the way it shows any refusal: the page again with 
 
 ## What is stored
 
-One file, three tables, every value a `?` parameter:
+One file with three tables. [`src/store.rs`](src/store.rs) declares them with [`orm`](../orm/README.md), which writes the SQL and never puts a value in it:
 
 | Table | Holds |
 |---|---|
@@ -87,7 +87,7 @@ The cookie is `sid=VALUE` (`__Host-sid` over TLS), `HttpOnly`, `SameSite=Lax` an
 - **No CSRF token.** `SameSite=Lax` keeps the cookie off a cross-site POST, and a request that changes something is refused when its `Origin` is not its own `Host`. A browser that sends neither is not covered.
 - **No password reset, no email, no change of password or name, no way to delete an account.**
 - **No concurrency beyond one lock.** One request at a time touches the database, and each commit writes the whole file, so it suits an app's own small data (at most `MAX_USERS` accounts and `MAX_NOTES` notes each).
-- **A panic ends the program under Rattle**, and `server` can only answer 500 for it under `rustc`. So nothing in this crate unwraps, indexes or asserts on request data, and two tests read the sources for those words: a scan by line, and [`no-panic`](../no-panic/README.md), which skips comments and strings and finds `unwrap_err`, `debug_assert` and the like. Both are scans, not proofs: overflow, a division by zero and a panic inside a crate that the handlers call are not found.
+- **A panic ends the program**, and `server` cannot answer 500 for it. So nothing in this crate unwraps, indexes or asserts on request data, and two tests read the sources for those words: a scan by line, and [`no-panic`](../no-panic/README.md), which skips comments and strings and finds `unwrap_err`, `debug_assert` and the like. Both are scans, not proofs: overflow, a division by zero and a panic inside a crate that the handlers call are not found.
 
 ## Tests
 

@@ -167,7 +167,7 @@ rows:
     rust: "asm!, core::arch"
     openrattle: "No"
     issue: 230
-    reason: "REFERENCE.md lists both as missing. SIMD and GPU work want core::arch."
+    reason: "REFERENCE.md lists both as missing. std::arch has a few x86-64 functions in portable code, so that code with a path for them builds (#2077). SIMD and GPU work want core::arch."
   - id: lang-include-bytes
     area: language
     feature: "include_bytes! and include_str!"
@@ -274,14 +274,14 @@ rows:
     rust: "play.rust-lang.org"
     openrattle: "No"
     issue: 1370
-    reason: "The proof checker runs in the browser; the compiler does not yet."
+    reason: "stack/playground is a page of recorded examples. Neither the compiler nor antt runs in the browser."
   - id: compiler-debug-info
     area: compiler
     feature: "Debug information: line tables and unwind tables"
     rust: "DWARF from rustc -g"
     openrattle: "No"
     issue: 234
-    reason: "REFERENCE.md: `rattle build --unproved -g` maps each function to the line of its `fn`, but not the statements inside; no unwind tables, and proved builds have no line tables."
+    reason: "REFERENCE.md: `rattle build --unproved -g` maps each function to the line of its `fn` and gives the types of its parameters and result, but does not map the statements inside or give local variables; no unwind tables, and proved builds have no line tables."
   - id: compiler-clear-diagnostics
     area: compiler
     feature: "Error messages that name the cause and where"
@@ -319,8 +319,8 @@ rows:
     area: compiler
     feature: "A stack overflow prints a message instead of a bare trap"
     rust: "thread main has overflowed its stack"
-    openrattle: "No"
-    issue: 126
+    openrattle: "Others"
+    reason: "No write before the trap can be proved to come back, so the runtime stays silent (RFC 1309). `cargo rattle run`, `test` and `bench` say after the program what a trap without a panic message probably means."
   - id: compiler-large-returns
     area: compiler
     feature: "Large return values as cheap as in Rust"
@@ -766,11 +766,11 @@ rows:
     rust: "Rust UI libraries: server functions"
     openrattle: "Yes"
     origin: fork
-    evidence: [stack/rpc/src/lib.rs, stack/json/src/wire.rs, stack/rpc/src/transport.rs, stack/rpc/src/tests/shop.rs]
+    evidence: [stack/rpc/src/lib.rs, stack/json/src/wire.rs, stack/rpc/src/transport.rs]
     test_file: stack/rpc/src/tests.rs
-    test_name: a_client_build_holds_no_server_body
+    test_name: the_shop_calls_its_server_functions_over_http
     issue: 258
-    reason: "server_fn! writes the client call and, under --cfg rpc_server, the route; the client build holds no server body (stack/rpc/README.md)."
+    reason: "server_fn! writes the client call and, under --cfg rpc_server, the route; the client build holds no server body (stack/rpc/README.md; no test compares the two builds until a test can start the Rattle compiler)."
     achieved_at: 2026-12-20
   - id: ui-web-renderer
     area: frontend
@@ -800,7 +800,7 @@ rows:
     rust: "Rust UI libraries: desktop renderers"
     openrattle: "No"
     issue: 261
-    reason: "macOS done: stack/ui-desktop opens a native window with the system's web view, and stack/ui-desktop/test.py drives a real one. Windows has the window too, without menus, shortcuts, pictures and the calls that change a window (stack/ui-desktop/README.md), and stack/ui-desktop/click.py clicks in a real one. Linux is missing."
+    reason: "macOS done: stack/ui-desktop opens a native window with the system's web view, and stack/ui-desktop/test.py drives a real one. Windows has the window too, without menus, shortcuts and pictures (stack/ui-desktop/README.md), and stack/ui-desktop/click.py clicks in a real one. Linux is missing."
     done_steps: [macOS - a native window, macOS - a test drives a real window, Windows - a native window, Windows - a test drives a real window]
     open_steps: [Linux - a native window, Linux - a test drives a real window]
   - id: ui-mobile-renderer
@@ -957,8 +957,8 @@ rows:
     origin: fork
     evidence: [stack/ui/src/props.rs, stack/ui/src/markup.rs, stack/ui/README.md]
     test_file: stack/ui/src/tests/props.rs
-    test_name: a_missing_required_prop_is_a_compile_error_and_a_missing_optional_one_is_not
-    reason: "ui::props! declares required (new's parameters), optional (name?: T) and default (name: T = expr) props, with generic parameters; ..attrs in markup! spreads a caller's Attrs onto the root. The compile test refuses a missing required prop, accepts missing optional ones and uses one generic props type with two item types."
+    test_name: props_take_what_the_caller_leaves_out_from_their_declaration
+    reason: "ui::props! declares required (new's parameters), optional (name?: T) and default (name: T = expr) props, with generic parameters; ..attrs in markup! spreads a caller's Attrs onto the root. Leaving out a required prop is a compile error; no test holds that until a test can start the Rattle compiler."
     achieved_at: 2026-12-20
   - id: ui-svg
     area: frontend
@@ -1386,7 +1386,7 @@ rows:
     origin: fork
     evidence: [stack/ui/src/html.rs]
     test_file: stack/ui/src/tests/html.rs
-    test_name: translated_html_compiles_and_renders_back_to_the_same_page
+    test_name: unsupported_parts_are_flagged_and_the_rest_is_kept
     achieved_at: 2026-12-20
   - id: ui-lint
     area: frontend
@@ -1458,9 +1458,9 @@ rows:
     issue: 151
     origin: fork
     evidence: [stack/http/src/head.rt, stack/http/README.md, rattle/examples/http/README.md]
-    test_file: stack/http/src/read_head.rs
-    test_name: text_is_that_of_head_rt
-    reason: "stack/http/src/head.rt is proved against the grammar with Bazel; the test fails when the text that the server runs differs from the proved one. No CI job runs the proof yet (#640). It covers request heads, not bodies."
+    test_file: .github/scripts/test_proved_text.py
+    test_name: test_this_tree_passes
+    reason: "stack/http/src/head.rt is proved against the grammar with Bazel; proved_text.py fails when the text that the server runs differs from the proved one. No CI job runs the proof yet (#640). It covers request heads, not bodies."
     achieved_at: 2026-12-22
   - id: http-responses
     area: backend
@@ -1723,6 +1723,18 @@ rows:
     test_file: stack/postgres/src/tests.rs
     test_name: a_session_signs_in_with_scram_asks_and_ends_in_order
     achieved_at: 2026-12-20
+  - id: db-orm
+    area: backend
+    feature: "An ORM: tables as structs, and queries that the compiler checks"
+    rust: "diesel, sea-orm"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/orm, rfcs/1542-orm.md]
+    test_file: stack/orm/src/tests/suite.rs
+    test_name: the_embedded_database_passes_the_suite
+    issue: 69
+    reason: "Create, read, update, delete, count and transactions on db and postgres, with the step from a statement to its SQL proved. One table in a query: no joins, sums or groups yet, and only i64, String and bool columns."
+    achieved_at: 2026-12-23
   - id: backend-logging
     area: backend
     feature: "Structured logs and traces"
@@ -1770,12 +1782,9 @@ rows:
     area: cloud
     feature: "Build and smoke-test the image on x86-64 and arm64 in CI"
     rust: "docker buildx multi-arch"
-    openrattle: "Yes"
-    origin: fork
-    evidence: [.github/workflows/stack-cloud.yml]
-    test_file: .github/workflows/stack-cloud.yml
-    test_name: ubuntu-24.04-arm
-    achieved_at: 2026-12-20
+    openrattle: "No"
+    issue: 292
+    reason: "The image is built and smoke-tested on x86-64 (.github/workflows/stack-cloud.yml). Rattle can't compile programs for Linux ARM64 yet, so there is no arm64 image."
   - id: cloud-registry
     area: cloud
     feature: "Publish signed images to a registry"
@@ -2742,9 +2751,9 @@ rows:
     rust: "Rust UI libraries: window-size and media-query hooks"
     openrattle: "No"
     issue: 882
-    reason: "Part done, macOS desktop only: stack/ui-desktop feeds the window's size, dark or light and reduced motion to stack/ui-state's signals. In a browser, on Windows and on Linux nothing does yet."
-    done_steps: [the signals in the shared code, macOS - the window feeds them]
-    open_steps: [Web - the page feeds them, Windows - the window feeds them, Linux - the window feeds them]
+    reason: "Part done: stack/ui-desktop feeds the window's size, dark or light and reduced motion to stack/ui-state's signals on macOS and Windows, and stack/ui-web does the same in a browser. On Linux nothing does yet."
+    done_steps: [the signals in the shared code, macOS - the window feeds them, Windows - the window feeds them, Web - the page feeds them]
+    open_steps: [Linux - the window feeds them]
   - id: ui-translations
     area: frontend
     feature: "Translations for apps in several languages"
@@ -3079,7 +3088,7 @@ rows:
     origin: fork
     evidence: [stack/ui/src/server_only.rs, stack/ui-web/examples/server_only.rs, stack/ui-web/test.py]
     test_file: stack/ui/src/tests/server_only.rs
-    test_name: a_client_build_holds_no_marked_code
+    test_name: a_crates_own_tests_see_its_server_code
     achieved_at: 2026-12-23
     web_test: stack/ui-web/test.py::server_only
   - id: ui-component-registry
@@ -3129,11 +3138,16 @@ rows:
     area: frontend
     feature: "Intervals and timeouts owned by a component, stopped when it unmounts"
     rust: "Rust UI libraries: interval and timeout hooks"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1469
-    reason: "stack/ui-state/src/timers.rs has Scope::interval and Scope::timeout, stopped on unmount; no renderer drives them yet."
-    done_steps: [intervals and timeouts that stop with their component]
-    open_steps: [Web - the page drives them, macOS - the window drives them]
+    origin: fork
+    evidence: [stack/ui-state/src/timers.rs, stack/ui-web/src/clock.rs]
+    test_file: stack/ui-state/src/tests/timers.rs
+    test_name: removing_a_parent_cancels_its_descendants_timers_and_releases_their_bodies
+    web_test: stack/ui-web/tests.js::timers_tick_and_stop
+    macos_test: stack/ui-desktop/test.py::timers
+    reason: "Scope::interval and Scope::timeout stop with their component. An app returns its Timers from App::timers; the web page and the macOS window wake it when the next one is due and sleep when none is."
+    achieved_at: 2026-12-22
   - id: ui-web-workers
     area: frontend
     feature: "Heavy work in a browser worker, so the page stays responsive"
@@ -3149,9 +3163,14 @@ rows:
     area: frontend
     feature: "Islands: only the interactive parts of a page are shipped and hydrated"
     rust: "Rust UI libraries: islands"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1368
-    reason: "A page hydrates as one tree."
+    origin: fork
+    evidence: [stack/ui/src/island.rs, stack/ui-web/islands.js, stack/ui-web/src/hydration.rs, stack/ui-web/examples/islands.rs]
+    test_file: stack/ui-web/test_islands.py
+    test_name: run
+    reason: "island: in markup! marks a part of a static page; the Wasm holds that part and not the static sections, and stack/ui-web/test_islands.py checks both and runs it in Chrome."
+    achieved_at: 2026-12-25
   - id: ui-query-cache
     area: frontend
     feature: "Cached server data with refetch and invalidation"
@@ -3758,17 +3777,30 @@ rows:
     rust: "Rust UI libraries: rich text editing"
     openrattle: "No"
     issue: 1458
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    reason: "The document of the editor is there, with no browser: stack/ui-primitives/src/rich_text.rs has the blocks, bold, italic and links, the selection, undo by the word, compositions of an input method, and the reading of pasted HTML. It stays No: nothing takes typing in a page yet, and the issue asks for browser tests of typing, undo, pasting hostile HTML and an input method."
+    done_steps: [the document with its edits and undo, pasted HTML read down to what the editor knows]
+    open_steps: [the surface that takes typing in a browser, browser tests of typing and undo and pasting and an input method]
   - id: ui-charts
     area: frontend
     feature: "Chart components"
     rust: "Rust UI libraries: chart libraries"
     openrattle: "Yes"
     origin: fork
-    evidence: [stack/ui-charts/src/lib.rs, stack/ui-charts/src/line.rs, stack/ui-charts/src/bar.rs, stack/ui-charts/src/pie.rs]
+    evidence: [stack/ui-charts/src/lib.rs, stack/ui-charts/src/line.rs, stack/ui-charts/src/bar.rs, stack/ui-charts/src/pie.rs, stack/ui-charts/src/area.rs]
     test_file: stack/ui-charts/src/tests/table.rs
     test_name: the_table_has_the_same_numbers_for_a_screen_reader
     achieved_at: 2026-12-23
+  - id: ui-histogram
+    area: frontend
+    feature: "Histograms of measurements"
+    rust: "Rust UI libraries: histogram charts"
+    openrattle: "Yes"
+    issue: 1754
+    origin: fork
+    evidence: [stack/ui-charts/src/histogram.rs]
+    test_file: stack/ui-charts/src/tests/histogram.rs
+    test_name: measurements_on_an_edge_are_counted_once
+    achieved_at: 2026-12-24
   - id: ui-dark-mode
     area: frontend
     feature: "Dark mode that follows the system"
@@ -3776,7 +3808,7 @@ rows:
     openrattle: "Yes"
     issue: 1467
     origin: fork
-    evidence: [stack/ui-state/src/window.rs, stack/ui-web/src/window.rs]
+    evidence: [stack/ui-state/src/window.rs, stack/ui-web/src/environment.rs]
     test_file: stack/ui-web/test_theme.py
     test_name: run
     achieved_at: 2026-12-23
@@ -4105,7 +4137,9 @@ rows:
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1440
-    reason: "Not built yet."
+    reason: "The rustc-built host matched the CPU on one and two RTX 3090s. Rattle cannot yet link the GPU host against the driver."
+    done_steps: [split an array across devices and gather in order, test the split without a GPU]
+    open_steps: [link the host with Rattle, test that build on two GPUs]
   - id: compute-multi-tpu
     area: compute
     feature: "Use several TPU or Trainium chips at once"
@@ -4140,9 +4174,14 @@ rows:
     area: compute
     feature: "A formal model of SPIR-V, for proofs about kernels"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1441
-    reason: "Not built yet."
+    origin: fork
+    evidence: [spirv-model/SPIRVModel/Kernel.lean, spirv-model/README.md]
+    test_file: spirv-model/cosim/run.py
+    test_name: test_vector_vulkan
+    reason: "The Lean subset covers integer operations, storage buffers and invocation IDs. Vector addition was checked against Vulkan on Apple M1 with MoltenVK."
+    achieved_at: 2026-12-25
   - id: compute-model-stablehlo
     area: compute
     feature: "A formal model of StableHLO, for proofs about programs"
@@ -4417,27 +4456,38 @@ rows:
     area: compute
     feature: "32-bit float maths in kernels"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [rattle/compiler/backend/ptx/src/values.rt, rattle/docs/REFERENCE.md]
+    test_file: rattle/tests/ptx/run.py
+    test_name: compare
     issue: 1445
-    reason: "The kernels of rattle/examples/ptx-host use it; Rattle code cannot yet."
-    done_steps: [NVIDIA - kernels written by hand use it]
-    open_steps: [NVIDIA - the same from Rattle code, Other chips - the same for the other makers]
+    reason: "Rattle f32 arithmetic, comparisons and conversions on NVIDIA sm_70 and newer. Tested against the CPU on an RTX 3090."
+    achieved_at: 2026-12-25
   - id: compute-float16
     area: compute
     feature: "16-bit float maths in kernels (FP16 and BF16)"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [rattle/compiler/backend/ptx/src/builtins.rt, rattle/docs/REFERENCE.md]
+    test_file: rattle/tests/ptx/narrow.py
+    test_name: native_arithmetic
     issue: 1445
-    reason: "rattle/examples/ptx-host has FP16 matrix products through cuBLAS, from a Rust host."
-    done_steps: [NVIDIA - FP16 matrix products through cuBLAS]
-    open_steps: [NVIDIA - BF16, NVIDIA - the same from Rattle code, Other chips - the same for the other makers]
+    reason: "Native FP16 and BF16 add, subtract, multiply and fused multiply-add on NVIDIA. BF16 requires sm_80 or newer. Comparisons and division use explicit widening."
+    achieved_at: 2026-12-25
   - id: compute-int8
     area: compute
     feature: "8-bit integer maths in kernels"
     rust: "Rust GPU and Python crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [rattle/compiler/backend/ptx/src/values.rt, rattle/docs/REFERENCE.md]
+    test_file: rattle/tests/ptx/run.py
+    test_name: compare
     issue: 1445
-    reason: "Not built yet."
+    reason: "Rattle i8 and u8 operations on NVIDIA sm_70 and newer. All pairs of bytes tested against the CPU on an RTX 3090."
+    achieved_at: 2026-12-25
   - id: compute-matrix-units
     area: compute
     feature: "Use the matrix units of a chip"
@@ -4485,7 +4535,9 @@ rows:
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1440
-    reason: "Not built yet."
+    reason: "The rustc-built host matched the CPU with an RTX 3090 and an RTX 5090 on separate machines. Rattle cannot yet link the GPU host against the driver."
+    done_steps: [send parts over TCP and check each reply, test the exchange over loopback]
+    open_steps: [link the host with Rattle, test that build across two machines]
   - id: compute-package
     area: compute
     feature: "A ready-made package for GPUs and accelerators"

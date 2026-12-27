@@ -3,6 +3,7 @@
 
 //! A place in the source.
 
+use core::lang::rust::{LooseEq, LoosePartialEq};
 use core::marker::PhantomData;
 use core::panicking::{self, LocationText};
 use core::str;
@@ -60,6 +61,15 @@ impl<'a> Location<'a> {
         (file, line, column)
     }
 }
+
+impl LoosePartialEq for Location<'_> {
+    #[partial]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl LooseEq for Location<'_> {}
 
 impl Debug for Location<'_> {
     #[partial]

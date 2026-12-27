@@ -10,7 +10,8 @@
 //! CRLF and LF both end a record; a quote
 //! inside an unquoted field and bytes after a closing quote are each
 //! refused with the line number; a configurable delimiter; an optional
-//! header row with lookup by name; limits on the field size, the fields
+//! header row with lookup by name, where a missing or repeated name is an
+//! error; limits on the field size, the fields
 //! per record and the records, so hostile input cannot exhaust memory;
 //! `Writer::record` writes what `Reader` reads back as the same fields
 //! with the formula guard off; the guard prefixes a field that starts
@@ -18,13 +19,13 @@
 //! sees as part of the field, so a spreadsheet shows it as text and not
 //! as a formula.
 //!
-//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so rustc
-//! builds them today; contracts come when a file is renamed to `.rt`.
+//! Like `json`, these files are Rattle's Rust dialect (`.rs`), so Rattle
+//! builds them; contracts come when a file is renamed to `.rt`.
 
 mod reader;
 mod writer;
 
-pub use reader::{Error, ErrorKind, Limits, Reader, Record};
+pub use reader::{ColumnError, Error, ErrorKind, Limits, Reader, Record};
 pub use writer::Writer;
 
 /// The delimiter of the reader and the writer must be an ASCII byte and

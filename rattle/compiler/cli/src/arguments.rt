@@ -54,9 +54,10 @@ steps:
 
 options:
   --unproved                allow an executable with no verdict; build, link and archive require this
-  -g, --debug-info          make build write line tables, which map each function's first
-                            instruction to the line of its `fn`, for addr2line, gdb and perf; the
-                            lines inside a function have none yet, and no segment loads them
+  -g, --debug-info          make build write tables for addr2line, gdb and perf, which map each
+                            function's first instruction to the line of its `fn`, and say which
+                            types it takes and gives; the lines inside a function and its variables
+                            have none yet, and no segment loads the tables
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
   --watch                   the same, but each time that one of its files changes
@@ -73,10 +74,17 @@ options:
   --lossy-casts CRATE       make `as` keep the low bits of a number that doesn't fit in that crate's
                             `.rt` files, as it does in `.rs` files and always in build; a step that
                             makes or checks a proof refuses it
+  --panic abort|unwind      what `cfg(panic = \"..\")` says a panic does (default: abort). With either
+                            one it still ends the process. Every step for one program needs the
+                            same one, and only a program with no verdict takes unwind
   --edition CRATE/YEAR      the edition of that crate's `.rs` files; an older one
                             changes captures, temporaries, the prelude, `into_iter`,
                             `panic!`, what macros match, and the paths of 2015
   --env CRATE/NAME=VALUE    what `env!(\"NAME\")` gives in that crate
+  --source-folder CRATE/FOLDER
+                            let that crate's `#[path]`, `include_str!` and `include_bytes!` lead
+                            to any file in this folder, which its root's path has to start with;
+                            otherwise they stay in the root's folder
   --interface FILE          the interface of a dependency
   --codegen-interface FILE  the codegen interface of a dependency
   --codegen-output FILE     where the interface step also writes the codegen interface
@@ -235,7 +243,10 @@ pub struct Arguments<'a> {
     without_debug_assertions: Vec<&'a str>,
     /// The crates whose `as` keeps the low bits. No proof is made of them.
     lossy_casts: Vec<&'a str>,
+    /// `--panic unwind`, which holds for all of a program's crates.
+    pub unwinds: bool,
     editions: Vec<(&'a str, u16)>,
+    source_folders: Vec<(&'a str, &'a str)>,
     pub output: &'a str,
     pub inputs: Vec<&'a str>,
     /// Where in the words each of them was.
@@ -252,7 +263,7 @@ pub struct Arguments<'a> {
     pub logic_hashes: Option<&'a str>,
     pub is_incremental: bool,
     pub watches: bool,
-    /// `-g`: line tables for the functions of the crates that build compiles from source.
+    /// `-g`: tables for debuggers, of the functions of the crates that build compiles from source.
     pub has_debug_info: bool,
     pub is_untracked: bool,
     pub is_sliced: bool,
@@ -305,7 +316,9 @@ impl<'a> Arguments<'a> {
             variables: Vec::new(),
             without_debug_assertions: Vec::new(),
             lossy_casts: Vec::new(),
+            unwinds: false,
             editions: Vec::new(),
+            source_folders: Vec::new(),
             output: "",
             inputs: Vec::new(),
             input_at: Vec::new(),
@@ -417,6 +430,11 @@ impl<'a> Arguments<'a> {
                 "error: this step makes or checks a proof, so it takes no `--lossy-casts`",
             ));
         }
+        if arguments.unwinds && !allows_unwinding(arguments.step) {
+            return Err(String::from(
+                "error: only a program with no verdict unwinds, so this step takes no `--panic unwind`",
+            ));
+        }
         arguments.check_incremental()?;
         arguments.check_debug_info()?;
         arguments.check_level()?;
@@ -499,6 +517,9 @@ impl<'a> Arguments<'a> {
             self.check_listed(krate)?;
         }
         for &(krate, _) in &self.editions {
+            self.check_listed(krate)?;
+        }
+        for &(krate, _) in &self.source_folders {
             self.check_listed(krate)?;
         }
         Ok(())
@@ -819,6 +840,13 @@ impl<'a> Arguments<'a> {
         Some(given.1)
     }
 
+    /// The same holds here. No proof records it: it only says which files may be read, and a proof
+    /// records what was in those.
+    pub fn source_folder_of(&self, krate: &str) -> Option<String> {
+        let given = self.source_folders.iter().rfind(|it| it.0 == krate)?;
+        Some(String::from(given.1))
+    }
+
     pub fn variables_of(&self, krate: &str) -> Vec<(String, String)> {
         let mut variables = Vec::new();
         for &(owner, setting) in &self.variables {
@@ -847,7 +875,9 @@ impl<'a> Arguments<'a> {
             "--feature" => self.features.push(parse_feature(value)?),
             "--no-debug-assertions" => self.without_debug_assertions.push(parse_name(value)?),
             "--lossy-casts" => self.lossy_casts.push(parse_name(value)?),
+            "--panic" => self.unwinds = parse_panic(value)?,
             "--edition" => self.editions.push(parse_edition(value)?),
+            "--source-folder" => self.source_folders.push(parse_folder(value)?),
             "--env" => self.variables.push(parse_variable(value)?),
             "--output" => self.output = value,
             "--interface" => self.interfaces.push(value),
@@ -919,6 +949,20 @@ fn check_unproved(step: Step, is_allowed: bool) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// Whether what the step writes can be a part of a program that unwinds. The interpreter runs none.
+fn allows_unwinding(step: Step) -> bool {
+    !matches!(
+        step,
+        Step::Logic
+            | Step::Contracts
+            | Step::Theorem
+            | Step::Typing
+            | Step::Verdict
+            | Step::Mir
+            | Step::Interpret
+    )
 }
 
 /// Whether the step writes an executable with no verdict.
@@ -1024,6 +1068,17 @@ pub(crate) fn parse_feature(word: &str) -> Result<(&str, &str), String> {
     }
 }
 
+/// Says whether a panic unwinds.
+pub(crate) fn parse_panic(word: &str) -> Result<bool, String> {
+    match word {
+        "abort" => Ok(false),
+        "unwind" => Ok(true),
+        _ => Err(format!(
+            "error: `--panic` takes `abort` or `unwind`, and not `{word}`"
+        )),
+    }
+}
+
 fn parse_edition(word: &str) -> Result<(&str, u16), String> {
     if let Some((krate, year)) = word.split_once('/')
         && let Ok(year @ (2015 | 2018 | 2021 | 2024)) = year.parse::<u16>()
@@ -1033,6 +1088,13 @@ fn parse_edition(word: &str) -> Result<(&str, u16), String> {
     Err(format!(
         "error: expected CRATE/YEAR with 2015, 2018, 2021 or 2024, and found `{word}`"
     ))
+}
+
+fn parse_folder(word: &str) -> Result<(&str, &str), String> {
+    match word.split_once('/') {
+        Some((krate, folder)) if !folder.is_empty() => Ok((parse_name(krate)?, folder)),
+        _ => Err(format!("error: expected CRATE/FOLDER, and found `{word}`")),
+    }
 }
 
 fn parse_variable(word: &str) -> Result<(&str, &str), String> {

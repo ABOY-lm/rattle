@@ -30,7 +30,7 @@
 
 use crate::hmac::{HmacSha256, TAG_LEN};
 
-// BEGIN pbkdf2/src/pbkdf2.rt, without its clauses. The test `proved::text_is_that_of_pbkdf2_rt` checks it.
+// BEGIN pbkdf2/src/pbkdf2.rt, without its clauses. .github/scripts/proved_text.py checks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// `iterations` was 0.
@@ -136,64 +136,5 @@ mod tests {
         assert_eq!(pbkdf2_sha256(b"p", b"s", 0, &mut out), Err(Error::NoIterations));
         assert_eq!(out, [7u8; 32]);
         assert_eq!(pbkdf2_sha256(b"p", b"s", 1, &mut []), Err(Error::NoOutput));
-    }
-}
-
-/// The test that ties the rustc text of PBKDF2 to the proved one. It is not in `mod tests`, which
-/// `stack/controls.py` reads for the failures that a planted bug causes.
-#[cfg(test)]
-mod proved {
-    /// `pbkdf2/src/pbkdf2.rt` without what rustc can't read or reads elsewhere: its header (inner
-    /// attributes, comments but not doc comments, `ghost` imports, `use` lines and blank lines), and
-    /// each `requires` or `ensures` clause, to the line where its braces close. A signature whose
-    /// clauses go takes back the `{` that followed them.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let header = |l: &str| {
-            l.starts_with("#![")
-                || (l.starts_with("//") && !l.starts_with("///"))
-                || l.starts_with("ghost {")
-                || l.starts_with("use ")
-                || l.trim().is_empty()
-        };
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_clause = false;
-        for line in rt.lines().skip_while(|l| header(l)) {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                after_clause = depth == 0;
-            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                after_clause = depth == 0;
-            } else if after_clause && text == "{" {
-                out.last_mut().expect("a signature before its clauses").push_str(" {");
-                after_clause = false;
-            } else {
-                out.push(line.to_string());
-                after_clause = false;
-            }
-        }
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    // Rattle's `include_str!` reads no file outside `src/`, so only rustc runs this (stack/rattle.sh).
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn text_is_that_of_pbkdf2_rt() {
-        let here = include_str!("pbkdf2.rs");
-        let begin =
-            here.lines().position(|l| l.starts_with("// BEGIN pbkdf2/src/pbkdf2.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END pbkdf2/src/pbkdf2.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("../pbkdf2/src/pbkdf2.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from pbkdf2/src/pbkdf2.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "pbkdf2.rs and pbkdf2/src/pbkdf2.rt have different lengths");
     }
 }

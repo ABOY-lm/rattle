@@ -500,7 +500,24 @@ fn headers_that_could_change_the_request_are_refused() {
         Err(Error::BadHeader(why)) => why,
         other => panic!("{headers:?}: {other:?}"),
     };
-    for name in ["Authorization", "x-amz-date", "X-Amz-Content-SHA256", "Host", "content-length", "two words", ""] {
+    for name in [
+        "Authorization",
+        "x-amz-date",
+        "X-Amz-Content-SHA256",
+        "Host",
+        "content-length",
+        "Transfer-Encoding",
+        "Connection",
+        "Keep-Alive",
+        "Proxy-Authenticate",
+        "Proxy-Authorization",
+        "Proxy-Connection",
+        "TE",
+        "Trailer",
+        "Upgrade",
+        "two words",
+        "",
+    ] {
         assert_eq!(refused(&[Header { name: name.to_string(), value: "v".to_string() }]), "a name that is not one to set", "{name}");
     }
     assert_eq!(refused(&[Header::new("a", "1"), Header { name: "A".to_string(), value: "2".to_string() }]), "a name that is there twice");
@@ -520,6 +537,19 @@ fn head_returns_the_headers() {
     let etag = headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("etag"));
     assert!(etag.is_some(), "ETag header missing: {headers:?}");
     assert_eq!(etag.unwrap().1, "\"abc123\"");
+}
+
+#[test]
+fn sigv4_merges_duplicate_header_names() {
+    let (canonical, signed) = sigv4::canonical_request_for_test(
+        "GET",
+        "/",
+        "",
+        &[Header::new("x-amz-meta-a", "1"), Header::new("X-Amz-Meta-A", "2"), Header::new("host", "example.com")],
+        "UNSIGNED-PAYLOAD",
+    );
+    assert_eq!(signed, "host;x-amz-meta-a");
+    assert!(canonical.contains("host:example.com\nx-amz-meta-a:1,2\n"), "{canonical}");
 }
 
 #[test]

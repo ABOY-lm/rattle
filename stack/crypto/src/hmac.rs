@@ -28,7 +28,7 @@ use crate::ct;
 use crate::sha1::{sha1, Sha1};
 use crate::sha2::{sha256, sha384, sha512, Sha256, Sha384, Sha512};
 
-// BEGIN hmac/src/hmac.rt, without its clauses. The test `proved::text_is_that_of_hmac_rt` checks it.
+// BEGIN hmac/src/hmac.rt, without its clauses. .github/scripts/proved_text.py checks it.
 const BLOCK: usize = 64;
 
 /// The length of an HMAC-SHA-256 tag in bytes.
@@ -522,63 +522,5 @@ mod tests {
         let mut longer = tag.to_vec();
         longer.push(0);
         assert!(!mac().verify(&longer));
-    }
-}
-
-/// The test that ties the rustc text of HMAC-SHA-256 to the proved one. It is not in `mod tests`, which
-/// `stack/controls.py` reads for the failures that a planted bug causes.
-#[cfg(test)]
-mod proved {
-    /// `hmac/src/hmac.rt` without what rustc can't read or reads elsewhere: its header (inner
-    /// attributes, comments, `ghost` imports, `use` lines and blank lines), and each `requires` or
-    /// `ensures` clause, to the line where its braces close. A signature whose clauses go takes back
-    /// the `{` that followed them.
-    fn without_clauses(rt: &str) -> Vec<String> {
-        let header = |l: &str| {
-            l.starts_with("#![")
-                || l.starts_with("//")
-                || l.starts_with("ghost {")
-                || l.starts_with("use ")
-                || l.trim().is_empty()
-        };
-        let mut out: Vec<String> = Vec::new();
-        let mut depth = 0i64;
-        let mut after_clause = false;
-        for line in rt.lines().skip_while(|l| header(l)) {
-            let text = line.trim_start();
-            let braces = line.matches('{').count() as i64 - line.matches('}').count() as i64;
-            if depth > 0 {
-                depth += braces;
-                after_clause = depth == 0;
-            } else if text.starts_with("requires ") || text.starts_with("ensures ") {
-                depth = braces;
-                after_clause = depth == 0;
-            } else if after_clause && text == "{" {
-                out.last_mut().expect("a signature before its clauses").push_str(" {");
-                after_clause = false;
-            } else {
-                out.push(line.to_string());
-                after_clause = false;
-            }
-        }
-        while out.last().is_some_and(|l| l.is_empty()) {
-            out.pop();
-        }
-        out
-    }
-
-    // Rattle's `include_str!` reads no file outside `src/`, so only rustc runs this (stack/rattle.sh).
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn text_is_that_of_hmac_rt() {
-        let here = include_str!("hmac.rs");
-        let begin = here.lines().position(|l| l.starts_with("// BEGIN hmac/src/hmac.rt")).expect("the mark BEGIN");
-        let end = here.lines().position(|l| l == "// END hmac/src/hmac.rt").expect("the mark END");
-        let between: Vec<String> = here.lines().skip(begin + 1).take(end - begin - 1).map(String::from).collect();
-        let proved = without_clauses(include_str!("../hmac/src/hmac.rt"));
-        for (i, (a, b)) in between.iter().zip(&proved).enumerate() {
-            assert_eq!(a, b, "line {} after the mark BEGIN differs from hmac/src/hmac.rt", i + 1);
-        }
-        assert_eq!(between.len(), proved.len(), "hmac.rs and hmac/src/hmac.rt have different lengths");
     }
 }

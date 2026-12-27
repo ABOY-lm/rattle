@@ -2,8 +2,11 @@
 //!
 //! Owns: the `Uuid` type (128 bits, ordered as its bytes), parsing and
 //! formatting the canonical 8-4-4-4-12 text form in either case on input
-//! and lower case on output, the nil and max UUIDs, the version and
-//! variant, version 4 from the operating system's random source, and
+//! and lower case on output, reading the braced and `urn:uuid:` forms
+//! through `parse_any` and writing them through `to_braced` and `to_urn`,
+//! the nil and max UUIDs, the version and
+//! variant, version 4 from the operating system's random source, version 5
+//! from a namespace UUID and a name (SHA-1), and
 //! version 7 from a Unix time in milliseconds plus random bytes, with a
 //! generator that stays strictly increasing within one millisecond and
 //! when the clock goes back. Never absorbs: the clock (a Unix time is an
@@ -14,11 +17,14 @@
 //!
 //! - `parse` reads the canonical form and `Display` writes it; parsing
 //!   what `Display` writes gives the same UUID back, in either case on
-//!   input.
+//!   input. `parse_any` also reads the braced and `urn:uuid:` forms, and
+//!   `to_braced` and `to_urn` write them in lower case.
 //! - `version` and `variant` read the fields RFC 9562 defines.
 //! - `new_v4` sets the version and variant bits and uses only the OS
 //!   random source: when there is none, it returns an `Error`, never a
 //!   predictable value.
+//! - `new_v5` is name-based (SHA-1): the same namespace and name always
+//!   give the same UUID, with the version and variant bits set.
 //! - `new_v7` writes the 48-bit Unix time and the random fields in the
 //!   layout RFC 9562 defines. `GeneratorV7` returns strictly
 //!   increasing UUIDs within one millisecond and when the clock goes
@@ -75,12 +81,39 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl AsRef<Uuid> for Uuid {
+    fn as_ref(&self) -> &Uuid {
+        self
+    }
+}
+
 impl Uuid {
     /// The nil UUID: all zero bits (RFC 9562).
     pub const NIL: Uuid = Uuid([0; 16]);
 
     /// The max UUID: all one bits.
     pub const MAX: Uuid = Uuid([0xFF; 16]);
+
+    /// The DNS namespace UUID of RFC 9562 (used by version 3 and 5
+    /// name-based UUIDs): `6ba7b810-9dad-11d1-80b4-00c04fd430c8`.
+    pub const NAMESPACE_DNS: Uuid = Uuid([
+        0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8,
+    ]);
+
+    /// The URL namespace UUID of RFC 9562: `6ba7b811-9dad-11d1-80b4-00c04fd430c8`.
+    pub const NAMESPACE_URL: Uuid = Uuid([
+        0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8,
+    ]);
+
+    /// The OID namespace UUID of RFC 9562: `6ba7b812-9dad-11d1-80b4-00c04fd430c8`.
+    pub const NAMESPACE_OID: Uuid = Uuid([
+        0x6b, 0xa7, 0xb8, 0x12, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8,
+    ]);
+
+    /// The X.500 namespace UUID of RFC 9562: `6ba7b814-9dad-11d1-80b4-00c04fd430c8`.
+    pub const NAMESPACE_X500: Uuid = Uuid([
+        0x6b, 0xa7, 0xb8, 0x14, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8,
+    ]);
 
     /// The UUID from its 16 bytes, in big-endian order.
     pub fn from_bytes(bytes: [u8; 16]) -> Uuid {
@@ -128,6 +161,33 @@ impl Uuid {
         Some(Uuid(bytes))
     }
 
+    /// Read a UUID from any text form this crate reads: the canonical
+    /// 8-4-4-4-12 form, `{...}` around it, or `urn:uuid:` before it.
+    /// Hexadecimal digits and the `urn:uuid:` prefix are read in either
+    /// case. A missing or extra brace, whitespace, or any other deviation
+    /// is `None`. Use [`Uuid::parse`] when only the canonical form is
+    /// acceptable.
+    pub fn parse_any(text: &str) -> Option<Uuid> {
+        let b = text.as_bytes();
+        if b.len() == 45 && b[..9].eq_ignore_ascii_case(b"urn:uuid:") {
+            return Uuid::parse(&text[9..]);
+        }
+        if b.len() == 38 && b[0] == b'{' && b[37] == b'}' {
+            return Uuid::parse(&text[1..37]);
+        }
+        Uuid::parse(text)
+    }
+
+    /// The braced 8-4-4-4-12 text form, in lower case: `{...}`.
+    pub fn to_braced(&self) -> String {
+        format!("{{{}}}", self)
+    }
+
+    /// The URN text form, in lower case: `urn:uuid:...`.
+    pub fn to_urn(&self) -> String {
+        format!("urn:uuid:{}", self)
+    }
+
     /// The version number: the high 4 bits of octet 6, 0 to 15 (RFC 9562).
     /// The nil UUID has version 0.
     pub fn version(&self) -> u8 {
@@ -168,6 +228,27 @@ impl Uuid {
     pub fn new_v4_from_random(random: [u8; 16]) -> Uuid {
         let mut bytes = random;
         bytes[6] = (bytes[6] & 0x0F) | 0x40;
+        bytes[8] = (bytes[8] & 0x3F) | 0x80;
+        Uuid(bytes)
+    }
+
+    /// Version 5 (name-based, SHA-1) from a namespace UUID and the name's
+    /// bytes (RFC 9562). The same namespace and name always give the same
+    /// UUID. Pure, so a test can name the inputs.
+    pub fn new_v5<N, M>(namespace: N, name: M) -> Uuid
+    where
+        N: AsRef<Uuid>,
+        M: AsRef<[u8]>,
+    {
+        let namespace = namespace.as_ref();
+        let name = name.as_ref();
+        let mut h = crypto::sha1::Sha1::new();
+        h.update(namespace.as_bytes());
+        h.update(name);
+        let hash = h.finish();
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&hash[..16]);
+        bytes[6] = (bytes[6] & 0x0F) | 0x50;
         bytes[8] = (bytes[8] & 0x3F) | 0x80;
         Uuid(bytes)
     }

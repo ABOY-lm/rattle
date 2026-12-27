@@ -18,8 +18,8 @@
 //! `Debug` output or in any error. The date is given by the caller, never
 //! read from the clock.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod encode;
 pub mod error;

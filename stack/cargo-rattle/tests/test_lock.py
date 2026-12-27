@@ -122,7 +122,8 @@ class LockTests(unittest.TestCase):
         http = self.file_entry("http", requires={"core": "0.1"})
         write_program(self.prog, {"http": http, "core": self.file_entry("core")})
         _, err = self.run_lock(code=1)
-        self.assertIn("http requires core 0.1, and `packages` lists 0.1.0", err)
+        self.assertIn('http: `requires` asks for "core" "0.1"', err)
+        self.assertFalse(self.lock_path.exists())
 
     def test_the_programs_requires_are_checked_too(self):
         write_program(self.prog, {"core": self.file_entry("core")},

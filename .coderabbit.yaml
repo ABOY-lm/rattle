@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit's review is advice. It never approves or merges: see CONTRIBUTING.yaml.
+language: en-US
+tone_instructions: "Be short, plain and friendly. Report real bugs, unsound proofs and security problems first. No praise, filler or style nits."
+reviews:
+  profile: chill
+  high_level_summary: false
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  suggested_labels: false
+  suggested_reviewers: false
+  related_issues: false
+  in_progress_fortune: false
+  poem: false
+  path_filters:
+    - "!**/Cargo.lock"
+    - "!**/third_party/**"
+    - "!REDTEST-CHECKLIST.yaml"
+  path_instructions:
+    - path: "rattle/{compiler,library,logic,bootstrap}/**"
+      instructions: "This is the verified core. Look for miscompilation, unsoundness, a weakened contract or proof, and new assume or admit. Names and features follow Rust (NAMING.yaml)."
+    - path: "antt/crates/**"
+      instructions: "A proof kernel and its tools, in real Rust. Look for anything that could accept a false proof, and for panics on untrusted input."
+    - path: "stack/**"
+      instructions: "The .rs files under src/ are Rattle's Rust dialect, not plain Rust: requires, ensures and proof blocks are correct syntax. Look at untrusted input, protocol rules (name the RFC section) and unbounded memory or time."
+    - path: ".github/**"
+      instructions: "Look for widened permissions, pull_request_target, unpinned actions, secrets reachable from a fork, untrusted text in a shell command and any weakened check."
+    - path: "**/*.md"
+      instructions: "Report only statements that are false or contradict the code."
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+  pre_merge_checks:
+    title:
+      mode: "off"
+    description:
+      mode: "off"
+    issue_assessment:
+      mode: "off"
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - AGENTS.md
+      - CONTRIBUTING.yaml
+      - NAMING.yaml
+      - skills/rattle/SKILL.md
+      - skills/antt/SKILL.md
+chat:
+  art: false

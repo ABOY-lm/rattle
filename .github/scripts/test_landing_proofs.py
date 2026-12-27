@@ -131,6 +131,11 @@ class Stated(unittest.TestCase):
         self.assertEqual(tree().unstated(["rattle/compiler/BUILD.bazel", "rattle/compiler/lemmas/src/A.antt", "rattle/logic/sep/src/A.antt",
                                           "rattle/library/std/tests/fs/src/main.rt", "README.md"]), [])
 
+    def test_a_crate_below_unproved_ships_nothing_and_its_neighbours_do(self):
+        self.assertFalse(L.ships("library/unproved/libc"))
+        self.assertTrue(L.ships("library/unproved_libc"))
+        self.assertTrue(L.ships("library/std"))
+
 
 class Dropped(unittest.TestCase):
     AT = "rattle/compiler/types/"

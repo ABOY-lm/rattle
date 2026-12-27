@@ -17,7 +17,8 @@ impl Chart {
         let whole: f64 = values.iter().filter_map(part).sum();
         let share = |value: &Option<f64>| part(value).map(|value| value / whole);
 
-        let (middle_x, middle_y) = (f64::from(self.width) / 2.0, f64::from(self.height) / 2.0);
+        let (width, height) = (f64::from(self.width.max(160)), f64::from(self.height.max(120)));
+        let (middle_x, middle_y) = (width / 2.0, height / 2.0);
         let radius = middle_x.min(middle_y) - 8.0;
         let edge = |turn: f64| {
             let (sin, cos) = (turn * TAU).sin_cos();

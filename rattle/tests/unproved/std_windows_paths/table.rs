@@ -3,8 +3,7 @@
 
 // Writes what Rust's `std::path` answers on Windows for each line of `cases.txt`, in the format that `main.rt` writes,
 // so that `expected.txt` is not the author's idea of the rules but the standard library's answer. It is not part of
-// the test: it runs on Windows, in the folder of `cases.txt` (`rustc table.rs && table.exe > expected.txt`, Rust 1.94.1
-// or later).
+// the test, and nothing builds it: `expected.txt` was written with it once, on Windows, with Rust 1.94.1.
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::path::{absolute, Component, Path, PathBuf, Prefix};

@@ -11,8 +11,8 @@
 //! kept in lowercase. Values from the program go in as `?` parameters, never
 //! into the text.
 //!
-//! A SELECT may name its tables with aliases and `[INNER] JOIN ... ON` more
-//! of them; a column may then be written `t.col`.
+//! A SELECT may join tables with `[INNER] JOIN` or `LEFT [OUTER] JOIN`.
+//! Each table may have an alias and a column may be written `t.col`.
 //!
 //! `group`, `having`, `inner`, `join` and `on` are reserved words and cannot
 //! be names. The
@@ -165,9 +165,21 @@ pub enum Pick {
     Expr(Expr, String),
 }
 
-/// `[INNER] JOIN table [[AS] alias] ON condition`.
+/// Which rows to keep when `ON` finds no match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinKind {
+    Inner,
+    Left,
+    Right,
+    Full,
+    Cross,
+}
+
+/// `JOIN table [[AS] alias] ON condition` with its kind of join.
+/// `CROSS JOIN` has no `ON`; its condition is always true.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Join {
+    pub kind: JoinKind,
     pub table: String,
     pub alias: Option<String>,
     pub on: Expr,
@@ -250,7 +262,8 @@ impl Parser {
             return self.name().map(Some);
         }
         match self.peek() {
-            Some(Token::Word(w)) if NOT_INNER.contains(&w.as_str()) => Err(format!("{} JOIN is not supported", w.to_ascii_uppercase())),
+            Some(Token::Word(w)) if matches!(w.as_str(), "left" | "right" | "full" | "cross") => Ok(None),
+            Some(Token::Word(w)) if UNSUPPORTED_JOINS.contains(&w.as_str()) => Err(format!("{} JOIN is not supported", w.to_ascii_uppercase())),
             Some(Token::Word(w)) if w != "where" && !KEYWORDS.contains(&w.as_str()) => self.name().map(Some),
             _ => Ok(None),
         }
@@ -568,15 +581,35 @@ impl Parser {
                 let alias = self.alias()?;
                 let mut joins = Vec::new();
                 loop {
-                    if self.eat_word("inner") {
-                        self.word("join")?;
-                    } else if !self.eat_word("join") {
+                    let kind = if self.eat_word("left") {
+                        self.eat_word("outer");
+                        JoinKind::Left
+                    } else if self.eat_word("right") {
+                        self.eat_word("outer");
+                        JoinKind::Right
+                    } else if self.eat_word("full") {
+                        self.eat_word("outer");
+                        JoinKind::Full
+                    } else if self.eat_word("cross") {
+                        JoinKind::Cross
+                    } else if self.eat_word("inner") || self.is_word("join") {
+                        JoinKind::Inner
+                    } else {
                         break;
-                    }
+                    };
+                    self.word("join")?;
                     let table = self.name()?;
                     let alias = self.alias()?;
-                    self.word("on")?;
-                    joins.push(Join { table, alias, on: self.expr()? });
+                    let on = if kind == JoinKind::Cross {
+                        if self.is_word("on") {
+                            return Err("CROSS JOIN has no ON".into());
+                        }
+                        Expr::Value(Value::Int(1))
+                    } else {
+                        self.word("on")?;
+                        self.expr()?
+                    };
+                    joins.push(Join { kind, table, alias, on });
                 }
                 let filter = if self.eat_word("where") { Some(self.expr()?) } else { None };
                 let mut group = Vec::new();
@@ -663,11 +696,11 @@ fn expr_depth(expr: &Expr) -> usize {
     max_depth
 }
 
+const UNSUPPORTED_JOINS: [&str; 2] = ["natural", "outer"];
+
 /// Words that can't be names. `group` and `having` are reserved; the
 /// aggregate names `sum`, `avg`, `min` and `max` are not — they are read as
 /// functions only when `(` follows.
-const NOT_INNER: [&str; 6] = ["cross", "full", "left", "natural", "outer", "right"];
-
 const KEYWORDS: [&str; 35] = [
     "and", "as", "asc", "begin", "by", "commit", "create", "delete", "desc", "drop", "exists", "from", "group", "having",
     "if", "inner", "insert", "into", "is", "join", "key", "limit", "not", "null", "offset", "on", "or", "order", "primary", "rollback",

@@ -27,7 +27,7 @@
 //! `Secret` value are written as `[hidden]`, and nothing else is hidden
 //! (see `field`); a level below the minimum writes nothing and never
 //! computes its fields; a number that a JSON reader would round (more than
-//! 2^53) is written as a string; a `Sink` takes whole lines from many
+//! 2^53 - 1) is written as a string; a `Sink` takes whole lines from many
 //! threads and never mixes them; a write that fails (disk full, closed pipe,
 //! a writer that panics) never reaches the caller, counts the line in
 //! `Sink::lost`, and the next line starts on a fresh line, so a cut line is
@@ -40,8 +40,8 @@
 //! `trace`), and a request that continues a trace has its trace id in every
 //! line it writes.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod field;
 pub mod logger;

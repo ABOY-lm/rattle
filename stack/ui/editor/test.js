@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // test.js PROGRAM: the extension with the real `ui` program, and a stand-in
-// for the editor. stack/ui/src/tests/editor.rs runs it.
+// for the editor. Run it by hand with Node.js: Rattle's std can't start one yet.
 
 "use strict";
 

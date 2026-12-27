@@ -89,10 +89,14 @@ pub fn object(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
         ));
     }
     let (mut versions, own) = read_own(first, arguments.limits)?;
+    disk::check_unwinding(first, &versions, arguments.unwinds)?;
 
     let crates = if arguments.is_whole_program {
         // The object has every crate, so it depends on no other.
-        let taken = std::mem::replace(&mut versions, Versions::none());
+        let taken = std::mem::replace(
+            &mut versions,
+            Versions::with_unwinding(arguments.unwinds),
+        );
         vec![as_one(arguments, taken, own, rest)?]
     } else if let Level::O3 = arguments.level() {
         with_whole(own, rest, &mut versions, arguments.limits)?
@@ -203,6 +207,7 @@ fn with_reached(
     let mut stored = Vec::new();
     for path in exports {
         let (read, export) = Export::open(path, limits)?;
+        disk::check_unwinding(path, &read, versions.unwinds())?;
         versions.add_dependency(&read);
         stored.push(export);
     }
@@ -264,6 +269,7 @@ fn with_whole(
     let mut crates = vec![own];
     for path in below {
         let (read, bodies) = disk::read_with_limits::<Bodies>(path, Kind::Bodies, limits)?;
+        disk::check_unwinding(path, &read, versions.unwinds())?;
         versions.add_dependency(&read);
         crates.push(bodies);
     }
@@ -285,7 +291,7 @@ fn as_one(
         all.push(versions);
         crates.push(bodies);
     }
-    check_versions(&all)?;
+    check_versions(&all, arguments.unwinds)?;
 
     joined(arguments, crates)
 }

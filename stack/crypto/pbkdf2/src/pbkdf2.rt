@@ -6,7 +6,7 @@
 // RFC 8018 over the HMAC that the crate `hmac` (hmac/src/hmac.rt) is proved to compute.
 // Below this header, the file is the text that pbkdf2.rs has between its marks
 // `BEGIN pbkdf2/src/pbkdf2.rt` and `END pbkdf2/src/pbkdf2.rt`, once the clauses are taken
-// out; pbkdf2.rs's test `proved::text_is_that_of_pbkdf2_rt` checks that. Change both together.
+// out; .github/scripts/proved_text.py checks that. Change both together.
 
 use hmac::{HmacSha256, TAG_LEN};
 

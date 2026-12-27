@@ -1,10 +1,8 @@
 //! Handlers that give up without panicking.
 //!
-//! A panic ends only its request when the program is built with rustc, but a
-//! program built with Rattle aborts on a panic (nothing unwinds), so one
-//! failing request would end the whole server. A handler that returns
-//! `Err(Failure)` instead behaves the same under both compilers: the client
-//! gets 500 and the server goes on. Write handlers this way, and use `?`.
+//! A program built with Rattle aborts on a panic (nothing unwinds), so one
+//! failing request would end the whole server. With a handler that returns
+//! `Err(Failure)` instead the client gets 500 and the server goes on. Write handlers this way, and use `?`.
 
 use crate::{Call, Handler};
 use http::response::{BadHeader, Response};

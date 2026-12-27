@@ -79,7 +79,7 @@ class Fetch(unittest.TestCase):
 
     def test_a_system_with_no_compiler_is_an_error_and_never_another_compiler(self):
         for system, machine in (("Darwin", "arm64"), ("Linux", "aarch64"), ("Windows", "AMD64")):
-            with self.assertRaisesRegex(R.Refused, f"no Rattle compiler for {system} {machine} yet.*Nothing is built with rustc instead"):
+            with self.assertRaisesRegex(R.Refused, f"no Rattle compiler for {system} {machine} yet.*No other compiler stands in"):
                 self.fetch(system=system, machine=machine)
             self.assertEqual((self.asked, self.ran), ([], []))
 
@@ -276,41 +276,6 @@ class Pin(unittest.TestCase):
         self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", text, re.M), ["contents", "pull-requests", "actions"])
         self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", job, re.M), ["contents", "pull-requests", "actions"])
         self.assertNotIn("secrets.", job)
-
-
-class Record(unittest.TestCase):
-    def test_a_failure_ends_the_row_and_a_run_without_the_job_does_not(self):
-        self.assertEqual(R.green_commits(["success", "skipped", "cancelled", "success", None, "failure", "success"]), 2)
-        self.assertEqual(R.green_commits(["success", "timed_out", "success"]), 1)
-        self.assertEqual(R.green_commits(["cancelled", "failure", "success"]), 0)
-        self.assertEqual(R.green_commits([]), 0)
-
-    def record(self, conclusions, target="linux", enough=10):
-        self.asked = []
-
-        def ask(*args, out=None):
-            self.asked.append(args[1])
-            if "/workflows/" in args[1]:
-                return json.dumps({"workflow_runs": [{"id": at} for at in range(len(conclusions))]})
-            at = int(args[1].split("/runs/")[1].split("/")[0])
-            return json.dumps({"jobs": [{"name": "another job", "conclusion": "failure"}] + (
-                [{"name": R.JOB.format(name="linux"), "conclusion": conclusions[at]}] if conclusions[at] != "absent" else [])})
-        return R.record(a_file(), target, enough, ask=ask)
-
-    def test_the_record_is_the_job_s_own_on_the_pushes_to_main(self):
-        self.assertEqual(self.record(["success", "absent", "success", "failure", "success"]), 2)
-        self.assertEqual(self.asked[0], "repos/o/r/actions/workflows/antt.yml/runs?branch=main&event=push&status=completed&per_page=100")
-        self.assertEqual(len(self.asked), 5)
-        self.assertEqual(self.record(["success"] * 30, enough=10), 10)
-        self.assertEqual(len(self.asked), 11)
-
-    def test_a_row_that_no_merge_waits_for_has_no_record(self):
-        self.assertEqual(self.record(["success"] * 12, target="mac"), 0)
-        self.assertEqual(self.asked, [])
-
-    def test_the_job_is_named_as_the_workflow_names_it(self):
-        text = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        self.assertIn("    name: " + R.JOB.format(name="${{ matrix.target.name }}") + "\n", text)
 
 
 RESTORE = "      - uses: actions/cache/restore@abc # v6\n        with:\n          path: rattle/build/rattle\n          key: k\n"

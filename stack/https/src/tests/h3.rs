@@ -352,7 +352,11 @@ fn curl_gets_http_3_from_the_same_routes() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     upload.push(0);
     std::fs::write(&file, &upload).unwrap();
-    assert_eq!(text(&[&echo[..], &["-w", " %{http_code}"]].concat()), "body too large 413");
+    // The answer comes before the body, with a STOP_SENDING (RFC 9114 section 4.1). When that meets a write of `curl`
+    // over OpenSSL's QUIC, `curl` gives up with exit code 95 and drops the answer. So here it sends the body only if no
+    // answer to the head has come after 20 seconds.
+    let patient = ["-H", "Expect: 100-continue", "--expect100-timeout", "20", "-w", " %{http_code}"];
+    assert_eq!(text(&[&echo[..], &patient].concat()), "body too large 413");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(running.stopper.failed_handshakes(), 0);
     assert_eq!(running.stop(), Report { cut_off: 0, woken: true });
@@ -419,6 +423,8 @@ fn a_request_that_no_handler_may_see_is_refused() {
     for (bytes, status) in [
         (more((":scheme", "http")), 421),
         (more(("content-length", "1048577")), 413),
+        // (The body is on its way when the 413 is sent, and the connection goes on.)
+        ([more(("content-length", "1048577")), content(&vec![1; MAX_BODY + 1])].concat(), 413),
         (too_long, 413),
         (head(&many), 431),
     ] {
@@ -426,6 +432,11 @@ fn a_request_that_no_handler_may_see_is_refused() {
         let stream = it.say(&bytes, false);
         assert_eq!(it.answer(stream).0, status);
     }
+    // The 431 is well formed for a client that sent a GET: a length that it says is that of its content.
+    let stream = it.say(&head(&many), false);
+    let answer = it.answer(stream);
+    assert_eq!((answer.0, answer.2.len()), (431, 0));
+    assert!(field(&answer, "content-length").is_none_or(|it| it == "0"), "{answer:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(it.get("/hi").0, 200);
     // An answer to HEAD has no body, whatever it says.

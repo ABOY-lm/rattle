@@ -21,6 +21,8 @@ pub enum Key {
     BackTab,
     /// The menu key, or Shift+F10 on a keyboard without one.
     Menu,
+    /// Backspace.
+    Backspace,
     /// A printable character, for typeahead.
     Char(char),
 }
@@ -54,6 +56,7 @@ impl Key {
             "Escape" | "Esc" => Key::Escape,
             "Tab" if shift => Key::BackTab,
             "Tab" => Key::Tab,
+            "Backspace" => Key::Backspace,
             "ContextMenu" => Key::Menu,
             "F10" if shift => Key::Menu,
             other => {

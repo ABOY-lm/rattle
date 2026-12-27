@@ -1,6 +1,6 @@
 # json
 
-JSON for the Rattle back end: a `Value`, `decode` and `encode`, with no I/O. Tracking: [#69](https://github.com/openrattleorg/rattle/issues/69).
+JSON for the Rattle back end: a `Value`, `decode` and `encode`, with no I/O. Issue: [#69](https://github.com/openrattleorg/rattle/issues/69).
 
 ```rust
 let value = json::decode(r#"{"name": "rattle", "stars": 5}"#)?;
@@ -39,7 +39,7 @@ let back: Pin = json::from_str(&text)?;
 |---|---|
 | A key the type does not have is refused | A typo in a field name fails loudly instead of being dropped |
 | A missing key is refused unless the field is an `Option<T>`; an explicit `null` is read normally | Optional fields stay optional, required ones stay required |
-| An integer must be whole and fit its type, within ±2^53 | A number is never silently rounded or wrapped |
+| An integer is read only if it is whole, fits its type and is within ±(2^53 - 1) | A JSON number is an `f64` here, and 2^53 + 1 would be read as 2^53; a larger integer is written rounded, so send it as a `String` |
 | An enum is its variant's name, spelled exactly | `"park"` is not `Park` |
 | A raw identifier is written and read without `r#` | `r#` is how Rust spells a keyword as a name; the name of `r#type` is `type` |
 

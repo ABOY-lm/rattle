@@ -46,14 +46,12 @@ An app's folder has its pages at the top (`index.html` and any other
   `eval "$(app completions bash)"` to `~/.bashrc`. For zsh, add
   `eval "$(app completions zsh)"` to `~/.zshrc` after `compinit`. For fish,
   write it to `~/.config/fish/completions/app.fish`.
-- `doctor` looks for what an app written with `ui` needs to be compiled to
-  WebAssembly: rustc, a linker, rustc's WebAssembly library and Python. It
-  compiles two empty programs to be sure, in a temporary folder it deletes.
-  Under each missing tool is the way to get it; it installs nothing itself.
-  Chrome, which only the browser tests use, may be missing. The exit status
-  is 1 when a needed tool is missing. An app of plain pages needs none of
-  them. `doctor` itself has to be built with rustc: a program built with
-  Rattle can't start others yet, and says so.
+- `doctor` looks for what an app written with `ui` needs: the Rattle compiler
+  and Python. Under each missing tool is the way to get it; it installs nothing
+  itself. Chrome, which only the browser tests use, may be missing. The exit
+  status is 1 when a needed tool is missing. An app of plain pages needs none of
+  them. A program built with Rattle can't start others yet, so today `doctor`
+  says that and ends.
 
 ## A macOS app
 
@@ -249,16 +247,16 @@ See [`args::parse` and `Command`](src/args.rs) for command parsing and
 [`run::create`](src/run.rs) is the filesystem entry point for `new`.
 
 Build and test: `stack/test.sh app`. Negative controls: `stack/controls.py app`.
-In a real browser: `python3 -B stack/app/test.py` serves a new app to
+In a real browser, once Rattle builds for it: `python3 -B stack/app/test.py` serves a new app to
 headless Chrome, sees that its button takes no click before its script listens,
+edits the page before it has asked for changes (the edit shows),
 clicks its counter, then edits the page's text (the counter
 keeps its clicks, nothing reloads), its style sheet (swapped in place) and
 its shape (the page reloads).
-On a Mac: `python3 -B stack/app/package.py` packages a program, asks `codesign`,
+On a Mac, once Rattle builds for it: `python3 -B stack/app/package.py` packages a program, asks `codesign`,
 `plutil` and `sips` about the app, and runs it from its mounted disk image.
 With `ar` and each `tar` of this machine: `python3 -B stack/app/deb.py` makes a `.deb`
 and reads it back; with `file` and `bsdtar`, `python3 -B stack/app/rpm.py` does so for a `.rpm`. On Debian and Ubuntu a test also has `dpkg-deb` unpack one and runs it, and on a Linux with `rpm` another asks it about a `.rpm`.
 With `msiinfo`, `msiextract` and `cabextract`, `python3 -B stack/app/msi.py` makes a `.msi` and
 reads it back. With `--install`, on Windows, it has Windows install, repair, replace and
-remove one; [`windows-packages.yml`](../../.github/workflows/windows-packages.yml) does
-that on a GitHub runner.
+remove one; no runner does that until Rattle builds for Windows.

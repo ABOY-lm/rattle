@@ -4,8 +4,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(all(unix, panic = "unwind"))]
-use std::process::Command;
 
 use crate::names::{self, Crate};
 use crate::run;
@@ -285,12 +283,14 @@ fn each_module_has_one_file() {
     for name in ["a", "c", "d"] {
         has(&text, &format!("void {name}(void);"));
     }
+    let bad_mod = format!("{}: a `]` closes nothing", std::path::Path::new("src").join("a.rs").display());
+    let missing_mod = format!("module a: no {}", std::path::Path::new("src").join("b.rs").display());
     for (files, reason) in [
         (vec![("src/lib.rs", "mod a;")], "module a: it has no file"),
         (vec![("src/lib.rs", "mod a;"), ("src/a.rs", ""), ("src/a/mod.rs", "")], "module a: both"),
-        (vec![("src/lib.rs", "mod a;"), ("src/a.rs", "fn f() { (] }")], "src/a.rs: a `]` closes nothing"),
+        (vec![("src/lib.rs", "mod a;"), ("src/a.rs", "fn f() { (] }")], bad_mod.as_str()),
         (vec![("src/lib.rs", "/* /* */")], "a comment has no end"),
-        (vec![("src/lib.rs", "#[path = \"b.rs\"] mod a;")], "module a: no src/b.rs"),
+        (vec![("src/lib.rs", "#[path = \"b.rs\"] mod a;")], missing_mod.as_str()),
     ] {
         let error = read(&files).err().unwrap_or_default();
         assert!(error.contains(reason), "{error}");
@@ -403,6 +403,8 @@ fn deep_nesting_ends() {
     }
     let _ = header_of(&[("src/lib.rs", &format!("use {};", deep("{", "}")))]);
     let _ = header_of(&[("src/lib.rs", &deep("mod a {", "}").replace("u8", ""))]);
+    let deep_attr = format!("#[{}no_mangle{}] extern \"C\" fn f() {{}}", "cfg_attr(all(), ".repeat(70), ")".repeat(70));
+    assert!(crate::parse::read(&deep_attr).is_err());
 }
 
 #[test]
@@ -454,85 +456,3 @@ fn a_header_that_is_out_of_date_is_found() {
     assert!(run::generate(&folder).err().unwrap_or_default().contains("exports no function"));
     fs::remove_dir_all(&folder).unwrap();
 }
-
-#[cfg(all(unix, panic = "unwind"))]
-fn succeeds(command: &mut Command) -> String {
-    let done = command.output().unwrap();
-    assert!(done.status.success(), "{command:?}\n{}", String::from_utf8_lossy(&done.stderr));
-    String::from_utf8_lossy(&done.stdout).to_string()
-}
-
-/// C, which has only the header, calls a crate that rustc builds.
-#[cfg(all(unix, panic = "unwind"))]
-#[test]
-fn a_c_program_calls_the_crate_through_the_header() {
-    let folder = folder("calls");
-    fs::write(folder.join("src/lib.rs"), CALLED).unwrap();
-    fs::write(folder.join("main.c"), CALLER).unwrap();
-    let written = run::generate(&folder).unwrap();
-    assert!(written.left_out.is_empty(), "{:?}", written.left_out);
-    fs::write(folder.join("called.h"), &written.header).unwrap();
-    for (language, standard) in [("c", "-std=c99"), ("c", "-std=gnu17"), ("c++", "-std=c++11")] {
-        succeeds(Command::new("cc").args(["-x", language, standard, "-fsyntax-only", "-Wall", "-Wextra", "-Werror"]).arg(folder.join("called.h")));
-    }
-    let library = folder.join("libcalled.a");
-    succeeds(Command::new("rustc").args(["--edition", "2024", "--crate-type", "staticlib", "-A", "warnings", "-o"]).arg(&library).arg(folder.join("src/lib.rs")));
-    let program = folder.join("main");
-    let mut link = Command::new("cc");
-    link.args(["-Wall", "-Werror", "-o"]).arg(&program).arg(folder.join("main.c")).arg(&library).args(["-lpthread", "-ldl", "-lm"]);
-    succeeds(&mut link);
-    assert_eq!(succeeds(&mut Command::new(&program)), "ok\n");
-    fs::remove_dir_all(&folder).unwrap();
-}
-
-#[cfg(all(unix, panic = "unwind"))]
-const CALLED: &str = r#"
-use std::ffi::{c_int, c_void, CStr, c_char};
-pub const SIZE: usize = 5;
-pub const MOST: i64 = i64::MAX;
-pub struct Store { items: Vec<i64> }
-#[repr(C)] #[derive(Clone, Copy)]
-pub struct Mixed { a: u8, b: f64, c: [i16; SIZE], kind: Kind, d: Small }
-#[repr(C)] #[derive(Clone, Copy)] pub struct Small { x: f32, y: f32 }
-#[repr(u8)] #[derive(Clone, Copy, PartialEq)] pub enum Kind { None, Some = 200, Last }
-type Each = extern "C" fn(*mut c_void, i64) -> bool;
-
-#[unsafe(no_mangle)] pub extern "C" fn store_new() -> Box2 { Box2(std::ptr::NonNull::from(Box::leak(Box::new(Store { items: Vec::new() })))) }
-#[repr(transparent)] pub struct Box2(std::ptr::NonNull<Store>);
-#[unsafe(no_mangle)] pub extern "C" fn store_free(store: Option<Box2>) -> bool { store.is_some_and(|it| { drop(unsafe { Box::from_raw(it.0.as_ptr()) }); true }) }
-#[unsafe(no_mangle)] pub extern "C" fn store_add(store: &mut Store, values: &[i64]) -> usize { store.items.extend_from_slice(values); store.items.len() }
-#[unsafe(no_mangle)] pub extern "C" fn store_each(store: &Store, each: Option<Each>, data: *mut c_void) -> c_int {
-    let Some(each) = each else { return -1 };
-    store.items.iter().take_while(|it| each(data, **it)).count() as c_int
-}
-#[unsafe(export_name = "mixed_next")] pub extern "C" fn next(it: Mixed, by: &Mixed) -> Mixed {
-    let mut c = it.c; c[4] += by.c[4];
-    Mixed { a: it.a + 1, b: it.b * by.b, c, kind: if it.kind == Kind::Some { Kind::Last } else { Kind::None }, d: it.d }
-}
-#[unsafe(no_mangle)] pub extern "C" fn swapped(it: Small) -> Small { Small { x: it.y, y: it.x } }
-#[unsafe(no_mangle)] pub unsafe extern "C" fn length(text: *const c_char) -> usize { unsafe { CStr::from_ptr(text) }.to_bytes().len() }
-#[unsafe(no_mangle)] pub extern "C" fn mixed_size() -> usize { std::mem::size_of::<Mixed>() }
-"#;
-
-#[cfg(all(unix, panic = "unwind"))]
-const CALLER: &str = r#"
-#include "called.h"
-#include <stdio.h>
-#define CHECK(is) do { if (!(is)) { printf("line %d\n", __LINE__); return 1; } } while (0)
-static bool add(void *data, int64_t value) { *(int64_t *)data += value; return value != 3; }
-int main(void) {
-    Store *store = store_new();
-    int64_t values[] = {1, 2, 3, MOST}, sum = 0;
-    CHECK(store_add(store, values, 4) == 4 && store_add(store, values, 0) == 4);
-    CHECK(store_each(store, add, &sum) == 2 && sum == 6 && store_each(store, NULL, NULL) == -1);
-    CHECK(store_free(store) && !store_free(NULL));
-    Mixed one = {250, 1.5, {1, 2, 3, 4, 5}, Kind_Some, {1, 2}}, two = one;
-    two.b = 4;
-    Mixed next = mixed_next(one, &two);
-    CHECK(sizeof(next.c) / sizeof(next.c[0]) == SIZE && sizeof(Mixed) == mixed_size());
-    CHECK(next.a == 251 && next.b == 6 && next.c[4] == 10 && next.kind == Kind_Last && next.d.y == 2);
-    CHECK(swapped(next.d).x == 2 && length("four") == 4);
-    puts("ok");
-    return 0;
-}
-"#;

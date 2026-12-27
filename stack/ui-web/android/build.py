@@ -1,6 +1,6 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Build the Android WebView app with rustc and pinned Android SDK tools."""
+"""Build the Android WebView app with pinned Android SDK tools."""
 
 import argparse
 import importlib.util

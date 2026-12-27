@@ -32,8 +32,8 @@
 //! Cloudflare Workers run wasm, not a native binary, so they are not this
 //! crate's: a stack app goes there once `ui-web`'s wasm build can host it.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod azure;
 mod base64;

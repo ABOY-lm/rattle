@@ -27,10 +27,19 @@ const MAX_PATH: usize = 107;
 /// What a client's header is called in a call.
 const CLIENTS: &str = "Fn-Http-H-";
 
-/// Serves `router` at the socket that `FN_LISTENER` names, until it fails.
+/// Serves `router` at the socket that `FN_LISTENER` names, until it fails. A
+/// direct call, which came through no gateway, is answered with 404: for
+/// those use `run_with_calls`.
 pub fn run(router: Router<Handler>) -> io::Result<()> {
+    run_with_calls(router, Router::new())
+}
+
+/// Like `run`, for a function that is called directly too. Direct calls go to
+/// `calls`, as `POST /call`, and the requests of the gateway's clients to
+/// `router`.
+pub fn run_with_calls(router: Router<Handler>, calls: Router<Handler>) -> io::Result<()> {
     let variable = |name: &str| std::env::var(name).ok();
-    serve(&socket_path(variable("FN_FORMAT").as_deref(), variable("FN_LISTENER").as_deref())?, router, None).map(drop)
+    serve(&socket_path(variable("FN_FORMAT").as_deref(), variable("FN_LISTENER").as_deref())?, router, calls, None).map(drop)
 }
 
 /// The path in `listener`, the value of `FN_LISTENER`.
@@ -45,13 +54,13 @@ pub(crate) fn socket_path(format: Option<&str>, listener: Option<&str>) -> io::R
     }
 }
 
-/// Serves `router` at a socket at `path`, for at most `limit` connections,
+/// Serves `router` and `calls` at a socket at `path`, for at most `limit` connections,
 /// and says how many it took. The platform opens one at a time and sends its
 /// calls there, one after the other.
-pub fn serve(path: &Path, router: Router<Handler>, limit: Option<usize>) -> io::Result<usize> {
+pub fn serve(path: &Path, router: Router<Handler>, calls: Router<Handler>, limit: Option<usize>) -> io::Result<usize> {
     let socket = Socket::new(path)?;
     let router: Arc<Router<Handler>> =
-        Arc::new(Router::new().fallback(Box::new(move |call| invoke(call, &router).unwrap_or_else(|bad| refusal(&bad)))));
+        Arc::new(Router::new().fallback(Box::new(move |call| invoke(call, &router, &calls).unwrap_or_else(|bad| refusal(&bad)))));
     let mut open = Vec::new();
     let mut taken = 0;
     while limit.is_none_or(|limit| taken < limit) {
@@ -77,19 +86,30 @@ pub fn serve(path: &Path, router: Router<Handler>, limit: Option<usize>) -> io::
 struct Socket {
     listener: UnixListener,
     made: PathBuf,
+    name: PathBuf,
     link: PathBuf,
 }
 
 impl Socket {
     /// The platform connects as soon as the file is there, and as another
-    /// user. So the socket is made beside it, gets its permissions, and only
-    /// then its name.
+    /// user. So the socket is made beside it with a unique name, gets its
+    /// permissions, and only then is linked to `path`.
     fn new(path: &Path) -> io::Result<Socket> {
-        let made = path.with_file_name(".fn");
-        let listener = UnixListener::bind(&made)?;
-        let socket = Socket { listener, made, link: path.to_owned() };
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let pid = std::process::id();
+        let (listener, made, name) = loop {
+            let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let name = PathBuf::from(format!(".fn.{pid}.{seq}"));
+            let made = path.with_file_name(&name);
+            match UnixListener::bind(&made) {
+                Ok(listener) => break (listener, made, name),
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let socket = Socket { listener, made, name, link: path.to_owned() };
         fs::set_permissions(&socket.made, fs::Permissions::from_mode(0o666))?;
-        symlink(".fn", path)?;
+        symlink(&socket.name, path)?;
         Ok(socket)
     }
 }
@@ -97,19 +117,19 @@ impl Socket {
 impl Drop for Socket {
     fn drop(&mut self) {
         // Only a link of ours: what was there before stays.
-        if fs::read_link(&self.link).is_ok_and(|to| to == Path::new(".fn")) {
+        if fs::read_link(&self.link).is_ok_and(|to| to == self.name) {
             let _ = fs::remove_file(&self.link);
         }
         let _ = fs::remove_file(&self.made);
     }
 }
 
-fn invoke(call: &Call, router: &Router<Handler>) -> Result<Response, BadEvent> {
+fn invoke(call: &Call, router: &Router<Handler>, calls: &Router<Handler>) -> Result<Response, BadEvent> {
     if call.request.path != "/call" {
         return Ok(Response::text(404, "not found"));
     }
     if !call.request.header("Fn-Intent").is_some_and(|intent| intent.eq_ignore_ascii_case("httprequest")) {
-        return unchanged(call, router);
+        return unchanged(call, calls);
     }
     // The contract calls it by the first name, and its example by the second.
     let method = call.request.header("Fn-Http-Method").or_else(|| call.request.header("Fn-Http-Request-Method"));

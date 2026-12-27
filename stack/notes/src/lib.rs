@@ -1,7 +1,8 @@
 //! `notes`: an example app with accounts, built from the stack. `ui` renders
 //! the page on the server, `json` reads and writes the API, `http` routes,
 //! `server` owns the socket (only in `main.rs`), `db` keeps everything in one
-//! file, `auth` hashes the passwords and `session` signs the cookie.
+//! file, `orm` reads and writes it, `auth` hashes the passwords and `session`
+//! signs the cookie.
 //!
 //! Owns: sign up, sign in and sign out, the notes of each account, and the
 //! routes for the page and for the JSON API. The properties it keeps, tested

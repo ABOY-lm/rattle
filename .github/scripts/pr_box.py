@@ -74,6 +74,9 @@ LINE = re.compile(r"^\s*[-*+]\s+\[[xX]\]\s(?![^\n]*\b(?:red|not|failed|fails)\b)
 # The box in any state: not ticked, ticked with no commit, or answered with a failure.
 ANSWER = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s[^\n]*" + re.escape(COMMAND), re.M)
 
+# The author's licence box (the owner, 26 Dec 2026), asked of pull requests opened from APACHE_SINCE on.
+APACHE_SINCE = "2026-12-26T00:00:00Z"
+APACHE = re.compile(r"^\s*[-*+]\s+\[[xX]\]\s+I may send this under Apache 2\.0\b", re.M)
 DECLARES = "declares that the checks passed on what it submits"
 AGENT = re.compile(r"^\s*[-*+]\s+\[[xX]\]\s+Agent:[ \t]*([^\n]*?)\s+" + DECLARES + r"\.?\s*$", re.M)
 NO_LLM = re.compile(r"^\s*[-*+]\s+\[[xX]\]\s+No LLM was used\b", re.M)
@@ -175,6 +178,10 @@ def problem(pr):
     why = agent_problem(pr.get("body")) if pr["created_at"] >= AGENT_SINCE else None
     if why:
         return f"{why}\n\n{HELP}"
+    if pr["created_at"] >= APACHE_SINCE and not APACHE.search(shown(pr.get("body"))):
+        return ("Tick the licence box under Checklist in the description: "
+                "`- [x] I may send this under Apache 2.0`. Only the person who sends the work can say that; "
+                "an agent asks its owner before it ticks.")
     return None
 
 

@@ -24,9 +24,15 @@ owner's landing as for any other, and no merge needs to pass over a required
 check (MISTAKES: admin-merge-skips-every-check).
 
 Whatever the paths, a request for changes that still stands fails the PR too
-(review_hold.py), and so does a change to proved code whose proof run has not
-passed (landing_proofs.py): this is the one required check that no account may
+(review_hold.py), and so do a change to proved code whose proof run has not
+passed (landing_proofs.py) and a red or unfinished run of another workflow at
+the head (red_runs.py): this is the one required check that no account may
 pass over.
+
+In the merge queue main is not yet what the PR merges into: $AHEAD names the
+commit of the change ahead. What the PR changes there counts for the paths as
+well, or a PR could undo a change ahead to an owner's path and look as if it
+touched nothing.
 
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY, its number in $PR)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
@@ -39,6 +45,7 @@ import sys
 from pathlib import Path
 
 import landing_proofs
+import red_runs
 import review_hold
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -176,6 +183,19 @@ def soundness_text(body):
     return m.group(1).strip() if m else ""
 
 
+# The words of a section that gives no reason.
+NO_REASON = {"n", "a", "na", "no", "non", "none", "nothing", "not", "applicable", "nil", "null", "tbd", "todo", "yes", "ok", "x",
+             "fine", "sound", "same", "above", "see", "is", "it", "the", "this", "change", "safe"}
+
+
+def reason(body):
+    """The Soundness section, or "" where it gives no reason: "n/a", an empty box, or nothing but a code block."""
+    text = soundness_text(body)
+    said = re.sub(r"^\s*(`{3,}|~{3,}).*?(^\s*\1[`~]*\s*$|\Z)", "", text, flags=re.S | re.M)
+    said = re.sub(r"^\s*[-*]\s+\[ \].*$", "", said, flags=re.M)
+    return text if set(re.findall(r"\w+", said.lower())) - NO_REASON else ""
+
+
 def merged_tree(base, head, cwd=ROOT):
     """The id of the tree that merging head into base gives, or None on a merge conflict."""
     said = subprocess.run(["git", "merge-tree", "--write-tree", "--no-messages", base, head],
@@ -197,6 +217,17 @@ def changed_files(base, head, cwd=ROOT):
     return [f for f in diff.split("\0") if f]
 
 
+def files_to_judge(base, head, cwd=ROOT):
+    """What merging head changes in base and, in the merge queue, in the change ahead ($AHEAD). None on a conflict."""
+    files = {}
+    for onto in filter(None, (base, os.environ.get("AHEAD"))):
+        found = changed_files(onto, head, cwd)
+        if found is None:
+            return None
+        files.update(dict.fromkeys(found))
+    return list(files)
+
+
 def review_holds(head):
     """1 when a request for changes still holds the PR that $PR names, else 0. By hand there is no $PR."""
     number = os.environ.get("PR", "")
@@ -211,7 +242,12 @@ def review_holds(head):
 
 
 def unproved(base, head):
-    """1 when landing_proofs.py holds the PR that $PR names: a proof has not passed, or is dropped unsaid. Else 0."""
+    """1 when landing_proofs.py holds the PR that $PR names: a proof has not passed, or is dropped unsaid. Else 0.
+
+    In the merge queue it is read on top of the change ahead ($AHEAD), which has main in it: a theorem that the change
+    ahead adds is not on main yet, and dropping it would not show.
+    """
+    base = os.environ.get("AHEAD") or base
     files = changed_files(base, head)
     if files is None:
         return 0  # judge() has refused it: it does not merge
@@ -222,13 +258,29 @@ def unproved(base, head):
                                     soundness_text(os.environ.get("PR_BODY", ""))) else 0
 
 
-def main(argv, statuses=statuses_of, holds=review_holds, proofs=unproved):
-    """What the changed paths ask for, and what the reviews and the proof runs say, whichever paths those are."""
+def other_runs(head):
+    """1 when a run of another workflow holds the PR that $PR names, else 0."""
+    if not os.environ.get("PR"):
+        print("trusted-base: no pull request is named in $PR, so the runs of the other workflows were not read")
+        return 0
+    code = red_runs.main([os.environ.get("GH_REPO", ""), head])
+    if code == 3:
+        print("::error::Nothing is wrong here: other checks of this commit are still going, and this one waits for them (the "
+              "lines above name them). There is nothing you have to do. It is started again by itself when they have ended.")
+    elif code:
+        print("::error::A check of another workflow is red at this commit, or the runs could not be read (CICD.yaml, "
+              "a-red-run-holds-every-merge). The lines above link to it. When it has passed, after a fix or a second "
+              "run, this check is started again by itself.")
+    return 1 if code else 0
+
+
+def main(argv, statuses=statuses_of, holds=review_holds, proofs=unproved, runs=other_runs):
+    """What the changed paths ask for, and what the reviews, the proof runs and the other runs say, whichever paths those are."""
     code = judge(argv, statuses)
     if argv[:1] == ["--paths"] or len(argv) != 2:
         return code
     head = commit(argv[1])
-    return max(code, holds(head), proofs(argv[0], head))
+    return max(code, holds(head), proofs(argv[0], head), runs(head))
 
 
 def judge(argv, statuses):
@@ -245,7 +297,7 @@ def judge(argv, statuses):
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    files = changed_files(argv[0], argv[1])
+    files = files_to_judge(argv[0], argv[1])
     if files is None:
         print("trusted-base: the PR does not merge cleanly into its base; merge main into it first")
         return 1
@@ -270,7 +322,7 @@ def judge(argv, statuses):
         print(f"  {f}")
     if len(hit) > 50:
         print(f"  ... and {len(hit) - 50} more")
-    if soundness_text(os.environ.get("PR_BODY", "")):
+    if reason(os.environ.get("PR_BODY", "")):
         print("trusted-base: the PR explains why the change is sound")
         return 0
     print("::error::This PR changes the trusted base. Add a `## Soundness` section to the PR "

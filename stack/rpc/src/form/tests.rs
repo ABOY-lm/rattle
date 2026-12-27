@@ -71,7 +71,7 @@ fn browser_body(boundary: &str) -> Vec<u8> {
 }
 
 // A build with Rattle leaves out the test of the script and its helper: its std has no `std::process::Command`, and there is no Node.js to run.
-// `panic` is "abort" there and "unwind" under rustc, so the attribute keeps it under rustc only (stack/rattle.sh).
+// Rattle's `panic` is "abort", so the attribute keeps it out until a panic can be caught (stack/rattle.sh).
 /// Sends `profile()` from Node's own `FormData` and `fetch`, through
 /// `form.js`'s `send`: the bytes a browser with the script sends.
 #[cfg(panic = "unwind")]

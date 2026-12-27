@@ -347,7 +347,7 @@ impl<'a> Writer<'a> {
         let (item, module) = &all.items[index];
         let Kind::Enum(variants) = &item.kind else { return Err("no variant".to_string()) };
         let repr = item.repr[0].as_str();
-        // C's own choice for an enum whose values fit an int is one that rustc follows.
+        // C's own choice for an enum whose values fit an int is the one that `repr(C)` has.
         let range = value::range(if repr == "C" { "i32" } else { repr }).ok_or_else(|| format!("values as `repr({repr})` says"))?;
         let mut names = Vec::new();
         let mut next = 0;
@@ -707,8 +707,10 @@ pub fn header(all: &Crate, title: &str) -> Written {
         }
     }
 
-    let guard: String = title.to_ascii_uppercase().chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '_' }).collect();
-    let mut out = format!("/* Written by cbindgen from the crate `{title}`. Don't change it by hand. */\n");
+    let raw_guard: String = title.to_ascii_uppercase().chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '_' }).collect();
+    let guard = if raw_guard.as_bytes().first().is_some_and(u8::is_ascii_digit) { format!("_{raw_guard}") } else { raw_guard };
+    let safe_title = title.replace("*/", "* /").replace("/*", "/ *").replace(['\r', '\n'], " ");
+    let mut out = format!("/* Written by cbindgen from the crate `{safe_title}`. Don't change it by hand. */\n");
     if !left_out.is_empty() {
         out.push_str("\n/*\n * Left out:\n");
         for (name, reason) in &left_out {

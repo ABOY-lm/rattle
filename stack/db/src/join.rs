@@ -11,14 +11,16 @@
 //!
 //! The work of the joins is bounded before it is done: each pair of rows
 //! looked at costs the columns of the joined row plus the nodes of the `ON`
-//! condition, and a SELECT's joins cost `MAX_JOIN_WORK` at most in all. An
-//! `ON` that is one equality between two columns of the same type looks the
-//! new table's rows up by value, so only the pairs that match are counted.
+//! condition, and a SELECT's joins cost `MAX_JOIN_WORK` at most in all.
+//! For a single equality between columns of the same type, the join counts
+//! one key per right row to build the lookup table, plus the matching pairs.
+//! A row kept without a match (LEFT/RIGHT/FULL JOIN) costs the width of the
+//! row built with NULLs, even when there were no pairs to try.
 
 use std::collections::HashMap;
 
 use crate::engine::{self, Table, Tables};
-use crate::parse::{ColumnDef, Expr, Join, Op, Pick};
+use crate::parse::{ColumnDef, Expr, Join, JoinKind, Op, Pick};
 use crate::value::Value;
 
 /// The most tables one SELECT may join to the first.
@@ -125,6 +127,22 @@ fn key(on: &Expr, columns: &[ColumnDef], offset: usize) -> Option<(usize, usize)
     (old < offset && new >= offset && columns[old].ty == columns[new].ty).then(|| (old, new - offset))
 }
 
+fn charge(spent: usize, rows: usize, width: usize) -> Result<usize, String> {
+    let spent = spent.saturating_add(rows.saturating_mul(width));
+    if spent > MAX_JOIN_WORK {
+        return Err(format!("the joins look at {MAX_JOIN_WORK} values at most"));
+    }
+    Ok(spent)
+}
+
+fn push_row(rows: &mut Vec<Vec<Value>>, row: Vec<Value>) -> Result<(), String> {
+    if rows.len() == MAX_JOIN_ROWS {
+        return Err(format!("a join builds {MAX_JOIN_ROWS} rows at most"));
+    }
+    rows.push(row);
+    Ok(())
+}
+
 /// A SELECT on one table, with or without an alias: the qualified names are
 /// checked and made plain.
 pub fn plain(name: &str, alias: Option<&str>, table: &Table, exprs: &mut Exprs) -> Result<(), String> {
@@ -143,14 +161,14 @@ pub fn joined(
     params: &[Value],
 ) -> Result<Table, String> {
     if joins.len() > MAX_JOINS {
-        return Err(format!("a SELECT joins {MAX_JOINS} tables at most"));
+        return Err(format!("a SELECT may have at most {MAX_JOINS} JOIN clauses"));
     }
     let find = |name: &str| tables.get(name).ok_or_else(|| format!("no table {name}"));
     let mut sources: Vec<Source> = Vec::new();
     let mut out = Table::empty(Vec::new());
     let mut spent = 0usize;
     let first = std::iter::once((name, alias, None));
-    for (name, alias, on) in first.chain(joins.iter().map(|j| (j.table.as_str(), j.alias.as_deref(), Some(&j.on)))) {
+    for (name, alias, join) in first.chain(joins.iter().map(|j| (j.table.as_str(), j.alias.as_deref(), Some(j)))) {
         let table = find(name)?;
         let qualifier = alias.unwrap_or(name);
         if sources.iter().any(|s| s.qualifier == qualifier) {
@@ -161,50 +179,76 @@ pub fn joined(
         if offset + table.columns.len() > MAX_JOIN_COLUMNS {
             return Err(format!("a joined row holds {MAX_JOIN_COLUMNS} columns at most"));
         }
+        let keep_left = matches!(join, Some(j) if matches!(j.kind, JoinKind::Left | JoinKind::Full));
+        let keep_right = matches!(join, Some(j) if matches!(j.kind, JoinKind::Right | JoinKind::Full));
+        if keep_right {
+            for c in &mut out.columns {
+                c.not_null = false;
+            }
+        }
         out.columns.extend(table.columns.iter().map(|c| ColumnDef {
             name: format!("{qualifier}.{}", c.name),
             primary_key: false,
+            not_null: c.not_null && !keep_left,
             ..c.clone()
         }));
-        let Some(on) = on else {
+        let Some(join) = join else {
             out.rows = table.rows.clone();
             continue;
         };
         // ON sees the tables joined so far, not the later ones.
-        let mut on = on.clone();
+        let mut on = join.on.clone();
         resolve(&mut on, &sources, true)?;
         let width = out.columns.len() + size(&on);
         let key = key(&on, &out.columns, offset);
-        let mut by_value: HashMap<&Value, Vec<&Vec<Value>>> = HashMap::new();
+        let mut by_value: HashMap<&Value, Vec<usize>> = HashMap::new();
         let pairs = match key {
             Some((old, new)) => {
-                for row in table.rows.iter().filter(|row| row[new] != Value::Null) {
-                    by_value.entry(&row[new]).or_default().push(row);
+                spent = charge(spent, table.rows.len(), 1)?;
+                for (ri, row) in table.rows.iter().enumerate().filter(|(_, row)| row[new] != Value::Null) {
+                    by_value.entry(&row[new]).or_default().push(ri);
                 }
                 out.rows.iter().fold(0usize, |n, row| n.saturating_add(by_value.get(&row[old]).map_or(0, Vec::len)))
             }
             None => out.rows.len().saturating_mul(table.rows.len()),
         };
-        spent = spent.saturating_add(pairs.saturating_mul(width));
-        if spent > MAX_JOIN_WORK {
-            return Err(format!("the joins look at {MAX_JOIN_WORK} values at most"));
-        }
-        let every: Vec<&Vec<Value>> = if key.is_none() { table.rows.iter().collect() } else { Vec::new() };
+        spent = charge(spent, pairs, width)?;
+        let every: Vec<usize> = if key.is_none() { (0..table.rows.len()).collect() } else { Vec::new() };
+        let mut matched = vec![false; table.rows.len()];
         let mut rows = Vec::new();
         for left in &out.rows {
-            let matching: &[&Vec<Value>] = match key {
+            let before = rows.len();
+            let matching: &[usize] = match key {
                 Some((old, _)) => by_value.get(&left[old]).map_or(&[], Vec::as_slice),
                 None => &every,
             };
-            for right in matching {
+            for &ri in matching {
+                let right = &table.rows[ri];
                 let mut row = Vec::with_capacity(out.columns.len());
                 row.extend_from_slice(left);
                 row.extend_from_slice(right);
                 if key.is_some() || engine::holds(&on, &out, &row, params)? {
-                    if rows.len() == MAX_JOIN_ROWS {
-                        return Err(format!("a join builds {MAX_JOIN_ROWS} rows at most"));
-                    }
-                    rows.push(row);
+                    matched[ri] = true;
+                    push_row(&mut rows, row)?;
+                }
+            }
+            // ON determines whether there was a match. WHERE runs later.
+            if keep_left && rows.len() == before {
+                spent = charge(spent, 1, out.columns.len())?;
+                let mut row = Vec::with_capacity(out.columns.len());
+                row.extend_from_slice(left);
+                row.resize(out.columns.len(), Value::Null);
+                push_row(&mut rows, row)?;
+            }
+        }
+        if keep_right {
+            for (ri, right) in table.rows.iter().enumerate() {
+                if !matched[ri] {
+                    spent = charge(spent, 1, out.columns.len())?;
+                    let mut row = Vec::with_capacity(out.columns.len());
+                    row.resize(offset, Value::Null);
+                    row.extend_from_slice(right);
+                    push_row(&mut rows, row)?;
                 }
             }
         }

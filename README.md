@@ -254,6 +254,10 @@ The maker's compiler, driver and chip are trusted, not proved.
 
 [![Table: Compiler: every feature, In development; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compiler-dev.svg)](https://openrattle.org/#list-compiler-dev)
 
+**Not planned**
+
+[![Table: Compiler: every feature, Not planned; click for the text version.](https://raw.githubusercontent.com/openrattleorg/stats/main/tables/list-compiler-no.svg)](https://openrattle.org/#list-compiler-no)
+
 **Proofs: every feature**
 
 **Done**

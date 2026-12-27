@@ -124,8 +124,8 @@ class ConflictNote(unittest.TestCase):
         said, cleared = [], []
         facts = {"head_sha": self.SHA, "author_id": 1}
         with mock.patch.multiple(B, git=mock.DEFAULT, log=mock.DEFAULT, base_context=lambda: {"policy": {"merges_per_run": 5}},
-                                 main_red=lambda: False, merges_today=lambda: ({}, 0), open_prs=lambda: [{"number": 7}],
-                                 checklist_stale=lambda: (False, b""), pr_facts=lambda raw: facts,
+                                 main_red=lambda: False, merges_today=lambda owed: ({}, 0), open_prs=lambda: [{"number": 7}],
+                                 checklist_stale=lambda: (False, b""), pr_facts=lambda raw: facts, gh=lambda path: [],
                                  read_files=lambda *a: None, head_checks=lambda sha: [],
                                  note_conflict=lambda number, facts: conflicting,
                                  say=lambda number, text: said.append(text), clear=cleared.append), \
@@ -150,7 +150,7 @@ class MergeCap(unittest.TestCase):
         with mock.patch.multiple(
                 B, git=mock.DEFAULT, log=mock.DEFAULT,
                 base_context=lambda: {"policy": {"merges_per_run": 1}},
-                main_red=lambda: False, merges_today=lambda: ({}, 0),
+                main_red=lambda: False, merges_today=lambda owed: ({}, 0),
                 open_prs=lambda: [{"number": n} for n in (7, 8, 9)],
                 checklist_stale=lambda: (False, b""),
                 pr_facts=lambda raw: read.append(raw["number"]) or facts,
@@ -214,6 +214,7 @@ class Approver(unittest.TestCase):
     def test_the_comment_offers_an_approval_only_where_one_is_enough(self):
         self.assertIn("For core maintainers", B.hold_text(["owned", "size"]))
         self.assertNotIn("For core maintainers", B.hold_text(["owned", "unproved"]))
+        self.assertIn("you can merge it yourself", B.hold_text(["unproved"]))
 
 
 class RefusedChecklist(unittest.TestCase):
@@ -222,8 +223,8 @@ class RefusedChecklist(unittest.TestCase):
         def reconcile():
             if refuse:
                 raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 403")
-        with mock.patch.multiple(B, git=mock.DEFAULT, log=mock.DEFAULT, base_context=lambda: {"policy": {}},
-                                 main_red=lambda: False, merges_today=lambda: ({}, 0), open_prs=lambda: [],
+        with mock.patch.multiple(B, git=mock.DEFAULT, log=mock.DEFAULT, base_context=lambda: {"policy": {}}, gh=lambda path: [],
+                                 main_red=lambda: False, merges_today=lambda owed: ({}, 0), open_prs=lambda: [],
                                  checklist_stale=lambda: (True, b""), reconcile=reconcile):
             return B.merge()
 
@@ -251,11 +252,11 @@ class MainGates(unittest.TestCase):
         with mock.patch.multiple(
                 B, git=mock.DEFAULT, log=logs.append, acting=lambda: True,
                 base_context=lambda: {"policy": {"merges_per_run": 5}}, main_red=lambda: False,
-                merges_today=lambda: ({}, 0), open_prs=lambda: [{"number": 7}],
+                merges_today=lambda owed: ({}, 0), open_prs=lambda: [{"number": 7}],
                 checklist_stale=lambda: (stale, b"fresh"), pr_facts=lambda raw: facts,
                 note_conflict=lambda number, facts: False, read_files=lambda *a: [{"path": "antt/x.rs"}],
                 head_checks=lambda sha: [], broken_by_merge=lambda head: None, say=mock.DEFAULT,
-                clear=lambda number: None, gh=mock.DEFAULT,
+                clear=lambda number: None, gh=lambda *a, **k: None,
                 subprocess=mock.Mock(run=lambda *a, **k: mock.Mock(returncode=0, stderr=""),
                                      CalledProcessError=subprocess.CalledProcessError),
                 dispatch_main_gates=dispatched.append, reconcile=reconcile), \
@@ -337,6 +338,7 @@ class IncompleteSearch(unittest.TestCase):
         opened = mock.Mock()
         with mock.patch.multiple(B, git=mock.DEFAULT, log=mock.DEFAULT,
                                  base_context=lambda: {"policy": {}}, main_red=lambda: False,
+                                 gh=lambda path: [],  # main has no merge queue
                                  merges_today=mock.Mock(side_effect=B.SearchIncomplete("page 2")),
                                  open_prs=opened):
             self.assertEqual(B.merge(), 0)

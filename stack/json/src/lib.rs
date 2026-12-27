@@ -21,8 +21,8 @@
 //! after every operation, and before a value is copied) and names the
 //! operation that failed.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 mod decode;
 mod encode;

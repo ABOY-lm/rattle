@@ -4,10 +4,14 @@
 
 use crate::encoding::{base64, base64_wrapped, encoded_word, extended_value, quoted_printable};
 use crate::message::{Attachment, Error as MessageError, Message};
-use crate::smtp::{Client, Options};
+use crate::smtp::{Client, Error as SmtpError, Options};
+use crate::{AddressError, AddressErrorKind};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::Duration;
+
+mod address;
+mod secure;
 
 // ---------- encoding ----------
 
@@ -140,7 +144,15 @@ fn a_simple_message_has_the_required_headers() {
 
 #[test]
 fn header_injection_is_refused() {
-    for bad in ["evil\r\nBcc: victim@example.com", "evil\nBcc: victim@example.com", "evil\0Bcc: x"] {
+    for bad in [
+        "evil\r\nBcc: victim@example.com",
+        "evil\nBcc: victim@example.com",
+        "evil\0Bcc: x",
+        "evil\u{1}Bcc: x",
+        "evil\u{b}Bcc: x",
+        "evil\u{c}Bcc: x",
+        "evil\u{7f}Bcc: x",
+    ] {
         let mut msg = basic_message();
         msg.subject = bad.to_string();
         assert!(msg.build().is_err(), "subject {:?} was not refused", bad);
@@ -208,8 +220,8 @@ fn a_single_text_part_in_mixed_keeps_its_exact_content() {
         content_type: "text/plain".to_string(),
         data: b"x".to_vec(),
     });
-    let text = String::from_utf8(msg.build().unwrap()).unwrap();
-    let boundary = "=_mail_mixed_boundary_=";
+    let text = String::from_utf8(msg.build_with_random([0xab; 16]).unwrap()).unwrap();
+    let boundary = format!("=_mail_mixed_{}_=", "ab".repeat(16));
     // Part 1 runs from the first boundary to the CRLF that precedes
     // the next one; that CRLF belongs to the delimiter.
     let part = text.split(&format!("--{boundary}\r\n")).nth(1).unwrap();
@@ -220,7 +232,7 @@ fn a_single_text_part_in_mixed_keeps_its_exact_content() {
 
 #[test]
 fn attachment_fields_cannot_inject_headers() {
-    for bad in ["a.txt\"\r\nBcc: victim@example.com", "a.txt\nBcc: x", "a\0.txt"] {
+    for bad in ["a.txt\"\r\nBcc: victim@example.com", "a.txt\nBcc: x", "a\0.txt", "a\u{b}.txt", "a\u{7f}.txt"] {
         let mut msg = basic_message();
         msg.attachments.push(Attachment {
             filename: bad.to_string(),
@@ -229,13 +241,15 @@ fn attachment_fields_cannot_inject_headers() {
         });
         assert!(msg.build().is_err(), "filename {:?} was not refused", bad);
     }
-    let mut msg = basic_message();
-    msg.attachments.push(Attachment {
-        filename: "a.txt".to_string(),
-        content_type: "text/plain\"\r\nBcc: victim@example.com".to_string(),
-        data: b"x".to_vec(),
-    });
-    assert!(msg.build().is_err(), "content type was not refused");
+    for bad in ["text/plain\"\r\nBcc: victim@example.com", "text/plain\nBcc: x", "text/plain\0", "text/plain\u{b}", "text/plain\u{7f}"] {
+        let mut msg = basic_message();
+        msg.attachments.push(Attachment {
+            filename: "a.txt".to_string(),
+            content_type: bad.to_string(),
+            data: b"x".to_vec(),
+        });
+        assert!(msg.build().is_err(), "content type {:?} was not refused", bad);
+    }
 }
 
 #[test]
@@ -374,7 +388,7 @@ fn a_quoted_display_name_is_encoded_without_its_syntax() {
             "From: \"Alice\" <alice@example.com>\r\n",
         ),
         (
-            "AC\\DC \"J\u{f6}rg\" <j@example.com>",
+            "\"AC\\\\DC\" J\u{f6}rg <j@example.com>",
             "From: =?UTF-8?B?QUNcREMgSsO2cmc=?= <j@example.com>\r\n",
         ),
     ];
@@ -401,15 +415,16 @@ fn a_non_ascii_addr_spec_is_refused_not_encoded() {
     // addr-spec. A non-ASCII address therefore cannot be written as
     // one; it is refused instead of being wrapped as a whole.
     let mut msg = basic_message();
+    let refused = |at, kind| Err(MessageError::Address { header: "From", index: 0, error: AddressError { at, kind } });
     // A bare addr-spec with non-ASCII bytes.
     msg.from = "j\u{fc}rgen@example.com".to_string();
-    assert!(matches!(msg.build(), Err(MessageError::NonAsciiAddrSpec(_))));
+    assert_eq!(msg.build(), refused(1, AddressErrorKind::NotAscii));
     // A non-ASCII addr-spec inside angle brackets.
     msg.from = "J\u{fc}rgen <j\u{fc}rgen@example.com>".to_string();
-    assert!(matches!(msg.build(), Err(MessageError::NonAsciiAddrSpec(_))));
-    // A malformed angle address: the whole value would be an addr-spec.
+    assert_eq!(msg.build(), refused(10, AddressErrorKind::NotAscii));
+    // An angle address that is not closed.
     msg.from = "J\u{fc}rgen <jose@example.com".to_string();
-    assert!(matches!(msg.build(), Err(MessageError::NonAsciiAddrSpec(_))));
+    assert_eq!(msg.build(), refused(25, AddressErrorKind::NoClosingBracket));
     // The same non-ASCII text is fine as a display name.
     msg.from = "J\u{fc}rgen <jose@example.com>".to_string();
     let text = String::from_utf8(msg.build().unwrap()).unwrap();
@@ -418,32 +433,155 @@ fn a_non_ascii_addr_spec_is_refused_not_encoded() {
     assert!(from_line.contains("=?UTF-8?"), "got: {from_line}");
 }
 
+/// What a clash in an attachment has to hold: the boundary up to where a
+/// number may follow, for the random bytes of `boundary_beside`.
+fn mixed_prefix() -> String {
+    format!("=_mail_mixed_{}_=", "ab".repeat(16))
+}
+
+/// The boundary of a message with an attachment for each of `contents`.
+/// It is in none of them and within the limit of RFC 2046 section 5.1.1.
+fn boundary_beside(contents: &[String]) -> String {
+    let mut msg = basic_message();
+    for data in contents {
+        msg.attachments.push(Attachment {
+            filename: "x.bin".to_string(),
+            content_type: "application/octet-stream".to_string(),
+            data: data.clone().into_bytes(),
+        });
+    }
+    let boundary = boundaries(msg.build_with_random([0xab; 16]).unwrap()).remove(0);
+    assert!(boundary.len() <= 70, "{} characters: {boundary}", boundary.len());
+    assert!(contents.iter().all(|data| !data.contains(&boundary)), "in the contents: {boundary}");
+    boundary
+}
+
 #[test]
 fn a_boundary_collision_in_attachment_data_gets_a_longer_boundary() {
+    let prefix = mixed_prefix();
+    assert_eq!(boundary_beside(&[format!("{prefix}____")]), format!("{prefix}0000000000000000"));
+}
+
+#[test]
+fn a_boundary_collision_with_23_underscores_stays_within_70_characters() {
+    let prefix = mixed_prefix();
+    // One underscore more than these would make 71 characters.
+    let data = format!("{prefix}{}", "_".repeat(23));
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000000000"));
+}
+
+#[test]
+fn default_message_id_ignores_angle_brackets_in_quoted_display_name() {
     let mut msg = basic_message();
-    msg.attachments.push(Attachment {
-        filename: "x.bin".to_string(),
-        content_type: "application/octet-stream".to_string(),
-        data: b"=_mail_mixed_boundary_=____".to_vec(),
-    });
+    msg.from = "\"a<b@evil.tld>\" <alice@example.com>".to_string();
     let text = String::from_utf8(msg.build().unwrap()).unwrap();
-    // Five underscores: one more than the four the data has after the prefix.
-    assert!(text.contains("boundary=\"=_mail_mixed_boundary_=_____\""), "got: {text}");
+    let id = text.lines().find(|l| l.starts_with("Message-ID: <")).unwrap_or_default();
+    assert!(id.ends_with("@example.com>"), "got: {id}");
+    assert!(!id.contains("evil.tld"), "got: {id}");
 }
 
 #[test]
 fn a_hostile_boundary_in_attachment_data_cannot_hang_build() {
+    let prefix = mixed_prefix();
+    let data = format!("{prefix}{}", "_".repeat(100_000));
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000000000"));
+    // Every number up to 9999 is taken.
+    let data = (0..10_000).map(|n| format!("{prefix}{n:016x}")).collect();
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000002710"));
+}
+
+#[test]
+fn a_boundary_gets_the_smallest_number_that_no_attachment_has() {
+    let prefix = mixed_prefix();
+    let taken = |n: u64| format!("{prefix}{n:016x}");
+    // 2 is free, 0 is there twice, and the numbers are in no order.
+    let contents = [format!("{} {} {}", taken(3), taken(1), taken(4)), format!("{}{}", taken(0), taken(0))];
+    assert_eq!(boundary_beside(&contents), taken(2));
+}
+
+#[test]
+fn a_boundary_collision_at_the_end_of_an_attachment_counts() {
+    let prefix = mixed_prefix();
+    // Too few bytes follow for a number, or none.
+    for end in ["", "000000000000000"] {
+        assert_eq!(boundary_beside(&[format!("{prefix}{end}")]), format!("{prefix}0000000000000000"));
+    }
+}
+
+#[test]
+fn a_boundary_in_the_text_parts_is_encoded_and_cannot_collide() {
+    let boundary = format!("=_mail_alt_{}_=", "ab".repeat(16));
     let mut msg = basic_message();
-    let mut data = b"=_mail_mixed_boundary_=".to_vec();
-    data.extend(vec![b'_'; 100_000]);
+    msg.text = Some(format!("--{boundary}--"));
+    msg.html = Some(format!("<p>{boundary}0000000000000000</p>"));
+    let message = msg.build_with_random([0xab; 16]).unwrap();
+    let chosen = boundaries(message.clone()).remove(0);
+    assert!(chosen.ends_with("_="), "got a number: {chosen}");
+    // In the header, before each part and at the end: quoted-printable
+    // writes the `=` of the texts as `=3D`.
+    assert_eq!(String::from_utf8(message).unwrap().matches(&chosen).count(), 4);
+}
+
+/// A message with both kinds of boundary, and a fixed `Message-ID`.
+fn message_with_parts() -> Message {
+    let mut msg = basic_message();
+    msg.message_id = Some("<1@example.com>".to_string());
+    msg.html = Some("<p>Hello, Bob!</p>".to_string());
     msg.attachments.push(Attachment {
-        filename: "x.bin".to_string(),
-        content_type: "application/octet-stream".to_string(),
-        data,
+        filename: "a.txt".to_string(),
+        content_type: "text/plain".to_string(),
+        data: b"x".to_vec(),
     });
-    // The boundary would have to grow past 998 bytes, so the message is
-    // refused with LineTooLong instead of making the search quadratic.
-    assert!(matches!(msg.build(), Err(MessageError::LineTooLong)));
+    msg
+}
+
+/// The boundaries that the headers of `message` name, in order.
+fn boundaries(message: Vec<u8>) -> Vec<String> {
+    let text = String::from_utf8(message).unwrap();
+    text.split("boundary=\"").skip(1).map(|rest| rest.split('"').next().unwrap().to_string()).collect()
+}
+
+#[test]
+fn the_boundaries_of_two_messages_differ() {
+    let msg = message_with_parts();
+    let first = boundaries(msg.build().unwrap());
+    let second = boundaries(msg.build().unwrap());
+    assert_eq!((first.len(), second.len()), (2, 2), "got: {first:?} and {second:?}");
+    assert_ne!(first[0], second[0]);
+    assert_ne!(first[1], second[1]);
+}
+
+#[test]
+fn the_same_random_bytes_give_the_same_message() {
+    let msg = message_with_parts();
+    let random: [u8; 16] = *b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\xff";
+    let message = msg.build_with_random(random).unwrap();
+    assert_eq!(message, msg.build_with_random(random).unwrap());
+    // Every byte is there, with its leading zero.
+    let token = "000102030405060708090a0b0c0d0eff";
+    assert_eq!(boundaries(message), [format!("=_mail_mixed_{token}_="), format!("=_mail_alt_{token}_=")]);
+}
+
+/// A system without a random source.
+fn no_random() -> Result<[u8; 16], crypto::random::Error> {
+    Err(crypto::random::Error::Unsupported)
+}
+
+#[test]
+fn without_random_bytes_a_message_with_parts_is_refused() {
+    let mut alternative = message_with_parts();
+    alternative.attachments.clear();
+    let mut mixed = message_with_parts();
+    mixed.html = None;
+    for msg in [message_with_parts(), alternative, mixed] {
+        assert_eq!(msg.build_from_source(no_random), Err(MessageError::NoRandom));
+    }
+}
+
+#[test]
+fn a_message_with_one_part_asks_for_no_random_bytes() {
+    let built = basic_message().build_from_source(|| panic!("asked for random bytes"));
+    assert!(built.is_ok(), "got: {built:?}");
 }
 
 #[test]
@@ -872,20 +1010,24 @@ fn addresses_with_injection_characters_are_refused() {
     let (addr, _handle) = fake_server("220 ready", vec!["250 hello"]);
     let port = addr.port();
     let mut client = Client::connect("127.0.0.1", port, Options::default()).unwrap();
-    for bad in ["a@b.c\r\nRCPT TO:<evil@x.y>", "a b@c.d", "a<b>@c.d", "a@b.c\n"] {
+    for bad in ["a@b.c\r\nRCPT TO:<evil@x.y>", "a b@c.d", "a<b>@c.d", "a@b.c\n", "a\r@b.c", "a\0@b.c", "a\u{b}b@c.d", "a\u{7f}b@c.d"] {
         let result = client.send(bad, &["good@example.com".to_string()], b"test");
-        assert!(result.is_err(), "address {:?} was not refused", bad);
+        assert!(matches!(result, Err(SmtpError::BadRequest(_))), "address {bad:?}: {result:?}");
     }
+    // Interior HTAB is rejected by the address parser (edge HTAB is trimmed by `Mailbox::parse`).
+    let tab_res = client.send("a\tb@c.d", &["good@example.com".to_string()], b"test");
+    assert!(matches!(tab_res, Err(SmtpError::Address { .. })), "interior tab: {tab_res:?}");
     for bad in ["bad\r\naddress", "has space", "<angle>"] {
         let result = client.send("good@example.com", &[bad.to_string()], b"test");
-        assert!(result.is_err(), "recipient {:?} was not refused", bad);
+        assert!(matches!(result, Err(SmtpError::BadRequest(_))), "recipient {bad:?}: {result:?}");
     }
 }
 
 #[test]
 fn auth_plain_is_refused_to_a_non_loopback_peer() {
-    // There is no TLS: AUTH PLAIN crosses the network in clear text, so
-    // it is allowed only on loopback or with the explicit opt-in.
+    // Without TLS, AUTH PLAIN crosses the network in clear text, so it is
+    // allowed only on loopback or with the explicit opt-in. (What TLS
+    // changes about that is in `tests/secure.rs`.)
     let loopback4: std::net::IpAddr = "127.0.0.1".parse().unwrap();
     let loopback6: std::net::IpAddr = "::1".parse().unwrap();
     let remote: std::net::IpAddr = "192.0.2.1".parse().unwrap();
@@ -926,7 +1068,7 @@ fn a_refused_sign_in_keeps_the_code_and_not_the_servers_words() {
 fn multiline_replies_are_read_correctly() {
     let (addr, _handle) = fake_server(
         "220-fake.server ESMTP\r\n220-second line\r\n220 third line",
-        vec!["250-fake.server greets\r\n250-PIPELINING\r\n250 SIZE 10485760\r\n250 OK"],
+        vec!["250-fake.server greets\r\n250-PIPELINING\r\n250 SIZE 10485760"],
     );
     let port = addr.port();
     let client = Client::connect("127.0.0.1", port, Options::default());

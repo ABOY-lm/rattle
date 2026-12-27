@@ -204,8 +204,10 @@ fn no_answer_in_time_sends_the_body_anyway() {
     let started = std::time::Instant::now();
     let r = send(&post(address), &options()).unwrap();
     assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
-    // The client waited about CONTINUE_WAIT for the 100, then sent the body.
-    assert!(started.elapsed() >= CONTINUE_WAIT, "{:?}", started.elapsed());
+    // The client waited CONTINUE_WAIT for the 100, then sent the body. A 10 ms allowance covers the kernel timer's
+    // granularity; sending 40 ms early (at 460 ms) still fails. The server answers only after it has the body, so
+    // the 200 above already shows it was sent before the overall timeout.
+    assert!(started.elapsed() >= CONTINUE_WAIT - Duration::from_millis(10), "{:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     let received = String::from_utf8(thread.join().unwrap()).unwrap();
     let head_end = received.find("\r\n\r\n").unwrap() + 4;
@@ -347,35 +349,81 @@ fn the_wait_for_100_never_passes_the_overall_timeout() {
     server.join().unwrap();
 }
 
+/// A connection whose reads happen in a fixed order: the partial final head, the timeout that ends the wait,
+/// then the rest of the head once the body has been sent.
+struct SplitHead {
+    phase: u8,
+    written: Vec<u8>,
+    body_after_timeout: bool,
+    deadlines: usize,
+}
+
+impl Read for SplitHead {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let piece: &[u8] = match self.phase {
+            0 => {
+                self.phase = 1;
+                b"HTTP/1.1 417 Ex"
+            }
+            1 => {
+                self.phase = 2;
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            2 => {
+                self.phase = 3;
+                b"pectation Failed\r\nContent-Length: 0\r\n\r\n"
+            }
+            _ => return Ok(0),
+        };
+        let n = piece.len().min(buf.len());
+        buf[..n].copy_from_slice(&piece[..n]);
+        Ok(n)
+    }
+}
+
+impl Write for SplitHead {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.starts_with(b"some bytes") {
+            assert_eq!(self.phase, 2, "the body must be written only after the wait times out");
+            self.body_after_timeout = true;
+        }
+        self.written.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl crate::Explain for SplitHead {}
+
+impl crate::Link for SplitHead {
+    fn set_deadline(&mut self, deadline: std::time::Instant) {
+        let _ = deadline;
+        self.deadlines += 1;
+    }
+}
+
 #[test]
 fn a_final_head_split_across_the_wait_is_not_lost() {
-    // The server starts a final answer during the wait, pauses past
-    // `CONTINUE_WAIT`, then finishes it. The client sends the body after
-    // its wait, as RFC 9110 section 10.1.1 allows, and must still return
-    // the 417: the bytes read during the wait are the start of the answer.
-    let (listener, address) = bind();
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream.set_nodelay(true).unwrap();
-        let head = read_request_head(&mut stream);
-        let length = content_length(&head);
-        stream.write_all(b"HTTP/1.1 417 Ex").unwrap();
-        std::thread::sleep(CONTINUE_WAIT + Duration::from_millis(100));
-        stream.write_all(b"pectation Failed\r\nContent-Length: 0\r\n\r\n").unwrap();
-        let mut body = vec![0u8; length];
-        stream.read_exact(&mut body).unwrap();
-        let mut received = head;
-        received.extend_from_slice(&body);
-        received
-    });
-    let started = std::time::Instant::now();
-    let r = send(&post(address), &options()).unwrap();
-    assert_eq!(r.status, 417);
-    assert!(r.body.is_empty());
-    assert!(started.elapsed() >= CONTINUE_WAIT, "{:?}", started.elapsed());
-    let received = String::from_utf8(server.join().unwrap()).unwrap();
-    let head_end = received.find("\r\n\r\n").unwrap() + 4;
-    assert_eq!(&received[head_end..], "some bytes");
+    // The connection gives the start of a final answer during the wait, times out the wait, and gives the rest
+    // after the body is sent: the bytes read during the wait are kept as the start of the 417 head. The order is
+    // controlled by the link, not by a clock or scheduler.
+    let request = Request::new("POST", "http://127.0.0.1:1/upload").unwrap().body(b"some bytes").expect_continue();
+    let options = options();
+    let deadline = std::time::Instant::now() + options.timeout;
+    let mut link = SplitHead { phase: 0, written: Vec::new(), body_after_timeout: false, deadlines: 0 };
+    let (written, answer, withheld) = crate::converse(&mut link, &request, &options, deadline, false);
+    written.unwrap();
+    let answer = answer.unwrap();
+    assert_eq!((answer.response.status, answer.response.body.as_slice()), (417, &b""[..]));
+    assert!(!withheld);
+    let sent = String::from_utf8(link.written.clone()).unwrap();
+    let head_end = sent.find("\r\n\r\n").unwrap() + 4;
+    assert_eq!(&sent[head_end..], "some bytes");
+    assert!(link.body_after_timeout);
+    assert_eq!(link.phase, 3);
+    assert_eq!(link.deadlines, 2);
 }
 
 #[test]

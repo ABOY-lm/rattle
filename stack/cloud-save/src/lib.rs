@@ -28,8 +28,8 @@
 //! slots of a person and the versions of a slot each have a limit; a file that
 //! was damaged on the disk is told and never overwritten.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod folder;
 pub mod remote;

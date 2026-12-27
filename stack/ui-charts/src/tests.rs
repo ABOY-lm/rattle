@@ -1,11 +1,17 @@
 //! Each chart is read twice: its drawing by the parts and their places, and
 //! its table through `ui::a11y`, the tree a screen reader gets.
 
+mod area;
 mod bar;
+mod histogram;
 mod line;
+mod log_line;
 mod pie;
 mod scale;
+mod scatter;
+mod sparkline;
 mod table;
+mod time;
 
 use crate::{Chart, Words};
 use ui::element::{Element, Node};
@@ -14,13 +20,7 @@ static NUMBER: fn(f64) -> String = |number| format!("{number}");
 static PERCENT: fn(f64) -> String = |share| format!("{}%", (share * 100.0).round());
 
 fn words() -> Words<'static> {
-    Words {
-        number: &NUMBER,
-        percent: &PERCENT,
-        label: "Month",
-        share: "Share",
-        missing: "No data",
-    }
+    Words { number: &NUMBER, percent: &PERCENT, label: "Month", share: "Share", missing: "No data" }
 }
 
 /// Four months, with these numbers for each series.

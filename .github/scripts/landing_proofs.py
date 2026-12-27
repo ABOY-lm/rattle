@@ -94,9 +94,10 @@ def folders(expression):
 
 
 def ships(folder):
-    """Whether crates of this folder in rattle/ are proved. A crate of tests ships nothing."""
+    """Whether crates of this folder in rattle/ are proved. A crate of tests ships nothing, and one below a folder
+    `unproved` can't be proved: only a program with no verdict uses it."""
     top, *_ = parts = folder.split("/")
-    return top in ("compiler", "library") and "tests" not in parts
+    return top in ("compiler", "library") and not {"tests", "unproved"} & set(parts)
 
 
 class Tree:

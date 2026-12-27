@@ -9,16 +9,16 @@
 use crate::{DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA};
 
 /// How far back a repeat may start.
-const WINDOW: usize = 32 * 1024;
+pub(crate) const WINDOW: usize = 32 * 1024;
 /// The longest repeat one code can say.
-const MAX_MATCH: usize = 258;
+pub(crate) const MAX_MATCH: usize = 258;
 const MIN_MATCH: usize = 3;
 /// How many earlier places with the same hash are tried for each position:
 /// the cost of a search is bounded whatever the input.
 const MAX_CHAIN: usize = 64;
 const HASH_BITS: u32 = 15;
 /// The most bytes in one stored block (its length field is 16 bits).
-const MAX_STORED: usize = 65_535;
+pub(crate) const MAX_STORED: usize = 65_535;
 const NONE: u32 = u32::MAX;
 
 /// Bits written from the least significant end of each byte up.
@@ -55,6 +55,36 @@ impl Bits {
         }
         self.out
     }
+
+    /// How many bits of the byte being filled are written: 0..=7.
+    pub(crate) fn pending(&self) -> u32 {
+        self.n
+    }
+
+    /// Zero bits up to the next whole byte.
+    pub(crate) fn pad(&mut self) {
+        if self.n > 0 {
+            self.put(0, 8 - self.n);
+        }
+    }
+
+    /// Whole bytes as they are, after `pad`.
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
+        debug_assert_eq!(self.n, 0);
+        self.out.extend_from_slice(bytes);
+    }
+
+    /// Moves the whole bytes written so far to the end of `out`. The bits
+    /// of a byte that is not full yet stay.
+    pub(crate) fn drain(&mut self, out: &mut Vec<u8>) {
+        out.append(&mut self.out);
+    }
+
+    /// How many bytes there is room for before the next drain.
+    #[cfg(test)]
+    pub(crate) fn room(&self) -> usize {
+        self.out.capacity()
+    }
 }
 
 /// The fixed code of a literal or length symbol 0..=287.
@@ -72,6 +102,11 @@ pub(crate) fn bucket(base: &[u16], value: usize) -> usize {
     base.iter().rposition(|&b| b as usize <= value).expect("lengths start at 3 and distances at 1")
 }
 
+/// Above this length we allocate a hash table; shorter inputs use a direct
+/// backward scan so small payloads avoid allocating the 256 KiB hash chains.
+const SMALL_DIRECT_LIMIT: usize = 256;
+
+#[inline]
 fn hash(bytes: &[u8]) -> usize {
     let v = (bytes[0] as u32) << 16 | (bytes[1] as u32) << 8 | bytes[2] as u32;
     (v.wrapping_mul(0x9E37_79B1) >> (32 - HASH_BITS)) as usize
@@ -85,8 +120,8 @@ struct Chains {
 }
 
 impl Chains {
-    fn new() -> Chains {
-        Chains { head: vec![NONE; 1 << HASH_BITS], prev: vec![NONE; WINDOW] }
+    fn for_len(len: usize) -> Chains {
+        Chains { head: vec![NONE; 1 << HASH_BITS], prev: vec![NONE; len.min(WINDOW)] }
     }
 
     fn insert(&mut self, data: &[u8], at: usize) {
@@ -129,6 +164,31 @@ impl Chains {
         }
         best
     }
+}
+
+/// Exact longest-match scan for short inputs without allocating hash chains.
+fn longest_direct(data: &[u8], at: usize) -> Option<(usize, usize)> {
+    if at == 0 || at + MIN_MATCH > data.len() {
+        return None;
+    }
+    let limit = (data.len() - at).min(MAX_MATCH);
+    let (b0, b1, b2) = (data[at], data[at + 1], data[at + 2]);
+    let mut best: Option<(usize, usize)> = None;
+    let mut from = at;
+    while from > 0 {
+        from -= 1;
+        if data[from] == b0 && data[from + 1] == b1 && data[from + 2] == b2 {
+            let len =
+                MIN_MATCH + data[from + MIN_MATCH..from + limit].iter().zip(&data[at + MIN_MATCH..at + limit]).take_while(|(a, b)| a == b).count();
+            if best.is_none_or(|(l, _)| len > l) {
+                best = Some((len, at - from));
+                if len == limit {
+                    break;
+                }
+            }
+        }
+    }
+    best
 }
 
 /// The number of literal/length symbols (0..=285).
@@ -182,7 +242,23 @@ pub(crate) fn match_distance(token: u32) -> usize {
 /// token per literal, and a match replaces at least 3 input bytes.
 pub(crate) fn tokenize(data: &[u8]) -> Vec<u32> {
     let mut tokens = Vec::with_capacity(data.len());
-    let mut chains = Chains::new();
+    if data.len() <= SMALL_DIRECT_LIMIT {
+        let mut at = 0;
+        while at < data.len() {
+            match longest_direct(data, at) {
+                Some((len, distance)) => {
+                    tokens.push(pack_match(len, distance));
+                    at += len;
+                }
+                None => {
+                    tokens.push(pack_literal(data[at]));
+                    at += 1;
+                }
+            }
+        }
+        return tokens;
+    }
+    let mut chains = Chains::for_len(data.len());
     let mut at = 0;
     while at < data.len() {
         match chains.longest(data, at) {
@@ -257,7 +333,13 @@ pub(crate) fn fixed_size_bits(freqs: &Frequencies) -> u64 {
 /// All of the tokens as one last block with the fixed codes.
 fn fixed_block(tokens: &[u32]) -> Vec<u8> {
     let mut bits = Bits::new(tokens.len() / 2 + 8);
-    bits.put(1, 1); // the last block
+    fixed_into(&mut bits, tokens, true);
+    bits.finish()
+}
+
+/// The tokens as one block with the fixed codes, after what `bits` holds.
+pub(crate) fn fixed_into(bits: &mut Bits, tokens: &[u32], last: bool) {
+    bits.put(u32::from(last), 1);
     bits.put(1, 2); // fixed codes
     for &token in tokens {
         if is_match(token) {
@@ -277,7 +359,6 @@ fn fixed_block(tokens: &[u32]) -> Vec<u8> {
     }
     let (code, bits_len) = fixed(256);
     bits.code(code, bits_len);
-    bits.finish()
 }
 
 /// `data` as stored blocks: each a 3-bit header, padding to a byte, the
@@ -305,6 +386,9 @@ fn stored_blocks(data: &[u8]) -> Vec<u8> {
 /// worked out in bits from the symbol counts, and only the winning form is
 /// written.
 pub fn deflate(data: &[u8]) -> Vec<u8> {
+    if data.is_empty() {
+        return vec![0x03, 0x00];
+    }
     let tokens = tokenize(data);
     let mut freqs = Frequencies::new();
     for &token in &tokens {
@@ -324,4 +408,48 @@ pub fn deflate(data: &[u8]) -> Vec<u8> {
 
     let fixed = fixed_block(&tokens);
     if fixed.len() <= stored_len { fixed } else { stored_blocks(data) }
+}
+
+/// The search of `tokenize` for input that comes a piece at a time: the
+/// caller keeps the bytes and asks for one token after another. The places
+/// before the one asked for go into the chains when their three bytes are
+/// there, so a place near the end of one piece is found from the next.
+pub(crate) struct Matcher {
+    chains: Chains,
+    /// The places before this one are in the chains.
+    hashed: usize,
+}
+
+impl Matcher {
+    pub(crate) fn new() -> Matcher {
+        Matcher { chains: Chains { head: vec![NONE; 1 << HASH_BITS], prev: vec![NONE; WINDOW] }, hashed: 0 }
+    }
+
+    /// The token for the bytes of `data` at `at`, and how many bytes it
+    /// covers. It is the token `tokenize(data)` has there when `data` ends
+    /// where this one does or `MAX_MATCH` bytes or more after `at`, and the
+    /// tokens before it were asked for in order.
+    pub(crate) fn token(&mut self, data: &[u8], at: usize) -> (u32, usize) {
+        while self.hashed < at && self.hashed + MIN_MATCH <= data.len() {
+            self.chains.insert(data, self.hashed);
+            self.hashed += 1;
+        }
+        match self.chains.longest(data, at) {
+            Some((len, distance)) => (pack_match(len, distance), len),
+            None => (pack_literal(data[at]), 1),
+        }
+    }
+
+    /// Forgets the first `by` bytes of the data, a multiple of `WINDOW` and
+    /// at least `WINDOW` before the next place asked for: every place is
+    /// now `by` less, and those before the new start are gone.
+    pub(crate) fn slide(&mut self, by: usize) {
+        debug_assert_eq!(by % WINDOW, 0);
+        self.hashed -= by;
+        for place in self.chains.head.iter_mut().chain(self.chains.prev.iter_mut()) {
+            if *place != NONE {
+                *place = if (*place as usize) < by { NONE } else { *place - by as u32 };
+            }
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # ai-models
 
-A client for AI models that a service hosts, called from a server. It speaks the "chat completions" API, which model servers such as vLLM and many hosted services share, and reads an answer whole or as it is written. Tracking: [#1431](https://github.com/openrattleorg/rattle/issues/1431).
+A client for AI models that a service hosts, called from a server. It speaks the "chat completions" API, which model servers such as vLLM and many hosted services share, and reads an answer whole or as it is written. Issue: [#1431](https://github.com/openrattleorg/rattle/issues/1431).
 
 ```rust
 use ai_models::{Chat, Client, Message, Role, Stop};

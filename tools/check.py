@@ -28,6 +28,7 @@ Standard library only; Python 3.9 or newer on Linux, macOS or Windows.
 """
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -42,6 +43,7 @@ UPSTREAM = "https://github.com/anthropics/rattle.git"
 PY = [sys.executable, "-B"]
 sys.path.insert(0, str(ROOT / SCRIPTS))
 import pr_box  # noqa: E402  (the lines for the description)
+import rattle_compiler  # noqa: E402  (which systems have a Rattle compiler)
 import tree_checks  # noqa: E402  (the list of the quick checks)
 # Their tests need more memory or time than a check before each push should
 # take, and no required job runs them.
@@ -107,11 +109,13 @@ def antt_steps(files):
     return steps
 
 
-def has_wasm():
-    if not shutil.which("rustup"):
+def has_compiler():
+    """Whether stack/test.sh gets a Rattle compiler here (stack/compiler.sh)."""
+    try:
+        return bool(os.environ.get("STACK_RATTLE") or rattle_compiler.compiler_for(
+            rattle_compiler.load(), platform.system(), platform.machine()))
+    except rattle_compiler.Refused:
         return False
-    done = subprocess.run(["rustup", "target", "list", "--installed"], cwd=ROOT, capture_output=True, text=True)
-    return "wasm32-unknown-unknown" in done.stdout
 
 
 def has_chrome():
@@ -130,18 +134,16 @@ def stack_scope(files, base):
 def stack_steps(files, base):
     scope = stack_scope(files, base)
     crates = scope["stack_crates"].split()
-    rustc = None if shutil.which("rustc") else "rustc is not installed (rustup.rs)"
+    rattle = None if has_compiler() else "there is no Rattle compiler for this system yet; --before-ci leaves it to the pull request's CI"
     bash = None if shutil.which("bash") else "test.sh needs bash (Git for Windows has one)"
-    web = (None if has_wasm() else "run: rustup target add wasm32-unknown-unknown") or \
-          (None if has_chrome() else "no Chrome or Chromium found; set CHROME to one")
-    steps = [Step("stack crate tests", ["bash", "stack/test.sh"], missing=rustc or bash, job="stack")]
+    web = None if has_chrome() else "no Chrome or Chromium found; set CHROME to one"
+    steps = [Step("stack crate tests", ["bash", "stack/test.sh", *crates], missing=rattle or bash, job="stack-rattle")]
     if scope["stack_controls"] == "true":
-        steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rustc or bash,
+        steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rattle or bash,
                           job="stack"))
-    steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], missing=rustc,
-                      job="stack"))
+    steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], job="stack"))
     if browser := scope["stack_browser"].split():
-        steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rustc or web, job="stack"))
+        steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rattle or web, job="stack"))
     return steps
 
 
@@ -242,6 +244,10 @@ def main(argv):
     if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         print("check: commit your changes first; CI sees commits, not your working tree", file=sys.stderr)
         return 2
+    # The steps can run for hours. The receipt names a commit, and pr_box.py
+    # accepts any commit of the pull request, so a commit made meanwhile would
+    # get a green line for code the steps never tested: remember what they test.
+    started = git("rev-parse", "HEAD").stdout.strip()
     main_ref = fetch(OURS, "refs/check/main")
     if main_ref is None:
         print("check: could not fetch main from GitHub, so what your change is compared with is unknown", file=sys.stderr)
@@ -270,11 +276,19 @@ def main(argv):
         print(f"check: left to the pull request's CI: {', '.join(step.name for step in left)}")
     behind = git("rev-list", "--count", f"HEAD..{main_ref}").stdout.strip()
     failed, skipped = report(steps)
-    head = (args.merge_of or git("rev-parse", "HEAD").stdout.strip())[:12]
+    current = git("rev-parse", "HEAD").stdout.strip()
+    changed = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+    head = (args.merge_of or current)[:12]
     merged = merged and merged[:12]
     where = f"{head}, merged with main at {merged}" if merged else head
     if behind != "0":
         print(f"note: main has {behind} commit(s) your branch lacks; CI tests the two merged")
+    if current != started or changed:
+        what = ([f"HEAD moved from {started[:12]} to {current[:12]}"] if current != started else []) + \
+               (["the working tree changed"] if changed else [])
+        print(f"check: {' and '.join(what)} while check.py ran, so {head} is not what the steps tested and "
+              "there is no receipt for it. Commit nothing while it runs, then run it again", file=sys.stderr)
+        return 1
     if failed:
         print(f"check: FAILED at {where}: {', '.join(failed)}\n\n{pr_box.HELP}")
         return 1

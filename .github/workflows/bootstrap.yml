@@ -33,6 +33,8 @@ on:
       - "!rattle/examples/**"
       - "!rattle/reference/**"
       - "!rattle/tests/**"
+      - "!rattle/library/third_party/num-bigint/**"
+      - "!rattle/library/unproved/**"
       - "!x86-model/x86-demo/**"
       - "!x86-model/x86-examples/**"
       - "!**/README.md"

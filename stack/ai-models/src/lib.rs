@@ -19,8 +19,8 @@
 //!
 //! Nothing is sent again by itself: when to retry is for the caller to say.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so rustc builds
-//! them today; contracts come when a file is renamed to `.rt`.
+//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! them; contracts come when a file is renamed to `.rt`.
 
 pub mod chat;
 pub mod stream;
@@ -182,10 +182,14 @@ impl Client {
     /// the service writes them.
     pub fn stream(&self, chat: &Chat) -> Result<Stream, Error> {
         let start = Instant::now();
-        let mut opened = client::open(&self.request(chat, true)?, &self.options)?;
+        // Each read of the body waits at most the shorter of the wait for one
+        // piece and the time for all of the stream; `Stream` checks the clock
+        // before and after each read.
+        let options = Options { timeout: self.options.timeout.min(self.longest_stream), ..self.options.clone() };
+        let mut opened = client::open(&self.request(chat, true)?, &options)?;
         let head = &opened.head;
         if !(200..300).contains(&head.status) {
-            let body = read_refusal(&mut opened.body, start, self.options.timeout);
+            let body = read_refusal(&mut opened.body, start, options.timeout);
             return Err(refusal(head.status, head.header("retry-after"), &body));
         }
         let kind = head.header("content-type").unwrap_or("").split(';').next().unwrap_or("");

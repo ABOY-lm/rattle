@@ -1,10 +1,10 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The functions of `image_test.dll`, which the programs of `../src` call. `mkdll.py` compiles this file for Linux (its
-//! leaf functions hold no address and call nothing, so their code is the same on any system) and writes a PE file around
-//! it. `extern "win64"` is Microsoft's convention, which is what the platform's C compiler gives `extern "C"` on Windows.
-//! Nothing here may panic, call or use data: `mkdll.py` refuses an object that has a relocation.
+//! The functions of `image_test.dll`, which the programs of `../src` call. `mkdll.py` holds their machine
+//! code (its table CODE) and writes a PE file around it; nothing builds this file. `extern "win64"` is Microsoft's
+//! convention, which is what the platform's C compiler gives `extern "C"` on Windows.
+//! Nothing here may panic, call or use data, so the code holds no address.
 #![no_std]
 #![allow(unused)]
 

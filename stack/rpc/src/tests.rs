@@ -267,9 +267,9 @@ fn a_body_reads_the_request_and_shapes_the_answer() {
 
 fn sample_values() -> Vec<Value> {
     let numbers = [
-        0.0, 1.0, 23.0, 24.0, 255.0, 256.0, 65_535.0, 65_536.0, 4_294_967_295.0, 4_294_967_296.0, 9_007_199_254_740_992.0,
+        0.0, 1.0, 23.0, 24.0, 255.0, 256.0, 65_535.0, 65_536.0, 4_294_967_295.0, 4_294_967_296.0, 9_007_199_254_740_991.0,
         -1.0, -24.0, -25.0, -32.0, -33.0, -128.0, -129.0, -32_768.0, -32_769.0, -2_147_483_648.0, -2_147_483_649.0,
-        -9_007_199_254_740_992.0, 0.5, -1.5, 1e300, 5e-324, 9_007_199_254_740_994.0, f64::MAX,
+        -9_007_199_254_740_991.0, 9_007_199_254_740_992.0, -9_007_199_254_740_992.0, 0.5, -1.5, 1e300, 5e-324, 9_007_199_254_740_994.0, f64::MAX,
     ];
     let mut values: Vec<Value> = numbers.iter().map(|n| Value::Number(*n)).collect();
     values.extend([Value::Null, Value::Bool(true), Value::Bool(false)]);
@@ -346,10 +346,10 @@ fn binary_formats_write_the_bytes_of_their_specifications() {
         (Format::Cbor, "f90001", 5.960464477539063e-8),
         (Format::Cbor, "f9c400", -4.0),
         (Format::Cbor, "fa47c35000", 100_000.0),
-        (Format::Cbor, "1b0020000000000000", 9_007_199_254_740_992.0),
-        (Format::Cbor, "3b001fffffffffffff", -9_007_199_254_740_992.0),
+        (Format::Cbor, "1b001fffffffffffff", 9_007_199_254_740_991.0),
+        (Format::Cbor, "3b001ffffffffffffe", -9_007_199_254_740_991.0),
         (Format::MessagePack, "ca3fc00000", 1.5),
-        (Format::MessagePack, "d3ffe0000000000000", -9_007_199_254_740_992.0),
+        (Format::MessagePack, "d3ffe0000000000001", -9_007_199_254_740_991.0),
         (Format::MessagePack, "cd0001", 1.0),
     ];
     for (format, bytes, number) in read {
@@ -414,8 +414,8 @@ fn decoders_refuse_what_is_not_one_value() {
         (Format::Cbor, "1c", "a reserved head"),
         (Format::Cbor, "a10101", "a map key that is not text"),
         (Format::Cbor, "a2616101616102", "a key twice in one map"),
-        (Format::Cbor, "1b0020000000000001", "an integer beyond 2^53"),
-        (Format::Cbor, "3b0020000000000000", "an integer beyond 2^53"),
+        (Format::Cbor, "1b0020000000000000", "an integer beyond 2^53 - 1"),
+        (Format::Cbor, "3b001fffffffffffff", "an integer beyond 2^53 - 1"),
         (Format::Cbor, "62c328", "a string that is not UTF-8"),
         (Format::MessagePack, "", "truncated"),
         (Format::MessagePack, "c0c0", "bytes after the value"),
@@ -427,8 +427,8 @@ fn decoders_refuse_what_is_not_one_value() {
         (Format::MessagePack, "c1", "ext or a byte MessagePack does not use"),
         (Format::MessagePack, "810101", "a map key that is not a string"),
         (Format::MessagePack, "82a16101a16102", "a key twice in one map"),
-        (Format::MessagePack, "cf0020000000000001", "an integer beyond 2^53"),
-        (Format::MessagePack, "d3ffdfffffffffffff", "an integer beyond 2^53"),
+        (Format::MessagePack, "cf0020000000000000", "an integer beyond 2^53 - 1"),
+        (Format::MessagePack, "d3ffe0000000000000", "an integer beyond 2^53 - 1"),
         (Format::MessagePack, "a2c328", "a string that is not UTF-8"),
     ];
     for (format, bytes, why) in refused {
@@ -455,7 +455,7 @@ fn wire_types_refuse_values_of_another_shape() {
     assert!(u8::from_value(&n(256.0)).is_err());
     assert!(u32::from_value(&n(-1.0)).is_err());
     assert!(i32::from_value(&n(1.5)).is_err());
-    assert_eq!(i64::from_value(&n(-9_007_199_254_740_992.0)), Ok(-9_007_199_254_740_992));
+    assert_eq!(i64::from_value(&n(-9_007_199_254_740_992.0)), Err(Mismatch("a whole number beyond 2^53 - 1, which a JSON number may round")));
     assert!(u64::from_value(&n(9_007_199_254_740_994.0)).is_err());
     assert!(String::from_value(&n(1.0)).is_err());
     assert_eq!(Option::<u8>::from_value(&Value::Null), Ok(None));
@@ -476,48 +476,6 @@ fn wire_types_refuse_values_of_another_shape() {
 #[should_panic(expected = "two server functions are named sum_json")]
 fn two_functions_with_one_name_are_refused_at_start() {
     mount(Router::new(), vec![sum_json::route(), sum_json::route()]);
-}
-
-// A build with Rattle leaves out the test below and its two helpers: its std has no `std::process::Command`, and there is no rustc to run.
-// `panic` is "abort" there and "unwind" under rustc, so the attribute keeps it under rustc only (stack/rattle.sh).
-/// Builds `src/tests/shop.rs` as an object file, with `extra` flags, beside
-/// this test program's libraries, and gives back its bytes.
-#[cfg(panic = "unwind")]
-fn build_shop(name: &str, extra: &[&str]) -> Vec<u8> {
-    let libraries = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let source = std::path::Path::new(file!()).parent().unwrap().join("tests/shop.rs");
-    let output = std::env::temp_dir().join(format!("rpc-shop-{}-{name}.o", std::process::id()));
-    let status = std::process::Command::new("rustc")
-        .args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "shop", "--emit", "obj", "-L"])
-        .arg(&libraries)
-        .arg("--extern")
-        .arg(format!("rpc={}", libraries.join("librpc.rlib").display()))
-        .args(extra)
-        .arg(&source)
-        .arg("-o")
-        .arg(&output)
-        .status()
-        .expect("rustc runs");
-    assert!(status.success(), "{name} build of the shop failed");
-    let bytes = std::fs::read(&output).unwrap();
-    std::fs::remove_file(&output).unwrap();
-    bytes
-}
-
-#[cfg(panic = "unwind")]
-fn holds(bytes: &[u8], needle: &str) -> bool {
-    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
-}
-
-#[test]
-#[cfg(panic = "unwind")]
-fn a_client_build_holds_no_server_body() {
-    let marker = "server-only-discount-7f3a91";
-    let client = build_shop("client", &[]);
-    let server = build_shop("server", &["--cfg", "rpc_server"]);
-    assert!(holds(&server, marker), "the server build lost the body, so this test proves nothing");
-    assert!(holds(&client, "/rpc/") || holds(&client, "total"), "the client build has no caller");
-    assert!(!holds(&client, marker), "the client build holds a server function's body");
 }
 
 /// A signed-in user, as the sign-in check gives it to a body.

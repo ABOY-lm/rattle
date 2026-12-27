@@ -132,10 +132,25 @@ done
 for option in --sliced '--axiom Prim.Axiom.lem' '--interface core.interface' '--antt Lib.antt=x'; do
     refuses "doesn't take" build --unproved $option "core=$core" app=app.rt,core
 done
-for option in '--feature ap/x' '--env ap/X=1' '--no-debug-assertions ap' '--edition ap/2021'; do
+for option in '--feature ap/x' '--env ap/X=1' '--no-debug-assertions ap' '--edition ap/2021' \
+    '--source-folder ap/x'; do
     refuses "isn't a crate of this build" build --unproved $option "core=$core" app=app.rt,core
 done
 refuses "expected CRATE/YEAR" build --unproved --edition app/2016 "core=$core" app=app.rt,core
+refuses "expected CRATE/FOLDER" build --unproved --source-folder app "core=$core" app=app.rt,core
+
+# A crate's files stay in its root's folder, unless the build gives a wider one that has the root in it.
+mkdir -p wide/app wide/other
+echo 'pub fn seven() -> u8 { include_str!("seven.txt").len() as u8 }' > wide/other/seven.rs
+printf 'letters' > wide/other/seven.txt
+printf '#[path = "../other/seven.rs"]\nmod seven;\nfn main() -> u8 { seven::seven() }\n' > wide/app/main.rs
+refuses 'leaves the folder' build --unproved "core=$core" app=wide/app/main.rs,core
+refuses "isn't in the folder" build --unproved --source-folder app/other "core=$core" app=wide/app/main.rs,core
+step build app --unproved --source-folder app/wide "core=$core" app=wide/app/main.rs,core
+code=0
+./app.build || code=$?
+[[ $code == 7 ]]
+rm app.build
 
 # Before 2024 the guard outlasts the variable that it borrows.
 cat > late.rs << 'END'

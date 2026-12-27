@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # the Rattle compiler is an artifact of bootstrap.yml
 
 concurrency:
   # One run per checked branch, also when the ref is main for all of them.
@@ -52,6 +53,14 @@ jobs:
           # The branch is compared with main, and with upstream's history.
           fetch-depth: 0
           persist-credentials: false
+      # Before the branch is merged in, so no code of a branch that is named runs beside the token.
+      - name: The Rattle compiler that builds stack/
+        if: ${{ inputs.check != 'before-ci' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"
+          echo "STACK_RATTLE=$RUNNER_TEMP/rattle/package" >> "$GITHUB_ENV"
       - name: Merge the branch into main
         if: ${{ inputs.branch != '' || inputs.commit != '' }}
         env:
@@ -75,10 +84,6 @@ jobs:
         working-directory: antt
         run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add wasm32-unknown-unknown
-      # antt/ pins its own toolchain; the browser tests of stack/ use the runner's.
-      - name: Let the default toolchain build for the browser too
-        run: rustup target add wasm32-unknown-unknown
       - name: The check
         id: check
         env:

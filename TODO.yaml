@@ -19,3 +19,13 @@ items:
   done_when:
     command: "grep -A3 'id: proofs-arm64-model$' FUNCTIONALITY-CHECKLIST.yaml | grep -q 'openrattle: \"Yes\"'"
   refs: [arm64-model, x86-model/x86/lean]
+- id: merge-queue-live
+  task: Reviewer's change request on the merge queue (#2042) is still open; it can't land until they take another look. Then switch the queue on in the rules of main and try it with one pull request
+  done_when:
+    command: gh api repos/openrattleorg/rattle/rulesets/30051623 -q '.rules[].type' | grep -qx merge_queue
+  refs: ['#2042']
+- id: antt-built-with-rattle
+  task: Build the proof checker (antt/) with Rattle, so that rustc is used nowhere (#2077 lists what is missing). tools/antt-rattle/probe.py tries every crate with the pinned compiler, and known.txt there says where each one stops
+  done_when:
+    command: "! grep -q '^EXEMPT' .github/scripts/rustc_uses.py"
+  refs: [.github/scripts/rustc_uses.py, antt/README.md]

@@ -1,0 +1,20 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "rattle/compiler/backend/link/versions/src/lib.rt", "change": "edited", "why": "Each file says whether its crate was built with `--panic unwind` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/bodies.rt", "change": "edited", "why": "Refuse to compile over files of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build.rt", "change": "edited", "why": "Refuse to link files of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/crates.rt", "change": "edited", "why": "A crate of a build knows its `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/fresh.rt", "change": "edited", "why": "Refuse to link files of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/jobs.rt", "change": "edited", "why": "Give `--panic` to a crate's session (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/kept.rt", "change": "edited", "why": "A kept crate's files say its `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/round.rt", "change": "edited", "why": "Refuse to link files of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "Option `--panic`, which a step for a proof refuses (#1162)"}
+  - {"path": "rattle/compiler/cli/src/disk.rt", "change": "edited", "why": "`check_unwinding`: refuse a file of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/src/messages.rt", "change": "edited", "why": "The message for a file of the other `--panic` (#1162)"}
+  - {"path": "rattle/compiler/cli/src/steps.rt", "change": "edited", "why": "Write, read and compare the `--panic` of files (#1162)"}
+  - {"path": "rattle/compiler/driver/src/modules.rt", "change": "edited", "why": "`set_unwinding`, for `cfg(panic)` (#1162)"}
+  - {"path": "rattle/compiler/syntax/expand/src/conditions.rt", "change": "edited", "why": "`cfg(panic = \"unwind\")` holds in a build that unwinds (#1162)"}
+  - {"path": "rattle/tests/unproved/BUILD.bazel", "change": "edited", "why": "Test `--panic unwind` (#1162)"}
+  - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "Say what `--panic unwind` does (#1162)"}

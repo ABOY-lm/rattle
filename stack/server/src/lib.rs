@@ -12,10 +12,9 @@
 //! passes it), and a chunked body is decoded in full, with its trailers
 //! dropped, before the handler runs; an unknown path gets 404 and
 //! a known path with another method gets 405 with `Allow`; a handler that
-//! panics gets 500 and the server keeps serving (under rustc only: a
-//! program built with Rattle aborts on a panic, so a handler that can fail
-//! returns `Err(Failure)` through `fallible`, which gets the same 500 under
-//! both); past `MAX_CONNECTIONS`
+//! panics gets 500 and the server keeps serving (once a panic
+//! can be caught: today it ends the program, so a handler that can fail
+//! returns `Err(Failure)` through `fallible`, which gets the same 500); past `MAX_CONNECTIONS`
 //! open at once (not counting the switched ones, which have `MAX_UPGRADED` of
 //! their own), a new connection gets 503 at once; an HTTP/1.1 connection
 //! serves up to `MAX_REQUESTS` requests, one after the other, and answers
@@ -48,7 +47,7 @@
 //! a short body (or none) against its `Content-Length`, never a wrong one.
 //!
 //! A handler must return an error, not panic. What is said here of a panic
-//! holds under rustc only: a program built with Rattle aborts on a panic, so
+//! holds only once a panic can be caught: today it ends the program, so
 //! one bad request would end the server (issue #1162).
 //!
 //! A shortage of the system costs the connection that meets it, never the
@@ -99,8 +98,9 @@ mod asynch;
 pub use asynch::{serve_async, AsyncConfig, MAX_ASYNC_CONNECTIONS};
 
 mod h2;
+mod tunnel;
 
-pub use h2::{answer_of, fields_of, request_of, Bad, MAX_STREAMS};
+pub use h2::{answer_of, fields_of, request_of, Bad, MAX_STREAMS, MAX_TUNNELS};
 
 use http::chunked::{self, Decoder};
 use http::request::{parse, Framing, Parsed, Refused, Request, MAX_HEAD};
@@ -204,6 +204,10 @@ struct State {
     /// Of `open`, the ones that a `101` handed over (or is about to): what
     /// `MAX_UPGRADED` limits.
     switched: usize,
+    /// WebSockets over HTTP/2 (RFC 8441), each with a thread of its own: they share `MAX_UPGRADED` with the
+    /// switched connections. Their connections are not switched: one still serves requests, and is one of
+    /// `MAX_CONNECTIONS`. (Always 0 in the async mode, which has no HTTP/2.)
+    tunnels: usize,
     /// The accept loop still owns the listener.
     accepting: bool,
     next: u64,
@@ -318,6 +322,12 @@ pub trait Transport: Send + Sync + 'static {
     fn speaks_http2(&self, _stream: &Self::Stream) -> bool {
         false
     }
+
+    /// Ends a connection whose last answer broke off, or that failed: the client must be able to tell that end from
+    /// the end of a whole answer, which dropping `stream` says. (A body with no length and no chunks ends where the
+    /// connection does.) So a transport with a goodbye of its own, such as the `close_notify` of TLS, leaves it out
+    /// here. One without drops the stream.
+    fn abandon(&self, stream: Self::Stream);
 }
 
 /// Plain HTTP: the socket as it is.
@@ -362,6 +372,11 @@ impl Transport for Plain {
 
     fn is_secure(&self) -> bool {
         false
+    }
+
+    // (a socket has one way to end)
+    fn abandon(&self, stream: PlainStream) {
+        drop(stream);
     }
 }
 
@@ -408,7 +423,7 @@ impl<T: Transport> Server<T> {
                 SocketAddr::new(Ipv4Addr::LOCALHOST.into(), local.port()),
             ],
         };
-        let state = State { open: 0, switched: 0, handshaking: 0, accepting: true, next: 0, conns: Vec::new(), report: None };
+        let state = State { open: 0, switched: 0, tunnels: 0, handshaking: 0, accepting: true, next: 0, conns: Vec::new(), report: None };
         let shared = Shared {
             stopping: AtomicBool::new(false),
             failed: AtomicU64::new(0),
@@ -701,12 +716,30 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
     let reserved = Cell::new(false);
     let reserve = || {
         let mut state = shared.state();
-        let free = state.switched < MAX_UPGRADED;
+        let free = state.switched + state.tunnels < MAX_UPGRADED;
         if free {
             state.switched += 1;
             reserved.set(true);
         }
         free
+    };
+    // How many of those places the WebSockets of this connection hold, if it speaks HTTP/2. The connection is not
+    // switched by them: it still serves requests, and counts as one of `MAX_CONNECTIONS`.
+    let tunnels = Cell::new(0usize);
+    let reserve_tunnel = || {
+        let mut state = shared.state();
+        let room = state.tunnels + state.switched < MAX_UPGRADED;
+        if room {
+            state.tunnels += 1;
+            tunnels.set(tunnels.get() + 1);
+        }
+        room
+    };
+    let release_tunnel = || {
+        if tunnels.get() > 0 {
+            shared.state().tunnels -= 1;
+            tunnels.set(tunnels.get() - 1);
+        }
     };
     // A client that hangs up early is its own problem, not ours.
     let life = Life {
@@ -718,6 +751,8 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
         can_switch: true,
         prior_knowledge: T::RAW,
         reserve: Some(&reserve),
+        reserve_tunnel: Some(&reserve_tunnel),
+        release_tunnel: Some(&release_tunnel),
     };
     // (HTTP/2 ends with its last answer or its GOAWAY, as it does when `run` finds the preface.)
     let ran = if transport.speaks_http2(&stream) { h2::serve(&mut stream, router, &life, Vec::new()).map(|()| End::Answered) } else { run(&mut stream, router, &life) };
@@ -738,8 +773,17 @@ fn serve_connection<T: Transport>(socket: &Arc<TcpStream>, router: &Router<Handl
             drop(stream);
             drain(socket, &shared.stopping);
         }
-        Ok(End::Quiet) | Err(_) => {}
+        // (What the client has of the answer is worth a drain too.)
+        Ok(End::Cut) => {
+            transport.abandon(stream);
+            drain(socket, &shared.stopping);
+        }
+        Ok(End::Quiet) => {}
+        // Also in the middle of an answer that could not be written.
+        Err(_) => transport.abandon(stream),
     }
+    // (HTTP/2 gives each WebSocket's place back before it returns; this is for the day that it does not.)
+    shared.state().tunnels -= tunnels.get();
     reserved.get()
 }
 
@@ -894,6 +938,11 @@ struct Life<'a> {
     /// Asked before a `101` is written: whether there is a place for one more
     /// switched connection, which this call then holds. None: no limit.
     reserve: Option<&'a dyn Fn() -> bool>,
+    /// Asked before a WebSocket over HTTP/2 is answered: whether there is a place for it among those of the
+    /// switched connections, which it then holds. None: no limit.
+    reserve_tunnel: Option<&'a dyn Fn() -> bool>,
+    /// Gives back a place that `reserve_tunnel` gave: the WebSocket is over, and its handler's thread has ended.
+    release_tunnel: Option<&'a dyn Fn()>,
 }
 
 /// The most that one `write` is given. The timeout of a socket is meant for
@@ -947,11 +996,16 @@ fn put(stream: &mut impl Write, life: &Life, mut bytes: &[u8]) -> io::Result<()>
 }
 
 /// Answers the requests on `stream`, one after the other, until one of them
-/// closes the connection or the client stops.
+/// closes the connection or the client stops. An answer that broke off (a
+/// piece of a streamed body failed) is an error, `UnexpectedEof`: what was
+/// written of it may look whole.
 pub fn handle(stream: &mut (impl Read + Write), router: &Router<Handler>) -> io::Result<()> {
     let never = AtomicBool::new(false);
-    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: TIMEOUT, peer: None, can_switch: false, prior_knowledge: true, reserve: None };
-    run(stream, router, &life).map(drop)
+    let life = Life { stopping: &never, set_timeout: None, set_write_timeout: None, timeout: TIMEOUT, peer: None, can_switch: false, prior_knowledge: true, reserve: None, reserve_tunnel: None, release_tunnel: None };
+    match run(stream, router, &life)? {
+        End::Cut => Err(io::Error::new(ErrorKind::UnexpectedEof, "the answer broke off")),
+        End::Quiet | End::Answered | End::Switch(..) => Ok(()),
+    }
 }
 
 /// How a connection ended without an error.
@@ -960,6 +1014,8 @@ enum End<T> {
     Quiet,
     /// With an answer that is the last one, whatever the client still sends: it is drained.
     Answered,
+    /// In the middle of an answer whose body failed: the client must not take the end for the body's.
+    Cut,
     /// Handed over by a `101`: what serves it, and the bytes read past the request.
     Switch(T, Vec<u8>),
 }
@@ -977,7 +1033,8 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
         }
     }
     for served in 1..=MAX_REQUESTS {
-        let Some(answer) = answer(stream, router, &mut buffer, life)? else { return Ok(End::Quiet) };
+        let Some(mut answer) = answer(stream, router, &mut buffer, life)? else { return Ok(End::Quiet) };
+        answer.response = final_answer(answer.response);
         // A stop closes the connection after the request in hand; pipelined
         // requests behind it are not answered (RFC 9112 section 9.3.2: the
         // client may send them again).
@@ -1008,11 +1065,12 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
         }
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
-            // Cut short: the client has what it has, and no more may follow it.
-            if !send_streamed(stream, life, &response, answer.head)? || !keep {
-                return Ok(End::Answered);
+            match send_streamed(stream, life, &response, answer.head)? {
+                Sent::Whole if keep => continue,
+                Sent::Whole | Sent::Refused => return Ok(End::Answered),
+                // The client has what it has, and no more may follow it.
+                Sent::Cut => return Ok(End::Cut),
             }
-            continue;
         }
         put(stream, life, &if answer.head { response.to_head_bytes() } else { response.to_bytes() })?;
         stream.flush()?;
@@ -1192,21 +1250,31 @@ pub fn pull(response: &Response) -> Option<io::Result<Vec<u8>>> {
     catch_unwind(AssertUnwindSafe(|| response.next_piece())).unwrap_or_else(|_| Some(Err(io::Error::other("a piece panicked"))))
 }
 
-/// Writes a streamed response. False when it was cut short or refused. The
+/// What became of a streamed response.
+enum Sent {
+    /// All of it was written.
+    Whole,
+    /// Its first piece failed: a whole 500 was written in its place, and the connection closes.
+    Refused,
+    /// It broke off after its head: a later piece failed, or the pieces are not as long as promised.
+    Cut,
+}
+
+/// Writes a streamed response. The
 /// first piece is read before the head is written, so that its failure is
 /// a clean 500, not a 200 that stops.
-fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head: bool) -> io::Result<bool> {
+fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head: bool) -> io::Result<Sent> {
     let has_body = !head && response.has_body();
     let mut next = if has_body { Some(pull(response)) } else { None };
     if let Some(Some(Err(_))) = next {
         put(stream, life, &closing(Response::text(500, "internal server error")).to_bytes())?;
         stream.flush()?;
-        return Ok(false);
+        return Ok(Sent::Refused);
     }
     put(stream, life, &response.to_head_bytes())?;
     stream.flush()?;
     if !has_body {
-        return Ok(true);
+        return Ok(Sent::Whole);
     }
     let promised = response.promised_length();
     let mut sent: u64 = 0;
@@ -1215,7 +1283,7 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             Some(Ok(piece)) => {
                 sent += piece.len() as u64;
                 if promised.is_some_and(|promised| sent > promised) {
-                    return Ok(false);
+                    return Ok(Sent::Cut);
                 }
                 let bytes = if response.is_chunked() { http::response::chunk(&piece) } else { piece };
                 if !bytes.is_empty() {
@@ -1225,15 +1293,15 @@ fn send_streamed(stream: &mut impl Write, life: &Life, response: &Response, head
             }
             None => {
                 if promised.is_some_and(|promised| sent < promised) {
-                    return Ok(false);
+                    return Ok(Sent::Cut);
                 }
                 if response.is_chunked() {
                     put(stream, life, LAST_CHUNK)?;
                     stream.flush()?;
                 }
-                return Ok(true);
+                return Ok(Sent::Whole);
             }
-            Some(Err(_)) => return Ok(false),
+            Some(Err(_)) => return Ok(Sent::Cut),
         }
     }
 }
@@ -1252,6 +1320,16 @@ fn refusal(refused: Refused) -> Response {
 /// 204 or a 304 sends no body, so nothing ends there.
 fn ends_at_close(response: &Response, head: bool) -> bool {
     response.is_streamed() && !response.is_chunked() && response.promised_length().is_none() && !head && response.has_body()
+}
+
+/// `response`, or a 501 for a status under 200 that does not hand the connection over. A 1xx is an interim answer
+/// that another must follow (RFC 9110 section 15), so a client would take the answer to its next request for the
+/// one to this. Under 100 there is no valid status.
+fn final_answer(response: Response) -> Response {
+    if response.status < 200 && !response.is_switching() {
+        return Response::text(501, "this connection cannot switch protocols");
+    }
+    response
 }
 
 fn closing(response: Response) -> Response {
