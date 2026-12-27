@@ -339,6 +339,45 @@ This doesn't:
 ",
     ),
     (
+        "private-field",
+        "\
+A field with no `pub` can be named only in the module that declares its type and in the
+modules inside that one. This holds for reading it, for writing the type's value with its
+fields, and for a pattern. Give the type a method for what others need, or write `pub`
+before the field if any code may change it.
+
+This gives the error:
+
+    mod account {
+        pub struct Account {
+            balance: u32,
+        }
+    }
+
+    fn balance_of(it: &account::Account) -> u32 {
+        it.balance
+    }
+
+This doesn't:
+
+    mod account {
+        pub struct Account {
+            balance: u32,
+        }
+
+        impl Account {
+            pub fn balance(&self) -> u32 {
+                self.balance
+            }
+        }
+    }
+
+    fn balance_of(it: &account::Account) -> u32 {
+        it.balance()
+    }
+",
+    ),
+    (
         "chained-comparison",
         "\
 Comparison operators such as `<`, `<=`, `==`, `!=`, `>=` and `>` don't chain. Combine
