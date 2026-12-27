@@ -158,6 +158,22 @@ fn or(item: Option<u8>) -> Option<u8>
     item.or(Some(7))
 }
 
+fn and_loan(item: &mut Option<u8>, other: &mut u16)
+    ensures { item.new ≡ item.old }
+    ensures { other.new ≡ elim item.old [ Some _ ↦ 7 | None ↦ other.old ] }
+{
+    if let Some(n) = item.as_mut().and(Some(other)) {
+        *n = 7;
+    }
+}
+
+fn or_loan(item: &mut Option<u8>, other: &mut u8)
+    ensures { item.new ≡ elim item.old [ Some _ ↦ Some 7 | None ↦ None ] }
+    ensures { other.new ≡ elim item.old [ Some _ ↦ other.old | None ↦ 7 ] }
+{
+    *item.as_mut().or(Some(other)).unwrap() = 7;
+}
+
 fn filter(item: Option<u8>) -> Option<u8>
     ensures { result ≡ elim item [ Some n ↦ cond (ltb n 7) (Some n) None | None ↦ None ] }
 {
