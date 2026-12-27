@@ -341,10 +341,14 @@ This doesn't:
     (
         "private-field",
         "\
-A field with no `pub` can be named only in the module that declares its type and in the
-modules inside that one. This holds for reading it, for writing the type's value with its
-fields, and for a pattern. Give the type a method for what others need, or write `pub`
-before the field if any code may change it.
+A struct field with no `pub` can be named only in the module that declares the struct and
+in the modules inside that one. This holds for reading it, for writing the struct's value
+with its fields, and for a pattern. Give the struct a method for what others need, or
+write `pub` before the field if any code may change it.
+
+A tuple variant marked `#[non_exhaustive]` gives this error too, where another crate writes
+it with parentheses, as in `Leaking(1)` or the pattern `Leaking(_)`. Match it with
+`Leaking { .. }` instead, and let a function of its own crate make the value.
 
 This gives the error:
 
