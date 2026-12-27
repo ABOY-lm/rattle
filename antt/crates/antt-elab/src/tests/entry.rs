@@ -6179,6 +6179,67 @@ fn a_host_lends_names_behind_a_declaration_and_a_refusal_writes_them() {
     assert!(read("D.other").is_ok() && read("T.con").is_ok());
 }
 
+/// `M` is a module with an operator, and a type behind which a host lends a path of the operator's spelling. In front of its
+/// arguments `M.◌+◌` is what the host lends, so between them `M.+` must not be the module's operator (soundness record, row E278).
+#[test]
+fn a_lent_path_and_a_modules_operator_are_not_told_apart_by_position() {
+    use crate::session::entry::{GuestBrings, GuestScope, GuestUse, Lent::Global};
+    let files = [
+        ("lib.N", "pub data N : Type 0 where\n  z : N\n"),
+        (
+            "lib.M",
+            "from lib.N use N\n\ninfixl 6 ◌+◌\nabbrev pub ◌+◌ : N → N → N\na + b = a\n",
+        ),
+        (
+            "lib.T",
+            "from lib.N use N\n\npub data M : Type 0 where\n  m : M\n\npub other : N → N → N\nother a b = b\n",
+        ),
+    ];
+    let mut resolve = MemoryModules(
+        (files.into_iter())
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect(),
+    );
+    let lines = ["lib.N", "lib.M", "lib.T"].map(|it| ImportLine::new(it, Span::default()));
+    let mut entry =
+        Entry::open("Host", &lines, &mut resolve, CheckOptions::on(UNLIMITED)).expect("opens");
+    let named = |k: usize, x: &str| {
+        let table = entry.imports()[k].1.as_ref().expect("a table");
+        table.named(x)[0].global
+    };
+    let (z, ty, other) = (named(0, "z"), named(2, "M"), named(2, "other"));
+    let src = "z M.+ z|M.◌+◌ z z";
+    let place = |word: &str| {
+        let from = src.find(word).expect(word);
+        Span::new(from, from + word.len())
+    };
+    let lent = |x: &str, g| crate::scope::Import::lent(&nm(x), g, None);
+    let of = |path: &[&str], brings| {
+        GuestUse::new(path.iter().map(|it| nm(it)).collect(), false, brings)
+    };
+    let module = of(&["lib", "M"], GuestBrings::Module { rename: None });
+    let type_too = of(&["lib", "T", "M"], GuestBrings::Item { rename: None });
+    let plain = GuestScope {
+        uses: vec![module, type_too],
+        globals: vec![lent("z", z)],
+        ..GuestScope::default()
+    };
+    let behind = GuestScope {
+        paths: vec![path(Some(Global(ty)), "◌+◌", Global(other), "")],
+        ..plain.clone()
+    };
+    let (mut names, mut builder) = (NameTable::unbranded(src), entry.builder());
+    let mut read = |term, scope: &GuestScope<'static>| {
+        let mut g = builder.group(&[], &[]);
+        entry.term(&mut names, &mut g, place(term), scope).map(drop)
+    };
+    read("z M.+ z", &plain).expect("nothing is lent");
+    read("M.◌+◌ z z", &behind).expect("in front, what is lent");
+    let said = read("z M.+ z", &behind).expect_err("two readings");
+    let said = said.message.to_string();
+    assert!(said.contains("`M.+` is ambiguous"), "{said}");
+}
+
 /// A host's list fills an omitted `⦃x⦄`, and leaves every other term as it is.
 #[test]
 fn a_host_lists_instances_for_a_term() {

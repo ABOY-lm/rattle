@@ -93,6 +93,24 @@ impl<'a, 't> Scoper<'a, 't> {
             });
         }
         rows.dedup_by_key(|row| &row.spelling);
+        // In front of its arguments `M.◌+◌` may be a path that a host lends. Then the infix form is refused: it would pass
+        // the lent path by and mean the module's operator.
+        if !name.rooted {
+            let before = &name.names[..name.names.len() - first.len()];
+            for row in &rows {
+                let in_front = format!("{before}{}", row.spelling);
+                // (a path that the host refuses is told as that, where the row is read)
+                let lent = self.lent_as(&in_front);
+                if lent.is_some_and(|it| it.read > 1 && !matches!(it.means, Lent::Refused(_))) {
+                    return self.finds_cold(span, |_| {
+                        crate::matter::scope::Finding::InfixNameIsLentToo {
+                            written: Self::dotted_name(name),
+                            in_front: Self::dotted_name(Dotted::plain(&in_front)),
+                        }
+                    });
+                }
+            }
+        }
         let dot = text.rfind('.').expect("a qualified operator has a dot");
         let module = &text[..=dot];
         let before = &name.names[..name.names.len() - first.len()];
