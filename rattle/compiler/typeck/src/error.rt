@@ -135,6 +135,7 @@ impl Error {
     pub fn code(self) -> Option<&'static str> {
         match self {
             Error::PrivateField => Some("private-field"),
+            Error::NeedsUnsafe => Some("missing-unsafe"),
             _ => None,
         }
     }

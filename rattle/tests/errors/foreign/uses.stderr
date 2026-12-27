@@ -4,7 +4,7 @@ error: the field `value` of `Unique` doesn't implement `Copy`
 17 | impl Copy for Unique {}
    | ^
 
-error: this needs an `unsafe` block
+error[missing-unsafe]: this needs an `unsafe` block
   --> uses.rt:20:5
    |
 20 |     risky();

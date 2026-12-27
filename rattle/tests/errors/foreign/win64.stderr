@@ -28,7 +28,7 @@ error: expected `extern "win64" fn() -> ()`, found `unsafe extern "win64" fn() -
 29 |     risky
    |     ^^^^^
 
-error: this needs an `unsafe` block
+error[missing-unsafe]: this needs an `unsafe` block
   --> win64.rt:33:5
    |
 33 |     pointer();

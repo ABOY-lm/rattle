@@ -21,7 +21,7 @@ compiles() {
 }
 
 "$rattle" --explain > codes
-[[ $(wc -l < codes) -ge 16 ]]
+[[ $(wc -l < codes) -ge 17 ]]
 [[ -z $(sort codes | uniq -d) ]]
 while read -r code; do
     "$rattle" --explain "$code" > text
