@@ -396,4 +396,30 @@ This doesn't:
     }
 ",
     ),
+    (
+        "refutable-pattern",
+        "\
+The pattern in a plain `let`, an assignment, a function parameter or a `for` loop has to
+match every value of its type. `Some(n)` can't bind `n` when the value is `None`.
+
+Give the `let` an `else` block that leaves, for example with `return`. In a `for` loop,
+bind each item to a name and use `if let` in the body to skip the ones that don't match.
+
+This gives the error:
+
+    fn or_zero(value: Option<u8>) -> u8 {
+        let Some(n) = value;
+        n
+    }
+
+This doesn't:
+
+    fn or_zero(value: Option<u8>) -> u8 {
+        let Some(n) = value else {
+            return 0;
+        };
+        n
+    }
+",
+    ),
 ];

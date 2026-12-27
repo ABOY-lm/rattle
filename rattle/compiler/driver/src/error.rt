@@ -181,6 +181,7 @@ impl Error {
             Error::Syntax(syntax::Error::ChainedComparison) => Some("chained-comparison"),
             Error::Elaborate(elaborate::Error::NotExhaustive, _) | Error::MissingVariants { .. } =>
                 Some("missing-arm"),
+            Error::Elaborate(elaborate::Error::Refutable, _) => Some("refutable-pattern"),
             _ => None,
         }
     }
