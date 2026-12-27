@@ -1021,8 +1021,13 @@ fn is_of_a_built_crate(path: &str) -> bool {
     )
 }
 
+/// Splits a `NAME=PATH` word. A second `=` is refused: with it, the word could be split in two ways, and a file's name
+/// could then say which file is read in its place.
 pub fn name_and_path(word: &str) -> Result<(&str, &str), String> {
-    word.split_once("=").ok_or_else(|| format!("error: expected NAME=PATH, and found `{word}`"))
+    match word.split_once("=") {
+        Some((name, path)) if path.split_once("=").is_none() => Ok((name, path)),
+        _ => Err(format!("error: expected NAME=PATH with one `=`, and found `{word}`")),
+    }
 }
 
 fn parse_step(word: &str) -> Result<Step, String> {
