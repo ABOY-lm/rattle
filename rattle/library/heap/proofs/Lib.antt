@@ -22,7 +22,7 @@ pub mod Alloc
 pub from Rattle.heap.crate.proofs.Alloc.Answers {𝓁} use
     alloc-declining, alloc-gets_new_zeros, alloc-header_of, alloc-is_medium, alloc-is_small,
     alloc-outgrows, alloc-kept-end_slot, alloc-kept-first_slot, alloc-kept-kept_like,
-    alloc-kept-slots_below, alloc-lent-room_for, alloc-padding, alloc-usual_align
+    alloc-kept-slots_below, alloc-lent-room_for, alloc-reserve_padding, alloc-usual_align
 pub from Rattle.heap.crate.proofs.Size {𝓁} use
     size-bin_of, size-block_size, size-is_natural, size-spaced_bin_of
 pub from Rattle.heap.crate.proofs.Segment.Lookups {𝓁} use
