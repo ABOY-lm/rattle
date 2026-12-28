@@ -136,6 +136,7 @@ impl Error {
         match self {
             Error::PrivateField => Some("private-field"),
             Error::NeedsUnsafe => Some("missing-unsafe"),
+            Error::NoSuchMethod(_) => Some("missing-method"),
             _ => None,
         }
     }

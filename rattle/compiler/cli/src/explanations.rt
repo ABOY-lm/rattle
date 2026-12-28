@@ -416,6 +416,57 @@ This doesn't:
 ",
     ),
     (
+        "missing-method",
+        "\
+No method of this name can be called on this value here. If the name is right, look for one
+of these causes. The method is a trait's, and the trait isn't in scope: import it with `use`.
+The trait has no impl for this type, or the type is a parameter without that bound. The
+`impl` with the method is for other type arguments, as `impl Own<u8>` is no help to an
+`Own<u16>`. The method has no `pub`, and is another module's.
+
+Two things that look like a method are none. A function without `self` is called through its
+type, as `Meter::new()`. A function that a field holds is called as `(button.press)()`.
+
+This gives the error:
+
+    mod units {
+        pub trait Double {
+            fn double(&self) -> u32;
+        }
+
+        impl Double for u8 {
+            fn double(&self) -> u32 {
+                *self as u32 * 2
+            }
+        }
+    }
+
+    fn twice(it: u8) -> u32 {
+        it.double()
+    }
+
+This doesn't:
+
+    mod units {
+        pub trait Double {
+            fn double(&self) -> u32;
+        }
+
+        impl Double for u8 {
+            fn double(&self) -> u32 {
+                *self as u32 * 2
+            }
+        }
+    }
+
+    use units::Double;
+
+    fn twice(it: u8) -> u32 {
+        it.double()
+    }
+",
+    ),
+    (
         "chained-comparison",
         "\
 Comparison operators such as `<`, `<=`, `==`, `!=`, `>=` and `>` don't chain. Combine
