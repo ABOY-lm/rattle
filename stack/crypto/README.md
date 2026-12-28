@@ -776,7 +776,10 @@ key sizes) and 150 copies with one flipped bit; all agree.
 ### Speed
 
 Not measured yet with Rattle's own compiler. Expect it to be several times slower than ChaCha20-Poly1305, since
-there is no SIMD.
+there is no SIMD. `gcm::tests::speed` measures the three:
+
+    STACK_OUT=out stack/test.sh crypto
+    out/crypto-tests --ignored gcm::tests::speed --nocapture
 
 ## X25519 (RFC 7748)
 
