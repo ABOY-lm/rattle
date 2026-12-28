@@ -23,7 +23,10 @@ structure Program where
   separate : ∀ a b, own a = true → own b = true → place a = place b → a = b
   /-- Of its memory, what is committed and may be read and written. -/
   usable : Nat → Bool
-  /-- The lowest address of a thread's stack. -/
+  /-- Of its memory, what is committed and may be read, constants among it. -/
+  readable : Nat → Bool
+  /-- The lowest address that belongs to a thread's stack, reserved pages included: the call may use
+  all from there up. It is not `stackLow` of the loading model, which is the lowest committed one. -/
   stackLow : (thread : Nat) → Nat
   /-- The import address table. -/
   table : Nat

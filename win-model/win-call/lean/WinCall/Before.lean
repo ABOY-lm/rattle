@@ -82,6 +82,7 @@ structure IsLent (P : Program) (t : Nat) (x : Moment) (args : List Arg) (s : Spa
   fits : s.start + s.size ≤ 2 ^ 64
   owned : ∀ a, inSpan s a = true → P.own a = true
   usable : s.written = true → ∀ a, inSpan s a = true → P.usable a = true
+  readable : s.read = true → ∀ a, inSpan s a = true → P.readable a = true
   clear : ∀ a, inSpan s a = true → isScratch P t x args a = false
 
 def AllLent (P : Program) (t : Nat) (x : Moment) (args : List Arg) : List Span → Prop

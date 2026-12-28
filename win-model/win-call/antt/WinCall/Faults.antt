@@ -132,7 +132,8 @@ mod _ (u : UserRegs) where
       → Returns program assumed p Meddles 0 none Api.WriteFile arguments reply (start u) meddled
   unfolding opened
   meddled_returns p = record {
-    registers = (returns u p Meddles none).registers;
+    created = λ j e. absurd grind;
+    registers = (returns u p Meddles).registers;
     result = refl;
     middle = memory 0;
     first = During.done;

@@ -55,6 +55,8 @@ zerosGiven _ _ _ = 0
 -- call made, if one began with this call as its parent (`WinUser.Step.Event.begin`).
 pub record Returns (P : Program) (A : Assumed) (p : Profile) (rely : Rely) (t : ℕ) (made : Option ℕ)
     (api : Api) (args : List Arg) (reply : Reply) (x y : Moment) : Type 0 where
+  -- Only a function that starts a thread has one.
+  pub created : (j : ℕ) → made ≡ some j → (row api).effect ≡ Effect.startsThread
   pub registers : After (returnAddress P t x) x.user y.user
   pub result : gpr y.user Gpr.rax % 2 ^ resultBits (row api).returns ≡ reply.result
   -- All steps of memory from the start to the return, with one moment between them.

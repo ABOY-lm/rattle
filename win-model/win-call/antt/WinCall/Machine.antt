@@ -27,7 +27,10 @@ pub record Program : Type 0 where
   pub separate : (a b : ℕ) → own a ≡ true → own b ≡ true → place a ≡ place b → a ≡ b
   -- Of its memory, what is committed and may be read and written.
   pub usable : (address : ℕ) → Bool
-  -- The lowest address of a thread's stack.
+  -- Of its memory, what is committed and may be read, constants among it.
+  pub readable : (address : ℕ) → Bool
+  -- The lowest address that belongs to a thread's stack, reserved pages included: the call may use
+  -- all from there up. It is not `stackLow` of the loading model, which is the lowest committed one.
   pub stackLow : (thread : ℕ) → ℕ
   -- The import address table, and which function each of its slots is for.
   pub table : ℕ

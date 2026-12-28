@@ -50,6 +50,7 @@ program = record {
   place = λ a. a;
   own = λ a. leb 0x4000 a && ltb a 0x20000;
   usable = λ a. leb 0x10000 a && ltb a 0x20000;
+  readable = λ a. leb 0x4000 a && ltb a 0x20000;
   separate = λ a b _ _ e. e;
   stackLow = λ _. 0x10000;
   table = 0x4000;
@@ -141,6 +142,7 @@ mod _ (u : UserRegs) where
             fits = omega;
             owned = λ a h. own_range _ _ a omega omega h;
             usable = λ h. absurd (false≢true h);
+            readable = λ _ a h. own_range _ _ a omega omega h;
             clear = λ a h. grind;
           },
             (record {
@@ -148,6 +150,7 @@ mod _ (u : UserRegs) where
               fits = omega;
               owned = λ a h. own_range _ _ a omega omega h;
               usable = λ _ a h. grind;
+              readable = λ h. absurd (false≢true h);
               clear = λ a h. grind;
             },
             tt));
@@ -200,10 +203,11 @@ mod _ (u : UserRegs) where
       ∙ get_set_other start.user.gpr Gpr.rsp r _ (not_same r Gpr.rsp h refl)
 
   -- For any profile, and whatever is known of other threads.
-  pub returns : (p : Profile) (rely : Rely) (made : Option ℕ)
-      → Returns program assumed p rely 0 made Api.WriteFile arguments reply start end
+  pub returns : (p : Profile) (rely : Rely)
+      → Returns program assumed p rely 0 none Api.WriteFile arguments reply start end
   unfolding opened
-  returns p rely made = record {
+  returns p rely = record {
+    created = λ j e. absurd grind;
     registers = record {
       returned = refl;
       stack = refl;
@@ -243,6 +247,7 @@ empty_null args x = record {
   fits = omega;
   owned = λ a h. absurd grind;
   usable = λ h. absurd (false≢true h);
+  readable = λ _ a h. absurd grind;
   clear = λ a h. absurd grind;
 }
 

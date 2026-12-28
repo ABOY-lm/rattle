@@ -36,6 +36,8 @@ def zerosGiven : Effect → List Arg → Reply → Nat
 call made, if one began with this call as its parent (`WinUser.Event.begin`). -/
 structure Returns (P : Program) (A : Assumed) (p : Profile) (rely : Rely) (t : Nat)
     (made : Option Nat) (api : Api) (args : List Arg) (reply : Reply) (x y : Moment) : Prop where
+  /-- Only a function that starts a thread has one. -/
+  created : ∀ j, made = some j → (row api).effect = .startsThread
   registers : After (returnAddress P t x) x.user y.user
   result : gpr y.user .rax % 2 ^ resultBits (row api).returns = reply.result
   /-- All steps of memory from the start to the return, with one moment between them. The named

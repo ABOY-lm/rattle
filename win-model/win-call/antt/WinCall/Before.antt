@@ -99,6 +99,7 @@ pub record IsLent (P : Program) (t : ℕ) (x : Moment) (args : List Arg) (s : Sp
   pub fits : s.start + s.size ≤ 2 ^ 64
   pub owned : (a : ℕ) → inSpan s a ≡ true → P.own a ≡ true
   pub usable : s.written ≡ true → (a : ℕ) → inSpan s a ≡ true → P.usable a ≡ true
+  pub readable : s.read ≡ true → (a : ℕ) → inSpan s a ≡ true → P.readable a ≡ true
   pub clear : (a : ℕ) → inSpan s a ≡ true → isScratch P t x args a ≡ false
 
 abbrev pub AllLent : Program → (thread : ℕ) → Moment → (args : List Arg) → List Span → Type 0
