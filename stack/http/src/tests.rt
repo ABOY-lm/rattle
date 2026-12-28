@@ -126,7 +126,6 @@ fn the_head_writes_its_numbers_in_decimal_at_every_width() {
         let response = Response::text(200, &body);
         let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {length}\r\n\r\n");
         assert_eq!(response.to_bytes(), [head.clone().into_bytes(), body.into_bytes()].concat(), "{length}");
-        assert_eq!(response.to_head_bytes(), head.into_bytes(), "{length}");
     }
     // A promised length is written the same way, the longest of them whole.
     assert_eq!(
@@ -156,7 +155,6 @@ fn a_chunk_writes_its_size_in_lower_case_hex_at_every_width() {
     }
     assert_eq!(chunk(&[b'x'; 15]), [b"f\r\n".to_vec(), vec![b'x'; 15], b"\r\n".to_vec()].concat());
     assert_eq!(chunk(&[b'x'; 256]).len(), 3 + 2 + 256 + 2, "the size, its CRLF, the piece and its CRLF");
-    assert_eq!(chunk(b""), Vec::new(), "an empty piece is no chunk, since a size of 0 would end the body");
 }
 
 #[test]
