@@ -21,7 +21,9 @@
 //! without it once for each request; a request that fails is counted by kind and is not an
 //! answer, with no latency recorded; a slow answer shows in the latency of the requests that
 //! were due behind it, which is what a closed loop would hide; a run ends when its number
-//! of requests or its duration is reached, and a `stop` ends it at once.
+//! of requests or its duration is reached, and a `stop` ends it at once; a worker that
+//! panics ends the run and is counted as one failed request, rather than leaving the run
+//! waiting for a thread that will never finish.
 
 use crate::exchange::{Failure, Link, Outcome};
 use crate::histogram::Histogram;
@@ -29,6 +31,7 @@ use crate::report::Report;
 use crate::spec::Spec;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -168,7 +171,12 @@ pub fn start(config: Config) -> std::io::Result<Running> {
     for _ in 0..config.connections {
         let (mine, plan) = (Arc::clone(&shared), Arc::clone(&config));
         let spawned = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
-            let part = work(&mine, &plan, start);
+            // A worker that panics ends the run rather than leaving it waiting for a thread that
+            // will never say it is done, and its request is counted as one that failed.
+            let part = catch_unwind(AssertUnwindSafe(|| work(&mine, &plan, start))).unwrap_or_else(|_| {
+                mine.failed.fetch_add(1, Ordering::SeqCst);
+                Partial::default()
+            });
             mine.alive.fetch_sub(1, Ordering::SeqCst);
             part
         });

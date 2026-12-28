@@ -460,6 +460,27 @@ fn stopping_a_run_ends_it_before_its_requests_are_sent() {
     assert!(report.sent >= 1 && report.sent < 20, "{}", report.sent);
 }
 
+#[cfg(panic = "unwind")]
+#[test]
+fn a_worker_that_panics_ends_the_run_and_is_counted() {
+    // A deadline further away than any clock can hold overflows, so each worker panics before
+    // it sends anything: the run must end, and each lost request must be counted as failed.
+    let server = live(Duration::ZERO);
+    let mut c = config(server.address, "GET", "/ok", 2, requests(4));
+    c.timeout = Duration::MAX;
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let running = start(c).unwrap();
+    let began = Instant::now();
+    while !running.is_finished() && began.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(MS);
+    }
+    std::panic::set_hook(hook);
+    assert!(running.is_finished(), "a worker that panicked left the run waiting");
+    assert_eq!(running.failed(), 2, "each worker that panicked is one failed request");
+    assert_eq!(running.finish().sent, 0, "a panicking worker sent no request");
+}
+
 // ---- the failures, each from a server that behaves that way ----
 
 fn failing(address: SocketAddr, n: u64, timeout: Duration) -> Report {
