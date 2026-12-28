@@ -29,13 +29,15 @@ class SearchTests(unittest.TestCase):
         self.dir = Path(self._tmp.name)
         self.index = FakeIndex(self.dir / "index")
 
-    def add(self, name, versions, description="", yanked=()):
+    def add(self, name, versions, description="", yanked=(), from_addr=None):
         self.index.add(name, versions, yanked=yanked)
         path = self.index.folder / "packages" / name[:2] / (name + ".json")
         # newline="": the index is `\n` on every system (read_lines), not `\r\n` on Windows
-        path.write_text(path.read_text(encoding="utf-8").replace(
-            '"license"', '"description":%s,"license"' % json.dumps(description)),
-            encoding="utf-8", newline="")
+        text = path.read_text(encoding="utf-8").replace(
+            '"license"', '"description":%s,"license"' % json.dumps(description))
+        if from_addr is not None:
+            text = text.replace('"url"', '"from":%s,"url"' % json.dumps(from_addr))
+        path.write_text(text, encoding="utf-8", newline="")
 
     def run_search(self, *argv, code=0, index=None):
         with _cwd(self.dir):
@@ -64,6 +66,24 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
         out, _ = self.run_search("ASCII")
         self.assertEqual(out, 'ascii = "0.2.0"    # ASCII text helpers\n')
+
+    def test_search_by_full_from_address_in_local_folder(self):
+        """Search by the complete `from` address in a local folder index."""
+        self.add("http", {"0.1.0": {}}, "An HTTP parser", from_addr="github.com/someone/http")
+        out, _ = self.run_search("github.com/someone/http")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
+
+    def test_search_by_partial_from_address_in_local_folder(self):
+        """Search by a partial `from` address (host/owner) in a local folder index."""
+        self.add("http", {"0.1.0": {}}, "An HTTP parser", from_addr="github.com/someone/http")
+        out, _ = self.run_search("someone/http")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
+
+    def test_search_by_uppercase_from_address_in_local_folder(self):
+        """Search by an uppercase `from` address in a local folder index."""
+        self.add("http", {"0.1.0": {}}, "An HTTP parser", from_addr="github.com/someone/http")
+        out, _ = self.run_search("GITHUB.COM/SOMEONE/HTTP")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
 
     def test_every_word_has_to_match_and_case_is_ignored(self):
         self.add("http", {"0.1.0": {}}, "An HTTP parser")
@@ -175,6 +195,50 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(out, 'http = "0.1.1"    # A parser\n')
         self.assertEqual(asked, [("https://crates.openrattle.org/search.json",
                                   cargo_rattle.MOST_SEARCH, True)])
+
+    def test_search_by_from_address_in_search_json(self):
+        """Search by a `from` address in a remote search.json."""
+        item = listing("http", "0.1.0", "An HTTP parser")
+        item["from"] = "github.com/someone/http"
+        body = json.dumps([item]).encode()
+        out, _, _ = self.run_site(body, "github.com/someone/http")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
+
+    def test_search_by_partial_from_address_in_search_json(self):
+        """Search by a partial `from` address in a remote search.json."""
+        item = listing("http", "0.1.0", "An HTTP parser")
+        item["from"] = "github.com/someone/http"
+        body = json.dumps([item]).encode()
+        out, _, _ = self.run_site(body, "someone/http")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
+
+    def test_search_multi_word_query_matching_from_and_description(self):
+        """Multi-word query where one word matches `from` and another matches `description`."""
+        item = listing("http", "0.1.0", "HTTP parser and helper")
+        item["from"] = "github.com/someone/http"
+        body = json.dumps([item]).encode()
+        out, _, _ = self.run_site(body, "someone", "parser")
+        self.assertEqual(out, 'http = "0.1.0"    # HTTP parser and helper\n')
+
+    def test_ranking_exact_from_match_before_description_match(self):
+        """Exact `from` address match ranks before a package whose name sorts earlier
+        but only mentions that address in its description."""
+        item1 = listing("zhttp", "0.1.0", "The official HTTP package")
+        item1["from"] = "github.com/someone/http"
+        item2 = listing("ahttp", "0.1.0", "See also github.com/someone/http in the docs")
+        body = json.dumps([item2, item1]).encode()
+        out, _, _ = self.run_site(body, "github.com/someone/http")
+        lines = [l.split(" ")[0] for l in out.splitlines()]
+        self.assertEqual(lines, ["zhttp", "ahttp"])
+
+    def test_packages_without_from_continue_working(self):
+        """Packages without a `from` field continue to work cleanly."""
+        body = json.dumps([listing("http", "0.1.0", "An HTTP parser"),
+                           listing("ascii", "0.2.0", "ASCII helpers")]).encode()
+        out, _, _ = self.run_site(body, "parser")
+        self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
+        out, _, _ = self.run_site(body, "ascii")
+        self.assertEqual(out, 'ascii = "0.2.0"    # ASCII helpers\n')
 
     def test_names_of_one_rank_are_in_name_order_whatever_the_file_says(self):
         body = json.dumps([listing("ccc"), listing("aaa"), listing("bbb")]).encode()

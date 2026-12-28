@@ -781,8 +781,8 @@ $ cargo rattle search parser
 http = "0.1.1"    # An HTTP/1.1 parser
 ```
 
-`search` lists the packages whose name or description has every word of `QUERY`, ignoring
-case, the best match first: the name that is the query, then names that start with it, then
+`search` lists the packages whose name, address (`from`), or description has every word of `QUERY`, ignoring
+case, the best match first: the name or address that is the query, then names that start with it, then
 names that have it, then the rest, and by name within each. Each line is `name = "version"`,
 the newest version that is not yanked (the one `add` would pick), and the description after
 a `#`. A package whose every version is yanked is shown with its newest and `(yanked)`.
