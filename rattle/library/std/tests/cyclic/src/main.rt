@@ -6,12 +6,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[derive(Drop)]
 struct RcNode {
     value: u32,
     was_none: bool,
     self_weak: std::rc::Weak<RcNode>,
 }
 
+#[derive(Drop)]
 struct ArcNode {
     value: u32,
     was_none: bool,
