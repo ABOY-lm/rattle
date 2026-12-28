@@ -44,7 +44,8 @@ pub from Rattle.heap.specs.Leases use
     block_for, lease_definition, leased, maybe_block, newly_leased, newly_zeroed
 pub from Rattle.heap.specs.Link use awaited
 pub from Rattle.heap.specs.Mapping use mapping, new_mapping, spare
-pub from Rattle.heap.specs.Lent use blank_unless, blanks, lent, maybe_blank, run, some_blank, spread
+pub from Rattle.heap.specs.Lent use
+    blank_unless, blanks, lent, maybe_blank, run, runs, some_blank, spread
 pub from Rattle.heap.specs.Pages use
     Guest, MaybeGuest, backs, blank, blocks, cut, delayed_top, ended, freed_block, held, known,
     left_page, life_share, living, may_be_full, may_free, may_have, may_own, maybe_pass, not_full,
