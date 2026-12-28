@@ -20,7 +20,7 @@ const folder = mkdtempSync(join(tmpdir(), "ui-live-client-"));
 const here = fileURLToPath(new URL(".", import.meta.url));
 copyFileSync(join(here, "src/live.js"), join(folder, "live.js"));
 writeFileSync(join(folder, "ui.js"),
-    "export const apply = () => {};\n" +
+    "export const apply = (host, change, pending) => { (globalThis.__applied ??= []).push(pending); };\n" +
     "export const build = () => {};\n" +
     "export const childSpace = () => {};\n" +
     "export const inputValue = () => \"\";\n" +
@@ -58,6 +58,7 @@ function reset() {
     FakeSocket.instances = [];
     timers = new Map();
     globalThis.__synced = [];
+    globalThis.__applied = [];
     let next = 1;
     globalThis.setTimeout = (fn, ms) => { const id = next++; timers.set(id, {fn, ms}); return id; };
     globalThis.clearTimeout = (id) => { timers.delete(id); };
@@ -221,4 +222,18 @@ test("closing because the session moved stops reconnecting and cleans up", () =>
         FakeSocket.instances[0].onclose(event);
         assert.equal(timers.size, 1, `close ${JSON.stringify(event)} stopped reconnecting`);
     }
+});
+
+test("the patches of an answer leave a draft that is still queued alone", () => {
+    reset();
+    const {host, field} = eventHost();
+    const stop = connect(host, url, {retry: 1000});
+    const socket = FakeSocket.instances[0];
+    host.send({type: "input"});
+    host.send({type: "input"});  // a newer draft of the same field, still waiting to be sent
+    socket.onmessage({data: JSON.stringify({seq: 0, patches: [["attrs", [], {}]]})});
+    const [pending] = globalThis.__applied;
+    assert.ok(pending instanceof Set && pending.has(field),
+        "the answer's patches were applied as if no draft was waiting");
+    stop();
 });

@@ -102,9 +102,11 @@ function syncField(field, pending, composing) {
     if (field.type === "radio" || field.type === "checkbox") {
         if (field.checked === field.defaultChecked) return;
         field.checked = field.defaultChecked;
-        // A rejected radio edit also unchecked the previous selection.
+        // A rejected radio edit also unchecked the previous selection. The
+        // group is the whole form, or the whole tree for a control in none,
+        // and not the fieldset a radio happens to sit in.
         if (field.type === "radio" && !field.checked) {
-            const scope = field.closest("fieldset") ?? field.getRootNode();
+            const scope = field.form ?? field.getRootNode();
             const radios = scope.querySelectorAll('input[type="radio"][data-ui-field]');
             for (const other of radios) {
                 if (other.form === field.form && other.name === field.name && other.defaultChecked &&
