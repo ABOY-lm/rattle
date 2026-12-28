@@ -63,7 +63,11 @@ impl<T> Weak<T> {
         Weak(unsafe { intrinsics::retype(intrinsics::with_addr(0 as *const u8, !0)) })
     }
 
-    pub(super) fn of(observer: Observer<T>) -> Weak<T> {
+    pub(super) fn from_inner(inner: NonNull<ArcInner<T>>) -> Weak<T> {
+        Weak(inner)
+    }
+
+    fn of(observer: Observer<T>) -> Weak<T> {
         let inner = observer.0;
         intrinsics::forget(observer);
         Weak(inner)

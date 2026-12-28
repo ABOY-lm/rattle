@@ -58,10 +58,9 @@ impl<T> Rc<T> {
         unsafe {
             let place: *mut ArcInner<T> = intrinsics::retype(inner);
             (*place).owners = 0;
-            (*place).observers = 2;  // 1 sentinel + 1 for the Weak
+            (*place).observers = 1;
         }
-        let observer = counts::Observer(inner);
-        let weak = Weak::of(observer);
+        let weak = Weak::from_inner(inner);
         let value = data_fn(&weak);
         unsafe {
             let place: *mut ArcInner<T> = intrinsics::retype(inner);
