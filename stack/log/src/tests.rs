@@ -743,3 +743,10 @@ fn a_trace_sent_over_a_loopback_socket_is_in_the_line_that_the_server_writes() {
     let lines = mem.lines();
     assert_eq!((text(&lines[0], "trace_id"), text(&lines[1], "trace_id")), (TRACE, TRACE));
 }
+
+#[test]
+fn hex_writes_every_byte_as_two_lower_case_digits() {
+    let bytes: Vec<u8> = (0..=255).collect();
+    let expected: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(crate::requests::hex(&bytes), expected);
+}
