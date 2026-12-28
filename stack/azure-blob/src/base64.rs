@@ -4,6 +4,22 @@
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+/// What each byte stands for in `ALPHABET`, and 64 for a byte that is not in it:
+/// one read for a character, where a search would go through the alphabet.
+const VALUES: [u8; 256] = {
+    let mut table = [64u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        table[ALPHABET[i] as usize] = i as u8; // no-panic-ok: runs when compiling, i < 64 and a u8 is below 256
+        i += 1;
+    }
+    table
+};
+
+fn value(c: u8) -> Option<u32> {
+    VALUES.get(usize::from(c)).filter(|&&v| v < 64).map(|&v| u32::from(v))
+}
+
 pub fn encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for group in bytes.chunks(3) {
@@ -34,7 +50,7 @@ pub fn decode(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut bits, mut held) = (0u32, 0u32);
     for &c in &text[..text.len() - padding] {
-        let value = ALPHABET.iter().position(|&a| a == c)? as u32;
+        let value = value(c)?;
         bits = (bits << 6 | value) & 0xffff;
         held += 6;
         if held >= 8 {
@@ -47,4 +63,15 @@ pub fn decode(text: &str) -> Option<Vec<u8>> {
         return None;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod values {
+    #[test]
+    fn every_byte_is_read_as_its_place_in_the_alphabet() {
+        for c in 0..=u8::MAX {
+            let place = super::ALPHABET.iter().position(|&a| a == c).map(|i| i as u32);
+            assert_eq!(super::value(c), place, "byte {c}");
+        }
+    }
 }

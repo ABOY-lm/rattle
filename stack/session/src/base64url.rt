@@ -9,6 +9,18 @@
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+/// What each byte stands for in `ALPHABET`, and 64 for a byte that is not in it:
+/// one read for a character, where a search would go through the alphabet.
+const VALUES: [u8; 256] = {
+    let mut table = [64u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        table[ALPHABET[i] as usize] = i as u8; // no-panic-ok: runs when compiling, i < 64 and a u8 is below 256
+        i += 1;
+    }
+    table
+};
+
 /// The text is not what `encode` writes for any bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotCanonical;
@@ -34,7 +46,7 @@ pub fn encode(bytes: &[u8]) -> String {
 }
 
 fn sextet(c: u8) -> Option<u32> {
-    ALPHABET.iter().position(|a| *a == c).map(|i| i as u32)
+    VALUES.get(usize::from(c)).filter(|&&v| v < 64).map(|&v| u32::from(v))
 }
 
 pub fn decode(text: &str) -> Result<Vec<u8>, NotCanonical> {
@@ -58,4 +70,15 @@ pub fn decode(text: &str) -> Result<Vec<u8>, NotCanonical> {
         out.extend_from_slice(n.to_be_bytes().get(1..1 + bytes).ok_or(NotCanonical)?);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod values {
+    #[test]
+    fn every_byte_is_read_as_its_place_in_the_alphabet() {
+        for c in 0..=u8::MAX {
+            let place = super::ALPHABET.iter().position(|&a| a == c).map(|i| i as u32);
+            assert_eq!(super::sextet(c), place, "byte {c}");
+        }
+    }
 }

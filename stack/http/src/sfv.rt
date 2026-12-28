@@ -408,6 +408,22 @@ fn hex_digit(byte: u8) -> Result<u8, Error> {
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+/// What each byte stands for in `ALPHABET`, and 64 for a byte that is not in it:
+/// one read for a character, where a search would go through the alphabet.
+const VALUES: [u8; 256] = {
+    let mut table = [64u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        table[ALPHABET[i] as usize] = i as u8; // no-panic-ok: runs when compiling, i < 64 and a u8 is below 256
+        i += 1;
+    }
+    table
+};
+
+fn value(c: u8) -> Option<u32> {
+    VALUES.get(usize::from(c)).filter(|&&v| v < 64).map(|&v| u32::from(v))
+}
+
 /// Base64 (RFC 4648 section 4). Missing padding is accepted, as section
 /// 4.2.7 asks.
 fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
@@ -419,8 +435,8 @@ fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(data.len() / 4 * 3 + 2);
     let (mut buffer, mut bits) = (0u32, 0);
     for &byte in data {
-        let value = ALPHABET.iter().position(|&a| a == byte)?;
-        buffer = (buffer << 6 | value as u32) & 0xffff;
+        let value = value(byte)?;
+        buffer = (buffer << 6 | value) & 0xffff;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
@@ -594,4 +610,15 @@ fn write_bare_item(value: &BareItem, out: &mut String) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod values {
+    #[test]
+    fn every_byte_is_read_as_its_place_in_the_alphabet() {
+        for c in 0..=u8::MAX {
+            let place = super::ALPHABET.iter().position(|&a| a == c).map(|i| i as u32);
+            assert_eq!(super::value(c), place, "byte {c}");
+        }
+    }
 }
