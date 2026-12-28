@@ -31,9 +31,31 @@ abbrev pub lane : List ℕ → ℕ → ℕ
 lane q j = lane_from q j 8
 
 -- The bytes of lanes 0 to n - 1.
+abbrev pub lanes_from : (q : List ℕ) (n : ℕ) → List ℕ
+lanes_from q zero = []
+lanes_from q (suc n) = lanes_from q n ++ [ lane q n ]
+
+-- The 64 bytes that 8 planes hold, in the order of the lanes.
+abbrev pub lanes : List ℕ → List ℕ
+lanes q = lanes_from q 64
+
+-- Byte i of block b, in column c and row r (i = 4 c + r), is held in lane 16 r + 4 c + b: a row of the four states is
+-- 16 lanes next to each other. So lane and byte change places by the first and the last of their digits in base 4.
+abbrev pub pos : ℕ → ℕ
+pos n = 16 * (n % 4) + 4 * (n / 4 % 4) + n / 16
+
+-- The first n bytes of x, each taken from its other place.
+abbrev pub moved_from : (x : List ℕ) (n : ℕ) → List ℕ
+moved_from x zero = []
+moved_from x (suc n) = moved_from x n ++ [ get_or x (pos n) 0 ]
+
+abbrev pub moved : List ℕ → List ℕ
+moved x = moved_from x 64
+
+-- The first n bytes that 8 planes hold.
 abbrev pub unslice_from : (q : List ℕ) (n : ℕ) → List ℕ
 unslice_from q zero = []
-unslice_from q (suc n) = unslice_from q n ++ [ lane q n ]
+unslice_from q (suc n) = unslice_from q n ++ [ lane q (pos n) ]
 
 -- The 64 bytes that 8 planes hold.
 abbrev pub unslice : List ℕ → List ℕ
@@ -248,13 +270,13 @@ sbox-small-all = refl
 
 -- ---- ShiftRows on planes (src/aes.rt: `shift_rows`)
 
--- ShiftRows of one word: the bits of lane 16 b + 4 c + r move to column c - r (mod 4), by shifts and masks.
+-- ShiftRows of one word: the bits of lane 16 r + 4 c + b move to column c - r (mod 4), by shifts and masks.
 abbrev pub srw : ℕ → ℕ
 srw x =
-    let o1 : ℕ = bit_and x 0x1111111111111111 in
-    let o2 : ℕ = bit_or o1 (bit_or (bit_and (x / 2 ^ 4) 0x0222022202220222) (bit_and (x * 2 ^ 12 % 2 ^ 64) 0x2000200020002000)) in
-    let o3 : ℕ = bit_or o2 (bit_or (bit_and (x / 2 ^ 8) 0x0044004400440044) (bit_and (x * 2 ^ 8 % 2 ^ 64) 0x4400440044004400)) in
-    bit_or o3 (bit_or (bit_and (x / 2 ^ 12) 0x0008000800080008) (bit_and (x * 2 ^ 4 % 2 ^ 64) 0x8880888088808880))
+    let o1 : ℕ = bit_and x 0x000000000000ffff in
+    let o2 : ℕ = bit_or o1 (bit_or (bit_and (x / 2 ^ 4) 0x000000000fff0000) (bit_and (x * 2 ^ 12 % 2 ^ 64) 0x00000000f0000000)) in
+    let o3 : ℕ = bit_or o2 (bit_or (bit_and (x / 2 ^ 8) 0x000000ff00000000) (bit_and (x * 2 ^ 8 % 2 ^ 64) 0x0000ff0000000000)) in
+    bit_or o3 (bit_or (bit_and (x / 2 ^ 12) 0x000f000000000000) (bit_and (x * 2 ^ 4 % 2 ^ 64) 0xfff0000000000000))
 
 -- The first n words of the planes shifted.
 abbrev pub psr_from : (q : List ℕ) → ℕ → List ℕ
@@ -264,9 +286,9 @@ psr_from q (suc i) = set (psr_from q i) i (srw (get_or q i 0))
 abbrev pub psr : List ℕ → List ℕ
 psr q = psr_from q 8
 
--- The lane that lane j takes its bit from: in each block of 16, column c of row r from column (c + r) mod 4.
+-- The lane that lane j takes its bit from: in each row of 16, column c from column (c + r) mod 4.
 abbrev pub sr_src : ℕ → ℕ
-sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j % 4) % 4) + j % 4
+sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j / 16) % 4) + j % 4
 
 -- ---- transpose8 (src/aes.rt): the word as an 8 by 8 bit matrix, bit 8 m + b swapped with bit 8 b + m, in three steps.
 
@@ -290,15 +312,15 @@ want bytes b j lim = cond (ltb j lim) (test_bit (get_or bytes j 0) b) false
 
 -- ---- mix_columns (src/aes.rt)
 
--- The rotation of every group of 4 lanes by 1, 2 and 3 places, as the word operations that rotate_rows_1, 2, 3 do.
+-- The rotation of the word by 1, 2 and 3 rows of 16 lanes, as the word operations that rotate_rows_1, 2, 3 do.
 unfoldable pub rr1 : ℕ → ℕ
-rr1 x = bit_or (bit_and (x / 2 ^ 1) 0x7777777777777777) (bit_and (x * 2 ^ 3 % 2 ^ 64) 0x8888888888888888)
+rr1 x = bit_or (x % 2 ^ 64 / 2 ^ 16) (x * 2 ^ 48 % 2 ^ 64)
 
 unfoldable pub rr2 : ℕ → ℕ
-rr2 x = bit_or (bit_and (x / 2 ^ 2) 0x3333333333333333) (bit_and (x * 2 ^ 2 % 2 ^ 64) 0xcccccccccccccccc)
+rr2 x = bit_or (x % 2 ^ 64 / 2 ^ 32) (x * 2 ^ 32 % 2 ^ 64)
 
 unfoldable pub rr3 : ℕ → ℕ
-rr3 x = bit_or (bit_and (x * 2 ^ 1 % 2 ^ 64) 0xeeeeeeeeeeeeeeee) (bit_and (x / 2 ^ 3) 0x1111111111111111)
+rr3 x = bit_or (x % 2 ^ 64 / 2 ^ 48) (x * 2 ^ 16 % 2 ^ 64)
 
 -- A plane and the plane of the next row down, and the three planes below it together.
 abbrev pub mt : ℕ → ℕ

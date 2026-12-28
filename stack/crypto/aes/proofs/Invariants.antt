@@ -6,8 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-impl-Aes-new-given, aes-impl-Aes-encrypt_block-given, aes-shift_rows-given, aes-to_planes-given
-from Rattle.aes.specs use prounds, psr_from, pxk, pxk_from, pget, unslice, words_of, want
+from Rattle.aes.crate.given use aes-shuffle-given, aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-impl-Aes-new-given, aes-impl-Aes-encrypt_block-given, aes-shift_rows-given, aes-to_planes-given
+from Rattle.aes.specs use pos, prounds, psr_from, pxk, pxk_from, pget, unslice, words_of, want
 from native.Bits use test_bit
 from native.List use get_or, length
 from std.Bool use cond, false
@@ -52,6 +52,13 @@ aes-from_planes = record {
   loop-r = λ now. (now.r ≤ 8) × (now.k < 8)
     × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k + now.r)) (test_bit (get_or now.args.q.now c 0) j) false)
     × ((i : ℕ) → i < 64 → test_bit now.o i ≡ test_bit (get_or now.args.q.now (i % 8) 0) (8 * now.k + i / 8));
+}
+
+-- `shuffle`: the bytes written so far come from their other places.
+abbrev pub aes-shuffle {𝓁} : aes-shuffle-given {𝓁, _}
+aes-shuffle = record {
+  loop-n-measure = λ now. 64 - now.n;
+  loop-n = λ now. (now.n ≤ 64) × ((k : ℕ) → k < now.n → get_or now.out k 0 ≡ get_or now.args.bytes.now (pos k) 0);
 }
 
 -- `add_round_key`: the words that have the key in them so far.

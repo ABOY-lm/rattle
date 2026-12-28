@@ -4,10 +4,10 @@
 -- The key schedule (FIPS 197 section 5.2): SubWord through the sliced code, and the words of the expanded key one by one.
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.aes.crate.proofs.Blocks use unslice-get
+from Rattle.aes.crate.proofs.Blocks use pos-lt, unslice-get
 from Rattle.aes.crate.proofs.Lane use lane-psub
 from Rattle.aes.crate.proofs.Round use sb-len, xb-get, xb-len
-from Rattle.aes.specs use lane, psub, temp_of, unslice
+from Rattle.aes.specs use pos, lane, psub, temp_of, unslice
 from Rattle.gcm.specs use key_words, next_word, rcon, rot_word, sbox, sub_bytes, sub_word, xor_bytes
 from native.Bool use eqb, ltb
 from native.List use drop, ext_get_or, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-set-ne, get_or-set_same, get_or-take, length, length-append, length-drop, length-set, length-take_of_le, set, take
@@ -40,8 +40,8 @@ pub sw-get : (bytes q0 q1 out : List ℕ) (i : ℕ) → i < 16 → length q0 ≡
 sw-get bytes q0 q1 out i hi hq e0 e1 e2 =
     ap (λ l. get_or l i 0) e2
     ∙ unslice-get q1 i (omega)
-    ∙ ap (λ q. lane q i) e1
-    ∙ lane-psub q0 i hq (omega)
+    ∙ ap (λ q. lane q (pos i)) e1
+    ∙ lane-psub q0 (pos i) hq (pos-lt i (omega))
     ∙ ap sbox (sym (unslice-get q0 i (omega)) ∙ ap (λ l. get_or l i 0) e0)
 
 -- Four bytes put at the front of a list.

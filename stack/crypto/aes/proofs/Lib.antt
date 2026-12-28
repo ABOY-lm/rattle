@@ -19,16 +19,19 @@ pub mod Types
 from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, ℕ, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.proofs.Loops use elem-or
+from Rattle.aes.crate.needs use aes-shuffle-loop-n-init-goal, aes-shuffle-loop-n-preserved-goal, aes-shuffle-returns-goal, aes-load-returns-goal, aes-store-returns-goal
 from Rattle.aes.crate.needs use aes-sub_bytes-returns-goal
 from native.List use length
 from native.List use get_or, set
+from native.Nat use mod-eq_of_lt
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from RattleGenerated.Prelude use ◌≢◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from Rattle.aes.crate.needs use aes-shift_rows-loop-i-init-goal, aes-shift_rows-loop-i-preserved-goal, aes-shift_rows-returns-goal
 from Rattle.aes.crate.proofs.Shift use psr-get
-from Rattle.aes.specs use psr, psr_from, srw, tr_step
+from Rattle.aes.crate.proofs.Blocks use lanes-get, lanes-len, moved-get, moved-len, pos-lt, pos-pos
+from Rattle.aes.specs use lanes, moved, pos, psr, psr_from, srw, tr_step
 from Rattle.aes.crate.needs use aes-transpose8-returns-goal
 from Rattle.aes.crate.needs use aes-to_planes-loop-k-init-goal, aes-to_planes-loop-r-init-goal, aes-to_planes-loop-r-preserved-goal, aes-to_planes-loop-b-init-goal, aes-to_planes-loop-b-preserved-goal, aes-to_planes-loop-k-preserved-goal, aes-to_planes-returns-goal
 from Rattle.aes.crate.proofs.Planes use cond0, lane-eq, q-step, rep0, want0, x-step
@@ -202,11 +205,11 @@ aes-to_planes-returns known =
     let inv = known.loop-k.invariant in
     let e8 : known.loop-k.k ≡ 8 = omega (inv.0, known.loop-k-test.is) in
     let bytes = known.args.bytes.now in
-    ext_get_or 0 (unslice known.loop-k.q) bytes (unslice-len known.loop-k.q ∙ sym known.ranges.bytes-length)
+    ext_get_or 0 (lanes known.loop-k.q) bytes (lanes-len known.loop-k.q ∙ sym known.ranges.bytes-length)
       (λ j hj.
-         let hj2 : j < 64 = omega (hj, unslice-len known.loop-k.q) in
+         let hj2 : j < 64 = omega (hj, lanes-len known.loop-k.q) in
          let hv : get_or bytes j 0 < 2 ^ 8 = known.ranges.bytes-items j (get_or bytes j 0) (get_elem?-eq-get_or bytes 0 (omega (hj2, known.ranges.bytes-length))) in
-         unslice-get known.loop-k.q j hj2
+         lanes-get known.loop-k.q j hj2
          ∙ lane-eq known.loop-k.q j (get_or bytes j 0) hv
              (λ c hc.
                 inv.1 c j hc hj2
@@ -296,7 +299,7 @@ aes-from_planes-returns known =
     let inv = known.loop-k.invariant in
     let e8 : known.loop-k.k ≡ 8 = omega (inv.0, known.loop-k-test.is) in
     let bytes = known.loop-k.bytes in
-    ext_get_or 0 bytes (unslice known.args.q.now) (known.ranges-loop-k.bytes-length ∙ sym (unslice-len known.args.q.now))
+    ext_get_or 0 bytes (lanes known.args.q.now) (known.ranges-loop-k.bytes-length ∙ sym (lanes-len known.args.q.now))
       (λ j hj.
          let hj2 : j < 64 = omega (hj, known.ranges-loop-k.bytes-length) in
          let hv : get_or bytes j 0 < 2 ^ 8 = known.ranges-loop-k.bytes-items j (get_or bytes j 0) (get_elem?-eq-get_or bytes 0 (omega (hj2, known.ranges-loop-k.bytes-length))) in
@@ -304,20 +307,23 @@ aes-from_planes-returns known =
              (λ c hc.
                 sym (inv.1 j c hj2 hc
                   ∙ ap (λ c2. cond c2 (test_bit (get_or known.args.q.now c 0) j) false) (let lt : ltb j (8 * known.loop-k.k) ≡ true = grind_qf only (e8, hj2) in lt))))
-         ∙ sym (unslice-get known.args.q.now j hj2))
+         ∙ sym (lanes-get known.args.q.now j hj2))
 
 
 pub aes-rotate_rows_1-returns {𝓁} : aes-rotate_rows_1-returns-goal {𝓁}
 unfolding rr1
-aes-rotate_rows_1-returns known = refl
+aes-rotate_rows_1-returns known =
+    ap (λ w. bit_or (w / 2 ^ 16) (known.args.x * 2 ^ 48 % 2 ^ 64)) (sym (mod-eq_of_lt (let h : known.args.x < 2 ^ 64 = omega known.ranges.x in h)))
 
 pub aes-rotate_rows_2-returns {𝓁} : aes-rotate_rows_2-returns-goal {𝓁}
 unfolding rr2
-aes-rotate_rows_2-returns known = refl
+aes-rotate_rows_2-returns known =
+    ap (λ w. bit_or (w / 2 ^ 32) (known.args.x * 2 ^ 32 % 2 ^ 64)) (sym (mod-eq_of_lt (let h : known.args.x < 2 ^ 64 = omega known.ranges.x in h)))
 
 pub aes-rotate_rows_3-returns {𝓁} : aes-rotate_rows_3-returns-goal {𝓁}
 unfolding rr3
-aes-rotate_rows_3-returns known = refl
+aes-rotate_rows_3-returns known =
+    ap (λ w. bit_or (w / 2 ^ 48) (known.args.x * 2 ^ 16 % 2 ^ 64)) (sym (mod-eq_of_lt (let h : known.args.x < 2 ^ 64 = omega known.ranges.x in h)))
 
 pub aes-mix_columns-returns {𝓁} : aes-mix_columns-returns-goal {𝓁}
 aes-mix_columns-returns known =
@@ -331,6 +337,71 @@ aes-mix_columns-returns known =
     let hq7 : get_or known.args.q.old 7 0 ≡ known.element-q-8.value = elem-or known.args.q.old 7 known.element-q-8.value (omega known.ranges.q-length) known.element-q-8.is in
     known.end-q ∙ grind_qf only (hq0, hq1, hq2, hq3, hq4, hq5, hq6, hq7, known.rotate_rows_1-n0.ensures.value, known.t0.is, known.r0.is, known.rotate_rows_2.ensures.value, known.rotate_rows_3.ensures.value, known.rotate_rows_1-n1.ensures.value, known.t1.is, known.r1.is, known.rotate_rows_2-2.ensures.value, known.rotate_rows_3-2.ensures.value, known.rotate_rows_1-n2.ensures.value, known.t2.is, known.r2.is, known.rotate_rows_2-3.ensures.value, known.rotate_rows_3-3.ensures.value, known.rotate_rows_1-n3.ensures.value, known.t3.is, known.r3.is, known.rotate_rows_2-4.ensures.value, known.rotate_rows_3-4.ensures.value, known.rotate_rows_1-n4.ensures.value, known.t4.is, known.r4.is, known.rotate_rows_2-5.ensures.value, known.rotate_rows_3-5.ensures.value, known.rotate_rows_1-n5.ensures.value, known.t5.is, known.r5.is, known.rotate_rows_2-6.ensures.value, known.rotate_rows_3-6.ensures.value, known.rotate_rows_1-n6.ensures.value, known.t6.is, known.r6.is, known.rotate_rows_2-7.ensures.value, known.rotate_rows_3-7.ensures.value, known.rotate_rows_1-n7.ensures.value, known.t7.is, known.r7.is, known.rotate_rows_2-8.ensures.value, known.rotate_rows_3-8.ensures.value)
 
+
+pub aes-shuffle-loop-n-init {𝓁} : aes-shuffle-loop-n-init-goal {𝓁}
+aes-shuffle-loop-n-init known = (omega, λ k hk. absurd (omega hk))
+
+pub aes-shuffle-loop-n-preserved {𝓁} : aes-shuffle-loop-n-preserved-goal {𝓁}
+aes-shuffle-loop-n-preserved known =
+    let inv = known.loop-n.invariant in
+    let n : ℕ = known.loop-n.n in
+    let e1 : known.n.result ≡ suc n = omega known.n.is in
+    let out = known.loop-n.out in
+    let v : ℕ = known.element-bytes.value in
+    let hl : length out ≡ 64 = known.ranges-loop-n.out-length in
+    let hn : n < 64 = omega (known.loop-n-test.is) in
+    let hv : get_or known.args.bytes.now (pos n) 0 ≡ v =
+        elem-or known.args.bytes.now (pos n) v (omega (pos-lt n hn, known.ranges.bytes-length)) known.element-bytes.is in
+    (omega (known.loop-n-test.is, e1),
+     λ k hk.
+        elim (ltb k n) as (λ b. ltb k n ≡ b → get_or (set out n v) k 0 ≡ get_or known.args.bytes.now (pos k) 0)
+          [ true ↦ λ t.
+              let lt : k < n = grind_qf only (t) in
+              get_or-set-ne out n k v 0 (λ q. grind_qf only (q, lt)) ∙ inv.1 k lt
+          | false ↦ λ t.
+              let kn : k ≡ n = grind_qf only (t, hk, e1) in
+              ap (λ m. get_or (set out n v) m 0) kn
+              ∙ get_or-set_same out n v 0 (omega (hn, hl))
+              ∙ sym hv
+              ∙ ap (λ m. get_or known.args.bytes.now (pos m) 0) (sym kn) ]  refl)
+
+pub aes-shuffle-returns {𝓁} : aes-shuffle-returns-goal {𝓁}
+aes-shuffle-returns known =
+    let inv = known.loop-n.invariant in
+    let e : known.loop-n.n ≡ 64 = omega (inv.0, known.loop-n-test.is) in
+    let bytes = known.args.bytes.now in
+    let out = known.loop-n.out in
+    ext_get_or 0 out (moved bytes) (known.ranges-loop-n.out-length ∙ sym (moved-len bytes))
+      (λ k hk.
+         let hk2 : k < 64 = omega (hk, known.ranges-loop-n.out-length) in
+         inv.1 k (omega (hk2, e)) ∙ sym (moved-get bytes k hk2))
+
+pub aes-load-returns {𝓁} : aes-load-returns-goal {𝓁}
+aes-load-returns known =
+    let q = known.to_planes.result in
+    let bytes = known.args.bytes.now in
+    ext_get_or 0 (unslice q) bytes (unslice-len q ∙ sym known.ranges.bytes-length)
+      (λ k hk.
+         let hk2 : k < 64 = omega (hk, unslice-len q) in
+         unslice-get q k hk2
+         ∙ sym (lanes-get q (pos k) (pos-lt k hk2))
+         ∙ ap (λ l. get_or l (pos k) 0) (known.to_planes.ensures.value ∙ known.shuffle.ensures.value)
+         ∙ moved-get bytes (pos k) (pos-lt k hk2)
+         ∙ ap (λ m. get_or bytes m 0) (pos-pos k hk2))
+
+pub aes-store-returns {𝓁} : aes-store-returns-goal {𝓁}
+aes-store-returns known =
+    let q = known.args.q.now in
+    let p = known.from_planes.result in
+    let e : known.shuffle.result ≡ moved p = known.shuffle.ensures.value in
+    ext_get_or 0 known.shuffle.result (unslice q) (ap (λ l. length l) e ∙ moved-len p ∙ sym (unslice-len q))
+      (λ k hk.
+         let hk2 : k < 64 = omega (hk, ap (λ l. length l) e, moved-len p) in
+         ap (λ l. get_or l k 0) e
+         ∙ moved-get p k hk2
+         ∙ ap (λ l. get_or l (pos k) 0) known.from_planes.ensures.value
+         ∙ lanes-get q (pos k) (pos-lt k hk2)
+         ∙ sym (unslice-get q k hk2))
 
 pub aes-add_round_key-loop-i-init {𝓁} : aes-add_round_key-loop-i-init-goal {𝓁}
 aes-add_round_key-loop-i-init known = (omega, refl)
@@ -411,20 +482,20 @@ aes-rcon-returns known =
 
 pub aes-sub_word-returns {𝓁} : aes-sub_word-returns-goal {𝓁}
 aes-sub_word-returns known =
-    let hq : length known.to_planes-q.result ≡ 8 = known.to_planes-q.range-length in
+    let hq : length known.load-q.result ≡ 8 = known.load-q.range-length in
     let bs = set (set (set (set (replicate 64 0) 0 known.element-word.value) 1 known.element-word-2.value) 2 known.element-word-3.value) 3 known.element-word-4.value in
-    let g : (i : ℕ) → i < 4 → get_or known.from_planes-out.result i 0 ≡ sbox (get_or bs i 0) =
-        λ i hi. sw-get bs known.to_planes-q.result known.borrow-sub_bytes.new known.from_planes-out.result i (omega) hq known.to_planes-q.ensures.value known.sub_bytes.ensures.value known.from_planes-out.ensures.value in
+    let g : (i : ℕ) → i < 4 → get_or known.store-out.result i 0 ≡ sbox (get_or bs i 0) =
+        λ i hi. sw-get bs known.load-q.result known.borrow-sub_bytes.new known.store-out.result i (omega) hq known.load-q.ensures.value known.sub_bytes.ensures.value known.store-out.ensures.value in
     let z : ℕ = 0 in
     let rep : 4 ≤ length (replicate 64 z) = grind_qf only (length-replicate 64 z) in
     let w0 : get_or known.args.word 0 0 ≡ known.element-word.value = elem-or known.args.word 0 known.element-word.value omega known.element-word.is in
     let w1 : get_or known.args.word 1 0 ≡ known.element-word-2.value = elem-or known.args.word 1 known.element-word-2.value omega known.element-word-2.is in
     let w2 : get_or known.args.word 2 0 ≡ known.element-word-3.value = elem-or known.args.word 2 known.element-word-3.value omega known.element-word-3.is in
     let w3 : get_or known.args.word 3 0 ≡ known.element-word-4.value = elem-or known.args.word 3 known.element-word-4.value omega known.element-word-4.is in
-    let o0 = elem-or known.from_planes-out.result 0 known.element-out.value omega known.element-out.is in
-    let o1 = elem-or known.from_planes-out.result 1 known.element-out-2.value omega known.element-out-2.is in
-    let o2 = elem-or known.from_planes-out.result 2 known.element-out-3.value omega known.element-out-3.is in
-    let o3 = elem-or known.from_planes-out.result 3 known.element-out-4.value omega known.element-out-4.is in
+    let o0 = elem-or known.store-out.result 0 known.element-out.value omega known.element-out.is in
+    let o1 = elem-or known.store-out.result 1 known.element-out-2.value omega known.element-out-2.is in
+    let o2 = elem-or known.store-out.result 2 known.element-out-3.value omega known.element-out-3.is in
+    let o3 = elem-or known.store-out.result 3 known.element-out-4.value omega known.element-out-4.is in
     let b0 = bytes4-0 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
     let b1 = bytes4-1 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
     let b2 = bytes4-2 (replicate 64 0) known.element-word.value known.element-word-2.value known.element-word-3.value known.element-word-4.value rep in
@@ -659,7 +730,7 @@ aes-impl-Aes-new-loop-r-preserved known =
     let inv = known.loop-r.invariant in
     let r : ℕ = known.loop-r.r in
     let key = known.args.key.now in
-    let rk = known.to_planes-round_keys.result in
+    let rk = known.load-round_keys.result in
     let finv = known.loop-m.invariant in
     let hrounds : known.rounds.result ≡ rounds_of key = omega (known.rounds.is, known.len.ensures.value) in
     (omega (known.r.is, known.loop-r-test.is),
@@ -676,13 +747,13 @@ aes-impl-Aes-new-loop-r-preserved known =
              let g : pget (set known.loop-r.round_keys r rk) k ≡ rk =
                  ap (λ x. get_or (set known.loop-r.round_keys r rk) x []) em
                  ∙ get_or-set_same known.loop-r.round_keys r rk [] (omega (known.ranges-loop-r.round_keys-length, known.check_bound-3.ensures.value)) in
-             (ap (λ l. length l) g ∙ known.to_planes-round_keys.range-length,
+             (ap (λ l. length l) g ∙ known.load-round_keys.range-length,
               λ b hb. ap (λ l. block (unslice l) b) g
                 ∙ rk-ok (words_of key) known.expand_key-w.result known.loop-m.four rk (16 * (rounds_of key + 1)) r b
                     known.expand_key-w.ensures.value
                     (omega (known.expand_key-w.range-length, known.requires.unnamed-2, known.len.ensures.value))
                     (omega (hrounds, known.loop-r-test.is, known.len.ensures.value))
-                    hb known.to_planes-round_keys.ensures.value
+                    hb known.load-round_keys.ensures.value
                     (λ j hj. finv.1 j (omega (known.loop-m-test.is, hj)))
                 ∙ ap (λ x. round_key (words_of key) x) (sym em)) ] refl)
 
@@ -721,13 +792,13 @@ aes-impl-Aes-encrypt_blocks-returns known =
     let kd = known.invariant_of-self.keyed in
     let rounds = known.fields_of-self.rounds in
     let rks = known.fields_of-self.round_keys in
-    let q0 = known.to_planes-q.result in
+    let q0 = known.load-q.result in
     let input = known.args.input.now in
     let nq = known.borrow-cipher_planes.new in
     let r = ecb-ok (keyof rounds rks) input (unslice nq) (unslice-len nq)
         (λ b hb. ap (λ q. block (unslice q) b) known.cipher_planes.ensures.value
-                 ∙ enc-block rks q0 input rounds b kd known.to_planes-q.range-length known.to_planes-q.ensures.value hb) in
-    rw known.fields_of-self.is (known.from_planes.ensures.value ∙ r.0, r.1, r.2, r.3, r.4)
+                 ∙ enc-block rks q0 input rounds b kd known.load-q.range-length known.load-q.ensures.value hb) in
+    rw known.fields_of-self.is (known.store.ensures.value ∙ r.0, r.1, r.2, r.3, r.4)
 
 
 pub aes-impl-Aes-encrypt_block-loop-i-init {𝓁} : aes-impl-Aes-encrypt_block-loop-i-init-goal {𝓁}

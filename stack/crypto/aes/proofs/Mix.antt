@@ -8,7 +8,7 @@ from Rattle.aes.crate.proofs.Shift use mk_ok, mk-at
 from Rattle.aes.crate.proofs.Shift use bitat-test
 from Rattle.aes.crate.proofs.Blocks use block-get, block-len, ext16, unslice-get, unslice-len
 from Rattle.aes.crate.proofs.Planes use lane-eq
-from Rattle.aes.specs use bitat, lane, lane_from, mix_val, pmc, pmc_from, rr1, rr2, rr3, unslice
+from Rattle.aes.specs use pos, bitat, lane, lane_from, mix_val, pmc, pmc_from, rr1, rr2, rr3, unslice
 from Rattle.gcm.specs use block, gmul, mix_column, mix_columns, xtime
 from native.Bits use bit_xor-lt-two-pow, digit_laws, test_bit, test_bit-bit_xor, test_bit-mul-two-pow-add_of_le, test_bit-mul-two-pow-add_of_lt, test_bit_of_lt-two-pow
 from native.Bool use eqb, leb, ltb
@@ -17,47 +17,54 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Bool use Bool, beq, cond, false, not, true, ◌&&◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
--- The lane that lane j takes its bit from when the rows are rotated by k places: in each group of 4, row (r + k) mod 4.
+-- The lane that lane j takes its bit from when the rows are rotated by k places: the lanes of a row are 16 apart.
 abbrev pub rot : ℕ → ℕ → ℕ
-rot k j = 4 * (j / 4) + (j % 4 + k) % 4
-
-abbrev pub h77 : ℕ → Bool
-h77 i = ltb (i % 4) 3
-abbrev pub h88 : ℕ → Bool
-h88 i = eqb (i % 4) 3
-abbrev pub h33 : ℕ → Bool
-h33 i = ltb (i % 4) 2
-abbrev pub hcc : ℕ → Bool
-hcc i = leb 2 (i % 4)
-abbrev pub hee : ℕ → Bool
-hee i = leb 1 (i % 4)
-abbrev pub h11 : ℕ → Bool
-h11 i = eqb (i % 4) 0
-
-pub h77-ok : mk_ok 0x7777777777777777 h77 64 ≡ true
-h77-ok = refl
-pub h88-ok : mk_ok 0x8888888888888888 h88 64 ≡ true
-h88-ok = refl
-pub h33-ok : mk_ok 0x3333333333333333 h33 64 ≡ true
-h33-ok = refl
-pub hcc-ok : mk_ok 0xcccccccccccccccc hcc 64 ≡ true
-hcc-ok = refl
-pub hee-ok : mk_ok 0xeeeeeeeeeeeeeeee hee 64 ≡ true
-hee-ok = refl
-pub h11-ok : mk_ok 0x1111111111111111 h11 64 ≡ true
-h11-ok = refl
+rot k j = (j + 16 * k) % 64
 
 pub tb-rr1 : (w j : ℕ) → j < 64 → test_bit (rr1 w) j ≡ test_bit w (rot 1 j)
 unfolding rr1
-tb-rr1 w j hj = simp digit_laws (grind_qf (mk-at 0x7777777777777777 h77 64 j h77-ok hj, mk-at 0x8888888888888888 h88 64 j h88-ok hj, mk-at 0x8888888888888888 h88 64 (j - 3) h88-ok (grind_qf only (hj))))
+tb-rr1 w j hj =
+    elim (ltb j 48) as (λ c. ltb j 48 ≡ c → test_bit (rr1 w) j ≡ test_bit w (rot 1 j))
+      [ true ↦ λ e.
+          let h : j < 48 = grind_qf only (e) in
+          let r : rot 1 j ≡ j + 16 = omega (h) in
+          let inner : j + 16 < 64 = omega (h) in
+          simp digit_laws (grind_qf (h, inner, ap (test_bit w) r))
+      | false ↦ λ e.
+          let h : 48 ≤ j = grind_qf only (e) in
+          let r : rot 1 j ≡ j - 48 = omega (h, hj) in
+          let outer : 64 ≤ j + 16 = omega (h) in
+          simp digit_laws (grind_qf (h, hj, outer, ap (test_bit w) r)) ]  refl
 
 pub tb-rr2 : (w j : ℕ) → j < 64 → test_bit (rr2 w) j ≡ test_bit w (rot 2 j)
 unfolding rr2
-tb-rr2 w j hj = simp digit_laws (grind_qf (mk-at 0x3333333333333333 h33 64 j h33-ok hj, mk-at 0xcccccccccccccccc hcc 64 j hcc-ok hj, mk-at 0xcccccccccccccccc hcc 64 (j - 2) hcc-ok (grind_qf only (hj))))
+tb-rr2 w j hj =
+    elim (ltb j 32) as (λ c. ltb j 32 ≡ c → test_bit (rr2 w) j ≡ test_bit w (rot 2 j))
+      [ true ↦ λ e.
+          let h : j < 32 = grind_qf only (e) in
+          let r : rot 2 j ≡ j + 32 = omega (h) in
+          let inner : j + 32 < 64 = omega (h) in
+          simp digit_laws (grind_qf (h, inner, ap (test_bit w) r))
+      | false ↦ λ e.
+          let h : 32 ≤ j = grind_qf only (e) in
+          let r : rot 2 j ≡ j - 32 = omega (h, hj) in
+          let outer : 64 ≤ j + 32 = omega (h) in
+          simp digit_laws (grind_qf (h, hj, outer, ap (test_bit w) r)) ]  refl
 
 pub tb-rr3 : (w j : ℕ) → j < 64 → test_bit (rr3 w) j ≡ test_bit w (rot 3 j)
 unfolding rr3
-tb-rr3 w j hj = simp digit_laws (grind_qf (mk-at 0xeeeeeeeeeeeeeeee hee 64 j hee-ok hj, mk-at 0xeeeeeeeeeeeeeeee hee 64 (j - 1) hee-ok (grind_qf only (hj)), mk-at 0x1111111111111111 h11 64 j h11-ok hj))
+tb-rr3 w j hj =
+    elim (ltb j 16) as (λ c. ltb j 16 ≡ c → test_bit (rr3 w) j ≡ test_bit w (rot 3 j))
+      [ true ↦ λ e.
+          let h : j < 16 = grind_qf only (e) in
+          let r : rot 3 j ≡ j + 48 = omega (h) in
+          let inner : j + 48 < 64 = omega (h) in
+          simp digit_laws (grind_qf (h, inner, ap (test_bit w) r))
+      | false ↦ λ e.
+          let h : 16 ≤ j = grind_qf only (e) in
+          let r : rot 3 j ≡ j - 16 = omega (h, hj) in
+          let outer : 64 ≤ j + 48 = omega (h) in
+          simp digit_laws (grind_qf (h, hj, outer, ap (test_bit w) r)) ]  refl
 
 -- ---- xtime and the products by 2 and 3, bit by bit (checked for the 256 bytes)
 
@@ -385,23 +392,23 @@ entry-lt col r h hr =
                       grind_qf only (v, z) ] refl ] refl ] refl
 
 pub bits-0 : (q : List ℕ) (col : List ℕ) (b cc rr c : ℕ) → length q ≡ 8 → b < 4 → cc < 4 → rr ≡ 0 → c < 8
-    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * b + 4 * cc + k))
-    → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + rr) ≡ test_bit (get_or (mix_column col) rr 0) c
+    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * k + 4 * cc + b))
+    → test_bit (get_or (pmc q) c 0) (16 * rr + 4 * cc + b) ≡ test_bit (get_or (mix_column col) rr 0) c
 bits-0 q col b cc rr c hl hb hcc hrr hc hcol =
-    let j : ℕ = 16 * b + 4 * cc + rr in
+    let j : ℕ = 16 * rr + 4 * cc + b in
     let hj : j < 64 = omega in
     let a0 : ℕ = get_or col 0 0 in
     let a1 : ℕ = get_or col 1 0 in
     let a2 : ℕ = get_or col 2 0 in
     let a3 : ℕ = get_or col 3 0 in
-    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * b + 4 * cc + 0)) in
-    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * b + 4 * cc + 1)) in
-    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * b + 4 * cc + 2)) in
-    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * b + 4 * cc + 3)) in
-    let e0 : lane q (rot 0 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 0 j ≡ 16 * b + 4 * cc + 0 = omega in z) ∙ sym (hcol 0 omega) in
-    let e1 : lane q (rot 1 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 1 j ≡ 16 * b + 4 * cc + 1 = omega in z) ∙ sym (hcol 1 omega) in
-    let e2 : lane q (rot 2 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 2 j ≡ 16 * b + 4 * cc + 2 = omega in z) ∙ sym (hcol 2 omega) in
-    let e3 : lane q (rot 3 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 3 j ≡ 16 * b + 4 * cc + 3 = omega in z) ∙ sym (hcol 3 omega) in
+    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * 0 + 4 * cc + b)) in
+    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * 1 + 4 * cc + b)) in
+    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * 2 + 4 * cc + b)) in
+    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * 3 + 4 * cc + b)) in
+    let e0 : lane q (rot 0 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 0 j ≡ 16 * 0 + 4 * cc + b = omega in z) ∙ sym (hcol 0 omega) in
+    let e1 : lane q (rot 1 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 1 j ≡ 16 * 1 + 4 * cc + b = omega in z) ∙ sym (hcol 1 omega) in
+    let e2 : lane q (rot 2 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 2 j ≡ 16 * 2 + 4 * cc + b = omega in z) ∙ sym (hcol 2 omega) in
+    let e3 : lane q (rot 3 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 3 j ≡ 16 * 3 + 4 * cc + b = omega in z) ∙ sym (hcol 3 omega) in
     ap (λ w. test_bit w j) (pmc-done q 8 c hl hc omega)
     ∙ mixval-bit q j c hj hc
     ∙ (let m : mxb (lane q (rot 0 j)) (lane q (rot 1 j)) (lane q (rot 2 j)) (lane q (rot 3 j)) c ≡ mxb (get_or col 0 0) (get_or col 1 0) (get_or col 2 0) (get_or col 3 0) c = grind_qf only (e0, e1, e2, e3) in m)
@@ -410,23 +417,23 @@ bits-0 q col b cc rr c hl hb hcc hrr hc hcol =
 
 
 pub bits-1 : (q : List ℕ) (col : List ℕ) (b cc rr c : ℕ) → length q ≡ 8 → b < 4 → cc < 4 → rr ≡ 1 → c < 8
-    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * b + 4 * cc + k))
-    → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + rr) ≡ test_bit (get_or (mix_column col) rr 0) c
+    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * k + 4 * cc + b))
+    → test_bit (get_or (pmc q) c 0) (16 * rr + 4 * cc + b) ≡ test_bit (get_or (mix_column col) rr 0) c
 bits-1 q col b cc rr c hl hb hcc hrr hc hcol =
-    let j : ℕ = 16 * b + 4 * cc + rr in
+    let j : ℕ = 16 * rr + 4 * cc + b in
     let hj : j < 64 = omega in
     let a0 : ℕ = get_or col 0 0 in
     let a1 : ℕ = get_or col 1 0 in
     let a2 : ℕ = get_or col 2 0 in
     let a3 : ℕ = get_or col 3 0 in
-    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * b + 4 * cc + 0)) in
-    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * b + 4 * cc + 1)) in
-    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * b + 4 * cc + 2)) in
-    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * b + 4 * cc + 3)) in
-    let e0 : lane q (rot 0 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 0 j ≡ 16 * b + 4 * cc + 1 = omega in z) ∙ sym (hcol 1 omega) in
-    let e1 : lane q (rot 1 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 1 j ≡ 16 * b + 4 * cc + 2 = omega in z) ∙ sym (hcol 2 omega) in
-    let e2 : lane q (rot 2 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 2 j ≡ 16 * b + 4 * cc + 3 = omega in z) ∙ sym (hcol 3 omega) in
-    let e3 : lane q (rot 3 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 3 j ≡ 16 * b + 4 * cc + 0 = omega in z) ∙ sym (hcol 0 omega) in
+    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * 0 + 4 * cc + b)) in
+    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * 1 + 4 * cc + b)) in
+    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * 2 + 4 * cc + b)) in
+    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * 3 + 4 * cc + b)) in
+    let e0 : lane q (rot 0 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 0 j ≡ 16 * 1 + 4 * cc + b = omega in z) ∙ sym (hcol 1 omega) in
+    let e1 : lane q (rot 1 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 1 j ≡ 16 * 2 + 4 * cc + b = omega in z) ∙ sym (hcol 2 omega) in
+    let e2 : lane q (rot 2 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 2 j ≡ 16 * 3 + 4 * cc + b = omega in z) ∙ sym (hcol 3 omega) in
+    let e3 : lane q (rot 3 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 3 j ≡ 16 * 0 + 4 * cc + b = omega in z) ∙ sym (hcol 0 omega) in
     ap (λ w. test_bit w j) (pmc-done q 8 c hl hc omega)
     ∙ mixval-bit q j c hj hc
     ∙ (let m : mxb (lane q (rot 0 j)) (lane q (rot 1 j)) (lane q (rot 2 j)) (lane q (rot 3 j)) c ≡ mxb (get_or col 1 0) (get_or col 2 0) (get_or col 3 0) (get_or col 0 0) c = grind_qf only (e0, e1, e2, e3) in m)
@@ -435,23 +442,23 @@ bits-1 q col b cc rr c hl hb hcc hrr hc hcol =
 
 
 pub bits-2 : (q : List ℕ) (col : List ℕ) (b cc rr c : ℕ) → length q ≡ 8 → b < 4 → cc < 4 → rr ≡ 2 → c < 8
-    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * b + 4 * cc + k))
-    → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + rr) ≡ test_bit (get_or (mix_column col) rr 0) c
+    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * k + 4 * cc + b))
+    → test_bit (get_or (pmc q) c 0) (16 * rr + 4 * cc + b) ≡ test_bit (get_or (mix_column col) rr 0) c
 bits-2 q col b cc rr c hl hb hcc hrr hc hcol =
-    let j : ℕ = 16 * b + 4 * cc + rr in
+    let j : ℕ = 16 * rr + 4 * cc + b in
     let hj : j < 64 = omega in
     let a0 : ℕ = get_or col 0 0 in
     let a1 : ℕ = get_or col 1 0 in
     let a2 : ℕ = get_or col 2 0 in
     let a3 : ℕ = get_or col 3 0 in
-    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * b + 4 * cc + 0)) in
-    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * b + 4 * cc + 1)) in
-    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * b + 4 * cc + 2)) in
-    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * b + 4 * cc + 3)) in
-    let e0 : lane q (rot 0 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 0 j ≡ 16 * b + 4 * cc + 2 = omega in z) ∙ sym (hcol 2 omega) in
-    let e1 : lane q (rot 1 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 1 j ≡ 16 * b + 4 * cc + 3 = omega in z) ∙ sym (hcol 3 omega) in
-    let e2 : lane q (rot 2 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 2 j ≡ 16 * b + 4 * cc + 0 = omega in z) ∙ sym (hcol 0 omega) in
-    let e3 : lane q (rot 3 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 3 j ≡ 16 * b + 4 * cc + 1 = omega in z) ∙ sym (hcol 1 omega) in
+    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * 0 + 4 * cc + b)) in
+    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * 1 + 4 * cc + b)) in
+    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * 2 + 4 * cc + b)) in
+    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * 3 + 4 * cc + b)) in
+    let e0 : lane q (rot 0 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 0 j ≡ 16 * 2 + 4 * cc + b = omega in z) ∙ sym (hcol 2 omega) in
+    let e1 : lane q (rot 1 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 1 j ≡ 16 * 3 + 4 * cc + b = omega in z) ∙ sym (hcol 3 omega) in
+    let e2 : lane q (rot 2 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 2 j ≡ 16 * 0 + 4 * cc + b = omega in z) ∙ sym (hcol 0 omega) in
+    let e3 : lane q (rot 3 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 3 j ≡ 16 * 1 + 4 * cc + b = omega in z) ∙ sym (hcol 1 omega) in
     ap (λ w. test_bit w j) (pmc-done q 8 c hl hc omega)
     ∙ mixval-bit q j c hj hc
     ∙ (let m : mxb (lane q (rot 0 j)) (lane q (rot 1 j)) (lane q (rot 2 j)) (lane q (rot 3 j)) c ≡ mxb (get_or col 2 0) (get_or col 3 0) (get_or col 0 0) (get_or col 1 0) c = grind_qf only (e0, e1, e2, e3) in m)
@@ -460,23 +467,23 @@ bits-2 q col b cc rr c hl hb hcc hrr hc hcol =
 
 
 pub bits-3 : (q : List ℕ) (col : List ℕ) (b cc rr c : ℕ) → length q ≡ 8 → b < 4 → cc < 4 → rr ≡ 3 → c < 8
-    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * b + 4 * cc + k))
-    → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + rr) ≡ test_bit (get_or (mix_column col) rr 0) c
+    → ((k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * k + 4 * cc + b))
+    → test_bit (get_or (pmc q) c 0) (16 * rr + 4 * cc + b) ≡ test_bit (get_or (mix_column col) rr 0) c
 bits-3 q col b cc rr c hl hb hcc hrr hc hcol =
-    let j : ℕ = 16 * b + 4 * cc + rr in
+    let j : ℕ = 16 * rr + 4 * cc + b in
     let hj : j < 64 = omega in
     let a0 : ℕ = get_or col 0 0 in
     let a1 : ℕ = get_or col 1 0 in
     let a2 : ℕ = get_or col 2 0 in
     let a3 : ℕ = get_or col 3 0 in
-    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * b + 4 * cc + 0)) in
-    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * b + 4 * cc + 1)) in
-    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * b + 4 * cc + 2)) in
-    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * b + 4 * cc + 3)) in
-    let e0 : lane q (rot 0 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 0 j ≡ 16 * b + 4 * cc + 3 = omega in z) ∙ sym (hcol 3 omega) in
-    let e1 : lane q (rot 1 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 1 j ≡ 16 * b + 4 * cc + 0 = omega in z) ∙ sym (hcol 0 omega) in
-    let e2 : lane q (rot 2 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 2 j ≡ 16 * b + 4 * cc + 1 = omega in z) ∙ sym (hcol 1 omega) in
-    let e3 : lane q (rot 3 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 3 j ≡ 16 * b + 4 * cc + 2 = omega in z) ∙ sym (hcol 2 omega) in
+    let h0 : a0 < 256 = grind_qf only (hcol 0 omega, lane-lt q (16 * 0 + 4 * cc + b)) in
+    let h1 : a1 < 256 = grind_qf only (hcol 1 omega, lane-lt q (16 * 1 + 4 * cc + b)) in
+    let h2 : a2 < 256 = grind_qf only (hcol 2 omega, lane-lt q (16 * 2 + 4 * cc + b)) in
+    let h3 : a3 < 256 = grind_qf only (hcol 3 omega, lane-lt q (16 * 3 + 4 * cc + b)) in
+    let e0 : lane q (rot 0 j) ≡ get_or col 3 0 = ap (lane q) (let z : rot 0 j ≡ 16 * 3 + 4 * cc + b = omega in z) ∙ sym (hcol 3 omega) in
+    let e1 : lane q (rot 1 j) ≡ get_or col 0 0 = ap (lane q) (let z : rot 1 j ≡ 16 * 0 + 4 * cc + b = omega in z) ∙ sym (hcol 0 omega) in
+    let e2 : lane q (rot 2 j) ≡ get_or col 1 0 = ap (lane q) (let z : rot 2 j ≡ 16 * 1 + 4 * cc + b = omega in z) ∙ sym (hcol 1 omega) in
+    let e3 : lane q (rot 3 j) ≡ get_or col 2 0 = ap (lane q) (let z : rot 3 j ≡ 16 * 2 + 4 * cc + b = omega in z) ∙ sym (hcol 2 omega) in
     ap (λ w. test_bit w j) (pmc-done q 8 c hl hc omega)
     ∙ mixval-bit q j c hj hc
     ∙ (let m : mxb (lane q (rot 0 j)) (lane q (rot 1 j)) (lane q (rot 2 j)) (lane q (rot 3 j)) c ≡ mxb (get_or col 3 0) (get_or col 0 0) (get_or col 1 0) (get_or col 2 0) c = grind_qf only (e0, e1, e2, e3) in m)
@@ -485,27 +492,27 @@ bits-3 q col b cc rr c hl hb hcc hrr hc hcol =
 
 
 pub lane-pmc : (q : List ℕ) (b cc r : ℕ) → length q ≡ 8 → b < 4 → cc < 4 → r < 4
-    → lane (pmc q) (16 * b + 4 * cc + r) ≡ get_or (mix_columns (block (unslice q) b)) (4 * cc + r) 0
+    → lane (pmc q) (16 * r + 4 * cc + b) ≡ get_or (mix_columns (block (unslice q) b)) (4 * cc + r) 0
 lane-pmc q b cc r hl hb hcc hr =
     let B = block (unslice q) b in
     let col = take 4 (drop (4 * cc) B) in
-    let hcol : (k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * b + 4 * cc + k) =
+    let hcol : (k : ℕ) → k < 4 → get_or col k 0 ≡ lane q (16 * k + 4 * cc + b) =
         λ k hk. get_or-take 4 (drop (4 * cc) B) k 0 hk ∙ get_or-drop (4 * cc) B k 0
                 ∙ block-get (unslice q) b (4 * cc + k) omega
                 ∙ unslice-get q (16 * b + (4 * cc + k)) omega
-                ∙ ap (lane q) (let z : 16 * b + (4 * cc + k) ≡ 16 * b + 4 * cc + k = omega in z) in
-    let hlt : (k : ℕ) → k < 4 → get_or col k 0 < 256 = λ k hk. grind_qf only (hcol k hk, lane-lt q (16 * b + 4 * cc + k)) in
+                ∙ ap (lane q) (let z : pos (16 * b + (4 * cc + k)) ≡ 16 * k + 4 * cc + b = omega (hb, hcc, hk) in z) in
+    let hlt : (k : ℕ) → k < 4 → get_or col k 0 < 256 = λ k hk. grind_qf only (hcol k hk, lane-lt q (16 * k + 4 * cc + b)) in
     let hv : get_or (mix_columns B) (4 * cc + r) 0 < 256 = grind_qf only (mc-get B cc r hcc hr, entry-lt col r hlt hr) in
-    lane-eq (pmc q) (16 * b + 4 * cc + r) (get_or (mix_columns B) (4 * cc + r) 0) hv
+    lane-eq (pmc q) (16 * r + 4 * cc + b) (get_or (mix_columns B) (4 * cc + r) 0) hv
       (λ c hc.
-         let pick : test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + r) ≡ test_bit (get_or (mix_column col) r 0) c =
-           elim (eqb r 0) as (λ e. eqb r 0 ≡ e → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + r) ≡ test_bit (get_or (mix_column col) r 0) c)
+         let pick : test_bit (get_or (pmc q) c 0) (16 * r + 4 * cc + b) ≡ test_bit (get_or (mix_column col) r 0) c =
+           elim (eqb r 0) as (λ e. eqb r 0 ≡ e → test_bit (get_or (pmc q) c 0) (16 * r + 4 * cc + b) ≡ test_bit (get_or (mix_column col) r 0) c)
              [ true ↦ λ e0. bits-0 q col b cc r c hl hb hcc (grind_qf only (e0)) hc hcol
              | false ↦ λ e0.
-                 elim (eqb r 1) as (λ e. eqb r 1 ≡ e → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + r) ≡ test_bit (get_or (mix_column col) r 0) c)
+                 elim (eqb r 1) as (λ e. eqb r 1 ≡ e → test_bit (get_or (pmc q) c 0) (16 * r + 4 * cc + b) ≡ test_bit (get_or (mix_column col) r 0) c)
                    [ true ↦ λ e1. bits-1 q col b cc r c hl hb hcc (grind_qf only (e1)) hc hcol
                    | false ↦ λ e1.
-                       elim (eqb r 2) as (λ e. eqb r 2 ≡ e → test_bit (get_or (pmc q) c 0) (16 * b + 4 * cc + r) ≡ test_bit (get_or (mix_column col) r 0) c)
+                       elim (eqb r 2) as (λ e. eqb r 2 ≡ e → test_bit (get_or (pmc q) c 0) (16 * r + 4 * cc + b) ≡ test_bit (get_or (mix_column col) r 0) c)
                          [ true ↦ λ e2. bits-2 q col b cc r c hl hb hcc (grind_qf only (e2)) hc hcol
                          | false ↦ λ e2. bits-3 q col b cc r c hl hb hcc (grind_qf only (e0, e1, e2, hr)) hc hcol ] refl ] refl ] refl in
          pick ∙ ap (λ w. test_bit w c) (sym (mc-get B cc r hcc hr)))
@@ -523,6 +530,6 @@ pmc-block q b hl hb =
       (λ i hi.
           block-get (unslice (pmc q)) b i hi
           ∙ unslice-get (pmc q) (16 * b + i) (grind_qf only (hb, hi))
-          ∙ ap (lane (pmc q)) (let z : 16 * b + i ≡ 16 * b + 4 * (i / 4) + i % 4 = omega in z)
+          ∙ ap (lane (pmc q)) (let z : pos (16 * b + i) ≡ 16 * (i % 4) + 4 * (i / 4) + b = omega (hb, hi) in z)
           ∙ lane-pmc q b (i / 4) (i % 4) hl hb omega omega
           ∙ ap (λ k. get_or (mix_columns (block (unslice q) b)) k 0) (let z : 4 * (i / 4) + i % 4 ≡ i = omega in z))
