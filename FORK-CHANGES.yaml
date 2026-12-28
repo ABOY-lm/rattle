@@ -1092,3 +1092,7 @@ files:
   - {"path": "rattle/bootstrap/for-musl.sh", "change": "edited", "why": "Write Cargo's home as `/cargo` in executables, so that where it lies does not change them (#233)"}
   - {"path": "rattle/bootstrap/steps.sh", "change": "edited", "why": "`build_antt` reaches the allocator through a link in `antt/target`, so that the checkout's folder does not change antt, and takes the package to build (#233)"}
   - {"path": "rattle/bazel/antt.BUILD.bazel", "change": "edited", "why": "A cargo_build_script for antt-cli, whose build.rs copies the project note templates into OUT_DIR"}
+  - {"path": "rattle/library/std/src/rc.rt", "change": "edited", "why": "`Rc::new_cyclic` builds a value that can hold a `Weak` to itself (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/rc/weak.rt", "change": "edited", "why": "`Weak::from_inner` constructs an `Rc` weak pointer from an allocated inner block for `new_cyclic` (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/arc.rt", "change": "edited", "why": "`Arc::new_cyclic` builds a value that can hold a `Weak` to itself (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/arc/weak.rt", "change": "edited", "why": "`Weak::from_inner` constructs an `Arc` weak pointer from an allocated inner block for `new_cyclic` (#1805)"}
