@@ -9,7 +9,7 @@ use crate::derive::Pack;
 use crate::list::{Element, List, copy_elements};
 use crate::rvalue::{Local, Place};
 use crate::ty::{IntTy, Term, TermIndex, Ty};
-use base::ItemId;
+use base::{ItemId, Name};
 
 #[derive(Debug, Drop, Pack)]
 pub struct Generics<'a> {
@@ -93,6 +93,8 @@ pub struct Static<'a> {
     pub ty: Ty,
     pub initial: Constant<'a>,
     pub writable: bool,
+    pub link_section: Option<Name>,
+    pub used: bool,
 }
 
 #[derive(Debug, Drop, Pack)]

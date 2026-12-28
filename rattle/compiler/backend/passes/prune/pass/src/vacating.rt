@@ -208,5 +208,7 @@ fn zeros(id: ItemId, count: u64) -> Option<PackedDeclaration>
         ty: Ty::Term(0),
         initial: whole.as_constants().next()?,
         writable: true,
+        link_section: None,
+        used: false,
     })))
 }

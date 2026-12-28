@@ -159,6 +159,8 @@ impl Generator {
             ty: WORD,
             initial: mir::Constant::Scalar(WORD, 0),
             writable: true,
+        link_section: None,
+        used: false,
         };
         self.program.declarations.push((
             Fixed::Counter.id(),

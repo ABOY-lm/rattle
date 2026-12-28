@@ -16,7 +16,7 @@ ghost { from RattleLemmas.Results use IfOk };
 
 use crate::copies::used::Usable;
 use crate::recipe::{define_impl, define_recipe, define_startup, define_tables, define_type};
-use base::ItemId;
+use base::{ItemId, Name};
 use layout::Layouts;
 use mir::{Function, Generics, List, Static, Term, ThreadLocal};
 use object::{Code, Contents, Data, Declaration, Definition, Pointer, Symbol};
@@ -309,7 +309,7 @@ fn define_static(
 {
     let (contents, slots) = x64_backend::compile_static(item, layouts)?;
     define_startup(declared, item, &slots, contents.pointers(), out)?;
-    define(declared, Symbol::Static(item.id), contents, out);
+    define_with_section(declared, Symbol::Static(item.id), contents, item.link_section.clone(), out);
     Ok(())
 }
 
@@ -343,6 +343,16 @@ pub fn define(declared: &Declaration, symbol: Symbol, contents: Contents, out: &
     ensures { Adds out.old out.new (HasPart (symbol, contents)) }
 {
     out.push(definition(declared, symbol, contents));
+}
+
+pub fn define_with_section(
+    declared: &Declaration,
+    symbol: Symbol,
+    contents: Contents,
+    section: Option<Name>,
+    out: &mut Vec<Definition>,
+) {
+    out.push(definition(declared, symbol, contents).with_section(section));
 }
 
 #[never_panics]

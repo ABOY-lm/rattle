@@ -114,6 +114,8 @@ fn byte(name: &str, bits: u128) -> Named<PackedDeclaration> {
         ty: BYTE,
         initial: Constant::Scalar(BYTE, bits),
         writable: false,
+        link_section: None,
+        used: false,
     }));
     Named::new(ItemId::root(name), Name::new(name), packed)
 }

@@ -183,6 +183,12 @@ pub(crate) fn constant<'a>(
         return foreign_static(definitions, types, entry, symbol, *is_unsafe);
     }
     let thread_local = attributes::find_only(entry.item.attributes(), "thread_local")?;
+    let link_section = attributes::find(entry.item.attributes(), "link_section");
+    if let Some(attribute) = link_section
+        && thread_local.is_some()
+    {
+        return Err((attribute.name().span(), Error::MisplacedAttribute));
+    }
     let owner = function::owner_of(definitions.items(), entry);
     let mut is_mutable = false;
     let (written, value, is_static) = match entry.item.kind() {

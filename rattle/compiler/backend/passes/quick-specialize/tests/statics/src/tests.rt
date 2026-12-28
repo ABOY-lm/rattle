@@ -44,6 +44,8 @@ fn holding(own: ItemId, initial: Constant<'_>) -> PackedDeclaration {
         ty: Ty::NonNull,
         initial,
         writable: false,
+        link_section: None,
+        used: false,
     }))
 }
 

@@ -230,6 +230,8 @@ fn declare<'a>(name: &str, terms: &'a TermBuf, ty: Ty, initial: mir::Constant<'a
         ty,
         initial,
         writable: false,
+        link_section: None,
+        used: false,
     };
     Declared {
         id: item.id,

@@ -175,6 +175,8 @@ fn holding(name: &str, terms: &TermBuf, ty: Ty, initial: Constant<'_>, writable:
         ty,
         initial,
         writable,
+        link_section: None,
+        used: false,
     };
     declare(name, &Declaration::Static(item))
 }

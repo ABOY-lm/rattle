@@ -1,0 +1,41 @@
+#![dialect(Rust)]
+
+#[link_section = ".rattle_test"]
+static IN_SECTION: u32 = 7;
+
+#[used]
+static KEPT: u32 = 9;
+
+fn main() {
+    // Read the finished program and confirm the static's section name is present.
+    let bytes = std::fs::read("/proc/self/exe").unwrap();
+    let needle = b".rattle_test";
+    let mut found = false;
+    let mut i = 0usize;
+    while i + needle.len() <= bytes.len() {
+        let mut same = true;
+        let mut j = 0usize;
+        while j < needle.len() {
+            if bytes[i + j] != needle[j] {
+                same = false;
+                break;
+            }
+            j += 1;
+        }
+        if same {
+            found = true;
+            break;
+        }
+        i += 1;
+    }
+    if !found {
+        panic!("missing section name");
+    }
+
+    // Use the values so they are real statics.
+    let a = unsafe { core::ptr::read_volatile(&IN_SECTION as *const u32) };
+    let b = unsafe { core::ptr::read_volatile(&KEPT as *const u32) };
+    if a != 7 || b != 9 {
+        panic!("bad value");
+    }
+}

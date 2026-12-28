@@ -69,6 +69,8 @@ impl Generator {
             ty,
             initial,
             writable,
+            link_section: None,
+            used: false,
         }));
         self.program.declarations.push((item.id(), declaration));
     }
