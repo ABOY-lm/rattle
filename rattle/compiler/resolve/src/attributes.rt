@@ -159,7 +159,6 @@ pub(crate) fn check_on_item(attribute: Attribute<'_>, kind: Kind, derives: bool)
         "never_zero" => return check_mark(attribute, kind == Kind::Type),
         "global_allocator" => return check_mark(attribute, kind == Kind::Static),
         "thread_local" => kind == Kind::Static,
-
         _ => true,
     };
     if fits {

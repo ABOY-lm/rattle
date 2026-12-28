@@ -341,9 +341,9 @@ fn with_a_table_in_a_static() -> Unit {
         ty: Ty::NonNull,
         writable: false,
         initial: Constant::Function(generic.id(), List::new(&arguments)),
-    
         link_section: None,
-        used: false,}));
+        used: false,
+    }));
     Unit::new(
         vec![good("main"), generic],
         vec![Named::new(id, Name::new("POINTER"), pointer)],
