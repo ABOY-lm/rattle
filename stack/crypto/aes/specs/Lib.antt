@@ -44,14 +44,6 @@ lanes q = lanes_from q 64
 abbrev pub pos : ℕ → ℕ
 pos n = 16 * (n % 4) + 4 * (n / 4 % 4) + n / 16
 
--- The first n bytes of x, each taken from its other place.
-abbrev pub moved_from : (x : List ℕ) (n : ℕ) → List ℕ
-moved_from x zero = []
-moved_from x (suc n) = moved_from x n ++ [ get_or x (pos n) 0 ]
-
-abbrev pub moved : List ℕ → List ℕ
-moved x = moved_from x 64
-
 -- The first n bytes that 8 planes hold.
 abbrev pub unslice_from : (q : List ℕ) (n : ℕ) → List ℕ
 unslice_from q zero = []
@@ -290,25 +282,62 @@ psr q = psr_from q 8
 abbrev pub sr_src : ℕ → ℕ
 sr_src j = 16 * (j / 16) + 4 * (((j % 16) / 4 + j / 16) % 4) + j % 4
 
--- ---- transpose8 (src/aes.rt): the word as an 8 by 8 bit matrix, bit 8 m + b swapped with bit 8 b + m, in three steps.
+-- ---- ortho (src/aes.rt): one exchange of the bits `m` of b with those s places higher in a, then the three rounds.
 
-abbrev pub tr_step : ℕ → ℕ → ℕ → ℕ
-tr_step x s m =
-    let t : ℕ = bit_and (bit_xor x (x / 2 ^ s)) m in
-    bit_xor (bit_xor x t) (t * 2 ^ s % 2 ^ 64)
+abbrev pub sw_t : ℕ → ℕ → ℕ → ℕ → ℕ
+sw_t a b s m = bit_and (bit_xor (a / 2 ^ s) b) m
 
-abbrev pub tr8 : ℕ → ℕ
-tr8 x = tr_step (tr_step (tr_step x 7 0x00aa00aa00aa00aa) 14 0x0000cccc0000cccc) 28 0x00000000f0f0f0f0
+abbrev pub sw_a : ℕ → ℕ → ℕ → ℕ → ℕ
+sw_a a b s m = bit_xor a (sw_t a b s m * 2 ^ s % 2 ^ 64)
 
--- The place that bit i comes from.
-abbrev pub tr_src : ℕ → ℕ
-tr_src i = 8 * (i % 8) + i / 8
+abbrev pub sw_b : ℕ → ℕ → ℕ → ℕ → ℕ
+sw_b a b s m = bit_xor b (sw_t a b s m)
+
+abbrev pub orth1 : List ℕ → List ℕ
+orth1 q =
+    [ sw_a (get_or q 0 0) (get_or q 1 0) 1 0x5555555555555555,
+      sw_b (get_or q 0 0) (get_or q 1 0) 1 0x5555555555555555,
+      sw_a (get_or q 2 0) (get_or q 3 0) 1 0x5555555555555555,
+      sw_b (get_or q 2 0) (get_or q 3 0) 1 0x5555555555555555,
+      sw_a (get_or q 4 0) (get_or q 5 0) 1 0x5555555555555555,
+      sw_b (get_or q 4 0) (get_or q 5 0) 1 0x5555555555555555,
+      sw_a (get_or q 6 0) (get_or q 7 0) 1 0x5555555555555555,
+      sw_b (get_or q 6 0) (get_or q 7 0) 1 0x5555555555555555 ]
+
+abbrev pub orth2 : List ℕ → List ℕ
+orth2 q =
+    [ sw_a (get_or q 0 0) (get_or q 2 0) 2 0x3333333333333333,
+      sw_a (get_or q 1 0) (get_or q 3 0) 2 0x3333333333333333,
+      sw_b (get_or q 0 0) (get_or q 2 0) 2 0x3333333333333333,
+      sw_b (get_or q 1 0) (get_or q 3 0) 2 0x3333333333333333,
+      sw_a (get_or q 4 0) (get_or q 6 0) 2 0x3333333333333333,
+      sw_a (get_or q 5 0) (get_or q 7 0) 2 0x3333333333333333,
+      sw_b (get_or q 4 0) (get_or q 6 0) 2 0x3333333333333333,
+      sw_b (get_or q 5 0) (get_or q 7 0) 2 0x3333333333333333 ]
+
+abbrev pub orth4 : List ℕ → List ℕ
+orth4 q =
+    [ sw_a (get_or q 0 0) (get_or q 4 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_a (get_or q 1 0) (get_or q 5 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_a (get_or q 2 0) (get_or q 6 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_a (get_or q 3 0) (get_or q 7 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_b (get_or q 0 0) (get_or q 4 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_b (get_or q 1 0) (get_or q 5 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_b (get_or q 2 0) (get_or q 6 0) 4 0x0f0f0f0f0f0f0f0f,
+      sw_b (get_or q 3 0) (get_or q 7 0) 4 0x0f0f0f0f0f0f0f0f ]
+
+abbrev pub orth : List ℕ → List ℕ
+orth q = orth4 (orth2 (orth1 q))
 
 -- ---- to_planes, from_planes (src/aes.rt)
 
--- Bit b of byte j of the list, for the bytes below lim, and false above.
-abbrev pub want : (bytes : List ℕ) (b j lim : ℕ) → Bool
-want bytes b j lim = cond (ltb j lim) (test_bit (get_or bytes j 0) b) false
+-- The bits of word b before `ortho`: bit i is bit i % 8 of byte 8 (i / 8) + b, taken from its place in the four blocks.
+abbrev pub raw : (bytes : List ℕ) (b i : ℕ) → Bool
+raw bytes b i = test_bit (get_or bytes (pos (8 * (i / 8) + b)) 0) (i % 8)
+
+-- The turn of byte j in `from_planes`, which goes word by word.
+abbrev pub rank : ℕ → ℕ
+rank j = 8 * (j % 8) + j / 8
 
 -- ---- mix_columns (src/aes.rt)
 

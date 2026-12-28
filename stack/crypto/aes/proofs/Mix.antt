@@ -8,9 +8,9 @@ from Rattle.aes.crate.proofs.Shift use mk_ok, mk-at
 from Rattle.aes.crate.proofs.Shift use bitat-test
 from Rattle.aes.crate.proofs.Blocks use block-get, block-len, ext16, unslice-get, unslice-len
 from Rattle.aes.crate.proofs.Planes use lane-eq
-from Rattle.aes.specs use pos, bitat, lane, lane_from, mix_val, pmc, pmc_from, rr1, rr2, rr3, unslice
+from Rattle.aes.specs use mrest, pos, bitat, lane, lane_from, mix_val, pmc, pmc_from, rr1, rr2, rr3, unslice
 from Rattle.gcm.specs use block, gmul, mix_column, mix_columns, xtime
-from native.Bits use bit_xor-lt-two-pow, digit_laws, test_bit, test_bit-bit_xor, test_bit-mul-two-pow-add_of_le, test_bit-mul-two-pow-add_of_lt, test_bit_of_lt-two-pow
+from native.Bits use bit_or-lt-two-pow, eq_of_test_bit-eq, bit_xor-lt-two-pow, digit_laws, test_bit, test_bit-bit_xor, test_bit-mul-two-pow-add_of_le, test_bit-mul-two-pow-add_of_lt, test_bit_of_lt-two-pow
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-set-ne, get_or-set_same, length, length-append, length-set, set, take, get_or-take
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -65,6 +65,35 @@ tb-rr3 w j hj =
           let r : rot 3 j ≡ j - 16 = omega (h, hj) in
           let outer : 64 ≤ j + 48 = omega (h) in
           simp digit_laws (grind_qf (h, hj, outer, ap (test_bit w) r)) ]  refl
+
+-- ---- the rows that MixColumns adds without a third rotation
+
+pub rr1-lt : (x : ℕ) → rr1 x < 2 ^ 64
+unfolding rr1
+rr1-lt x = bit_or-lt-two-pow 64 _ _ (omega) (omega)
+
+pub rr2-lt : (x : ℕ) → rr2 x < 2 ^ 64
+unfolding rr2
+rr2-lt x = bit_or-lt-two-pow 64 _ _ (omega) (omega)
+
+pub rr3-lt : (x : ℕ) → rr3 x < 2 ^ 64
+unfolding rr3
+rr3-lt x = bit_or-lt-two-pow 64 _ _ (omega) (omega)
+
+-- Rotating by two rows the sum of a word and its rotation by one gives the sum of its rotations by two and by three.
+pub mix-rest : (x : ℕ) → bit_xor (rr1 x) (rr2 (bit_xor x (rr1 x))) ≡ mrest x
+mix-rest x = eq_of_test_bit-eq _ _ λ i.
+    elim (ltb i 64) as (λ c. ltb i 64 ≡ c → test_bit (bit_xor (rr1 x) (rr2 (bit_xor x (rr1 x)))) i ≡ test_bit (mrest x) i)
+      [ true ↦ λ e.
+          let hi : i < 64 = grind_qf only (e) in
+          let h2 : rot 2 i < 64 = omega (hi) in
+          let e3 : rot 1 (rot 2 i) ≡ rot 3 i = omega (hi) in
+          grind_qf (test_bit-bit_xor (rr1 x) (rr2 (bit_xor x (rr1 x))) i, tb-rr1 x i hi, tb-rr2 (bit_xor x (rr1 x)) i hi, test_bit-bit_xor x (rr1 x) (rot 2 i), tb-rr1 x (rot 2 i) h2, ap (test_bit x) e3, test_bit-bit_xor (bit_xor (rr1 x) (rr2 x)) (rr3 x) i, test_bit-bit_xor (rr1 x) (rr2 x) i, tb-rr2 x i hi, tb-rr3 x i hi)
+      | false ↦ λ e.
+          let hi : 64 ≤ i = grind_qf only (e) in
+          let l : bit_xor (rr1 x) (rr2 (bit_xor x (rr1 x))) < 2 ^ 64 = bit_xor-lt-two-pow 64 _ _ (rr1-lt x) (rr2-lt (bit_xor x (rr1 x))) in
+          let r : mrest x < 2 ^ 64 = bit_xor-lt-two-pow 64 _ _ (bit_xor-lt-two-pow 64 _ _ (rr1-lt x) (rr2-lt x)) (rr3-lt x) in
+          test_bit_of_lt-two-pow 64 _ i l hi ∙ sym (test_bit_of_lt-two-pow 64 _ i r hi) ]  refl
 
 -- ---- xtime and the products by 2 and 3, bit by bit (checked for the 256 bytes)
 

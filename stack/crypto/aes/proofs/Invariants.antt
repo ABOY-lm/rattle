@@ -6,8 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from std.Path use ◌≡◌
-from Rattle.aes.crate.given use aes-shuffle-given, aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-impl-Aes-new-given, aes-impl-Aes-encrypt_block-given, aes-shift_rows-given, aes-to_planes-given
-from Rattle.aes.specs use pos, prounds, psr_from, pxk, pxk_from, pget, unslice, words_of, want
+from Rattle.aes.crate.given use aes-add_round_key-given, aes-cipher_planes-given, aes-expand_key-given, aes-from_planes-given, aes-impl-Aes-new-given, aes-impl-Aes-encrypt_block-given, aes-shift_rows-given, aes-to_planes-given
+from Rattle.aes.specs use pos, prounds, psr_from, pxk, pxk_from, pget, unslice, words_of, raw, rank
 from native.Bits use test_bit
 from native.List use get_or, length
 from std.Bool use cond, false
@@ -22,43 +22,27 @@ aes-shift_rows = record {
   loop-i = λ now. (now.i ≤ 8) × (now.q.old ≡ psr_from now.args.q.old now.i);
 }
 
--- `to_planes`: the bytes of the 8 * k lanes taken so far are in q; in the second loop, the bytes of the next 8 are in x.
+-- `to_planes`: the first n words are done; in the second loop, the first m bytes of word n are in x.
 abbrev pub aes-to_planes {𝓁} : aes-to_planes-given {𝓁, _}
 aes-to_planes = record {
-  loop-k-measure = λ now. 8 - now.k;
-  loop-r-measure = λ now. 8 - now.r;
-  loop-b-measure = λ now. 8 - now.b;
-  loop-k = λ now. (now.k ≤ 8)
-    × ((b j : ℕ) → b < 8 → j < 64 → test_bit (get_or now.q b 0) j ≡ want now.args.bytes.now b j (8 * now.k));
-  loop-r = λ now. (now.r ≤ 8) × (now.k < 8)
-    × ((b j : ℕ) → b < 8 → j < 64 → test_bit (get_or now.q b 0) j ≡ want now.args.bytes.now b j (8 * now.k))
-    × ((i : ℕ) → i < 64 → test_bit now.x i ≡ cond (ltb (i / 8) now.r) (test_bit (get_or now.args.bytes.now (8 * now.k + i / 8) 0) (i % 8)) false);
-  loop-b = λ now. (now.b ≤ 8) × (now.k < 8)
-    × ((b j : ℕ) → b < 8 → j < 64 → test_bit (get_or now.q b 0) j ≡ cond (ltb b now.b) (want now.args.bytes.now b j (8 * now.k + 8)) (want now.args.bytes.now b j (8 * now.k)))
-    × ((i : ℕ) → i < 64 → test_bit now.t i ≡ test_bit (get_or now.args.bytes.now (8 * now.k + i % 8) 0) (i / 8));
+  loop-n-measure = λ now. 8 - now.n;
+  loop-m-measure = λ now. 8 - now.m;
+  loop-n = λ now. (now.n ≤ 8)
+    × ((b i : ℕ) → b < 8 → i < 64 → test_bit (get_or now.q b 0) i ≡ cond (ltb b now.n) (raw now.args.bytes.now b i) false);
+  loop-m = λ now. (now.m ≤ 8) × (now.n < 8)
+    × ((b i : ℕ) → b < 8 → i < 64 → test_bit (get_or now.q b 0) i ≡ cond (ltb b now.n) (raw now.args.bytes.now b i) false)
+    × ((i : ℕ) → i < 64 → test_bit now.x i ≡ cond (ltb (i / 8) now.m) (raw now.args.bytes.now now.n i) false);
 }
 
--- `from_planes`: the bytes of the first 8 * k lanes are written, and in the loops after that the bits of the next 8.
+-- `from_planes`: the bytes whose turn has passed are written.
 abbrev pub aes-from_planes {𝓁} : aes-from_planes-given {𝓁, _}
 aes-from_planes = record {
-  loop-k-measure = λ now. 8 - now.k;
-  loop-b-measure = λ now. 8 - now.b;
-  loop-r-measure = λ now. 8 - now.r;
-  loop-k = λ now. (now.k ≤ 8)
-    × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k)) (test_bit (get_or now.args.q.now c 0) j) false);
-  loop-b = λ now. (now.b ≤ 8) × (now.k < 8)
-    × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k)) (test_bit (get_or now.args.q.now c 0) j) false)
-    × ((i : ℕ) → i < 64 → test_bit now.t i ≡ cond (ltb (i / 8) now.b) (test_bit (get_or now.args.q.now (i / 8) 0) (8 * now.k + i % 8)) false);
-  loop-r = λ now. (now.r ≤ 8) × (now.k < 8)
-    × ((j c : ℕ) → j < 64 → c < 8 → test_bit (get_or now.bytes j 0) c ≡ cond (ltb j (8 * now.k + now.r)) (test_bit (get_or now.args.q.now c 0) j) false)
-    × ((i : ℕ) → i < 64 → test_bit now.o i ≡ test_bit (get_or now.args.q.now (i % 8) 0) (8 * now.k + i / 8));
-}
-
--- `shuffle`: the bytes written so far come from their other places.
-abbrev pub aes-shuffle {𝓁} : aes-shuffle-given {𝓁, _}
-aes-shuffle = record {
-  loop-n-measure = λ now. 64 - now.n;
-  loop-n = λ now. (now.n ≤ 64) × ((k : ℕ) → k < now.n → get_or now.out k 0 ≡ get_or now.args.bytes.now (pos k) 0);
+  loop-n-measure = λ now. 8 - now.n;
+  loop-m-measure = λ now. 8 - now.m;
+  loop-n = λ now. (now.n ≤ 8)
+    × ((p c : ℕ) → p < 64 → c < 8 → test_bit (get_or now.bytes p 0) c ≡ cond (ltb (rank (pos p)) (8 * now.n)) (test_bit (get_or now.args.q.now c 0) (pos p)) false);
+  loop-m = λ now. (now.m ≤ 8) × (now.n < 8)
+    × ((p c : ℕ) → p < 64 → c < 8 → test_bit (get_or now.bytes p 0) c ≡ cond (ltb (rank (pos p)) (8 * now.n + now.m)) (test_bit (get_or now.args.q.now c 0) (pos p)) false);
 }
 
 -- `add_round_key`: the words that have the key in them so far.

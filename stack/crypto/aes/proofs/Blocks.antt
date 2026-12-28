@@ -4,7 +4,7 @@
 -- The 64 bytes of the lanes (`unslice`) and the 16-byte states in them (`block`): a byte of a list is `get_or`.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.aes.specs use lanes, lanes_from, moved, moved_from, pos, lane, unslice, unslice_from
+from Rattle.aes.specs use lanes, lanes_from, pos, lane, unslice, unslice_from
 from Rattle.gcm.specs use block
 from native.Bool use leb
 from native.List use drop, ext_get_or, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-take, length, length-append, length-drop, length-take_of_le, take
@@ -51,26 +51,6 @@ unslice-len q = unslice-from-len q 64
 
 pub unslice-get : (q : List ℕ) (k : ℕ) → k < 64 → get_or (unslice q) k 0 ≡ lane q (pos k)
 unslice-get q k h = unslice-from-get q 64 k h
-
-pub moved-from-len : (x : List ℕ) (n : ℕ) → length (moved_from x n) ≡ n
-moved-from-len x zero = refl
-moved-from-len x (suc n) = length-append (moved_from x n) [ get_or x (pos n) 0 ] ∙ grind_qf (moved-from-len x n)
-
-pub moved-from-get : (x : List ℕ) (n k : ℕ) → k < n → get_or (moved_from x n) k 0 ≡ get_or x (pos k) 0
-moved-from-get x zero k h = grind_qf only (h)
-moved-from-get x (suc n) k h =
-    elim (leb (suc k) n) as (λ c. leb (suc k) n ≡ c → get_or (moved_from x (suc n)) k 0 ≡ get_or x (pos k) 0)
-      [ true ↦ λ e. get_or-append (moved_from x n) [ get_or x (pos n) 0 ] 0 k (grind_qf only (e, moved-from-len x n)) ∙ moved-from-get x n k (grind_qf only (e))
-      | false ↦ λ e.
-          let veq : k ≡ n = grind_qf only (e, h) in
-          get_or-append_right (moved_from x n) [ get_or x (pos n) 0 ] 0 k (grind_qf only (veq, moved-from-len x n))
-          ∙ grind_qf only (veq, moved-from-len x n) ] refl
-
-pub moved-len : (x : List ℕ) → length (moved x) ≡ 64
-moved-len x = moved-from-len x 64
-
-pub moved-get : (x : List ℕ) (k : ℕ) → k < 64 → get_or (moved x) k 0 ≡ get_or x (pos k) 0
-moved-get x k h = moved-from-get x 64 k h
 
 -- A byte goes to its other place and comes back.
 pub pos-lt : (k : ℕ) → k < 64 → pos k < 64
