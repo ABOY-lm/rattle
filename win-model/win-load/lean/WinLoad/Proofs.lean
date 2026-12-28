@@ -278,6 +278,7 @@ theorem example_assumed {room : Nat} (headers : Nat → Nat) (below : Bool) {fil
       in_table (of_every (isInTable image) image.slots slot c.slots_in_table m) i]
   case targets_outside => intros; left; change 0 < preferred; unfold preferred; omega
   case targets_below_top => intros; change 0 < 0x800000000000; omega
+  case room_committed => exact fits
   case rsp_in_stack =>
     change preferred - image.stackCommit + room ≤ preferred ∧ preferred ≤ preferred
     unfold preferred; omega

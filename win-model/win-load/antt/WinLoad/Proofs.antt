@@ -294,6 +294,7 @@ example_assumed room headers below file image e fits =
       rsp_in_stack = (omega (fits, c.stack_fits.0, c.stack_fits.1), omega);
       stack_limit = refl;
       direction_clear = refl;
+      room_committed = fits;
     }
 
 -- The page of headers may hold anything: Windows changes ImageBase there.

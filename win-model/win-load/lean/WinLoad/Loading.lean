@@ -97,6 +97,8 @@ structure Assumed (room : Nat) (image : Image) (p : Process) : Prop where
   targets_below_top : ∀ slot ∈ image.slots, p.target slot < 0x800000000000
   -- ## Registers
   rsp_in_stack : p.stackLow + room ≤ p.rsp ∧ p.rsp ≤ p.stackTop
+  /-- A larger `room` than the file commits would leave no real start, and `WhenLoaded` empty. -/
+  room_committed : room ≤ image.stackCommit
   /-- gs:[0x10] has the lowest committed address of the stack. -/
   stack_limit : p.stackLimit = p.stackLow
   direction_clear : p.direction = false
@@ -105,7 +107,8 @@ structure Assumed (room : Nat) (image : Image) (p : Process) : Prop where
 called. It is not in `Assumed`, since our start code aligns `rsp` itself. -/
 def EnteredAsFunction (p : Process) : Prop := p.rsp % 16 = 8
 
-/-- `P` holds of every process that Windows may make of the file. -/
+/-- `P` holds of every process that `Documented` and `Assumed` allow for the file. That these cover
+the processes that Windows makes is the claim of `docs/CLAIM.md`, not a theorem. -/
 def WhenLoaded (room : Nat) (file : File) (P : Process → Prop) : Prop :=
   ∀ (image : Image) (p : Process),
     parse file = .accepted image → Documented file image p → Assumed room image p → P p

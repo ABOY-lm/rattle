@@ -37,7 +37,8 @@
 - What lies below `stackLow`: whether there is a guard page (in our programs there is none), what one does, and that the stack grows.
 - Standard handles, the command line and the environment.
 - Threads that `CreateThread` starts.
-- Which DLL a name finds, and that the function at an address does what its page says.
+- Which DLL a name finds, and that the function at an address does what its page says. `parse` accepts any name; a DLL of one's own could write into the image before the entry point, so `CLAIM.md` leaves such files out.
+- That no other thread has a store to the program's stack or image under way at the entry. Threads of Windows are there already.
 - That Windows starts an accepted file. It may refuse it, for example if a function is missing.
 
 ## Refused files
