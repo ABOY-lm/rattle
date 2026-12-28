@@ -284,11 +284,6 @@ impl<'s> Block<'s> {
         if name.as_str() == "_" {
             return Err((name.span(), Error::MisplacedItem));
         }
-        if attributes::find(item.attributes(), "link_section").is_some()
-            || attributes::find(item.attributes(), "used").is_some()
-        {
-            return Err((name.span(), Error::MisplacedAttribute));
-        }
         Ok(Foreign::Static {
             symbol: link_name(item.attributes(), name, Kind::Static)?,
             is_unsafe: !item.is_safe(),

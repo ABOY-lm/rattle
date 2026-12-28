@@ -47,13 +47,6 @@ fn check_known(attribute: Attribute<'_>) -> Outcome<()> {
             used_locals(attribute)?;
             Ok(())
         }
-        "used" => {
-            if !is_bare(attribute) {
-                return Err((attribute.name().span(), Error::MalformedAttribute));
-            }
-            Ok(())
-        }
-        "link_section" => check_link_section(attribute),
         "default" | "default_in_dyn" | "derived" | "long_tuples" | "never_zero" => Ok(()),
         "dialect" | "conditional" => Err((attribute.name().span(), Error::OnlyInModule)),
         "tactic" => Err((attribute.name().span(), Error::TacticAttribute)),
@@ -166,8 +159,7 @@ pub(crate) fn check_on_item(attribute: Attribute<'_>, kind: Kind, derives: bool)
         "never_zero" => return check_mark(attribute, kind == Kind::Type),
         "global_allocator" => return check_mark(attribute, kind == Kind::Static),
         "thread_local" => kind == Kind::Static,
-        "used" => return check_mark(attribute, kind == Kind::Static),
-        "link_section" => return check_link_section_on_item(attribute, kind),
+
         _ => true,
     };
     if fits {
@@ -618,23 +610,6 @@ fn check_target_feature(attribute: Attribute<'_>) -> Outcome<()> {
         }
     }
     Ok(())
-}
-
-fn check_link_section(attribute: Attribute<'_>) -> Outcome<()> {
-    if attribute.has_arguments() {
-        return Err((attribute.name().span(), Error::MalformedAttribute));
-    }
-    match attribute.value() {
-        Some(value) if string_in(value).is_some() => Ok(()),
-        _ => Err((attribute.name().span(), Error::MalformedAttribute)),
-    }
-}
-
-fn check_link_section_on_item(attribute: Attribute<'_>, kind: Kind) -> Outcome<()> {
-    if kind != Kind::Static {
-        return Err((attribute.name().span(), Error::MisplacedAttribute));
-    }
-    check_link_section(attribute)
 }
 
 fn check_should_panic(attribute: Attribute<'_>) -> Outcome<()> {
