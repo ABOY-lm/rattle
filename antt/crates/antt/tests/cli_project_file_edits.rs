@@ -388,25 +388,44 @@ mod replaced {
         run
     }
 
+    /// Runs `antt COMMAND` on `src`, and replaces the project file while it is open for the `nth` time. `None`: the command never had it open
+    /// that often, in as many as `tries` runs. (A look at `/proc` can come too late for a read that was there.)
+    fn replaced_at(name: &str, root: &Path, nth: usize, tries: usize) -> Option<std::process::Output> {
+        let file = root.join("antt-project.json");
+        (0..tries).find_map(|_| {
+            put(root, "src", &file);
+            let mut run = command(name, root, "src").spawn().expect("antt runs");
+            let replaced = has_opened(&mut run, &file, nth);
+            if replaced {
+                put(root, "other", &file);
+            }
+            let run = run.wait_with_output().expect("antt ends");
+            replaced.then_some(run)
+        })
+    }
+
     #[test]
     fn a_folder_is_checked_by_the_project_file_in_which_it_was_found() {
         let root = project().canonicalize().expect("a folder");
         let (file, interface) = (root.join("antt-project.json"), root.join("lib.iantt"));
-        for name in ["check", "report", "interface"] {
+        // (with each, the read in which the folder is looked up. Before it, `check` and `report` look for native extensions in the file.)
+        for (name, looked_up) in [("check", 2), ("report", 2), ("interface", 1)] {
             // (`other` is accepted, so a command that turns to it says yes)
             put(&root, "other", &file);
             let of_other = command(name, &root, "other").output().expect("antt runs");
             let said = common::said(&of_other.stderr);
             assert!(of_other.status.success(), "`antt {name}`: {said}");
             let _ = std::fs::remove_file(&interface);
-            // (each read of the file may be the last one before it is replaced)
-            for nth in 1..=4 {
-                put(&root, "src", &file);
-                let mut run = command(name, &root, "src").spawn().expect("antt runs");
-                if has_opened(&mut run, &file, nth) {
-                    put(&root, "other", &file);
-                }
-                let run = run.wait_with_output().expect("antt ends");
+            for nth in 1..=looked_up + 1 {
+                // (there should be no read after the lookup, so one run is enough to look for it)
+                let tries = if nth > looked_up { 1 } else { 20 };
+                let Some(run) = replaced_at(name, &root, nth, tries) else {
+                    assert!(
+                        nth > looked_up,
+                        "`antt {name} src`: the project file was not seen open {nth} times"
+                    );
+                    continue;
+                };
                 // (1: `src` was checked, and refused. 2: the new file has no library in `src`.)
                 assert!(
                     matches!(run.status.code(), Some(1 | 2)) && !interface.exists(),
