@@ -22,8 +22,9 @@
 //! answer, with no latency recorded; a slow answer shows in the latency of the requests that
 //! were due behind it, which is what a closed loop would hide; a run ends when its number
 //! of requests or its duration is reached, and a `stop` ends it at once; a worker that
-//! panics ends the run and is counted as one failed request, rather than leaving the run
-//! waiting for a thread that will never finish.
+//! panics ends the run rather than leaving it waiting for a thread that will never finish,
+//! and the request it lost is one failed request in the report as in the counters a soak run
+//! reads while it waits, after the ones it counted before the panic.
 
 use crate::exchange::{Failure, Link, Outcome};
 use crate::histogram::Histogram;
@@ -142,6 +143,14 @@ impl Partial {
             }
         }
     }
+
+    /// Counts a request that was started and got no outcome to record: the worker that sent it
+    /// panicked. It is a request that failed like any other, and the only kind the run has no
+    /// word of its own for, so it is `Other`.
+    fn lost(&mut self) {
+        self.sent += 1;
+        *self.failures.entry(Failure::Other).or_insert(0) += 1;
+    }
 }
 
 fn nanos(d: Duration) -> u64 {
@@ -172,11 +181,14 @@ pub fn start(config: Config) -> std::io::Result<Running> {
         let (mine, plan) = (Arc::clone(&shared), Arc::clone(&config));
         let spawned = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
             // A worker that panics ends the run rather than leaving it waiting for a thread that
-            // will never say it is done, and its request is counted as one that failed.
-            let part = catch_unwind(AssertUnwindSafe(|| work(&mine, &plan, start))).unwrap_or_else(|_| {
+            // will never say it is done, and its request is counted as one that failed. What it
+            // counted before the panic is kept: the partial is made here, outside the unwind
+            // boundary, and not by `work`.
+            let mut part = Partial::default();
+            if catch_unwind(AssertUnwindSafe(|| work(&mine, &plan, start, &mut part))).is_err() {
                 mine.failed.fetch_add(1, Ordering::SeqCst);
-                Partial::default()
-            });
+                part.lost();
+            }
             mine.alive.fetch_sub(1, Ordering::SeqCst);
             part
         });
@@ -250,10 +262,9 @@ impl Running {
     }
 }
 
-fn work(shared: &Shared, config: &Config, start: Instant) -> Partial {
+fn work(shared: &Shared, config: &Config, start: Instant, part: &mut Partial) {
     let mut link = Link::new(&config.spec, config.addresses.clone(), config.keep_alive, config.timeout);
     let open_loop = config.schedule.rate.is_some();
-    let mut part = Partial::default();
     while !shared.stop.load(Ordering::SeqCst) {
         let index = shared.next.fetch_add(1, Ordering::SeqCst);
         let Some(due) = config.schedule.due(index, start.elapsed()) else { break };
@@ -279,7 +290,6 @@ fn work(shared: &Shared, config: &Config, start: Instant) -> Partial {
         part.record(outcome, done.saturating_duration_since(from), done.duration_since(sent_at));
         part.last = Some(done);
     }
-    part
 }
 
 /// Sleeps until `when`; false if `stop` was set first.

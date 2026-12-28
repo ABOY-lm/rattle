@@ -464,7 +464,8 @@ fn stopping_a_run_ends_it_before_its_requests_are_sent() {
 #[test]
 fn a_worker_that_panics_ends_the_run_and_is_counted() {
     // A deadline further away than any clock can hold overflows, so each worker panics before
-    // it sends anything: the run must end, and each lost request must be counted as failed.
+    // it sends anything: the run must end, and each lost request must be counted as failed in
+    // the report too, and not only in the counters a soak run reads while it waits.
     let server = live(Duration::ZERO);
     let mut c = config(server.address, "GET", "/ok", 2, requests(4));
     c.timeout = Duration::MAX;
@@ -478,7 +479,11 @@ fn a_worker_that_panics_ends_the_run_and_is_counted() {
     std::panic::set_hook(hook);
     assert!(running.is_finished(), "a worker that panicked left the run waiting");
     assert_eq!(running.failed(), 2, "each worker that panicked is one failed request");
-    assert_eq!(running.finish().sent, 0, "a panicking worker sent no request");
+    let report = running.finish();
+    assert_eq!(report.failed(), 2, "the report dropped what the panic took: {:?}", report.failures);
+    assert_eq!((report.sent, report.answered), (2, 0), "each panicking worker started one request and answered none");
+    assert_eq!(report.failures.get(&Failure::Other), Some(&2), "a lost request is counted: {:?}", report.failures);
+    assert_eq!(report.latency.count(), 0, "a lost request has no latency");
 }
 
 // ---- the failures, each from a server that behaves that way ----
