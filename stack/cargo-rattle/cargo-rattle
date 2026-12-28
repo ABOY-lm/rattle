@@ -5787,16 +5787,17 @@ def read_listing(index):
 
 
 def search_matches(listing, query):
-    """The entries of `listing` that match every word of `query` (in the name, address
-    (`from`), or description, ignoring case), the best first: the name or address that
-    is the query, then names that start with it, then other names that have it, then
-    the rest; by name within each."""
+    """The entries of `listing` that match every word of `query` (ignoring case) — in the
+    name or description, and for any word containing `/` in the address (`from`) too — the
+    best first: the name or address that is the query, then names that start with it, then
+    other names that have it, then the rest; by name within each."""
     words = query.lower().split()
     found = []
     for item in listing:
         name, description = item["name"], item["description"].lower()
         from_addr = (item.get("from") or "").lower()
-        if not all(w in name or w in description or w in from_addr for w in words):
+        if not all(w in name or w in description or ("/" in w and w in from_addr)
+                   for w in words):
             continue
         whole = " ".join(words)
         rank = 0 if name == whole or (whole and from_addr == whole) \
@@ -9506,12 +9507,13 @@ def main():
     p.set_defaults(fn=lambda a: run_refusals(cmd_update, a))
 
     p = sub.add_parser(
-        "search", help="search the package index by name, address, or description",
-        description="List the packages of the index whose name, address (`from`), or "
-                    "description has every word of QUERY (ignoring case), the best match "
-                    "first, as `name = \"version\"    # description`. An index at an "
-                    "address is searched through the search.json of its site; a folder, "
-                    "through its package files.")
+        "search", help="search the package index by name, description, or address",
+        description="List the packages of the index matching every word of QUERY (ignoring "
+                    "case): in the name or description, and for any word with a `/` in the "
+                    "package's address (`from`) as well. Best match first, as `name = "
+                    "\"version\"    # description`. An index at an address is searched "
+                    "through the search.json of its site; a folder, through its package "
+                    "files.")
     p.add_argument("query", nargs="*", help="words to look for (default: every package)")
     p.add_argument("--limit", type=_limit, default=LIMIT, metavar="N",
                    help="show at most N packages, from 1 to %d (default: %%(default)s)"

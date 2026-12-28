@@ -213,12 +213,23 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(out, 'http = "0.1.0"    # An HTTP parser\n')
 
     def test_search_multi_word_query_matching_from_and_description(self):
-        """Multi-word query where one word matches `from` and another matches `description`."""
+        """Multi-word query where a word with `/` matches `from` and another matches `description`."""
         item = listing("http", "0.1.0", "HTTP parser and helper")
         item["from"] = "github.com/someone/http"
         body = json.dumps([item]).encode()
-        out, _, _ = self.run_site(body, "someone", "parser")
+        out, _, _ = self.run_site(body, "someone/", "parser")
         self.assertEqual(out, 'http = "0.1.0"    # HTTP parser and helper\n')
+
+    def test_plain_word_from_shared_address_does_not_match_other_packages(self):
+        """A plain word without `/` does not match `from`, so shared host/folder segments
+        do not swamp ordinary description searches."""
+        item1 = listing("alpha", "0.1.0", "Random seed helper")
+        item1["from"] = "example.org/seeds/alpha"
+        item2 = listing("beta", "0.1.0", "An HTTP parser")
+        item2["from"] = "example.org/seeds/beta"
+        body = json.dumps([item1, item2]).encode()
+        out, _, _ = self.run_site(body, "seed")
+        self.assertEqual(out, 'alpha = "0.1.0"    # Random seed helper\n')
 
     def test_ranking_exact_from_match_before_description_match(self):
         """Exact `from` address match ranks before a package whose name sorts earlier
