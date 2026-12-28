@@ -25,7 +25,7 @@ let found = db.execute("SELECT name FROM item WHERE id = ?", &[Value::Int(1)])?;
 
 The database looks up a single equality between columns of the same type by value. It checks other `ON` conditions pair by pair. For a large inner join you can move extra conditions to `WHERE` to keep the lookup. With a left join that can change the result. For example, `LEFT JOIN sale ON item.id = sale.item_id AND sale.total > 4` keeps items with no sale over 4 and fills the sale columns with NULL. Moving `sale.total > 4` to `WHERE` removes those items.
 
-What it keeps, each tested in `src/tests.rs`, `src/aggregate_tests.rs`, `src/analysis_tests.rs`, `src/having_tests.rs`, `src/expr_tests.rs`, `src/join/tests.rs`, `src/review_tests.rs` and `src/stress_tests.rs`:
+What it keeps, each tested in `src/tests.rt`, `src/aggregate_tests.rt`, `src/analysis_tests.rt`, `src/having_tests.rt`, `src/expr_tests.rt`, `src/join/tests.rt`, `src/review_tests.rt` and `src/stress_tests.rt`:
 
 - values from the program go in only as `?` parameters and are data however they read;
 - a value that does not fit its column, a NULL in a NOT NULL column and a repeated primary key are refused;

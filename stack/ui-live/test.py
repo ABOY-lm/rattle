@@ -83,7 +83,7 @@ await fetch("/result", {method: "POST", body: result});
 
 
 def build(directory):
-    return programs.build(directory, ["ui-live"], {"form": HERE / "examples/form.rs"})["form"]
+    return programs.build(directory, ["ui-live"], {"form": HERE / "examples/form.rt"})["form"]
 
 
 def run(directory):

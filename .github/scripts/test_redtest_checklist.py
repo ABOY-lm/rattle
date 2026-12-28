@@ -86,6 +86,13 @@ class Stable(unittest.TestCase):
         self.assertNotEqual(r.render(sorted(self.BASE)), r.render(sorted(more)))
         self.assertIn("  - id: antt-crate-antt-new\n", r.render(sorted(more)))
 
+    def test_the_tests_of_a_file_of_rattle_are_counted_as_those_of_rust(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(r, "ROOT", pathlib.Path(folder)):
+            for name in ("a.rs", "b.rt", "c.txt"):
+                (pathlib.Path(folder) / name).write_text("#[test]\nfn one() {}\n#[test]\nfn two() {}\n")
+            self.assertEqual(r.rust_test_count(["a.rs"]), 2)
+            self.assertEqual(r.rust_test_count(["a.rs", "b.rt", "c.txt", "gone.rt"]), 4)
+
     def test_the_census_is_still_available(self):
         with mock.patch.object(r, "tracked", lambda: sorted(self.BASE)):
             text = r.inventory()

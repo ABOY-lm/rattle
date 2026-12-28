@@ -63,7 +63,7 @@ def run(directory):
         raise SystemExit(f"counter must stay below {LIMIT} bytes gzipped")
     wasm = base64.b64encode(counter_wasm).decode()
     profile = directory / "profile.wasm"
-    build(HERE / "examples/profile.rs", profile)
+    build(HERE / "examples/profile.rt", profile)
     profile_wasm = profile.read_bytes()
     if os.fsencode(HERE.parent) in profile_wasm:
         raise SystemExit("profile includes the local checkout path")
@@ -83,28 +83,28 @@ def run(directory):
     markup += shop_markup
     shop_wasm = base64.b64encode(shop_wasm).decode()
     dial = directory / "dial.wasm"
-    build(HERE / "examples/dial.rs", dial)
+    build(HERE / "examples/dial.rt", dial)
     dial_wasm = base64.b64encode(dial.read_bytes()).decode()
     scripts = directory / "scripts.wasm"
-    build(HERE / "examples/scripts.rs", scripts)
+    build(HERE / "examples/scripts.rt", scripts)
     scripts_wasm = base64.b64encode(scripts.read_bytes()).decode()
     chatty = directory / "chatty.wasm"
-    build(HERE / "examples/chatty.rs", chatty)
+    build(HERE / "examples/chatty.rt", chatty)
     chatty_wasm = base64.b64encode(chatty.read_bytes()).decode()
     interop = directory / "interop.wasm"
-    build(HERE / "examples/interop.rs", interop)
+    build(HERE / "examples/interop.rt", interop)
     interop_wasm = base64.b64encode(interop.read_bytes()).decode()
     every = directory / "every.wasm"
-    build(HERE / "examples/every.rs", every)
+    build(HERE / "examples/every.rt", every)
     every_wasm = base64.b64encode(every.read_bytes()).decode()
     gestures = directory / "gestures.wasm"
-    build(HERE / "examples/gestures.rs", gestures)
+    build(HERE / "examples/gestures.rt", gestures)
     gestures_wasm = base64.b64encode(gestures.read_bytes()).decode()
     device = directory / "device.wasm"
-    build(HERE / "examples/device.rs", device)
+    build(HERE / "examples/device.rt", device)
     device_wasm = base64.b64encode(device.read_bytes()).decode()
     languages = directory / "languages.wasm"
-    build(HERE / "examples/languages.rs", languages)
+    build(HERE / "examples/languages.rt", languages)
     languages_wasm = base64.b64encode(languages.read_bytes()).decode()
     panes = HERE / "examples/panes.rs"
     panes_server = directory / "panes-server"
@@ -114,10 +114,10 @@ def run(directory):
     build(panes, panes_client)
     panes_wasm = base64.b64encode(panes_client.read_bytes()).decode()
     stopwatch = directory / "stopwatch.wasm"
-    build(HERE / "examples/stopwatch.rs", stopwatch)
+    build(HERE / "examples/stopwatch.rt", stopwatch)
     stopwatch_wasm = base64.b64encode(stopwatch.read_bytes()).decode()
     later = directory / "later.wasm"
-    build(HERE / "examples/later.rs", later)
+    build(HERE / "examples/later.rt", later)
     later_wasm = base64.b64encode(later.read_bytes()).decode()
     # element.js imports ui.js, which the page inlines just above it.
     element = "\n".join(line for line in (HERE / "element.js").read_text(encoding="utf-8").splitlines()

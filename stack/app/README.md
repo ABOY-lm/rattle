@@ -219,13 +219,13 @@ for `gh`, and `stack/test.sh` runs that too.
 
 ## Library API
 
-The public modules declared in [`src/lib.rs`](src/lib.rs) are
-[`args`](src/args.rs), [`cabinet`](src/cabinet.rs),
-[`complete`](src/complete.rs), [`compound`](src/compound.rs), [`deb`](src/deb.rs),
-[`doctor`](src/doctor.rs), [`msi`](src/msi.rs),
-[`package`](src/package.rs), [`page`](src/page.rs),
-[`rpm`](src/rpm.rs), [`run`](src/run.rs),
-[`template`](src/template.rs), and [`watch`](src/watch.rs). The CLI is one
+The public modules declared in [`src/lib.rt`](src/lib.rt) are
+[`args`](src/args.rt), [`cabinet`](src/cabinet.rt),
+[`complete`](src/complete.rt), [`compound`](src/compound.rt), [`deb`](src/deb.rt),
+[`doctor`](src/doctor.rt), [`msi`](src/msi.rt),
+[`package`](src/package.rt), [`page`](src/page.rt),
+[`rpm`](src/rpm.rt), [`run`](src/run.rs),
+[`template`](src/template.rt), and [`watch`](src/watch.rt). The CLI is one
 caller; these modules can also be used directly. A small pure starting point
 is `args::parse`/`Command` and `template::valid_name`:
 
@@ -242,8 +242,8 @@ fn main() {
 }
 ```
 
-See [`args::parse` and `Command`](src/args.rs) for command parsing and
-[`template::valid_name`](src/template.rs) for name validation.
+See [`args::parse` and `Command`](src/args.rt) for command parsing and
+[`template::valid_name`](src/template.rt) for name validation.
 [`run::create`](src/run.rs) is the filesystem entry point for `new`.
 
 Build and test: `stack/test.sh app`. Negative controls: `stack/controls.py app`.

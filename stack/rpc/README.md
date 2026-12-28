@@ -139,7 +139,7 @@ rpc::download_fn! {
 // client: std::io::copy(&mut fetch::open(&transport, "a.bin".to_string())?, &mut out)
 ```
 
-The body gives a `Download` over any `Read`; the server reads it 64 KiB at a time (`download::PIECE`) and writes each piece as a frame, then an end frame. On the client `open` gives a `Reader`, a `Read` that hands out the bytes as they arrive. A download cut before its end frame makes a read fail with `UnexpectedEof`, so a short file is never taken for a whole one; a source that fails partway sends its error's text, and the read fails with it after the bytes before. The function's own `Err` comes back from `open` as `Error::Failed`. The framing is described at the top of [`src/download.rs`](src/download.rs), so a page can read it with `fetch`.
+The body gives a `Download` over any `Read`; the server reads it 64 KiB at a time (`download::PIECE`) and writes each piece as a frame, then an end frame. On the client `open` gives a `Reader`, a `Read` that hands out the bytes as they arrive. A download cut before its end frame makes a read fail with `UnexpectedEof`, so a short file is never taken for a whole one; a source that fails partway sends its error's text, and the read fails with it after the bytes before. The function's own `Err` comes back from `open` as `Error::Failed`. The framing is described at the top of [`src/download.rt`](src/download.rt), so a page can read it with `fetch`.
 
 ## Shared state
 

@@ -15,6 +15,7 @@ public import PTXModel.Emitted
 public import PTXModel.EmittedLaunch
 public import PTXModel.EmittedLaunchTests
 public import PTXModel.EmittedVectorAdd
+public import PTXModel.EmittedVectorAddAnTT
 public import PTXModel.EmittedVectorAddProof
 public import PTXModel.EmittedVectorAddTests
 public import PTXModel.Elementwise

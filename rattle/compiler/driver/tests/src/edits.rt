@@ -256,7 +256,7 @@ fn a_file_asks_for_conditions_and_gives_up_contracts() {
     assert!(editor.compiles());
 
     // Also a contract that is left out.
-    for text in ["#[total] pub fn f() {}", "#[cfg(windows)] #[total] pub fn f() {}"] {
+    for text in ["#[total] pub fn f() {}", "#[cfg(windows)] pub fn f() ensures { ⊤ } {}"] {
         editor.save(INNER, &format!("#![conditional] {text}"));
         assert!(!editor.compiles());
     }

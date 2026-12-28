@@ -634,6 +634,36 @@ STACK_TEST_SH = 'CRATES=(\n  "a:rattle_a:"\n  "b:rattle_b:rattle_a"\n  "c:rattle
 STACK_CONTROLS = 'CONTROLS = [("a", "a/x.rs"), ("b", "b/x.rs"), ("b", "a/x.rs"), ("c", "c/x.rs")] + [("c", "c/y.rs")] * 900\n'
 
 
+class MergedTree(unittest.TestCase):
+    def test_only_a_base_that_the_checkout_holds_gives_a_tree(self):
+        # The base of a tested merge has to be a commit of main. One from elsewhere says nothing about main.
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=tmp, check=True,
+                                      capture_output=True, text=True, env=dict(
+                                          os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)).stdout.strip()
+
+            def commit(name):
+                Path(tmp, name).write_text(name)
+                git("add", "-A")
+                git("commit", "-qm", name)
+                return git("rev-parse", "HEAD")
+            git("init", "-q", "-b", "main")
+            base = commit("a")
+            git("switch", "-q", "-c", "topic")
+            head = commit("b")
+            git("switch", "-q", "-c", "elsewhere", "main")
+            other = commit("c")
+            git("switch", "-q", "main")
+            before = os.getcwd()
+            os.chdir(tmp)
+            try:
+                made = Q.merged_tree(base, head), Q.merged_tree(other, head)
+            finally:
+                os.chdir(before)
+            self.assertEqual(made, (git("rev-parse", f"{head}^{{tree}}"), None))
+
+
 class WhatAPushToMainStarts(unittest.TestCase):
     """Runs the `changes` job's own script from antt.yml in a small repository."""
 

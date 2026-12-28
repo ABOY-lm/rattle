@@ -100,10 +100,10 @@ body:
     - rule: 'Name things as Rust does: Rust''s word, or a plain English one; never an invented name, brand or nickname'
       why: A newcomer reads what each thing is. [NAMING.yaml](NAMING.yaml) lists the words; `naming.py` refuses a new word or
         a retired name in CI
-    - rule: 'We write Rattle: a new file is `.rt`, and no new `.rs` file or Cargo.toml comes in, in any folder. Code in Rattle''s
+    - rule: 'We write Rattle: a new file is `.rt`, and no new `.rs` file, Cargo.toml or program in Python or a shell comes in, in any folder. Code in Rattle''s
         Rust dialect goes in a `.rt` file with `#![dialect(Rust)]` after its header'
       why: The Rust files we still have are being turned into Rattle, so their number only falls. `source_language.py`
-        refuses a new or moved one in CI; the files of upstream's own merges may come in
+        refuses a new or moved one in CI; the files of upstream's own merges may come in. Proofs, build rules, code for a browser and C are in their own languages, and so is what another language makes better for the long term; its path goes in `KEPT` of that script, with the reason
     - rule: Licensed under Apache 2.0, like upstream
       why: 'Inbound = outbound: what you send is licensed as the project is (see below)'
   commit-messages:
@@ -184,7 +184,10 @@ body:
         full gate'
     - change: AnTT proofs or the standard library
       run: '`antt check` on the library you changed'
-    - change: Rattle compiler (x86-64 Linux only, takes hours)
+    - change: A crate of `stack/`
+      run: '`stack/test.sh CRATE` on x86-64 Linux, `stack/in-linux.sh stack/test.sh CRATE` elsewhere. It fetches the
+        Rattle compiler that CI uses in a few minutes (it needs `gh` with a login); nothing has to be built from source'
+    - change: The Rattle compiler itself (x86-64 Linux only, takes hours)
       run: see [rattle/README.md](rattle/README.md#building-from-source)
     - change: Docs
       run: Every command and output you show must come from a real run
@@ -203,5 +206,6 @@ body:
     `trusted-base` waits until `prove-crates.yml` has passed the crates it changes and those that use a contract it changes. You
     don''t have to do anything for this: a maintainer starts the proofs with the command that the check prints.'
   conduct: Be kind and be direct. Criticize code, not people. Assume good faith in a newcomer, and in an agent's operator.
-    Report abuse privately to the maintainers through [SECURITY.yaml](SECURITY.yaml)'s channel.
+    The [community rules](.github/CODE_OF_CONDUCT.md)
+    apply everywhere we meet and say how to report a problem.
   syncing-with-upstream: Maintainers merge `anthropics/rattle` into `main` regularly.

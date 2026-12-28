@@ -4,14 +4,18 @@ A control plants one bug, and the test run that must catch it rebuilds only the
 crates the bug can reach. These tests pin that choice down with a stand-in for
 the compiler that only writes down what it was asked to build.
 """
+import contextlib
 import importlib.util
 import os
 import re
+import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -315,10 +319,10 @@ class RunPassesTheChangedFolder(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as work:
             (Path(work) / "ui" / "src").mkdir(parents=True)
-            (Path(work) / "ui" / "src" / "diff.rs").write_text("let a = 1;")
+            (Path(work) / "ui" / "src" / "diff.rt").write_text("let a = 1;")
             module.output_of = fake_output
-            module.run(("ui-server", "ui/src/diff.rs", "a = 1", "a = 2", "a_test"), work, "/clean", "/package")
-            self.assertEqual(Path(work, "ui", "src", "diff.rs").read_text(), "let a = 1;")
+            module.run(("ui-server", "ui/src/diff.rt", "a = 1", "a = 2", "a_test"), work, "/clean", "/package")
+            self.assertEqual(Path(work, "ui", "src", "diff.rt").read_text(), "let a = 1;")
         self.assertEqual(seen["command"], [os.path.join(work, "rattle.sh"), "/package", "ui-server"])
         self.assertEqual(seen["env"]["STACK_DIRTY"], "ui")
         self.assertEqual(seen["env"]["STACK_REUSE"], "/clean")
@@ -331,7 +335,7 @@ class RunPassesTheChangedFolder(unittest.TestCase):
             (Path(work) / "ws").mkdir()
             (Path(work) / "ws" / "a.rs").write_text("let a = 1;")
             module.run(("ws", "ws/a.rs", "a = 1", "a = 2", "a_test"), work, "/clean", "/package")
-        waits = [int(n) for path in (STACK / "server" / "src").rglob("*.rs") if "tests" in str(path)
+        waits = [int(n) for path in (STACK / "server" / "src").rglob("*.r[st]") if "tests" in str(path)
                  for n in re.findall(r"const LONG: Duration = Duration::from_secs\((\d+)\)", path.read_text())]
         self.assertGreaterEqual(int(seen["STACK_TEST_TIMEOUT"]), 4 * max(waits))
 
@@ -454,6 +458,130 @@ class StopsTestsThatRunAway(unittest.TestCase):
             # A child that lives on holds the pipes open, so output_of comes back only after it.
             self.assertFalse(ended.exists())
 
+    def told_to_stop(self, broken, number, early=False, beside=False):
+        """How a run of one control ends that gets a signal as its test runs, or as the clean code is built with BROKEN,
+        whether the test program lives on, and what is left of its folder. EARLY: the signal comes before the run has
+        noted the program that it started. BESIDE: it comes to a thread that is not the one that waits."""
+        with tempfile.TemporaryDirectory() as top:
+            top = Path(top).resolve()
+            started, temporary, script = top / "started", top / "tmp", top / "stack/rattle.sh"
+            for folder in (temporary, script.parent / "ui", top / "rattle/bazel/harness"):
+                folder.mkdir(parents=True)
+            (script.parent / "ui/a.rs").write_text("let a = 1;")
+            test = "sleep 60 & echo $! > %s.new; mv %s.new %s; wait\n" % ((shlex.quote(str(started)),) * 3)
+            build = "" if broken else '[ -z "$STACK_BUILD_ONLY" ] || exit 0\n'
+            script.write_text("#!/bin/sh\n" + build + test)
+            script.chmod(0o755)
+            (top / "package/std").mkdir(parents=True)
+            shutil.copy("/bin/sh", top / "package/rattle")
+            (top / "package/std/std.rti").touch()
+            # (what a shell starts in the background ignores an interrupt, and so would this run)
+            code = ("import importlib.util as util, signal, sys\n"
+                    "for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(number, signal.SIG_DFL)\n"
+                    "spec = util.spec_from_file_location('controls', sys.argv.pop(1)); it = util.module_from_spec(spec)\n"
+                    "spec.loader.exec_module(it); it.STACK = %r\n"
+                    "it.CONTROLS = [('ui', 'ui/a.rs', 'a = 1', 'a = %%d' %% n, 'a_test') for n in range(9)]\n"
+                    "it.Waiting = lambda: type('None', (), {'without': lambda self, it: it})()\n"
+                    % str(script.parent))
+            if early:
+                code += ("import os, time; start = it.subprocess.Popen\n"
+                         "def begin(*args, **more):\n"
+                         "    made = start(*args, **more)\n"
+                         "    while not os.path.exists(%r): time.sleep(0.02)\n"
+                         "    os.kill(os.getpid(), %d); time.sleep(0.2)\n"
+                         "    return made\n"
+                         "it.subprocess.Popen = begin\n" % (str(started), number))
+            if beside:
+                code += ("import os, threading, time\n"
+                         "def tell():\n"
+                         "    while not os.path.exists(%r): time.sleep(0.02)\n"
+                         "    time.sleep(0.2); signal.pthread_kill(threading.get_ident(), %d)\n"
+                         "threading.Thread(target=tell).start()\n" % (str(started), number))
+            code += "sys.exit(it.main())"
+            run = subprocess.Popen([sys.executable, "-c", code, str(STACK / "controls.py")], env=dict(
+                os.environ, TMPDIR=str(temporary), STACK_RATTLE=str(top / "package"), STACK_JOBS="2"))
+            try:
+                until = time.monotonic() + 30
+                while not started.exists() and run.poll() is None and time.monotonic() < until:
+                    time.sleep(0.02)
+                program = int(started.read_text())
+                if not beside:
+                    run.send_signal(number)
+                code = run.wait(30)
+            except subprocess.TimeoutExpired:
+                code = "it goes on"
+            finally:
+                run.kill()
+                run.wait()
+            for _ in range(100):  # (a process that was killed is there until its new parent has seen it)
+                state = subprocess.run(["ps", "-o", "stat=", "-p", str(program)], capture_output=True, text=True).stdout
+                lives = bool(state.strip()) and not state.startswith("Z")
+                if not lives:
+                    break
+                time.sleep(0.02)
+            else:
+                os.kill(program, signal.SIGKILL)
+            return code, lives, list(temporary.iterdir())
+
+    def test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder(self):
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(number=number):
+                self.assertEqual(self.told_to_stop(False, number), (128 + number, False, []))
+
+    def test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code(self):
+        self.assertEqual(self.told_to_stop(True, signal.SIGTERM), (128 + signal.SIGTERM, False, []))
+
+    def test_a_signal_right_after_a_program_has_started_ends_it_too(self):
+        self.assertEqual(self.told_to_stop(True, signal.SIGTERM, early=True), (128 + signal.SIGTERM, False, []))
+
+    def test_a_signal_that_another_thread_gets_ends_the_run_too(self):
+        for broken in (True, False):
+            with self.subTest(broken=broken):
+                self.assertEqual(self.told_to_stop(broken, signal.SIGTERM, beside=True), (128 + signal.SIGTERM, False, []))
+
+    def missing_once(self, module):
+        """Makes the first end of a group miss what its shell has started, as happens to one that is just starting."""
+        end, seen = module.end_group, []
+
+        def misses(group):
+            seen.append(group)
+            os.kill(group, signal.SIGKILL) if len(seen) == 1 else end(group)
+
+        module.end_group = misses
+
+    def test_a_program_that_the_first_end_missed_is_ended_too(self):
+        module, before = load_controls(), time.monotonic()
+        self.missing_once(module)
+        with contextlib.suppress(module.Stopped):
+            with module.group_of(["sh", "-c", "sleep 20 & echo; wait"], os.environ, subprocess.STDOUT) as process:
+                process.stdout.readline()
+                raise module.Stopped()
+        self.assertIsNotNone(process.returncode, "the block was left while a program of the group ran on")
+        self.assertLess(time.monotonic() - before, 10)
+
+    def test_a_stop_ends_the_wait_for_a_program_that_it_missed(self):
+        module, before = load_controls(), time.monotonic()
+        self.missing_once(module)
+        with contextlib.suppress(module.Stopped):
+            with module.group_of(["sh", "-c", "sleep 20 & echo; wait"], os.environ, subprocess.STDOUT) as process:
+                process.stdout.readline()
+                module.STOPPED.append(signal.SIGTERM)
+                module.end_group(process.pid)
+                module.said_by(process)
+        self.assertLess(time.monotonic() - before, 10)
+
+    def test_a_signal_only_notes_that_the_run_has_to_stop(self):
+        """An exception there can come when the main thread has just taken a lock of the pool, which then stays taken."""
+        module, number = load_controls(), signal.SIGUSR1
+        before = signal.getsignal(number)
+        try:
+            module.end_with(number, None)
+        except SystemExit:
+            self.fail("the handler of a signal raises")
+        finally:
+            signal.signal(number, before)
+        self.assertEqual(module.STOPPED, [number])
+
     def test_the_control_that_ran_away_is_named_and_its_change_undone(self):
         module = load_controls()
 
@@ -475,7 +603,7 @@ class Sources(unittest.TestCase):
     def missing_modules(self, root):
         """Each `mod name;` at the start of a line under root whose file is not there."""
         missing = []
-        for path in sorted(root.glob("**/src/**/*.rs")):
+        for path in sorted(root.glob("**/src/**/*.r[st]")):
             folder = path.parent if path.stem in ("lib", "main", "mod") else path.with_suffix("")
             for name in re.findall(r"^mod (\w+);", re.sub(r'r(#+)".*?"\1', "", path.read_text(), flags=re.S), re.M):
                 # (beside the file as well: a file that is named by a #[path] looks there)
@@ -494,7 +622,7 @@ class Sources(unittest.TestCase):
     def skipping(self, stack):
         """The tests that pass without a word to the run where a program doesn't start, as no program does with Rattle yet."""
         waiting, found = load_controls().Waiting(str(STACK)), []
-        for path in sorted(stack.glob("*/src/**/*.rs")):
+        for path in sorted(stack.glob("*/src/**/*.r[st]")):
             folder = path.relative_to(stack).parts[0]
             for name, body in re.findall(r"^ *#\[test\]\n(?: *#\[[^\n]*\n)*( *fn \w+)([^\n]*\{\n.*?^ *\}\n)", path.read_text(), re.M | re.S):
                 indent, name = name.split("fn ")
@@ -507,7 +635,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(self.skipping(STACK), [])
         with tempfile.TemporaryDirectory() as work:
             Path(work, "notes/src").mkdir(parents=True)
-            Path(work, "notes/src/tests.rs").write_text(
+            Path(work, "notes/src/tests.rt").write_text(
                 '#[test]\nfn a_page() {\n    if Command::new("curl").output().is_err() {\n'
                 '        eprintln!("skipped: no curl");\n        return;\n    }\n}\n')
             self.assertEqual(self.skipping(Path(work)), ["notes: a_page"])

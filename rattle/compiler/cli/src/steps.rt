@@ -225,11 +225,21 @@ pub fn link_inputs(
     if let Some(path) = arguments.image {
         return link_hosted(arguments, path, stored::load_whole(inputs, pool)?, pool);
     }
-    check_needs_no_image(&stored::load_crossings(&inputs, pool)?)?;
-
+    let crossings = stored::load_crossings(&inputs, pool)?;
     let main = ItemId::root(arguments.crate_name).child("main");
-    let needed = stored::load_reached(&inputs, main, pool)?;
-    parallel::leave(pool, inputs);
+    let needed = if adapters::needs_image(&crossings).is_none() {
+        let reached = stored::load_reached(&inputs, main, pool)?;
+        parallel::leave(pool, inputs);
+        reached
+    } else if let Some(name) = adapters::only_in_image(&crossings) {
+        return Err(format!("error: {}", messages::needs_image(name.as_str())));
+    } else {
+        // It checks that no name is exported twice.
+        boundary_of(arguments, &crossings)?;
+        let objects = adapters::add_joined(stored::load_whole(inputs, pool)?, arguments.limits)
+            .map_err(|error| format!("error: {}", messages::adapter_error(&error)))?;
+        pruned(objects, vec![main], pool)
+    };
 
     let (limits, config) = (arguments.limits, arguments.runtime());
     let program = codegen::link_program(needed, arguments.crate_name, limits, config, pool).map_err(

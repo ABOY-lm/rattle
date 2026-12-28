@@ -364,8 +364,6 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
         Error::Reached(limit) => limit.message(),
         Error::GuardMayWriteSubject =>
             "a guard could write this through a raw pointer between two tests, so match a copy",
-        Error::LetGuardOnAlternatives =>
-            "a second `let` in the guard of this pattern with `|` isn't supported yet",
         Error::UnorderedAlternatives =>
             "a guard isn't supported where two separate `|`s may each match twice",
         Error::MissingFromCore => "this needs a function that `core` lacks",

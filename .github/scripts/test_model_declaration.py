@@ -122,5 +122,28 @@ class MergeCommits(unittest.TestCase):
         self.assertTrue(M.problems(UNTICKED, log))
 
 
+class Verdict(unittest.TestCase):
+    """main() itself: what problems() finds is what the check ends with."""
+    def ended(self, argv, found=()):
+        from unittest import mock
+        import contextlib
+        import io
+        said = io.StringIO()
+        with mock.patch.object(M, "commits", lambda *args: []), mock.patch.object(M, "problems", lambda *args: list(found)), \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+            return M.main(argv), said.getvalue()
+
+    def test_a_problem_fails_the_check_and_is_said_as_an_error(self):
+        self.assertEqual(self.ended(["a", "b"], ["no model"]), (1, "::error::no model\n"))
+
+    def test_no_problem_passes_and_says_so(self):
+        ended, said = self.ended(["a", "b"])
+        self.assertEqual(ended, 0)
+        self.assertIn("every AI disclosure names", said)
+
+    def test_a_call_without_both_commits_is_not_a_pass(self):
+        self.assertEqual(self.ended(["a"])[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

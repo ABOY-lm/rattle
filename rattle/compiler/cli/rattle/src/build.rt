@@ -101,7 +101,8 @@ fn build_listed<'a>(
             // This compiles the built crates too, so the size of the source doesn't tell its work.
             pool.grow(most_threads, started);
             pool.set_brief(false);
-            if arguments.platform.is_windows() {
+            // A build that unwinds has no proof to keep, and only the objects' optimizer leaves out its needless tests.
+            if arguments.platform.is_windows() || arguments.unwinds {
                 link_optimized(arguments, listed, build, pool)?;
             } else {
                 whole::write_executable(arguments, &build.bodies, &build.debug_info, pool)?;
@@ -122,7 +123,9 @@ fn specialize(
 ) -> Result<Object, String> {
     let (name, limits) = (arguments.crate_name, arguments.limits);
     let (own, below) = build.shelve_and_read(pool)?;
-    let (imported, afterward) = (stored::imported_items(&build.objects), Afterward::Exits);
+    let mut imported = stored::imported_items(&build.objects);
+    imported.extend(stored::crossing_items(&build.bodies));
+    let afterward = Afterward::Exits;
     match objects::compile_shelved(name, imported, own, &below, policy, limits, afterward, pool) {
         Ok(compiled) => bodies::noted(compiled, arguments.wants_notes()),
         Err(error) => Err(format!("error: {}", messages::build_error(&error, "main"))),
@@ -153,7 +156,7 @@ fn link(
     steps::link_inputs(arguments, objects, &debug_info, pool)
 }
 
-/// Compiles every crate at O3 and links the objects, since only that link can write a Windows program.
+/// Compiles every crate at O3 and links the objects. Only that link can write a Windows program.
 #[never_panics]
 #[unconfined]
 fn link_optimized(

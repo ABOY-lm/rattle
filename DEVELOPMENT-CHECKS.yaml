@@ -26,6 +26,7 @@ scripts:
   floor_docs.py: Fails a floor document that is missing, a rule with no check, or a root document DOCUMENTATION.yaml does not list.
   fork_changes.py: Checks FORK-CHANGES.yaml and the files of fork-changes/ against the real diff from upstream.
   fork_table.py: Rebuilds the site's fork comparison table.
+  holds.py: Asks for the reason of a `hold` label and tells the owner of one without news for two days.
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   indexnow.py: Tells search engines which site pages changed.
@@ -55,6 +56,7 @@ scripts:
   same_bytes.py: Compares the compilers that two bootstraps of one commit made, for the weekly build from source.
   rustc_uses.py: Refuses every start of rustc, cargo or another Rust tool outside antt/, but for the counted ones of its list, which only gets shorter.
   proved_text.py: Refuses a shipped file of stack/ whose text is not that of the proved .rt file it names.
+  subjects.py: Fails a check that found none of what it judges (no file, no row, no package), so that an empty search never prints ok.
   site_assets.py: Versions stylesheet and script links by content hash.
   site_faq.py: Keeps the FAQ markup and the visible questions equal.
   skill_models.py: Checks that the shipped skills keep their specialist step.

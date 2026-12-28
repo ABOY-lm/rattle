@@ -43,6 +43,17 @@ class CheckBranch(unittest.TestCase):
         self.assertLess(CODE.index("rattle_compiler.py fetch"), CODE.index("Merge the branch into main"))
         self.assertEqual(CODE.count("github.token"), 1)
 
+    def test_the_runner_has_the_tools_that_the_repo_checks_need(self):
+        # tools/check.py fails a step that a runner can't start. The repo job of antt.yml gets the same file.
+        def whole(text):
+            return text.split("      - name: Get actionlint\n", 1)[1].split("\n      - ", 1)[0]
+        repo = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        self.assertIn("      - name: Get actionlint\n", CODE)
+        self.assertIn('          CHECK_HAS_EVERY_TOOL: "true"', CODE.split("      - name: The check\n", 1)[1].split("        run: |\n", 1)[0])
+        self.assertEqual(whole(CODE), whole(repo))
+        self.assertIn('echo "$SHA256  $f" | sha256sum -c -', step("Get actionlint"))
+        self.assertLess(CODE.index("Get actionlint"), CODE.index("Merge the branch into main"))
+
     def test_the_branch_gets_no_right_and_no_secret(self):
         self.assertEqual(re.findall(r"^permissions:\n((?:  .*\n)+)", CODE, re.M), ["  contents: read\n  actions: read   # the Rattle compiler is an artifact of bootstrap.yml\n"])
         self.assertIn("persist-credentials: false", CODE)

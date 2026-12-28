@@ -4,7 +4,7 @@
 #
 # rattle.sh PACKAGE [CRATE...]: builds the crates of stack/ with the Rattle compiler, and runs their tests.
 #
-# test.sh calls it with the compiler of compiler.sh. The stack is written in Rattle's Rust dialect (its .rs files), and
+# test.sh calls it with the compiler of compiler.sh. The stack is written in Rattle's Rust dialect, and
 # no other compiler builds it.
 #
 # PACKAGE is a folder with rattle (the compiler) and std/ (the standard library, built: core.rti,
@@ -41,14 +41,20 @@ cd "$(dirname "$0")"
 # ---- what does not pass yet: "crate|reason" or "crate::path::of::the_test|reason" ----------------------
 
 # Left out, and not in the lists below: a test or module under `#[cfg(panic = "unwind")]` is in no build, since Rattle's
-# `panic` is "abort". The script does not check this list; whoever makes one of them work deletes its attribute and its
-# line here.
+# `panic` is "abort". .github/scripts/source_language.py holds the crates of this list to the attributes in the sources, both
+# ways, and lets no crate get more of them; whoever makes one of these work deletes its attribute and its line here.
+#   client: tests::tls and tests::client_auth, the whole modules
+#       (they start openssl with std::process::Child, which Rattle's std does not have)
 #   server: tests::h2::a_connection_that_waits_for_window_holds_no_more_for_what_the_client_goes_on_to_send
 #       (its counting allocator needs std::alloc::GlobalAlloc, which Rattle's std does not have)
 #   ui-state: tests::mapped, the whole module
 #       (its signals have the type `Mapped<User, str>`, and Rattle refuses `str` as a type argument there)
 #   rpc: form::tests::a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script
 #       (runs node with std::process::Command, which Rattle's std does not have)
+#   tls: connection_openssl and client_openssl, the whole modules
+#       (they start openssl with std::process::Child, which Rattle's std does not have)
+#   ui: tests::registry, the three tests of a link that leads outside
+#       (they make a folder link, on Windows with std::process::Command, which Rattle's std does not have)
 
 # The library does not build. Its dependents are not built either, and are not listed.
 KNOWN_LIBRARY=(
@@ -58,13 +64,10 @@ KNOWN_LIBRARY=(
 # The library builds, but its tests do not.
 KNOWN_TESTS_DO_NOT_BUILD=(
   "https|they talk to openssl through the pipes of std::process::Child, which Rattle's std does not have"
-  "gpu|it calls the driver's functions, and Rattle links a call of foreign code only into a program with an --image"
 )
 
 # The library builds, but its program does not.
-KNOWN_PROGRAM=(
-  "gpu|it calls the driver's functions, and Rattle links a call of foreign code only into a program with an --image"
-)
+KNOWN_PROGRAM=()
 
 # The test builds and runs, and fails.
 KNOWN_TEST_FAILS=(
@@ -224,8 +227,16 @@ link_program() {
   done
   "$rattle" interface "${common[@]}" --output "$into/$name.rti" --codegen-output "$into/$name.rtc" "${opts[@]}" "$root" &&
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
-  "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" &&
-  "$rattle" link --unproved "${common[@]}" --output "$into/$name" "${objects[@]}" "$into/$name.rto"
+  "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
+  objects+=("$into/$name.rto")
+  # Programs using gpu need a host image for dlopen, dlsym and indirect driver calls.
+  local image=()
+  if [[ "$seen " == *" gpu "* ]]; then
+    "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
+    "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
+    image=(--image "$into/$name.image")
+  fi
+  "$rattle" link --unproved "${common[@]}" "${image[@]}" --output "$into/$name" "${objects[@]}"
 }
 
 first_error() { grep -m1 '^error' "$1" | cut -c1-200; }

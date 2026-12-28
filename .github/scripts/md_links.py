@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+import subjects
+
 ROOT = Path(__file__).resolve().parents[2]
 # [text](target) or [text](target "title"); not images of web URLs, not code.
 LINK = re.compile(r"(?<!\\)\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -103,7 +105,7 @@ def broken(rel, text):
 
 
 def main(argv):
-    files = argv or tracked_markdown()
+    files = argv or subjects.some("md-links", "tracked .md files and YAML documents of the root", tracked_markdown())
     bad = 0
     for rel in argv or tracked_pages():
         for n, target in gone((ROOT / rel).read_text(encoding="utf-8")):

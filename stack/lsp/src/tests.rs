@@ -506,7 +506,7 @@ fn completion_offers_what_can_be_named_there() {
 
 #[test]
 fn any_text_can_be_read() {
-    let text = include_str!("source.rs");
+    let text = include_str!("source.rt");
     let odd = "fn f( { let x = ; match { => } } impl for { struct A { x: , } enum B { , | |a| } ) ] } let é = 'a mod";
     // Every start of a text, as when it is typed, and every end.
     for text in [&text[..4000], odd, "impl<T: Map<A, B>> Wrap<T> { fn f<'a, U>(&self, x: U) where T: Copy {} }"] {

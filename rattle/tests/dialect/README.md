@@ -34,20 +34,20 @@ There are no lints, so in any file `allow`, `deny`, `forbid` and the like are er
 
 A `.rs` file gets the rules of 2024, unless `--edition` or a rule's `crate_edition` names 2015, 2018 or 2021. A `.rt` file in the dialect keeps the rules of 2024. **Name an older crate's edition,** or a lock whose guard is a temporary is silently released earlier. These follow it, also in what any macro writes there:
 
-| Before | In such a file | Test |
-|---|---|---|
-| 2024 | The temporaries of a block's last expression are dropped after the block's variables, and an `if let`'s after its `else`. | `late_temporaries` |
-| | `into_iter()` on a boxed slice gives references. | `edition_2021` |
-| | The prelude has no `Future` and no `IntoFuture`, so their methods need an import. | `edition_2021` |
-| | A type that only a jump or a panic gives is `()`, and not `!`, also if it is a variable's whose later use doesn't say more. | `edition_2021`, `older_never` |
-| | A macro's `$e:expr` matches neither `_` nor `const { .. }`. In a file of 2024, `$e:expr_2021` is the same. | `edition_2021`, `expr_2021`, `older_fragments` |
-| 2021 | A closure or an `async` block captures all of each variable that it mentions, so the fields that it doesn't use are dropped with it. | `edition_2018`, `older_captures` |
-| | `into_iter()` on an array gives references. | `edition_2018` |
-| | The prelude has no `FromIterator`, `TryFrom` or `TryInto`. | `edition_2018` |
-| | A macro's `$p:pat` stops at a `|`. | `edition_2018`, `older_fragments` |
-| | `panic!`, `assert!`, `debug_assert!` and `unreachable!` take one argument after any condition as the message itself and not as a template, so `panic!("{}")` prints `{}` and `panic!(7)` gives the hook a number. | `older_panics` |
-| | `c"a"` is a name and a string in the rules of a macro and in the arguments of a call, and still a C string anywhere else. | `older_c_strings` |
-| 2018 | The path of a `use` starts at the crate's root, as `::name` does anywhere, and `pub(in a::b)` names a module from there. The root counts the crates that yours was given among its names, also without an `extern crate`. | `older_paths` |
+| Before | In such a file |
+|---|---|
+| 2024 | The temporaries of a block's last expression are dropped after the block's variables, and an `if let`'s after its `else`. |
+| | `into_iter()` on a boxed slice gives references. |
+| | The prelude has no `Future` and no `IntoFuture`, so their methods need an import. |
+| | A type that only a jump or a panic gives is `()`, and not `!`, also if it is a variable's whose later use doesn't say more. |
+| | A macro's `$e:expr` matches neither `_` nor `const { .. }`. In a file of 2024, `$e:expr_2021` is the same. |
+| 2021 | A closure or an `async` block captures all of each variable that it mentions, so the fields that it doesn't use are dropped with it. |
+| | `into_iter()` on an array gives references. |
+| | The prelude has no `FromIterator`, `TryFrom` or `TryInto`. |
+| | A macro's `$p:pat` stops at a `|`. |
+| | `panic!`, `assert!`, `debug_assert!` and `unreachable!` take one argument after any condition as the message itself and not as a template, so `panic!("{}")` prints `{}` and `panic!(7)` gives the hook a number. |
+| | `c"a"` is a name and a string in the rules of a macro and in the arguments of a call, and still a C string anywhere else. |
+| 2018 | The path of a `use` starts at the crate's root, as `::name` does anywhere, and `pub(in a::b)` names a module from there. The root counts the crates that yours was given among its names, also without an `extern crate`. |
 
 Nothing else changes with it, and some of the rest differs silently. Of 2015, `use *` for the whole root is refused, and so is syntax that only 2015 has, such as `async` as a name. A macro's rules follow the file that has them, also if another crate calls it, but what a macro writes, its paths too, follows the file of the call.
 
@@ -87,7 +87,7 @@ So in a function, no operator, cast or index leaves a goal. The exception is `j`
 
 ## Comparisons
 
-Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dialect those names, their derives and their operators mean `std::lang::rust`'s `LooseOrd` and so on, which have none, and may compare two types. The maps, the sets, the heap and sorting are that module's too, and are proved only safe. [`loose`](loose/src/main.rs) shows them.
+Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dialect those names, their derives and their operators mean `std::lang::rust`'s `LooseOrd` and so on, which have none, and may compare two types. The maps, the sets, the heap and sorting are that module's too, and are proved only safe. [`loose`](loose/src/main.rt) shows them.
 
 - **A lawful type is loose too,** so it can't also have a loose impl that compares it with itself, unless both are derived. A loose type doesn't meet a lawful bound.
 - **A loose collection is another type.** `from_native` and `into_native` convert it.
@@ -346,7 +346,6 @@ These are a few of the folders here.
 | `generic_threads` | The same, with generic code on scoped threads |
 | `shared_statics` | The same, with atomics and locks in statics |
 | `locals` | The same, with thread locals |
-| `rs_files` | A proved program with both kinds of file |
 | `conditions` | `cfg` in each place, and the attributes of a typical library |
 | `polls` | A proved program that polls and awaits any future, and then polls one too often |
 | `executor` | A proved executor of boxed futures, which cancels one |

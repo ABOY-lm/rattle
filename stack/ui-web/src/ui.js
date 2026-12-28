@@ -208,7 +208,7 @@ const fingers = list => Array.from(list ?? []).flatMap(t =>
     [t.identifier, t.clientX, t.clientY, t.radiusX, t.radiusY, t.force]);
 
 // The frame kinds from 5 on: every name in `ui_state::events::names`, in
-// its order, and the fields `typed.rs` reads. `keys` are the modifiers.
+// its order, and the fields `typed.rt` reads. `keys` are the modifiers.
 const typed = new Map();
 for (const [names, fields] of [
     ["click input submit"],

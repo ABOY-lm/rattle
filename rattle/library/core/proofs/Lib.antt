@@ -1114,7 +1114,7 @@ pub from Rattle.core.crate.proofs.Numbers.Operators.Indices {𝓁} use
     option-impl-Option-T-unwrap, slice-checked_index, slice-checked_index_mut
 pub from Rattle.core.crate.proofs.Process {𝓁} use
     hint-unreachable_unchecked-by_hand, process-abort-by_hand
-pub from Rattle.core.crate.proofs.Report {𝓁} use panicking-report-by_hand
+pub from Rattle.core.crate.proofs.Report {𝓁} use panicking-ending-report-by_hand
 pub from Rattle.core.crate.proofs.Shared.OnceCell {𝓁} use
     cell-once_cell-impl-Drop-for-OnceCell-T-drop-by_hand,
     cell-once_cell-impl-OnceCell-T-filled-by_hand, cell-once_cell-impl-OnceCell-T-get_or_init,

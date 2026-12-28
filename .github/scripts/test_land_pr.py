@@ -401,6 +401,28 @@ class Landing(unittest.TestCase):
         self.assertEqual(len(merges), 1)
         self.assertIn(f"pulls/7/merge -f sha={self.reviewed}", merges[0])
 
+    def test_the_page_is_published_at_once_or_left_to_the_caller(self):
+        """Other landings waited eight minutes while the page asked GitHub about every fork."""
+        self.git("switch", "-q", "topic")
+        self.put("site/index.html", "1\n")
+        self.put("tools/maintainer/deploy-site.sh", '#!/bin/sh\necho "the page goes out"\n')
+        (self.work / "tools/maintainer/deploy-site.sh").chmod(0o755)
+        self.reviewed = self.commit("page")
+        self.git("push", "-q", "origin", "topic")
+        self.git("switch", "-q", "main")
+        first = self.git("rev-parse", "main")
+        merged = "git push -q origin origin/topic:main"  # what GitHub does at the merge
+        later = self.top / "later"
+        out, _ = self.land(green="all", MEANWHILE=merged, LAND_SITE_LATER=str(later))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("the page goes out", out.stdout)
+        self.assertEqual(later.read_text(), "7\n")
+        self.git("reset", "-q", "--hard", first)
+        self.git("push", "-q", "-f", "origin", "main")
+        out, _ = self.land(green="all", MEANWHILE=merged)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("the page goes out", out.stdout)
+
     def test_a_green_reviewed_commit_lands_without_a_new_push(self):
         self.move_main()
         out, merges = self.land(green=self.reviewed)

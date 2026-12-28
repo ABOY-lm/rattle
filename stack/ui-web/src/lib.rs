@@ -164,7 +164,7 @@ fn is_tick(mut input: &[u8]) -> bool {
 
 /// The first frame kind of the standard events that are not in `DELIVERED`:
 /// `TYPED + n` is `ui_state::events::names()[n]`. Its payload is that
-/// event's numbers and texts (`typed.rs`).
+/// event's numbers and texts (`typed.rt`).
 pub const TYPED: u32 = 5;
 
 fn steps(input: &mut &[u8]) -> Option<Vec<usize>> {

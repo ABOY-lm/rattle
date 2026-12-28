@@ -216,6 +216,56 @@ class Pump(unittest.TestCase):
         with mock.patch.object(pr_box, "read", mock.Mock(side_effect=ValueError)), mock.patch.object(S, "log"):
             self.assertFalse(S.box_open("o/r", 7))
 
+    def test_box_open_checks_policy_at_the_runs_frozen_base(self):
+        import base64
+        import pr_box
+        from unittest import mock
+        said = {"body": pr_box.receipt("0123456789ab") + "\n- [x] No LLM was used.",
+                "created_at": "2026-12-24T00:00:00Z", "user": {"type": "User", "login": "newbie"},
+                "commits": ["0123456789ab" + "c" * 28], "files": ["stack/controls.py"], "started_by": []}
+        old_text = "Core maintainers: @alice\n"
+        new_text = "Core maintainers: @alice @newbie\n"
+        protected_owners = "*\n/stack/controls.py @noler-projects @openrattleorg/core-maintainers\n"
+        open_owners = "*\n"
+
+        def b64(text):
+            return {"content": base64.b64encode(text.encode()).decode()}
+
+        def make_api(expected_ref, sha, maintainers, codeowners):
+            def fake_api(path, check=True):
+                if f"commits?sha={expected_ref}&" in path:
+                    return [{"sha": sha}]
+                if f"contents/MAINTAINERS?ref={sha}" in path:
+                    return b64(maintainers)
+                if f"contents/.github/CODEOWNERS?ref={sha}" in path:
+                    return b64(codeowners)
+                return None
+            return fake_api
+
+        orig_maintainers = pr_box.trusted_base.core_maintainers
+
+        def fake_maintainers(text=None):
+            return {"alice", "newbie"} if text is None else orig_maintainers(text)
+
+        with mock.patch.object(pr_box, "read", lambda repo, number: said), \
+                mock.patch.object(pr_box.trusted_base, "core_maintainers", side_effect=fake_maintainers), \
+                mock.patch.object(S, "log"):
+            old_api = make_api("release", "oldbase", old_text, protected_owners)
+            # Base branch policy protects stack/controls.py and does not list @newbie yet: do not loop.
+            self.assertFalse(S.box_open("o/r", 7, since="2026-12-27T13:17:09Z", api=old_api, base_ref="release"))
+            # Coherent historical policy: if stack/controls.py was unprotected at that base, allow rerun.
+            unprotected_api = make_api("release", "oldbase", old_text, open_owners)
+            self.assertTrue(S.box_open("o/r", 7, since="2026-12-27T13:17:09Z", api=unprotected_api, base_ref="release"))
+            # Once someone who was already in the frozen base approves or comments /ci, allow rerun.
+            said_approved = dict(said, started_by=["alice"])
+            with mock.patch.object(pr_box, "read", lambda repo, number: said_approved):
+                self.assertTrue(S.box_open("o/r", 7, since="2026-12-27T13:17:09Z", api=old_api, base_ref="release"))
+            # If the API cannot read the historical policy snapshot, fall back without blocking normal runs.
+            self.assertTrue(S.box_open("o/r", 7, since="2026-12-27T13:17:09Z", api=lambda *a, **k: None))
+            # If the frozen base already listed @newbie, allow rerun.
+            new_api = make_api("main", "newbase", new_text, protected_owners)
+            self.assertTrue(S.box_open("o/r", 7, since="2026-12-27T14:00:00Z", api=new_api))
+
     def test_the_waiting_runs_are_the_newest_at_each_open_head(self):
         runs = [done(1, "failure", sha="a"), done(2, "cancelled", sha="b"), done(3, "success", sha="c"),
                 run(4, sha="d"), done(5, "failure", sha="e"), done(6, "failure", sha="a2"),

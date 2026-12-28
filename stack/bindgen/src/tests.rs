@@ -1,12 +1,16 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use crate::lex;
 use crate::parse;
-use crate::run::{self, Options};
+use crate::run;
+#[cfg(unix)]
+use crate::run::Options;
 use crate::write::{self, Written};
 
 /// The module for `header`, whose text needs no preprocessor.

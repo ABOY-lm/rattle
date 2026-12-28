@@ -36,7 +36,7 @@
 # change, is a second code owner on the core and on everything `*` covers:
 # either approval lets another person's PR merge. What could take the repo
 # over stays the owner's alone: .github/ (CI and this file), tools/ and
-# MAINTAINERS; so do README.md and site/ (below). trusted_base.py fails any PR
+# MAINTAINERS; so do the licence files, README.md and site/ (below). trusted_base.py fails any PR
 # touching those without the owner's approval, whoever wrote it (MAINTAINERS,
 # "Core maintainers").
 /antt/kernels/                 @noler-projects @openrattleorg/core-maintainers
@@ -99,11 +99,10 @@
 /AGENTS.md                     @noler-projects @openrattleorg/core-maintainers
 /CLAUDE.md                     @noler-projects @openrattleorg/core-maintainers
 /SECURITY.yaml                 @noler-projects @openrattleorg/core-maintainers
-/LICENSE                       @noler-projects @openrattleorg/core-maintainers
 /NOTICE                        @noler-projects @openrattleorg/core-maintainers
 
 # Prose: plain-wording docs, issue and PR templates and the site's text.
-# Being owned, these come last so they override `*` and /.github/ above.
+# Being owned, these come late so they override `*` and /.github/ above.
 # `# prose` keeps them out of the trusted base (no `## Soundness` needed).
 # The core team may merge them, except the project's two front pages, README.md
 # and the site: only the owner changes how Open Rattle presents itself.
@@ -117,3 +116,12 @@
 /.github/pull_request_template.md @noler-projects @openrattleorg/core-maintainers # prose
 /site/index.html               @noler-projects # prose
 /site/llms.txt                 @noler-projects # prose
+
+# Every licence file, wherever it is: the owner alone changes what the project or
+# a part of it is licensed under (owner, 28 Dec 2026). These are the last lines of
+# all, so no folder's line above takes a licence file back.
+**/LICENSE*                    @noler-projects
+**/LICENCE*                    @noler-projects
+**/UNLICENSE*                  @noler-projects
+**/COPYING*                    @noler-projects
+**/COPYRIGHT*                  @noler-projects

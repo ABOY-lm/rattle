@@ -79,7 +79,7 @@ class Ci:
 class SameAsCi(unittest.TestCase):
     CHANGES = ([".github/workflows/antt.yml"], [".github/scripts/stack_browser.py"], [".github/scripts/stack_scope.py"],
                ["antt/lib/x.antt"], ["antt/crates/antt-text/src/lib.rs"], ["stack/ui-web/src/lib.rs"],
-               ["stack/postgres/src/lib.rs"], ["stack/cargo-rattle/cargo-rattle"], ["stack/README.md"], ["stack/test.sh"],
+               ["stack/postgres/src/lib.rt"], ["stack/cargo-rattle/cargo-rattle"], ["stack/README.md"], ["stack/test.sh"],
                ["docs/a.md"])
 
     def setUp(self):
@@ -129,7 +129,7 @@ class SameAsCi(unittest.TestCase):
 
     def test_the_browser_tests_of_ci_run_here(self):
         self.assertIn("stack_browser.py $TESTS", self.jobs["stack"])
-        files = ["stack/ui-pwa/src/lib.rs"]
+        files = ["stack/ui-pwa/src/lib.rt"]
         scope = C.stack_scope(files, "BASE")
         for wanted in ("ui-pwa/test.py ui-web/test.py", ""):  # (which ones: test_stack_scope.py)
             with mock.patch.object(C, "stack_scope", return_value={**scope, "stack_browser": wanted}):
@@ -147,8 +147,8 @@ class Scope(unittest.TestCase):
     def test_antt_and_stack_changes_add_their_own(self):
         self.assertIn("release build", self.names("antt/lib/x.antt"))
         self.assertIn("cargo test -p antt-text", self.names("antt/crates/antt-text/src/lib.rs"))
-        self.assertNotIn("release build", self.names("stack/ui/src/lib.rs"))
-        self.assertIn("stack crate tests", self.names("stack/ui/src/lib.rs"))
+        self.assertNotIn("release build", self.names("stack/ui/src/lib.rt"))
+        self.assertIn("stack crate tests", self.names("stack/ui/src/lib.rt"))
 
     def test_quick_leaves_the_builds_out(self):
         self.assertNotIn("release build", self.names("antt/lib/x.antt", quick=True))
@@ -159,6 +159,37 @@ class Scope(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def setUp(self):
+        # What these tests say holds on any machine, also on the runner that says to have every tool.
+        env = mock.patch.dict(C.os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        C.os.environ.pop("CHECK_HAS_EVERY_TOOL", None)
+
+    def test_a_step_that_a_runner_of_ci_could_not_start_fails_there(self):
+        steps = [C.Step("a", ["a"]), C.Step("b", ["b"], missing="cargo is not installed"),
+                 C.Step("c", ["c"], missing="long; run it yourself", left_out=True)]
+        said = []
+        self.assertEqual(C.report(steps, lambda s: (0, "", 0), said.append, equipped=True), (["b"], ["c"]))
+        self.assertTrue(any(line.startswith("FAILED   b: cargo is not installed") for line in said), said)
+        self.assertEqual(C.report(steps, lambda s: (0, "", 0), said.append, equipped=False), ([], ["b", "c"]))
+
+    def test_the_workflow_that_installs_the_tools_says_so(self):
+        # Being a runner is not enough: an older workflow file runs a newer check.py, and has not the newest tool.
+        for env, wanted in (({"CHECK_HAS_EVERY_TOOL": "true"}, (["b"], [])), ({"GITHUB_ACTIONS": "true"}, ([], ["b"]))):
+            with mock.patch.dict(C.os.environ, env):
+                self.assertEqual(C.report([C.Step("b", ["b"], missing="no b")], say=lambda line: None), wanted)
+
+    def test_only_the_long_tests_are_left_out_by_choice(self):
+        # (the names are given, so the test is the same in a tree without antt/)
+        with mock.patch.object(C.shutil, "which", lambda name: None), \
+                mock.patch.object(C, "antt_crates", lambda files: ["antt-elab", "antt-text"]):
+            steps = C.antt_steps([])
+        crates = {s.name.split()[-1]: s.left_out for s in steps}
+        self.assertIn("antt-text", crates)
+        self.assertEqual([crate for crate, left_out in crates.items() if left_out], ["antt-elab"])
+        self.assertTrue(all(s.missing for s in steps))
+
     def test_a_failure_does_not_hide_the_next_one(self):
         steps = [C.Step("a", ["a"]), C.Step("b", ["b"]), C.Step("c", ["c"], missing="no c"), C.Step("d", ["d"])]
         codes = {"a": 1, "b": 0, "d": 1}
@@ -170,7 +201,7 @@ class Report(unittest.TestCase):
     def test_a_failure_is_named_however_much_is_printed_after_it(self):
         rest = [f"line {n}" for n in range(500)]
         for name in ("FAIL: test_x (test_y.Z.test_x)", "ERROR: test_x (test_y.Z.test_x)", "test tests::a ... FAILED",
-                     "error[E0308]: mismatched types", "error: could not compile", "FAIL log/src/lib.rs: 'a' -> 'b'",
+                     "error[E0308]: mismatched types", "error: could not compile", "FAIL log/src/lib.rt: 'a' -> 'b'",
                      "MISSED  test_check.test_x (tools/check.py): no test failed"):
             said = []
             C.report([C.Step("a", ["a"])], lambda s: (1, "\n".join(["before", name, *rest]), 0), said.append)

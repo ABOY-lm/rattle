@@ -14,7 +14,7 @@ fn main() -> Result<(), ui_desktop::Error> {
 }
 ```
 
-`Counter` is an ordinary app: the one in [examples/counter.rs](examples/counter.rs) would run in a browser through
+`Counter` is an ordinary app: the one in [examples/counter.rt](examples/counter.rt) would run in a browser through
 [`ui-web`](../ui-web/README.md) with only its `main` changed. It cannot be run yet: Rattle builds no
 programs for macOS or Windows so far.
 
@@ -112,7 +112,7 @@ native::ask(Permission::Camera)      // macOS asks the user; look at `access` in
 
 A feature is a `Plugin`: a value with one method, `run`, and the list of permissions it `NEEDS`. `call` runs it
 only when every one is `Allowed`, and otherwise says which is missing and why. An app adds its own the same way;
-[examples/native.rs](examples/native.rs) has one that needs the camera.
+[examples/native.rt](examples/native.rt) has one that needs the camera.
 
 The app says in its `app.json` why it wants a permission, and `app package` puts that into the app
 ([`camera` and `microphone`](../app/README.md#a-macos-app)). Without it, or outside an app, the permission is
@@ -380,27 +380,27 @@ python -B stack/ui-desktop/click.py          # Windows; shows windows and takes 
 ```
 
 The first tests every answer to the window without one, on any system. `click.py` opens a real window on Windows with
-[examples/click.rs](examples/click.rs), clicks its button twice with the mouse and closes it by its X. Before that the
+[examples/click.rt](examples/click.rt), clicks its button twice with the mouse and closes it by its X. Before that the
 page tries to leave for another site, which must not get a request, and a message from the app must not pass for a click
 of the user. `test.py` opens real windows on macOS, off the screen. In both,
 [examples/window.rs](examples/window.rs) resizes its own and turns it from light to dark or back, and the test checks
-what the app heard. [examples/ticks.rs](examples/ticks.rs) has a timer that ticks by itself, stops with its component
-and starts again. Then comes one (`--show` puts it on the screen) with [examples/check.rs](examples/check.rs), where a script in the page clicks, types and submits,
+what the app heard. [examples/ticks.rt](examples/ticks.rt) has a timer that ticks by itself, stops with its component
+and starts again. Then comes one (`--show` puts it on the screen) with [examples/check.rt](examples/check.rt), where a script in the page clicks, types and submits,
 runs a script of the app, loads assets, chooses items of the menu bar and of the tray icon's menu, registers, presses
 and gives back a shortcut, asks for one that another program holds, opens a second window that is resized, moved, zoomed and refuses to close once, puts itself in a frame, tries to leave for another
 site, goes to another page and back, and then has the app quit. Then it runs
-[examples/dialog.rs](examples/dialog.rs) twice: a stand-in for the user chooses two files and cancels a save, and real
+[examples/dialog.rt](examples/dialog.rt) twice: a stand-in for the user chooses two files and cancels a save, and real
 panels are made, unseen, and cancelled by the program, also in a second window that closes with its panel. A program
 can't press a panel's Open button, so an answer with a file from a real panel is not tested. Then it takes pictures with
-[examples/picture.rs](examples/picture.rs), one of them larger than most screens, and reads the files back with Python's
-zlib and with macOS's own image reader. Then [examples/offscreen.rs](examples/offscreen.rs) is a host program: it draws
+[examples/picture.rt](examples/picture.rt), one of them larger than most screens, and reads the files back with Python's
+zlib and with macOS's own image reader. Then [examples/offscreen.rt](examples/offscreen.rt) is a host program: it draws
 an app into its own memory, moves over a button, clicks it, types in a field and reads the pixels. After that it builds
 [examples/server.rs](examples/server.rs) as a server and as an app, on this Mac and over plain `http://`: the server
 holds its first answer back until the page has called three more times, and then come an answer, the function's own error,
 a server that is not there, work that panics and a task that was dropped. CI does not run `test.py` yet; the unit tests
 of `task`, which it does run, stand in for the page but not for the wake-up of the main thread.
 
-`native.py` packages [examples/native.rs](examples/native.rs) with `app package` and runs it off the screen: a component
+`native.py` packages [examples/native.rt](examples/native.rt) with `app package` and runs it off the screen: a component
 puts a label on the Dock icon and takes it away, and the camera is declared where the microphone is not. It never asks
 for the camera, which would put a question on the screen, so the question itself and the answers `Allowed` and
 `Refused` are not tested on a real Mac.

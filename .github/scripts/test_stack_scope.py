@@ -41,8 +41,8 @@ class Graph(unittest.TestCase):
 
 class Scope(unittest.TestCase):
     def test_a_crate_change_reaches_every_crate_built_on_it(self):
-        self.assertEqual(S.scope(["stack/log/src/lib.rs"], GRAPH), {"log", "http", "ws", "server"})
-        self.assertEqual(S.scope(["stack/http/src/lib.rs"], GRAPH), {"http", "ws", "server"})
+        self.assertEqual(S.scope(["stack/log/src/lib.rt"], GRAPH), {"log", "http", "ws", "server"})
+        self.assertEqual(S.scope(["stack/http/src/lib.rt"], GRAPH), {"http", "ws", "server"})
 
     def test_a_leaf_change_stays_in_its_crate(self):
         self.assertEqual(S.scope(["stack/server/src/a.rs", "stack/tls/tests/t.rs"], GRAPH), {"server", "tls"})
@@ -60,7 +60,7 @@ class Scope(unittest.TestCase):
         for f in ("stack/test.sh", "stack/controls.py", "stack/rattle.sh", "stack/assets/x.css",
                   ".github/workflows/antt.yml", ".github/scripts/stack_scope.py", ".github/scripts/stack_browser.py",
                   ".github/scripts/rattle_compiler.py", ".github/rattle-compiler.json", "rattle/bazel/harness/plain.rt"):
-            self.assertIsNone(S.scope(["stack/log/src/lib.rs", f], GRAPH), f)
+            self.assertIsNone(S.scope(["stack/log/src/lib.rt", f], GRAPH), f)
 
     def test_every_real_control_is_in_scope_when_its_planted_file_changes(self):
         # A control may plant its bug in a crate its tests' crate depends on;
@@ -73,15 +73,15 @@ class Scope(unittest.TestCase):
 CONTROLS = '''"""Doc."""
 LIVE = ("a_live_test",)
 CONTROLS = [
-    ("log", "log/src/lib.rs", "a", "b", "t"),
-    ("http", "http/src/lib.rs", "a", "b", LIVE[0]),
+    ("log", "log/src/lib.rt", "a", "b", "t"),
+    ("http", "http/src/lib.rt", "a", "b", LIVE[0]),
 ]
 
 
 def run():
     return 1
 '''
-NEW_ROW = '    ("ws", "ws/src/lib.rs", "a", "b", ("t", "u")),\n]\n'
+NEW_ROW = '    ("ws", "ws/src/lib.rt", "a", "b", ("t", "u")),\n]\n'
 
 
 class SharedFiles(unittest.TestCase):
@@ -93,11 +93,11 @@ class SharedFiles(unittest.TestCase):
     def test_only_the_crates_of_changed_controls_count(self):
         self.assertEqual(self.controls(CONTROLS), set())
         self.assertEqual(self.controls(CONTROLS.replace("\n]\n", "\n" + NEW_ROW)), {"ws"})
-        self.assertEqual(self.controls(CONTROLS.replace('lib.rs", "a", "b", "t"', 'lib.rs", "a", "c", "t"')), {"log"})
+        self.assertEqual(self.controls(CONTROLS.replace('lib.rt", "a", "b", "t"', 'lib.rt", "a", "c", "t"')), {"log"})
         self.assertEqual(self.controls(CONTROLS.replace("CONTROLS = [\n", "CONTROLS = [\n    # A comment.\n")), set())
 
     def test_a_removed_control_counts(self):
-        self.assertEqual(self.controls(CONTROLS.replace('    ("log", "log/src/lib.rs", "a", "b", "t"),\n', "")), {"log"})
+        self.assertEqual(self.controls(CONTROLS.replace('    ("log", "log/src/lib.rt", "a", "b", "t"),\n', "")), {"log"})
 
     def test_a_change_to_the_runner_beside_a_new_control_runs_everything(self):
         for old, new in (("return 1", "return 0"), ('("a_live_test",)', '("b",)'), ("\n\n\ndef", "\nCONTROLS = CONTROLS[:1]\n\n\ndef")):
@@ -174,8 +174,8 @@ class Browser(unittest.TestCase):
         return S.browser_plan(files, GRAPH, self.TESTS, **kw)
 
     def test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on(self):
-        self.assertEqual(self.picked("stack/docs/src/lib.rs"), ["docs/test.py"])
-        self.assertEqual(self.picked("stack/log/src/lib.rs"), ["ws/test.py", "tls/test_b.py"])
+        self.assertEqual(self.picked("stack/docs/src/lib.rt"), ["docs/test.py"])
+        self.assertEqual(self.picked("stack/log/src/lib.rt"), ["ws/test.py", "tls/test_b.py"])
         self.assertEqual(self.picked("stack/server/src/lib.rs"), ["tls/test_b.py"])
         self.assertEqual(self.picked("antt/src/lib.rs", "stack/README.md"), [])
 

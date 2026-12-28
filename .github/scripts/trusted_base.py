@@ -12,7 +12,7 @@ A core maintainer may merge any PR with no second review (the ruleset lets
 the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
 does not name @openrattleorg/core-maintainers: .github/ (bar the templates),
-tools/, MAINTAINERS, README.md and site/. Judging the author would leave a hole: a core maintainer could merge
+tools/, MAINTAINERS, the licence files, README.md and site/. Judging the author would leave a hole: a core maintainer could merge
 a second account's PR, or push to the owner's PR and merge it.
 
 It passes on those paths only when the owner has approved the PR's exact head
@@ -56,6 +56,7 @@ FORMS = (
     re.compile(r"^/[^*?\[\]]+/$"),      # /dir/
     re.compile(r"^/[^*?\[\]]*[^/]$"),   # /file
     re.compile(r"^\*\*/[^*?\[\]/]+/?$"),  # **/name or **/dir/
+    re.compile(r"^\*\*/[^*?\[\]/]+\*$"),  # **/start*: a file whose name starts so, or a folder
 )
 
 
@@ -86,7 +87,7 @@ def patterns(text=None):
                 raise BadPattern(f"CODEOWNERS line {n}: `*` must be the first line")
             continue
         if not any(form.match(pat) for form in FORMS):
-            raise BadPattern(f"CODEOWNERS line {n}: {pat!r} is not /dir/, /file or **/name")
+            raise BadPattern(f"CODEOWNERS line {n}: {pat!r} is not /dir/, /file, **/name or **/start*")
         if len(parts) == 1:
             if seen_owned:
                 raise BadPattern(f"CODEOWNERS line {n}: ownerless {pat!r} after an owned line "
@@ -105,6 +106,9 @@ def trusted(path, pats):
             part = pat[3:]
             if part.endswith("/"):
                 if ("/" + path).find("/" + part) >= 0:
+                    return True
+            elif part.endswith("*"):
+                if ("/" + path).find("/" + part[:-1]) >= 0:
                     return True
             elif path == part or path.endswith("/" + part):
                 return True

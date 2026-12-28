@@ -55,7 +55,7 @@ send, and `sqs` runs it like any other.
 
 ## The properties it keeps
 
-Tested in `src/tests.rs`:
+Tested in `src/tests.rt`:
 
 - a job leaves the queue only after it succeeded, or if it was done before;
 - one that fails or panics comes back after 10 seconds, then 20, then 40, up
@@ -76,7 +76,7 @@ Tested in `src/tests.rs`:
   time), or when it was sent twice because the answer to the first was lost.
 - A job that always fails comes back until the queue drops it. Set a dead-letter
   queue there.
-- Standard queues only, no first-in-first-out ones. One job for each request.
+- First-in-first-out queues too: give a group and a key against duplicates when sending (the same key within 5 minutes is the same job), and the order within a group is kept, also when a job fails. One job for each request. FIFO gives ordered *delivery*, not ordered *effects*: if a job runs past its visibility timeout, another worker may receive and complete it (and its successors) while the first worker is still running, so the first worker's late commit can happen after the next job's effects. To keep effects in order the destination must reject stale attempts (for example by checking an attempt or version before committing); `Once` alone does not do this.
 - A token of the scheduler is good for up to an hour, for whoever has it.
 - Queues of other clouds, and schedules that send another kind of proof, are
   not here.

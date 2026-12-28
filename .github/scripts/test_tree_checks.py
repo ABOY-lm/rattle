@@ -206,6 +206,23 @@ class Merged(unittest.TestCase):
         passed, said = T.on_merge("main", head, self.root, reviewed=True)
         self.assertEqual((passed, "mine" in said), (False, True))
 
+    def test_a_reviewed_head_is_compared_with_the_base_and_another_runs_only_the_scripts_of_the_base(self):
+        from unittest import mock
+        real, asked = subprocess.run, []
+
+        def run(cmd, *args, **kwargs):
+            asked.append(cmd)
+            return real(cmd, *args, **kwargs)
+
+        base = self.git("rev-parse", "main")
+        with mock.patch.object(T.subprocess, "run", run):
+            T.on_merge("main", self.topic, self.root, reviewed=True)
+            T.on_merge("main", self.topic, self.root)
+        reviewed, other = [cmd[cmd.index(next(a for a in cmd if a.endswith("tree_checks.py"))) + 1:]
+                           for cmd in asked if cmd[0] != "git" and any(a.endswith("tree_checks.py") for a in cmd)]
+        # Without the base the checks that compare a change with it find nothing to compare, and pass.
+        self.assertEqual((reviewed, other), (["--base", base], ["--scripts-only"]))
+
     def test_only_a_reviewed_head_brings_the_code_its_scripts_load(self):
         # The reader of the YAML documents lies outside the folder of the scripts.
         reader = T.CODE[1]

@@ -14,6 +14,8 @@ stack-was-rattle-in-name-only). This reads names and a few lines, builds nothing
   stack/rattle.sh, which reads that list, would never build it with Rattle;
 - not-built: a `.rs` file of stack/ outside a crate's src/ and outside WAITING;
 - two-files: NAME.rt beside NAME.rs or NAME/mod.rs in stack/, which Rattle refuses;
+- left-out-list: a crate of stack/ with a line such as `#[cfg(panic = "unwind")]` that the list at the top of
+  stack/rattle.sh does not name with its reason, or a crate in that list that has no such line;
 and with --base REF, against that commit:
 - hidden-from-rattle: more lines such as `#[cfg(panic = "unwind")]` in a crate than before
   (what it marks is in no build: Rattle ends a panic with an abort);
@@ -21,6 +23,8 @@ and with --base REF, against that commit:
 - rust-comes-back: a `.rs` file, or a file that only a Rust tool reads (TOOL_FILES), that the commit does not have,
   wherever it is. Rust only goes: a new file is a `.rt` file. Upstream's own files, with --upstream=REF, and those of
   BEFORE_THE_BAN may come in;
+- other-language-comes-in: a new file in one of OTHER (Python, shell, PowerShell and more). Upstream's own files and those
+  of OPEN_BEFORE_THE_REFUSAL may come in, and those that KEPT names with a reason;
 - dialect-comes-in: `#![dialect(Rust)]` in a crate that was all plain Rattle in that commit.
 
     python3 -B .github/scripts/source_language.py [--base REF] [--upstream=REF]
@@ -28,6 +32,8 @@ and with --base REF, against that commit:
 import re
 import subprocess
 import sys
+
+import subjects
 
 RUST_ROOTS = ("antt/", "rattle/", "stack/")
 # Upstream's Rust, built with Cargo, and the hosts that have to be Rust.
@@ -58,10 +64,76 @@ BEFORE_THE_BAN = (
     "antt/crates/antt-elab/tests/e281_offered_by_a_glob.rs",
     "antt/crates/antt-elab/tests/syntax_beside_an_operator.rs",
 )
+# The other languages that Rattle does the job of. What has to be in its own language is none of them: proofs (.lean, .antt),
+# build rules (BUILD.bazel, .bzl), code that a browser runs (.js) and code that stands for a C program (.c).
+OTHER = (".py", ".sh", ".bash", ".zsh", ".ps1", ".cmd", ".bat", ".awk", ".pl", ".rb", ".ts", ".go", ".java", ".kt", ".swift", ".lua")
+# New files in those languages of pull requests that were open before the refusal of 29 Dec 2026. No path is added here.
+OPEN_BEFORE_THE_REFUSAL = (
+    # 998
+    ".github/scripts/test_macos_port.py",
+    "rattle/bootstrap/linux-arm64/build_rattle_linux.py",
+    "rattle/bootstrap/linux-arm64/tests/run_musl_and_bionic_test.sh",
+    "rattle/bootstrap/macos/build_rattle.py",
+    "rattle/bootstrap/macos/check_native.py",
+    "rattle/bootstrap/macos/compile.py",
+    "rattle/bootstrap/macos/cross.sh",
+    "rattle/bootstrap/macos/generate_mounts.py",
+    "rattle/bootstrap/macos/generate_sources.py",
+    "rattle/bootstrap/macos/prepare_std.py",
+    "rattle/bootstrap/macos/prove_macos.py",
+    "rattle/bootstrap/macos/rebuild_local.py",
+    "rattle/bootstrap/macos/tests/arm64_cpu_lse/run_tests.sh",
+    "rattle/bootstrap/macos/tests/arm64_incremental/run_tests.py",
+    "rattle/bootstrap/macos/tests/linux_arm64_dynamic/run_docker_test.sh",
+    # 1028
+    "rattle/tests/unproved/return_slot.sh",
+    # 1086
+    ".github/scripts/test_owner_audit.py",
+    "tools/maintainer/owner_audit.py",
+    # 1104
+    "wasm-model/wasm/scripts/run_spec_tests.py",
+    "wasm-model/wasm/scripts/test_run_spec_tests.py",
+    # 1172
+    "stack/cargo-rattle/tests/test_advisories.py",
+    # 1230
+    "stack/cargo-rattle/tests/test_clean.py",
+    # 1281
+    "rattle/tests/ptx/driver_faults.py",
+    "rattle/tests/ptx/gpu_check.sh",
+    "rattle/tests/ptx/programs.py",
+    "rattle/tests/ptx/random_kernels.py",
+    # 1290
+    "rattle/bootstrap/macos/check_programs.py",
+    # 1317
+    "antt/bench/proofs/strict.py",
+    "antt/bench/proofs/test_strict.py",
+    # 1341
+    "rattle/bootstrap/linux-arm64/check_host.py",
+    # 1577
+    ".github/scripts/test_crypto_proofs.py",
+    # 1869
+    "rattle/tests/unproved/analysis.sh",
+    # 2066
+    ".github/scripts/test_upstream_sync.py",
+    # 2133
+    ".github/scripts/test_windows_programs.py",
+    # 2185
+    "ptx-model/cosim/fresh_emitted.py",
+    "ptx-model/cosim/test_fresh_emitted.py",
+    # 2191
+    "ptx-model/antt/check_emitted_controls.py",
+    # 2193
+    "rattle/tests/unproved/joined_objects.sh",
+)
+# Where another language is, for the long term, the better make than Rattle (the owner, 29 Dec 2026): path, or folder ending
+# in "/", and the reason. A pull request that adds a line says what Rattle cannot do there, and why that will stay so.
+KEPT = {}
 HIDDEN = '#[cfg(panic = "unwind")]'
 # The same mark in each spelling, also with more conditions. stack/controls.py (Waiting.left_out) looks for it too, and
 # test_source_language.py holds the two together.
 HIDES = re.compile(r'#!?\[\s*cfg\s*\((?!not)(?:[^\n]*?|[^\]]*?)panic\s*=\s*"unwind"')
+# The list in stack/rattle.sh of what such a mark leaves out: comment lines, up to the first line that is none.
+LEFT_OUT = re.compile(r"^# Left out, and not in the lists below:[^\n]*\n((?:#[^\n]*\n)*)", re.M)
 ROOTS = ("src/lib.rs", "src/main.rs", "src/lib.rt", "src/main.rt")
 # Built and proved by crypto-proofs.yml instead of stack/rattle.sh.
 PROVED_ALONE = ("db-proofs",)
@@ -85,7 +157,7 @@ def state_problems(files, built):
         name = f.rsplit("/", 1)[-1]
         if f.endswith(".rs") and not f.startswith(RUST_ROOTS):
             out.append(f"rust-outside: {f}: Rust source belongs to antt/ (the proof checker), and Rattle's "
-                       "Rust dialect to rattle/ and stack/. Write this in Rattle (.rt), or in Python if it is a tool")
+                       "Rust dialect to rattle/ and stack/. Write this in Rattle (.rt)")
         if f.startswith("stack/") and name in ("Cargo.toml", "Cargo.lock", "build.rs"):
             out.append(f"cargo: {f}: a crate of stack/ uses the standard library only and Cargo never builds it; "
                        "name it in CRATES of stack/test.sh instead")
@@ -117,6 +189,21 @@ def hidden(texts):
     return count
 
 
+def left_out(rattle_sh):
+    """The crates that the comment at the top of stack/rattle.sh says to have something in no Rattle build."""
+    said = LEFT_OUT.search(rattle_sh)
+    return set(re.findall(r"^#   ([\w-]+): ", said[1], re.M)) if said else set()
+
+
+def list_problems(now_hidden, rattle_sh):
+    """Where the list of stack/rattle.sh and the marks in the sources say different things."""
+    listed, marked = left_out(rattle_sh), {crate.replace("_", "-") for crate, count in now_hidden.items() if count}
+    out = [f"left-out-list: stack/{crate} has lines like {HIDDEN}, and the list at the top of stack/rattle.sh does not name it. "
+           "Write there what is left out, and why" for crate in sorted(marked - listed)]
+    return out + [f"left-out-list: the list at the top of stack/rattle.sh names {crate}, which has no line like {HIDDEN}. "
+                  "Delete its lines there" for crate in sorted(listed - marked)]
+
+
 def delta_problems(old_files, new_files, old_hidden, new_hidden):
     """What a change makes worse."""
     out, new = [], set(new_files)
@@ -131,9 +218,14 @@ def delta_problems(old_files, new_files, old_hidden, new_hidden):
     return out
 
 
+def kept(path, table):
+    """Whether a line of KEPT names the file or a folder above it."""
+    return any(path == k or k.endswith("/") and path.startswith(k) for k, why in table.items() if why.strip())
+
+
 def comes_back(old_files, new_files, upstream=()):
-    """The Rust files that a change brings in; a moved one counts too."""
-    known = {*old_files, *upstream, *BEFORE_THE_BAN}
+    """The files in Rust and the other languages that a change brings in; a moved one counts too."""
+    known = {*old_files, *upstream, *BEFORE_THE_BAN, *OPEN_BEFORE_THE_REFUSAL}
     out = []
     for f in sorted(set(new_files) - known):
         if f.endswith(".rs"):
@@ -143,6 +235,10 @@ def comes_back(old_files, new_files, upstream=()):
         elif f.rsplit("/", 1)[-1] in TOOL_FILES or f.endswith(CARGO_CONFIG):
             out.append(f"rust-comes-back: {f}: no new Cargo crate and no new settings of a Rust tool come in. The Rattle compiler, "
                        "its formatter and its linter need none")
+        elif f.endswith(OTHER) and not kept(f, KEPT):
+            out.append(f"other-language-comes-in: {f}: no new file in another language comes in. We write Rattle: "
+                       "write this program in a .rt file, or add it to a file that is there. If another language is the better "
+                       "make here for the long term, add the path to KEPT in this script with the reason")
     return out
 
 
@@ -161,7 +257,7 @@ def dialect_comes_in(old_files, old_marked, new_marked):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", subjects.top("source_language"), *args], check=True, capture_output=True, text=True).stdout
 
 
 def tree(ref):
@@ -175,7 +271,7 @@ def tree(ref):
 
 def marked(ref):
     """The .rt files of a commit that say they are in the Rust dialect."""
-    said = subprocess.run(["git", "grep", "-lzE", r"^#!\[dialect\(Rust\)\]", ref, "--", "*.rt"], capture_output=True, text=True)
+    said = subprocess.run(["git", "-C", subjects.top("source_language"), "grep", "-lzE", r"^#!\[dialect\(Rust\)\]", ref, "--", "*.rt"], capture_output=True, text=True)
     if said.returncode > 1:
         raise SystemExit(f"source_language: git grep failed: {said.stderr.strip()[:300]}")
     return [name.split(":", 1)[1] for name in said.stdout.split("\0") if name]
@@ -187,6 +283,7 @@ def main(argv):
     upstream = next((a.split("=", 1)[1] for a in argv if a.startswith("--upstream=")), "")
     files, texts = tree("HEAD")
     problems = state_problems(files, crates(git("show", "HEAD:stack/test.sh")))
+    problems += list_problems(hidden(texts), git("show", "HEAD:stack/rattle.sh"))
     if base:
         old_files, old_texts = tree(base)
         problems += delta_problems(old_files, files, hidden(old_texts), hidden(texts))

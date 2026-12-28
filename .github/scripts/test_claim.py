@@ -429,5 +429,14 @@ class Wired(unittest.TestCase):
         self.assertTrue(SCRIPT.is_file())
 
 
+class Commands(unittest.TestCase):
+    def test_each_command_does_its_own_work_and_other_text_does_none(self):
+        from unittest import mock
+        with mock.patch.object(claim, "claim", lambda *a, **k: "claimed-it"), mock.patch.object(claim, "release", lambda *a, **k: "released-it"):
+            done = [claim.handle({}, "someone", "o/r", body) for body in
+                    ("/claim", "/claim please\nmore", "/release", "C:/Program Files/Git/release", "I would /claim this", "", None)]
+        self.assertEqual(done, ["claimed-it", "claimed-it", "released-it", "released-it", "ignored", "ignored", "ignored"])
+
+
 if __name__ == "__main__":
     unittest.main()

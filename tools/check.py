@@ -56,9 +56,12 @@ NAMES_A_FAILURE = re.compile(r"(FAIL|ERROR|FAILED|MISSED)\b|error(\[\w+\])?:|tes
 
 
 class Step:
-    """`job` is the job of antt.yml that runs the same command on every pull request that needs it."""
-    def __init__(self, name, cmd, cwd=".", missing=None, job=None):
-        self.name, self.cmd, self.cwd, self.missing, self.job = name, cmd, cwd, missing, job
+    """`job` is the job of antt.yml that runs the same command on every pull request that needs it.
+
+    `missing` says why the step can't run here. `left_out` says that we chose not to run it, on any machine.
+    """
+    def __init__(self, name, cmd, cwd=".", missing=None, job=None, left_out=False):
+        self.name, self.cmd, self.cwd, self.missing, self.job, self.left_out = name, cmd, cwd, missing, job, left_out
 
 
 def script(name, *args):
@@ -105,7 +108,7 @@ def antt_steps(files):
     for crate in antt_crates(files):
         # antt-export and the like build in seconds; the two long ones are named, never run unasked.
         long = f"long; run (cd antt && ./devloop.sh {crate}) if you changed how it behaves" if crate in LONG_TESTS else None
-        steps.append(Step(f"cargo test -p {crate}", ["cargo", "test", "-p", crate], "antt", long or cargo))
+        steps.append(Step(f"cargo test -p {crate}", ["cargo", "test", "-p", crate], "antt", long or cargo, left_out=bool(long)))
     return steps
 
 
@@ -215,14 +218,26 @@ def shown(out):
     return named + lines[-END:]
 
 
-def report(steps, runner=None, say=None):
-    """Run each step; returns (names that failed, names not run)."""
+def has_every_tool():
+    """Whether who started this says so. check-branch.yml does, since the same file installs the tools; a workflow
+    that is older than a step here doesn't, and then the step is not run, as on any machine that lacks its tool."""
+    return os.environ.get("CHECK_HAS_EVERY_TOOL") == "true"
+
+
+def report(steps, runner=None, say=None, equipped=None):
+    """Run each step; returns (names that failed, names not run).
+
+    Where every tool is said to be installed, a step that can't start has failed: a green run would say that it
+    passed. Only a step that is left out by choice is not run there.
+    """
     runner, say = runner or run, say or print
+    equipped = has_every_tool() if equipped is None else equipped
     failed, skipped = [], []
     for step in steps:
         if step.missing:
-            say(f"NOT RUN  {step.name}: {step.missing}")
-            skipped.append(step.name)
+            lacks = equipped and not step.left_out
+            say(f"{'FAILED ' if lacks else 'NOT RUN'}  {step.name}: {step.missing}")
+            (failed if lacks else skipped).append(step.name)
             continue
         code, out, took = runner(step)
         say(f"{'ok     ' if code == 0 else 'FAILED '}  {step.name} ({took:.0f} s)")

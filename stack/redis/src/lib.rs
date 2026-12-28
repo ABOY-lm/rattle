@@ -23,7 +23,7 @@
 //! nesting depth, element count, bulk size, line length and total size of
 //! a reply. The socket and deadlines stay here in `lib.rs`.
 //!
-//! The properties it keeps, tested in `tests.rs` and `tests/secure.rs`: the
+//! The properties it keeps, tested in `tests.rs` and `tests/secure.rt`: the
 //! same reply whether bytes arrive whole or one at a time; every length checked before it
 //! allocates; no panic on what a server sends; a server error reply is
 //! returned as an error that leaves the connection usable; a push message
@@ -33,7 +33,7 @@
 //! `Error::Unusable`; one deadline covers the whole reply, so a server that
 //! sends a byte now and then cannot hold the caller.
 //!
-//! Like `ui`, these files are Rattle's Rust dialect (`.rs`), so Rattle builds
+//! Like `ui`, these files are Rattle's Rust dialect, so Rattle builds
 //! them; contracts come when a file is renamed to `.rt`.
 
 mod collections;

@@ -952,12 +952,12 @@ mod shutdown {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    const LONG: Duration = Duration::from_secs(60);
+    pub(super) const LONG: Duration = Duration::from_secs(60);
 
     type Served = JoinHandle<std::io::Result<()>>;
 
     /// `GET /slow` says it began (on `began`), then waits for `release`.
-    fn slow_router() -> (Router<Handler>, Receiver<()>, Sender<()>) {
+    pub(super) fn slow_router() -> (Router<Handler>, Receiver<()>, Sender<()>) {
         let (began_tx, began) = channel();
         let (release, release_rx) = channel();
         let (began_tx, release_rx) = (Mutex::new(began_tx), Mutex::new(release_rx));
@@ -969,14 +969,14 @@ mod shutdown {
         (router, began, release)
     }
 
-    fn start_on(listener: TcpListener, router: Router<Handler>) -> (SocketAddr, Stopper, Served) {
+    pub(super) fn start_on(listener: TcpListener, router: Router<Handler>) -> (SocketAddr, Stopper, Served) {
         let address = listener.local_addr().unwrap();
         let server = Server::new(listener).unwrap();
         let stopper = server.stopper();
         (address, stopper, std::thread::spawn(move || server.serve(router)))
     }
 
-    fn connect(address: SocketAddr) -> TcpStream {
+    pub(super) fn connect(address: SocketAddr) -> TcpStream {
         let stream = TcpStream::connect(address).unwrap();
         stream.set_read_timeout(Some(LONG)).unwrap();
         stream
@@ -988,7 +988,7 @@ mod shutdown {
     }
 
     /// Waits until a `stop` has begun, however long its thread takes to run.
-    fn begun(stopper: &Stopper) {
+    pub(super) fn begun(stopper: &Stopper) {
         let limit = Instant::now() + LONG;
         while !stopper.is_stopping() {
             assert!(Instant::now() < limit, "stop never began");
@@ -1510,6 +1510,8 @@ mod h2;
 mod asynch;
 #[cfg(any(unix, windows))]
 mod drain;
+#[cfg(any(unix, windows))]
+mod signals;
 mod switch;
 mod transport;
 mod tunnel;

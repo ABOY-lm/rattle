@@ -854,6 +854,14 @@ pub enum Finding in Scope {
         other: Box<NamedItem>,
         other_level: u32,
     },
+    /// An operator is written that begins with the same part as one that cannot be used here: a block hides that one, the file declares its name further down, or a host refuses it. The two do not
+    /// have one fixity (two prefix operators: one level), so the text may be meant for the other. The error's place is the part.
+    FirstPartSharedWithAHiddenOperator = "first-name-part-shared-with-a-hidden-operator" {
+        /// the operator that is written
+        used: Box<OperatorInScope>,
+        /// the other one, which cannot be used here. It has no fixity too where the file's globs offer it with several
+        hidden: Box<OperatorInScope>,
+    },
     /// NO ERROR, BUT A NOTE ON A DECLARATION THAT WAS NOT CHECKED (`ScopeErrorKind::NotChecked`). An expression cannot be read, and in it a name is written as an operator
     /// that an `open` line which was refused would have brought, with its fixity. The place is that name's first part, or the whole section of it. (The session keeps such a note's words alone: a caller of the scope checker
     /// gets this.)
@@ -4687,6 +4695,17 @@ impl Worded for Finding {
                 to.words(" and ");
                 ticked(to, other);
                 to.words(" share their first name part but not a level; give them one, or apply one prefix");
+            }
+            Finding::FirstPartSharedWithAHiddenOperator { used, hidden } => {
+                ticked(to, &used.operator);
+                to.words(" and ");
+                ticked(to, &hidden.operator);
+                to.words(" share their first name part but not a fixity, and ");
+                ticked(to, &hidden.operator);
+                to.words(" is hidden here; give them the same fixity, or apply ");
+                ticked(to, &used.operator);
+                to.words(" prefix (`");
+                applied_prefix(to, &used.operator);
             }
             Finding::OperatorOfARefusedOpen { operator } => {
                 to.words("not checked: ");

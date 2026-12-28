@@ -2166,3 +2166,7 @@ mod copy_tests;
 // ---- statements kept between calls: beside the fake server too ----
 
 mod kept;
+
+// ---- cancelling a statement at its deadline: a server that takes a second connection ----
+
+mod cancel;

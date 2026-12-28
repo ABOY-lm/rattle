@@ -8,7 +8,7 @@
 //! Renderers for the browser, desktop and mobile live elsewhere and only read
 //! patches.
 //!
-//! These files are in Rattle's Rust dialect (`.rs`), which it builds as they
+//! These files are in Rattle's Rust dialect, which it builds as they
 //! are. Contracts come when a file is renamed to `.rt`.
 
 pub mod a11y;

@@ -285,10 +285,14 @@ impl Finish<'_> {
         } else {
             pool
         };
-        let is_windows = parsed.listed.platform.is_windows();
+        // The link then takes objects, which the build makes from whole bodies.
+        let links_objects = match level {
+            Level::O3 => parsed.listed.platform.is_windows() || parsed.listed.unwinds,
+            _ => parsed.listed.platform.is_windows(),
+        };
         (
             position,
-            compile(&mut parsed.session, level, is_windows, has_debug_info, pool),
+            compile(&mut parsed.session, level, links_objects, has_debug_info, pool),
         )
     }
 }
@@ -341,7 +345,7 @@ fn read_code(
 fn compile(
     session: &mut Session,
     level: Level,
-    is_windows: bool,
+    links_objects: bool,
     has_debug_info: bool,
     pool: &Pool,
 ) -> Result<Compiled, String> {
@@ -350,7 +354,7 @@ fn compile(
         let object = worded(session, outcome)?;
         return Ok(Compiled::Code(object, described(session, has_debug_info, pool)));
     }
-    if is_windows {
+    if links_objects {
         // O3 compiles each crate by itself there, so the bodies need the roots that its dependents use.
         let outcome = session.bodies(pool);
         let bodies = worded(session, outcome)?;

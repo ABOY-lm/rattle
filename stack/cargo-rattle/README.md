@@ -10,6 +10,8 @@ author and a user run outside Bazel:
 $ cargo rattle new NAME         # start a package in a new folder (init: in this one)
 $ cargo rattle run [-- ARGS]    # build the program with its dependencies, and run it
 $ cargo rattle build            # build, with no proofs (also: check, clean)
+$ cargo rattle doctor           # say whether a build can start here, and what is missing
+$ cargo rattle watch            # check again after each change (-x "test": another command)
 $ cargo rattle pack [FOLDER]    # make NAME-VERSION.zip; print its sha256
 $ cargo rattle add URL          # download, check sha256, write the dependency entry
 $ cargo rattle add --git URL    # the same for a package of a git repository, at a commit
@@ -331,8 +333,9 @@ still have the old entry.
 
 The package index ([rfcs/0554-package-index.md](../../rfcs/0554-package-index.md)) is a
 Git repository, `openrattleorg/crates-index`, with one JSON Lines file for each
-package. Publishing is adding one line to one file. `publish` and `yank` make that
-line and check it, on your machine, by the rules that the index's validator
+package. Publishing appends a version record and adds the initial owners record
+for a new package. `publish` and `yank` make their records and check them locally
+by the rules that the index's validator
 (`.github/scripts/crate_index.py`) applies to the pull request, so that a refusal
 comes before the pull request and not after it.
 
@@ -356,9 +359,10 @@ Nothing was sent.
    upload is what `publish` checked.
 3. `cargo rattle publish --submit` (same arguments) asks the URL for the archive,
    refuses if the bytes are not the ones it hashed, and then, with your own `gh`
-   login, forks the index, adds the line on a branch and opens the pull request.
-   It prints those four steps before it takes the first. The bot then validates and
-   merges. By hand, you add the printed line to the printed file yourself.
+   login, forks the index, creates a branch, writes the records and opens the pull request.
+   It prints those four steps before it takes the first. The validation workflow
+   reports its verdict, and a maintainer reviews and merges by hand. You can also add the
+   printed records to the named file and open the pull request yourself.
 
 `publish` takes a folder, a `.zip` that `pack` made, or (as the RFC writes it) the
 `https://` URL of an uploaded archive, which it downloads. `yank NAME VERSION REASON`
@@ -752,11 +756,16 @@ Where it follows `cargo search`: the output, `--limit` (10 by default, at most 1
   files when they are at the top of the site. The default is `https://crates.openrattle.org/index/`,
   so `https://crates.openrattle.org/search.json`. When that file is not served, `search`
   says so and names the way out: `--index FOLDER`, a checkout of the index, which is read
-  package file by package file and needs no network.
+  package file by package file and needs no network. Use that option for the public
+  index until its site serves the generated listing.
 - **The search is by words in the name and the description**, done here, not by a server
   (the RFC has none). There are no keywords or categories in a record.
-- **`search.json` is not trusted**: it is at most 4 MiB, each entry has to have the form that
-  the builder writes, and one that does not ends the command.
+- **`search.json` is limited to 4 MiB.** Each entry must be an object with string
+  `name`, `version` and `description` fields and a boolean `yanked`. An invalid
+  version or a missing field or wrong type refuses the listing. An otherwise valid
+  entry with a name this client cannot read is skipped. The warning on stderr gives
+  only the count of skipped entries. If all entries are skipped, search also reports
+  no matches on stderr and exits 0 with empty stdout.
 - A value of `--limit` outside 1 to 100 is refused.
 
 ## Workspaces
@@ -1068,6 +1077,39 @@ Not there: `--save-baseline`, `--baseline`, throughput, plots, benchmarks that n
 another package (refused, as for the doc tests), `#[bench]` functions inside a library, and
 benchmarks of a package that is not a folder with a `Rattle.json`.
 
+## Doctor
+
+```console
+$ cargo rattle doctor
+ok      compiler    /home/me/.rattle/rattle-x86_64-linux/rattle, for x86_64-linux
+ok      project     /home/me/hello/Rattle.json
+ok      C compiler  /usr/bin/cc
+note    bazel       not on PATH: proofs and the `rattle_test` targets need it
+ok      git         /usr/bin/git
+ok      gh          /usr/bin/gh
+
+ready to build
+```
+
+`doctor` looks for the compiler that `build` takes, starts it once, and reads the manifests of the project
+you are in. A `problem` stops a build, and makes the exit status 1; its line says what to do. A `note` is
+something that only some commands need. It changes nothing, downloads nothing, and starts no compiler that
+`build` refuses. `--compiler` and `--manifest-path` are those of `build`.
+
+## Watch
+
+```console
+$ cargo rattle watch                      # cargo rattle check, and again after each change
+$ cargo rattle watch -x check -x "test parser"
+```
+
+`watch` runs `check`, waits until a file of the package or workspace changes, and runs it again, until
+Ctrl+C. `-x` names another command, with its arguments; give it several times for several commands, which
+run in that order until one fails. Files that are saved together start one run, and a file saved during a
+run starts another. It looks at the files twice a second. It passes over `target`, hidden files and folders,
+and links, so a dependency outside the workspace is not watched. A command that writes files elsewhere in
+the project starts itself again.
+
 ## Coverage
 
 ```console
@@ -1370,6 +1412,8 @@ coverage leads to.
 `tests/test_workspace.py` covers workspaces: the finding of members (paths, globs, `exclude`,
 `default-members`), each refusal, the lock at the root and `--locked` for it, `-p`,
 `--workspace` and `--exclude` for `tree` and `test`, `metadata`, `vendor` and `update`.
+`tests/test_doctor_and_watch.py` covers `doctor` and `watch`: what is a problem and what a note, which files count,
+and which saves start a run, with a stand-in for the clock.
 `tests/test_workspace_build.py` covers `build`, `run`, `check`, `test` and `clean` in one: which members are
 taken, the shared `target`, and the outputs that two members may not both write.
 

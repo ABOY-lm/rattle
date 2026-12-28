@@ -7,7 +7,7 @@
 //! reader id and `child` to use another component like a tag) and
 //! `State<T>` handles. Never absorbs: signals, diffing or the renderer; a
 //! caller wakes instances with `wake` from `Signals::take_woken` and diffs
-//! the assembled view with `ui::diff`. Tested in `tests/components.rs`.
+//! the assembled view with `ui::diff`. Tested in `tests/components.rt`.
 //!
 //! A component is any `Fn(&P, &mut Scope) -> Element`, usually a plain
 //! `fn`. Props are checked at compile time like any argument; children

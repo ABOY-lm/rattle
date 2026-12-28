@@ -561,7 +561,7 @@ pub from Rattle.std.crate.proofs.Concurrency.Thread.Scoped {𝓁} use
     thread-scoped-impl-Scope-env-enter-by_hand, thread-scoped-run-rows-by_hand,
     thread-scoped-scope-by_hand, thread-scoped-wait_for_all-by_hand
 pub from Rattle.std.crate.proofs.Concurrency.Thread.ScopedDialect {𝓁} use
-    lang-rust-thread-scope-by_hand
+    lang-rust-thread-scoping-scope-by_hand
 pub from Rattle.std.crate.proofs.Concurrency.Thread.Spawning {𝓁} use start_rule
 pub from Rattle.std.crate.proofs.Concurrency.Thread.Waiting {𝓁} use thread-wait_for-rows-by_hand
 pub from Rattle.std.crate.proofs.Collections.Vec.Answers {𝓁} use slice-impl-ToVec-for-a-T-to_vec

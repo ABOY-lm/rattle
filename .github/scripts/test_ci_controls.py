@@ -62,11 +62,19 @@ class Verdict(unittest.TestCase):
             return set(), set()
 
         rows = [("scripts/a.py", "x", "y", "test_a", "test_one"), ("scripts/b.py", "x", "y", "test_b", "test_two")]
+        self.assertEqual(self.said_by(rows, run),
+                         ["caught  test_a.test_one", "caught  test_b.test_two", "ci-controls: 2 of 2 caught"])
+
+    def test_a_table_with_no_planted_fault_fails(self):
+        with self.assertRaises(SystemExit) as ended:
+            self.said_by([], lambda control: (set(), set()))
+        self.assertIn("ci-controls: found 0 planted faults", str(ended.exception))
+
+    def said_by(self, rows, run):
         said = io.StringIO()
         with mock.patch.object(C, "CONTROLS", rows), mock.patch.object(C, "run", run), contextlib.redirect_stdout(said):
             C.main([])
-        self.assertEqual(said.getvalue().splitlines(),
-                         ["caught  test_a.test_one", "caught  test_b.test_two", "ci-controls: 2 of 2 caught"])
+        return said.getvalue().splitlines()
 
 
 if __name__ == "__main__":

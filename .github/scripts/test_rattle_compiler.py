@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ def packed(data=b"compiler"):
     """A zip as GitHub gives an artifact: the one file `rattle`."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as it:
-        it.writestr("rattle", data)
+        # The pin and the download are packed separately. Keep the entry date fixed.
+        it.writestr(zipfile.ZipInfo("rattle"), data)
     return out.getvalue()
 
 
@@ -67,6 +69,12 @@ class Fetch(unittest.TestCase):
             self.said = said.getvalue()
             return package, (Path(folder) / "new/download/rattle").read_bytes()
 
+    def test_the_same_compiler_packs_to_the_same_bytes_two_seconds_later(self):
+        with unittest.mock.patch("time.time", return_value=1700000000) as clock:
+            first = packed()
+            clock.return_value += 2
+            self.assertEqual(packed(), first)
+
     def test_it_gives_the_pinned_compiler_and_the_library_of_the_same_commit(self):
         package, compiler = self.fetch()
         self.assertEqual(compiler, b"compiler")
@@ -82,6 +90,14 @@ class Fetch(unittest.TestCase):
             with self.assertRaisesRegex(R.Refused, f"no Rattle compiler for {system} {machine} yet.*No other compiler stands in"):
                 self.fetch(system=system, machine=machine)
             self.assertEqual((self.asked, self.ran), ([], []))
+
+    def test_the_refusal_names_a_script_that_is_there_and_can_be_run(self):
+        with self.assertRaises(R.Refused) as refused:
+            self.fetch(system="Darwin", machine="arm64")
+        self.assertIn("stack/in-linux.sh COMMAND", str(refused.exception))
+        script = ROOT / "stack/in-linux.sh"
+        if (ROOT / ".git").exists():  # ci_controls.py runs a copy that lacks the script
+            self.assertTrue(os.access(script, os.X_OK), "stack/in-linux.sh cannot be run")
 
     def test_other_bytes_than_the_named_ones_are_refused_before_anything_runs(self):
         with self.assertRaisesRegex(R.Refused, "SHA-256"):
@@ -264,6 +280,14 @@ class Pin(unittest.TestCase):
         data = R.pinned(a_file(), a_run(), [SAME], [its_artifact()])
         said, written = self.offer(data)
         self.assertEqual((said, written, self.ran), (f"{NEWER} is the pin already", None, []))
+
+    def test_the_programs_run_after_every_build_of_the_compiler(self):
+        """Only the weekly build ran them, and three tests stayed broken on main for a day."""
+        text = (ROOT / R.load()["workflow"]).read_text(encoding="utf-8")
+        job = re.search(r"(?m)^  programs:\n((?:    .*\n)+)", text)[1]
+        self.assertIn("    needs: [last, second, same]\n", job)
+        self.assertIn("(needs.second.result == 'success' || needs.last.result == 'success')", job)
+        self.assertIn("    uses: ./.github/workflows/rattle-programs.yml\n", job)
 
     def test_bootstrap_offers_what_it_built_on_main_and_compared(self):
         text = (ROOT / R.load()["workflow"]).read_text(encoding="utf-8")

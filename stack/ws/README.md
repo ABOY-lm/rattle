@@ -192,7 +192,7 @@ Publishing never blocks and never waits for a slow subscriber: when a subscriber
 - No context takeover: with `permessage-deflate` each message is compressed by itself, and a compressed message is still written from a whole buffer. `compress` has an encoder that works in pieces (`compress::Encoder`); this crate does not use it yet.
 - No sending from a reader: `Encoder::text(s, false)` and `binary(b, false)` write a message in fragments, and the caller reads its own source.
 - No client-side WebSocket over HTTP/2, and no HTTP/3 (RFC 9220). The client can open `wss://` over TLS with [`websocket::connect_secure`](../client/README.md); the server accepts WebSocket handshakes over HTTP/2 (RFC 8441). An HTTP/1.1 handshake whose request target is an absolute URI (section 4.2.1 allows it) is still refused as malformed by `http`, which takes only the origin form.
-- No proof: these are `.rs` files for now, like the other crates.
+- No proof yet, like most of the other crates.
 
 ## Tests
 

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # test.sh [CRATE...]: builds the crates of stack/ with the Rattle compiler, in the order of CRATES below, and runs
-# their tests. With names, only the tests of those. A crate with src/main.rs is also built as a program,
+# their tests. With names, only the tests of those. A crate with src/main.rt is also built as a program,
 # $STACK_OUT/NAME. No crates.io: each crate may use only the crates listed before it.
 #
 # rattle.sh does the building, and lists what does not pass yet; its variables (STACK_OUT, STACK_JOBS, STACK_PROGRAMS
@@ -39,8 +39,8 @@ CRATES=(
   "ui-pwa:ui_pwa:json,crypto"
   "image:image:compress"
   "assets:assets:json,crypto,image"
-  "jobs:jobs:datetime"
   "runtime:runtime:"
+  "jobs:jobs:datetime,runtime"
   "server:server:http,http2,runtime"
   "https:https:http,http3,crypto,tls,server,ws"
   "metrics:metrics:http,server,no_panic"
@@ -67,10 +67,10 @@ CRATES=(
   "openid:openid:json,http,crypto,x509,server,https,client,session,auth,tls"
   "notes:notes:ui,http,json,server,crypto,session,db,orm,auth,middleware,https,no_panic"
   "cloud-save:cloud_save:http,json,crypto,server,client,session"
-  "rpc:rpc:http,json,ws,server,client,session"
+  "rpc:rpc:http,json,ws,server,client,session,crypto"
   "ai-models:ai_models:json,client,rpc"
   "ui-server:ui_server:ui,ui_state,http,server,client,no_panic"
-  "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client"
+  "ui-live:ui_live:ui,ui_state,ui_web,json,http,ws,server,client,crypto"
   "deploy:deploy:"
   "publish-site:publish_site:crypto,tls,x509,client,object_store,files,assets,datetime"
   "aws:aws:json,crypto,client,object_store,datetime"

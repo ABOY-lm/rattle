@@ -61,6 +61,18 @@ jobs:
         run: |
           python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"
           echo "STACK_RATTLE=$RUNNER_TEMP/rattle/package" >> "$GITHUB_ENV"
+      # tools/check.py fails a step that this runner can't start, so every tool of the repo checks is here.
+      - name: Get actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          f="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/$f"
+          echo "$SHA256  $f" | sha256sum -c -
+          tar xzf "$f" -C "$RUNNER_TEMP" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          rm "$f"
       - name: Merge the branch into main
         if: ${{ inputs.branch != '' || inputs.commit != '' }}
         env:
@@ -87,6 +99,7 @@ jobs:
       - name: The check
         id: check
         env:
+          CHECK_HAS_EVERY_TOOL: "true"   # so a step that can't start here fails, instead of being left out
           CHECK: ${{ inputs.check }}
           COMMIT: ${{ inputs.commit }}
         run: |

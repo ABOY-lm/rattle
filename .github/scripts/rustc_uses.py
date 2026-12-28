@@ -18,6 +18,8 @@ import re
 import subprocess
 import sys
 
+import subjects
+
 EXEMPT = ("antt/",)
 COMPARES = ("MISTAKES.yaml", "FUNCTIONALITY-CHECKLIST.yaml", "NAMING.yaml", "OPTIMIZE.yaml", "reviews/", "rfcs/")
 LEFT = {
@@ -34,7 +36,6 @@ LEFT = {
     ".github/workflows/windows-compiler.yml": 3,
     ".github/workflows/windows-tests.yml": 4,
     "README.md": 1,
-    "REDTEST-CHECKLIST.yaml": 2,
     "arm64-model/test/hardware/README.md": 1,
     "rattle/.bazelrc": 1,
     "rattle/MODULE.bazel": 1,
@@ -50,9 +51,6 @@ LEFT = {
     "rattle/bootstrap/steps.sh": 3,
     "rattle/compiler/antt-facade/BUILD.bazel": 1,
     "rattle/examples/ptx-host/README.md": 10,
-    "rattle/tests/ffi/rust/BUILD.bazel": 1,
-    "rattle/tests/ffi/rust/handles/BUILD.bazel": 1,
-    "rattle/tests/ffi/rust/host/BUILD.bazel": 1,
     "site/index.html": 1,
     "stack/cargo-rattle/tests/test_publish.py": 1,
     "tools/check.py": 4,
@@ -108,7 +106,7 @@ def calls(path, text):
 
 
 def git(*args, ok=(0,), said=None):
-    done = subprocess.run(["git", *args], capture_output=True, input=said)
+    done = subprocess.run(["git", "-C", subjects.top("rustc_uses"), *args], capture_output=True, input=said)
     if done.returncode not in ok:
         raise SystemExit(f"rustc_uses: git {args[0]} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
     return done.stdout
@@ -128,6 +126,9 @@ def tree(ref):
     """The calls of a commit, file by file; only the files that name one of the programs are read."""
     named = git("grep", "-lIzE", "rustc|cargo|rustup|rustfmt|clippy|rules_rust|dtolnay|actions-rs|actions-rust-lang|rust-cache|setup-rust",
                 ref, ok=(0, 1)).decode("utf-8", "replace").split("\0")
+    # antt/ is written in Rust, so a search that finds no file at all has searched nothing: it is no proof that
+    # nothing starts a Rust tool.
+    named = subjects.some("rustc_uses", "files of the commit that name a Rust tool, antt/ among them", [name for name in named if name])
     paths = [path for path in (name.partition(":")[2] for name in named) if path and not path.startswith(EXEMPT + COMPARES)]
     return {path: found for path, found in ((path, calls(path, text)) for path, text in texts(ref, paths)) if found}
 

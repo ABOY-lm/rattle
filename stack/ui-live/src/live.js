@@ -31,8 +31,16 @@ export function connect(host, url, {retry = 1000} = {}) {
         socket.binaryType = "arraybuffer";
         socket.onopen = () => socket.send(JSON.stringify(session ? {session} : {}));
         socket.onmessage = message => receive(JSON.parse(message.data));
-        socket.onclose = () => {
+        socket.onclose = event => {
             waiting = false;
+            if (event && event.code === 1000 && event.reason === "the session moved") {
+                stopped = true;
+                clearTimeout(timer);
+                timer = null;
+                queue.length = 0;
+                edited = null;
+                for (const type of KINDS) host.removeEventListener(type, handle);
+            }
             if (!stopped) timer = setTimeout(open, retry);
         };
     }

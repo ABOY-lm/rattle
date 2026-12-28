@@ -165,18 +165,10 @@ def owner_rules(text):
 
 
 def _matches(path, pat):
+    """One reading of CODEOWNERS: trusted_base.py's. A form that it refuses never matches, so it never clears an owner."""
     if pat == "*":
         return True
-    if pat.startswith("**/"):
-        part = pat[3:]
-        if part.endswith("/"):
-            return ("/" + path).find("/" + part) >= 0
-        return path == part or path.endswith("/" + part)
-    if pat.endswith("/"):
-        return path.startswith(pat[1:])
-    if pat.startswith("/"):
-        return path == pat[1:]
-    return False  # a form trusted_base.py refuses; never matches, so never clears an owner
+    return any(form.match(pat) for form in trusted_base.FORMS) and trusted_base.trusted(path, [pat])
 
 
 def owners(path, rules):

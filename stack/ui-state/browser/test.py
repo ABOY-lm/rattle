@@ -19,7 +19,11 @@ import programs  # noqa: E402
 
 
 def build(work, output):
-    built = programs.build(work / "out", ["ui-state"], {"example": HERE / "example.rs"}, system="the browser")
+    source = work / "source"
+    source.mkdir()
+    for file in (HERE / "example.rt", HERE.parent / "src/tests/router/pages.rt"):
+        shutil.copy(file, source)
+    built = programs.build(work / "out", ["ui-state"], {"example": source / "example.rt"}, system="the browser")
     shutil.copyfile(built["example"], output)
 
 

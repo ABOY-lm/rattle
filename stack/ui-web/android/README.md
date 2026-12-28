@@ -3,7 +3,7 @@
 One Android `Activity` showing an ordinary [`ui-web`](../README.md) app in the
 system `WebView`. The default app is a routed ordinary Rattle UI app that shows
 the counter on `/` together with routes to `/post/42` and `/tags/rust`. The
-[`counter`](../examples/counter.rs) example is also packaged unchanged for the
+[`counter`](../examples/counter.rt) example is also packaged unchanged for the
 acceptance test, built to Wasm just like the browser tests. Rattle does not build for the
 browser yet, so both wait.
 

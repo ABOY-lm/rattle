@@ -75,7 +75,7 @@ fn connect(address: SocketAddr) -> TcpStream {
 }
 
 /// Reads to the end of the connection. A reset (Windows says `ConnectionAborted`) ends the read as well: a connection
-/// that is cut at a deadline may end so. An answer that it cut off shows as a wrong text, and the tests of `drain.rs`
+/// that is cut at a deadline may end so. An answer that it cut off shows as a wrong text, and the tests of `drain.rt`
 /// ask for a clean end after every last answer.
 fn read_all(stream: &mut TcpStream) -> String {
     let mut out = Vec::new();
@@ -455,15 +455,21 @@ fn a_client_that_takes_a_response_too_slowly_is_cut_at_the_timeout() {
     for path in ["big", "stream"] {
         let mut stream = connect(server.address);
         stream.write_all(format!("GET /{path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
-        // The client reads nothing for three timeouts; the socket's buffers take some of the answer, never all of it.
-        std::thread::sleep(SHORT * 3);
+        // Wait until the server has begun to answer: on a busy machine the handler may not have run yet, and the
+        // client must not start reading before the server has started its timed write.
+        let mut first = [0u8; 1];
+        assert_eq!(stream.peek(&mut first).unwrap(), 1, "{path}: the answer never started");
+        // The client reads nothing for two more timeouts; the socket's buffers take some of the answer, never all of it.
+        std::thread::sleep(SHORT * 2);
         let mut taken = 0;
         let mut chunk = vec![0u8; 1 << 16];
         loop {
             match stream.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(n) => taken += n,
-                Err(_) => break,
+                // (A cut at a deadline may end with a reset on some systems.)
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => break,
+                Err(e) => panic!("{path}: the answer ended without a cut: {e}"),
             }
         }
         assert!(taken > 0 && taken < size, "{path}: {taken} of {size} bytes");

@@ -30,7 +30,6 @@ import shlex
 import signal
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / ".github/scripts"))
 import red_runs  # noqa: E402
@@ -41,7 +40,6 @@ ACTIONS = 15368  # the GitHub Actions app
 APPROVAL = "owner-approved"  # the status by which land-pr.sh records the owner's word on a commit that it pushed
 LANDING = 20 * 60  # seconds one landing may take; land-pr.sh itself would wait hours for a check
 QUICK = 10 * 60  # seconds any other command may take, so that none of them holds the pass
-HISTORY = 1000  # proof runs in one answer; GitHub gives no more
 PARKED = {"hold", "do-not-merge", "blocked"}
 QUESTION = """query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequests(states: OPEN, first: 25, after: $after) {
@@ -58,8 +56,10 @@ BRANCH = re.compile(r"gh api repos/" + re.escape(REPO)
                     + r"/git/refs -f ref=refs/heads/prove-[0-9a-f]{9} -f sha=[0-9a-f]{40}")
 
 
-def crates_of(text):
-    return [crate for crate in re.split(r"[ ,]+", text) if crate]
+# How a line of landing_proofs.py begins that says how the newest run of some crates stands (STATES there), and what
+# the queue says of it. The first that is met is said.
+STATES = {"failed: ": "a proof run failed; read it", "going: ": "a proof run is going",
+          "passed, and does not count yet: ": "the runs passed and still do not count; read them"}
 
 
 def gh(*args):
@@ -215,31 +215,12 @@ class Clone:
             return None
         lines = [line.strip() for line in done.stdout.replace("%0A", "\n").splitlines()]
         starts = [line for line in lines if START.fullmatch(line)]
-        if not starts:
+        # landing_proofs.py is the one finder of a proof run (newest() there): it gives a command only for crates that no
+        # run at this commit names, and says of the others how their newest run stands. Nothing here asks GitHub again.
+        met = {state for state in STATES for line in lines if line.startswith(state)}
+        if not starts and not met:
             return f"proofs: {(lines or ['no answer'])[0][:200]}"
-        # Every run since the pull request was opened, or since its commit was made when that is earlier:
-        # a proof can run at a commit before anyone opens a pull request with it.
-        made = self.run("git", "show", "-s", "--format=%ct", head).stdout.strip()
-        opened = pull["createdAt"]
-        if made.isdigit():
-            opened = min(opened, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(made))))
-        known = json.loads(self.ask("run", "list", "-R", REPO, "--workflow", "prove-crates.yml", "-L", str(HISTORY),
-                                    "--created", f">={opened}", "--json", "displayTitle,conclusion"))
-        newest = {}  # crate: how its newest proof run at this commit ended; "" while it goes on
-        for run in known:
-            title = run["displayTitle"]
-            if title.startswith("prove ") and title.endswith(f" at {head}"):
-                for crate in crates_of(title[len("prove "):-len(f" at {head}")]):
-                    newest.setdefault(crate, run["conclusion"] or "")
-        wanted, met = [], set()
-        for line in starts:
-            ends = [newest.get(crate) for crate in crates_of(START.fullmatch(line)["crates"])]
-            if None in ends:
-                wanted.append(line)
-            else:
-                met.update("going" if end == "" else "passed" if end == "success" else "failed" for end in ends)
-        if wanted and len(known) >= HISTORY:
-            return "proofs: more runs than one answer lists, so one may have run already; start it by hand"
+        wanted = starts
         if wanted and not start:
             return f"proofs: {len(wanted)} proof run(s) to start"
         for line in (*(line for line in lines if wanted and BRANCH.fullmatch(line)), *wanted):
@@ -251,10 +232,7 @@ class Clone:
                     raise
         if wanted:
             return f"proofs: started {len(wanted)} proof run(s)"
-        for end, said in (("failed", "a proof run failed; read it"), ("going", "a proof run is going")):
-            if end in met:
-                return f"proofs: {said}"
-        return "proofs: the runs passed and still do not count; read them"
+        return f"proofs: {next(said for state, said in STATES.items() if state in met)}"
 
     def land(self, pull):
         """One landing, by land-pr.sh alone. None when it merged. One that still waits is left for the next pass."""
