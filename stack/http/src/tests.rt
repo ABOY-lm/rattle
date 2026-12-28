@@ -112,6 +112,53 @@ fn responses_carry_the_real_length_and_refuse_split_headers() {
     assert!(Response::new(200).header("X", "a\tb").is_ok());
 }
 
+/// The status line and the framing line carry numbers, written out digit by digit and in decimal:
+/// the code, the length of the body, and the length that a stream promises.
+#[test]
+fn the_head_writes_its_numbers_in_decimal_at_every_width() {
+    // A code with no phrase of its own keeps its space, and every code keeps its digits.
+    assert_eq!(String::from_utf8(Response::new(418).to_bytes()).unwrap(), "HTTP/1.1 418 \r\nContent-Length: 0\r\n\r\n");
+    assert_eq!(String::from_utf8(Response::new(599).to_bytes()).unwrap(), "HTTP/1.1 599 \r\nContent-Length: 0\r\n\r\n");
+    // `Content-Length` is the body's length in decimal at every width, and what follows the blank
+    // line is the body itself, once.
+    for length in [0, 1, 9, 10, 99, 100, 1000, 12345] {
+        let body = "x".repeat(length);
+        let response = Response::text(200, &body);
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {length}\r\n\r\n");
+        assert_eq!(response.to_bytes(), [head.clone().into_bytes(), body.into_bytes()].concat(), "{length}");
+        assert_eq!(response.to_head_bytes(), head.into_bytes(), "{length}");
+    }
+    // A promised length is written the same way, the longest of them whole.
+    assert_eq!(
+        String::from_utf8(Response::streaming_sized(200, u64::MAX, std::iter::empty()).to_bytes()).unwrap(),
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", u64::MAX)
+    );
+    for length in [1u64, 10, 4096] {
+        assert_eq!(
+            String::from_utf8(Response::streaming_sized(200, length, std::iter::empty()).to_bytes()).unwrap(),
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"),
+            "{length}"
+        );
+    }
+    // A value is written as the bytes that it is, not as its characters.
+    let text = String::from_utf8(Response::new(200).header("X-A", "héllo").unwrap().to_bytes()).unwrap();
+    assert_eq!(text, "HTTP/1.1 200 OK\r\nX-A: héllo\r\nContent-Length: 0\r\n\r\n");
+}
+
+/// A chunk's size is its length in lower case hexadecimal, as RFC 9112 section 7.1 writes it, at
+/// every width, and the bytes are that size, the piece and the two CRLFs.
+#[test]
+fn a_chunk_writes_its_size_in_lower_case_hex_at_every_width() {
+    for length in [1, 2, 15, 16, 17, 255, 256, 4095, 4096, 65535, 65536, 1 << 20] {
+        let piece = vec![b'z'; length];
+        let want = [format!("{length:x}\r\n").into_bytes(), piece.clone(), b"\r\n".to_vec()].concat();
+        assert_eq!(chunk(&piece), want, "{length}");
+    }
+    assert_eq!(chunk(&[b'x'; 15]), [b"f\r\n".to_vec(), vec![b'x'; 15], b"\r\n".to_vec()].concat());
+    assert_eq!(chunk(&[b'x'; 256]).len(), 3 + 2 + 256 + 2, "the size, its CRLF, the piece and its CRLF");
+    assert_eq!(chunk(b""), Vec::new(), "an empty piece is no chunk, since a size of 0 would end the body");
+}
+
 #[test]
 fn routes_match_whole_segments_first_route_wins() {
     let router = Router::new()
