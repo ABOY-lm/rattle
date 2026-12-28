@@ -1,0 +1,299 @@
+#![dialect(Rust)]
+
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! X25519 as `x25519.rt` had it before its code was changed to be proved. Only the tests build it: they compare the
+//! two on edge values, on the points of small order and on many random inputs.
+
+/// `(486662 - 2) / 4`, the constant of the ladder (RFC 7748 section 5).
+const A24: u64 = 121_665;
+
+const M: u64 = (1 << 51) - 1;
+
+/// A number mod `p` in five limbs of 51 bits (see the module doc).
+type Fe = [u64; 5];
+
+const ZERO: Fe = [0; 5];
+const ONE: Fe = [1, 0, 0, 0, 0];
+
+/// The 32 bytes as a number. The top bit (bit 255) is dropped, as RFC 7748
+/// section 5 says. A value from `p` to 2^255 - 1 is kept as it is: it is the same
+/// number mod `p`, and every limb is at most `M`.
+fn from_bytes(b: &[u8; 32]) -> Fe {
+    let w = |i: usize| u64::from_le_bytes(b[8 * i..8 * i + 8].try_into().unwrap());
+    [
+        w(0) & M,
+        ((w(0) >> 51) | (w(1) << 13)) & M,
+        ((w(1) >> 38) | (w(2) << 26)) & M,
+        ((w(2) >> 25) | (w(3) << 39)) & M,
+        (w(3) >> 12) & M,
+    ]
+}
+
+/// One carry pass: moves the bits above 51 of each limb up, and the bits above
+/// 2^255 (times 19, since `2^255 = 19 mod p`) to limb 0. The number mod `p` is
+/// unchanged. Takes limbs below 2^54 and leaves them below 2^52.
+fn carry(h: &mut Fe) {
+    let mut c = 0;
+    for limb in h.iter_mut() {
+        *limb += c;
+        c = *limb >> 51;
+        *limb &= M;
+    }
+    h[0] += 19 * c;
+    c = h[0] >> 51;
+    h[0] &= M;
+    h[1] += c;
+}
+
+/// `a + b`.
+fn add(a: &Fe, b: &Fe) -> Fe {
+    let mut h = [0u64; 5];
+    for i in 0..5 {
+        h[i] = a[i] + b[i];
+    }
+    carry(&mut h);
+    h
+}
+
+/// `a - b`, as `a + 4p - b` so that no limb goes below 0.
+fn sub(a: &Fe, b: &Fe) -> Fe {
+    // 4p = 4 * (2^255 - 19), limb by limb.
+    const FOUR_P: Fe = [(M - 18) * 4, M * 4, M * 4, M * 4, M * 4];
+    let mut h = [0u64; 5];
+    for i in 0..5 {
+        h[i] = a[i] + FOUR_P[i] - b[i];
+    }
+    carry(&mut h);
+    h
+}
+
+/// Takes the five sums of products (each below 2^112) to limbs below 2^52.
+fn reduce(t: [u128; 5]) -> Fe {
+    let mut h = [0u64; 5];
+    let mut c = 0u128;
+    for i in 0..5 {
+        let v = t[i] + c;
+        h[i] = (v & u128::from(M)) as u64;
+        c = v >> 51;
+    }
+    // The carry out of limb 4 is above 2^255: times 19 into limb 0, in u128
+    // since it can be 2^62.
+    let v = u128::from(h[0]) + 19 * c;
+    h[0] = (v & u128::from(M)) as u64;
+    h[1] += (v >> 51) as u64;
+    h
+}
+
+/// `a * b`.
+fn mul(a: &Fe, b: &Fe) -> Fe {
+    // 19 * b_j, for the terms that pass 2^255.
+    let s = [0, 19 * b[1], 19 * b[2], 19 * b[3], 19 * b[4]];
+    let m = |x: u64, y: u64| u128::from(x) * u128::from(y);
+    reduce([
+        m(a[0], b[0]) + m(a[1], s[4]) + m(a[2], s[3]) + m(a[3], s[2]) + m(a[4], s[1]),
+        m(a[0], b[1]) + m(a[1], b[0]) + m(a[2], s[4]) + m(a[3], s[3]) + m(a[4], s[2]),
+        m(a[0], b[2]) + m(a[1], b[1]) + m(a[2], b[0]) + m(a[3], s[4]) + m(a[4], s[3]),
+        m(a[0], b[3]) + m(a[1], b[2]) + m(a[2], b[1]) + m(a[3], b[0]) + m(a[4], s[4]),
+        m(a[0], b[4]) + m(a[1], b[3]) + m(a[2], b[2]) + m(a[3], b[1]) + m(a[4], b[0]),
+    ])
+}
+
+/// `a * a`.
+fn square(a: &Fe) -> Fe {
+    mul(a, a)
+}
+
+/// `a * k` for a `k` below 2^17.
+fn mul_small(a: &Fe, k: u64) -> Fe {
+    let mut t = [0u128; 5];
+    for i in 0..5 {
+        t[i] = u128::from(a[i]) * u128::from(k);
+    }
+    reduce(t)
+}
+
+/// `a` squared `n` times, so `a^(2^n)`.
+fn square_n(a: &Fe, n: u32) -> Fe {
+    let mut h = *a;
+    for _ in 0..n {
+        h = square(&h);
+    }
+    h
+}
+
+/// `z^(p-2)`, which is `1/z` for `z` other than 0 (Fermat), and 0 for 0. `p - 2 =
+/// 2^255 - 21`, written in binary as 250 ones, then 0, 1, 0, 1, 1: the chain builds
+/// `z^(2^k - 1)` for k = 5, 10, 20, 40, 50, 100, 200, 250 and then adds the end.
+/// The same fixed sequence runs for every `z`.
+fn invert(z: &Fe) -> Fe {
+    let z2 = square(z);
+    let z9 = mul(&square_n(&z2, 2), z);
+    let z11 = mul(&z9, &z2);
+    let z_5_0 = mul(&square(&z11), &z9); // z^(2^5 - 1)
+    let z_10_0 = mul(&square_n(&z_5_0, 5), &z_5_0);
+    let z_20_0 = mul(&square_n(&z_10_0, 10), &z_10_0);
+    let z_40_0 = mul(&square_n(&z_20_0, 20), &z_20_0);
+    let z_50_0 = mul(&square_n(&z_40_0, 10), &z_10_0);
+    let z_100_0 = mul(&square_n(&z_50_0, 50), &z_50_0);
+    let z_200_0 = mul(&square_n(&z_100_0, 100), &z_100_0);
+    let z_250_0 = mul(&square_n(&z_200_0, 50), &z_50_0);
+    mul(&square_n(&z_250_0, 5), &z11) // z^(2^255 - 21)
+}
+
+/// The one number in `0..p` that equals `h` mod `p`, as limbs at most `M`, without
+/// a branch on `h`. Takes limbs below 2^52.
+fn freeze(h: &Fe) -> Fe {
+    let mut h = *h;
+    carry(&mut h);
+    carry(&mut h);
+    // Now h < 2^255. g = h + 19: if h >= p then g >= 2^255 and the carry out of
+    // limb 4 is 1; then h - p is g without that bit. Otherwise h stays. The 0 or
+    // 1 is turned into a mask, never into a branch.
+    let mut g = [0u64; 5];
+    let mut c = 19;
+    for i in 0..5 {
+        g[i] = h[i] + c;
+        c = g[i] >> 51;
+        g[i] &= M;
+    }
+    let mask = 0u64.wrapping_sub(c);
+    let mut out = [0u64; 5];
+    for i in 0..5 {
+        out[i] = (h[i] & !mask) | (g[i] & mask);
+    }
+    out
+}
+
+/// The number as 32 little-endian bytes, always the one below `p`.
+fn to_bytes(h: &Fe) -> [u8; 32] {
+    let h = freeze(h);
+    let w = [
+        h[0] | (h[1] << 51),
+        (h[1] >> 13) | (h[2] << 38),
+        (h[2] >> 26) | (h[3] << 25),
+        (h[3] >> 39) | (h[4] << 12),
+    ];
+    let mut out = [0u8; 32];
+    for i in 0..4 {
+        out[8 * i..8 * i + 8].copy_from_slice(&w[i].to_le_bytes());
+    }
+    out
+}
+
+/// Swaps `a` and `b` if `bit` is 1 and leaves them if it is 0, with a mask and
+/// the same operations in both cases.
+fn cswap(bit: u64, a: &mut Fe, b: &mut Fe) {
+    let mask = 0u64.wrapping_sub(bit);
+    for i in 0..5 {
+        let t = mask & (a[i] ^ b[i]);
+        a[i] ^= t;
+        b[i] ^= t;
+    }
+}
+
+/// `X25519(k, u)` of RFC 7748 section 5: the Montgomery ladder, with the scalar
+/// clamped and the top bit of `u` ignored. Not public; see the module doc.
+pub(super) fn x25519(k: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
+    let mut k = *k;
+    k[0] &= 248;
+    k[31] &= 127;
+    k[31] |= 64;
+    let x1 = from_bytes(u);
+    let (mut x2, mut z2) = (ONE, ZERO);
+    let (mut x3, mut z3) = (x1, ONE);
+    let mut swap = 0u64;
+    for t in (0..255).rev() {
+        let bit = u64::from((k[t / 8] >> (t % 8)) & 1);
+        swap ^= bit;
+        cswap(swap, &mut x2, &mut x3);
+        cswap(swap, &mut z2, &mut z3);
+        swap = bit;
+        let a = add(&x2, &z2);
+        let aa = square(&a);
+        let b = sub(&x2, &z2);
+        let bb = square(&b);
+        let e = sub(&aa, &bb);
+        let c = add(&x3, &z3);
+        let d = sub(&x3, &z3);
+        let da = mul(&d, &a);
+        let cb = mul(&c, &b);
+        x3 = square(&add(&da, &cb));
+        z3 = mul(&x1, &square(&sub(&da, &cb)));
+        x2 = mul(&aa, &bb);
+        z2 = mul(&e, &add(&aa, &mul_small(&e, A24)));
+    }
+    cswap(swap, &mut x2, &mut x3);
+    cswap(swap, &mut z2, &mut z3);
+    to_bytes(&mul(&x2, &invert(&z2)))
+}
+
+/// The next word of a fixed pseudo-random sequence (xorshift64*).
+fn next(state: &mut u64) -> u64 {
+    *state ^= *state >> 12;
+    *state ^= *state << 25;
+    *state ^= *state >> 27;
+    state.wrapping_mul(0x2545_f491_4f6c_dd1d)
+}
+
+fn words(state: &mut u64) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for chunk in out.chunks_mut(8) {
+        chunk.copy_from_slice(&next(state).to_le_bytes());
+    }
+    out
+}
+
+/// `2^255 - 19 + d`, and with `d` = 18 it is `2^255 - 1`.
+fn near_p(d: i8) -> [u8; 32] {
+    let mut out = [0xff; 32];
+    out[0] = 0xedu8.wrapping_add_signed(d);
+    out[31] = 0x7f;
+    out
+}
+
+#[test]
+fn old_and_new_agree_on_edge_values() {
+    let mut points = vec![[0u8; 32], [0xff; 32]];
+    for n in [1u8, 2, 9, 18, 19] {
+        let mut u = [0u8; 32];
+        u[0] = n;
+        points.push(u);
+    }
+    // p - 19 up to 2^255 - 1, which has p - 1, p and p + 1 in it.
+    for d in -19..=18 {
+        points.push(near_p(d));
+    }
+    for hex in [
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+    ] {
+        points.push(crate::rfc8439_vectors::arr(hex));
+    }
+    let high: Vec<[u8; 32]> = points.iter().map(|u| {
+        let mut u = *u;
+        u[31] ^= 0x80;
+        u
+    }).collect();
+    points.extend(high);
+    let mut state = 7;
+    let mut scalars = vec![[0u8; 32], [0xff; 32]];
+    for _ in 0..20 {
+        scalars.push(words(&mut state));
+    }
+    for u in &points {
+        for k in &scalars {
+            assert_eq!(super::x25519(k, u), x25519(k, u), "k {k:?} u {u:?}");
+        }
+    }
+}
+
+#[test]
+fn old_and_new_agree_on_random_inputs() {
+    let mut state = 0x5eed_0f0d_1234_5678;
+    for case in 0..100_000 {
+        let (k, u) = (words(&mut state), words(&mut state));
+        assert_eq!(super::x25519(&k, &u), x25519(&k, &u), "case {case}: k {k:?} u {u:?}");
+    }
+}
