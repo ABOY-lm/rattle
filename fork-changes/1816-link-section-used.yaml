@@ -1,0 +1,39 @@
+# Fixes #1816: accept #[used] and #[link_section] on statics (Linux start; refuse unsupported cases).
+files:
+  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "Recognize #[used] and #[link_section] attributes and validate their form/placement (#1816)"}
+  - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Reject #[link_section] on thread-local statics (#1816)"}
+  - {"path": "rattle/compiler/resolve/src/collect/foreign.rt", "change": "edited", "why": "Reject #[used] and #[link_section] on foreign statics (#1816)"}
+  - {"path": "rattle/compiler/mir/src/item.rt", "change": "edited", "why": "Carry link_section and used on MIR statics (#1816)"}
+  - {"path": "rattle/compiler/lower/src/statics.rt", "change": "edited", "why": "Plumb link_section and used when lowering statics (#1816)"}
+  - {"path": "rattle/compiler/lower/src/entries.rt", "change": "edited", "why": "Plumb link_section and used through static lowering entry (#1816)"}
+  - {"path": "rattle/compiler/driver/src/evaluate.rt", "change": "edited", "why": "Carry link_section and used on static evaluation targets (#1816)"}
+  - {"path": "rattle/compiler/driver/src/passes/statics.rt", "change": "edited", "why": "Initialize link_section and used on static targets (#1816)"}
+  - {"path": "rattle/compiler/driver/src/passes/locations.rt", "change": "edited", "why": "Update static construction for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/src/define.rt", "change": "edited", "why": "Preserve static link_section on emitted definitions (#1816)"}
+  - {"path": "rattle/compiler/backend/object/src/item.rt", "change": "edited", "why": "Carry an optional link section on object definitions (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/tests/src/errors.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/baseline/tests/programs/src/check.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/baseline/tests/programs/src/items.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/baseline/tests/programs/src/optimized.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/baseline/tests/programs/src/statics.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/tests/corpus/src/items.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/tests/corpus/src/optimized.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/tests/corpus/src/statics.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/codegen/optimizing/tests/vectors/src/driver.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/lower/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/reached/src/holders.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/build/tests/executables/sizes/src/samples.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/build/tests/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/optimize/tests/constants/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/optimize/tests/recursing/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/prune/pass/selected/src/statics.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/prune/pass/src/vacating.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/prune/pass/tests/src/corpus.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/apart/src/writing.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/constants/src/tests.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/quick-specialize/tests/statics/src/tests.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/backend/passes/statics/pass/tests/src/corpus.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/interpreter/src/machine/freeze.rt", "change": "edited", "why": "Update static construction for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/interpreter/tests/src/generics.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/mir/tests/src/tests.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
+  - {"path": "rattle/compiler/proving/quote/tests/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
