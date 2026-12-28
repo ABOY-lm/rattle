@@ -3,7 +3,7 @@
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
-load(":defs.bzl", "proves_test")
+load(":defs.bzl", "proves_test", "twin_test")
 
 rattle_library(name = "below")
 
@@ -67,6 +67,46 @@ BELOW = [
     for mode, proved in [
         ("proved", True),
         ("unproved", False),
+    ]
+]
+
+# A program at another level takes the first one's MIR and theorem, and still gets a verdict of its own.
+[
+    [
+        rattle_binary(
+            name = "%s_binary.%s" % (mode, level),
+            baseline = level == "baseline",
+            o3 = level != "baseline",
+            proved = proved,
+            tags = ["manual"],
+            twin_of = mode + "_binary",
+            whole_program = level == "o3",
+            deps = [":below"],
+        ),
+        twin_test(
+            name = "%s_%s_twin_test" % (mode, level),
+            is_proved = proved,
+            steps = sorted([
+                "RattlePublish",
+                "RattleVerdict" if proved else "RattleLink" if level == "baseline" else "RattleBuild",
+            ]),
+            twin = "%s_binary.%s" % (mode, level),
+            twin_of = mode + "_binary",
+        ),
+        proves_test(
+            name = "%s_%s_proves_test" % (mode, level),
+            proves = BELOW if proved else [],
+            target = "%s_binary.%s" % (mode, level),
+        ),
+    ]
+    for mode, proved in [
+        ("proved", True),
+        ("unproved", False),
+    ]
+    for level in [
+        "baseline",
+        "o3",
+        "o3_crates",
     ]
 ]
 
