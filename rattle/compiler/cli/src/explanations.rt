@@ -386,9 +386,12 @@ This doesn't:
         "\
 The compiler can't check that some operations are safe: a call of an `unsafe fn`, a
 dereference of a raw pointer, and a use of a `static mut` or of a `#[thread_local]` static.
-Each needs an `unsafe` block around it, or the body of an `unsafe fn`. The block changes
-nothing in what the operation does. It says that you have made sure of what the compiler
-can't check, so first find out what that is.
+Each needs an `unsafe` block around it, or the body of an `unsafe fn`. Only `&raw const X`
+and `&raw mut X` of a whole `static mut` need none, while those of a part of it, as
+`&raw const X.0`, do.
+
+The block changes nothing in what the operation does. It says that you have made sure of
+what the compiler can't check, so first find out what that is.
 
 This gives the error:
 
