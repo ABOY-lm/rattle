@@ -195,7 +195,9 @@ mod windows {
                         return -1;
                     }
                     let pages = pages.assume_init();
-                    if pages.len == 0 || (pages.allocation != from && pages.allocation != cur_alloc)
+                    if pages.len == 0
+                        || pages.allocation.is_null()
+                        || (pages.allocation != from && pages.allocation != cur_alloc)
                     {
                         return -1;
                     }
@@ -210,6 +212,19 @@ mod windows {
                     pages.len
                 };
                 seen += step;
+            }
+            if !free && !cur_alloc.is_null() {
+                let mut after = std::mem::MaybeUninit::<Pages>::uninit();
+                let end = (at + len) as *const c_void;
+                // SAFETY: it writes to `after` alone, and says how much.
+                let split = unsafe {
+                    VirtualQuery(end, after.as_mut_ptr(), size_of::<Pages>()) != 0
+                        && after.assume_init().allocation == cur_alloc
+                };
+                // A range that ends inside an allocation would give back bytes past `at + len`.
+                if split {
+                    return -1;
+                }
             }
             if free && !cur_alloc.is_null() && unsafe { VirtualFree(cur_alloc, 0, RELEASE) } == 0 {
                 return -1;
