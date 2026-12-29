@@ -152,6 +152,38 @@ pub fn last() {}
 }
 
 #[test]
+fn the_header_of_an_impl_may_take_several_lines() {
+    let text = r#"impl<T> Shelf<T>
+where
+    T: Clone, // { not a body
+{
+    /// Takes one.
+    pub fn take(&self) {}
+}
+
+impl<
+    F: Fn(u8) -> bool,
+> Filter<F> {
+    pub fn keep(&self) {}
+}
+
+impl<T> From<T> for Shelf<T>
+where
+    T: Clone,
+{
+    fn from(_: T) -> Self { Shelf }
+}
+
+impl Empty {}
+
+pub fn after() {}
+"#;
+    let module = source::parse(text);
+    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn after"]);
+    assert_eq!(module.items[0].doc, "Takes one.");
+}
+
+#[test]
 fn every_word_from_the_source_is_escaped() {
     let doc = "Uses `Vec<u8>` & <b>bold</b>.\n\n- one `a`\n  more\n- two\n\n```\nlet x = \"<script>\";\n```\nA ` lone tick.";
     let html = page::doc_html(doc, &Place { links: &Links::default(), krate: "k", module: &[], owner: None });
