@@ -4,11 +4,12 @@
 
 use crate::encoding::{base64, base64_wrapped, encoded_word, extended_value, quoted_printable};
 use crate::message::{Attachment, Error as MessageError, Message};
+use crate::secure::Transport;
 use crate::smtp::{Client, Error as SmtpError, Options};
 use crate::{AddressError, AddressErrorKind};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod address;
 mod secure;
@@ -1038,6 +1039,61 @@ fn a_server_error_is_returned_with_its_code() {
     let mut client = Client::connect("127.0.0.1", port, Options::default()).unwrap();
     let err = client.send("a@b.c", &["nobody@nowhere.xyz".to_string()], b"test").unwrap_err();
     assert_eq!(err.code(), Some(550), "got: {:?}", err);
+}
+
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    listener.accept().unwrap().0.write_all(b"421 idle for too long\r\n").unwrap(); // and closes
+    let mut transport = Transport::Plain(stream);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    transport.write_all(b"M", deadline).unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // the reset comes back
+    let mut reply = [0u8; 64];
+    let n = transport.read(&mut reply, deadline).unwrap();
+    assert_eq!(&reply[..n], b"421 idle for too long\r\n");
+    // A write says that the connection is over, and not that a timeout was refused.
+    let Err(SmtpError::Io(kind)) = transport.write_all(b"M", deadline) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn a_server_that_closes_with_a_421_has_not_taken_the_message() {
+    // While the connection was idle, and after `DATA`.
+    for (commands, last) in [(1, "250 hello\r\n421 idle for too long\r\n"), (4, "354 go ahead\r\n421 shutting down\r\n")] {
+        for _ in 0..20 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.write_all(b"220 ready\r\n").unwrap();
+                for _ in 1..commands {
+                    read_line(&mut stream, &mut Vec::new());
+                    stream.write_all(b"250 OK\r\n").unwrap();
+                }
+                read_line(&mut stream, &mut Vec::new());
+                stream.write_all(last.as_bytes()).unwrap();
+            });
+            let mut client = Client::connect("127.0.0.1", port, Options::default()).unwrap();
+            if commands == 1 {
+                server.join().unwrap(); // It has closed before the client asks for anything.
+            }
+            let sent = client.send("a@b.c", &["d@e.f".to_string()], b"test");
+            assert_eq!(sent.map_err(|e| e.code()), Err(Some(421)), "after {commands} commands");
+        }
+    }
+}
+
+#[test]
+fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+    assert!(crate::secure::unless_ended(Err(std::io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = crate::secure::unless_ended(Err(std::io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 #[test]
