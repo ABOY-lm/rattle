@@ -135,6 +135,18 @@ fn a_long_paste_is_searched_for_its_end_once() {
 }
 
 #[test]
+fn a_long_paste_gives_the_same_parts_with_its_end_in_the_last_read_or_the_next() {
+    let first = "a".repeat(1 << 20);
+    let whole = ["\x1b[200~", &first, "more text", "\x1b[201~z"].concat();
+    let want = [Input::Paste(first), Input::Paste("more text".to_string()), key("z", NONE)];
+    for size in [whole.len(), whole.len() - 7, 4096] {
+        let mut decoder = Decoder::new();
+        let got: Vec<Input> = whole.as_bytes().chunks(size).flat_map(|read| decoder.feed(read)).collect();
+        assert!(got == want, "read size {size}, got {} inputs", got.len());
+    }
+}
+
+#[test]
 fn the_end_of_a_paste_is_found_however_the_reads_cut_it() {
     let whole = b"\x1b[200~ab\x1b[201~c";
     for cut in 0..=whole.len() {
