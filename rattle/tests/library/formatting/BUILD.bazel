@@ -17,6 +17,7 @@ load("//tests:defs.bzl", "PANICKED", "errors_test", "program_test")
         deps = ["//library/std"],
     )
     for name, status in {
+        "assert_matches": PANICKED,
         "expect": PANICKED,
         "exponents": 0,
         "holes": 0,

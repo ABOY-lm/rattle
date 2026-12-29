@@ -5,7 +5,7 @@
 //! pipe (which `exchange` checks one byte at a time and all at once) and to a server of this mode, and the two
 //! answers must be the same bytes.
 
-use super::{answers, asks_for_an_interim_status_then_hi, dechunk, exchange_to_its_end, interim, interim_exchanges, own_listener, read_answer, router, sized, status, streams};
+use super::{answers, asks_for_an_interim_status_then_hi, dechunk, exchange_to_its_end, interim, interim_exchanges, own_listener, read_answer, router, sayer, sayer_exchanges, sized, status, streams};
 use crate::{AsyncConfig, Call, Handler, Report, Server, Stopper, MAX_BODY, MAX_REQUESTS, MAX_UPGRADED};
 use http::response::Response;
 use http::router::Router;
@@ -252,6 +252,16 @@ fn a_status_under_200_that_hands_nothing_over_is_answered_501() {
     asks_for_an_interim_status_then_hi(server.address);
 }
 
+#[test]
+fn a_handler_that_says_close_has_the_last_word_and_says_it_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let server = up(sayer(Arc::clone(&calls)), config(LONG));
+    for (request, runs, want) in sayer_exchanges() {
+        assert_eq!(ask(server.address, request.as_bytes()), want, "{request}");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), runs, "{request}");
+    }
+}
+
 /// No panic is involved.
 #[test]
 fn a_head_request_gets_no_body_after_a_body_error() {
@@ -455,15 +465,21 @@ fn a_client_that_takes_a_response_too_slowly_is_cut_at_the_timeout() {
     for path in ["big", "stream"] {
         let mut stream = connect(server.address);
         stream.write_all(format!("GET /{path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
-        // The client reads nothing for three timeouts; the socket's buffers take some of the answer, never all of it.
-        std::thread::sleep(SHORT * 3);
+        // Wait until the server has begun to answer: on a busy machine the handler may not have run yet, and the
+        // client must not start reading before the server has started its timed write.
+        let mut first = [0u8; 1];
+        assert_eq!(stream.peek(&mut first).unwrap(), 1, "{path}: the answer never started");
+        // The client reads nothing for two more timeouts; the socket's buffers take some of the answer, never all of it.
+        std::thread::sleep(SHORT * 2);
         let mut taken = 0;
         let mut chunk = vec![0u8; 1 << 16];
         loop {
             match stream.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(n) => taken += n,
-                Err(_) => break,
+                // (A cut at a deadline may end with a reset on some systems.)
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => break,
+                Err(e) => panic!("{path}: the answer ended without a cut: {e}"),
             }
         }
         assert!(taken > 0 && taken < size, "{path}: {taken} of {size} bytes");

@@ -55,13 +55,19 @@ pub struct Plan {
     pub headers: Vec<(&'static str, String)>,
     /// The first byte and how many bytes of the file to send, if any.
     pub body: Option<(u64, u64)>,
+    /// More than one range: (first, last) inclusive, for a multipart/byteranges body.
+    pub parts: Vec<(u64, u64)>,
+    /// The content type of the file, for the parts of a multipart/byteranges body.
+    pub part_type: String,
+    /// The total length of the file.
+    pub len: u64,
 }
 
 /// The answer to a method that is not `GET` or `HEAD`, or None.
 pub fn check_method(method: &str) -> Option<Plan> {
     match method {
         "GET" | "HEAD" => None,
-        _ => Some(Plan { status: 405, headers: vec![("Allow", "GET, HEAD".to_string())], body: None }),
+        _ => Some(Plan { status: 405, headers: vec![("Allow", "GET, HEAD".to_string())], body: None, parts: Vec::new(), part_type: String::new(), len: 0 }),
     }
 }
 
@@ -104,9 +110,9 @@ pub fn plan(request: &Request, meta: &Meta, now: i64) -> Plan {
     match condition::evaluate(&request.method, &conditions, &v, now) {
         Verdict::NotModified => {
             headers.extend(validators);
-            return Plan { status: 304, headers, body: None };
+            return Plan { status: 304, headers, body: None, parts: Vec::new(), part_type: String::new(), len: 0 };
         }
-        Verdict::PreconditionFailed => return Plan { status: 412, headers, body: None },
+        Verdict::PreconditionFailed => return Plan { status: 412, headers, body: None, parts: Vec::new(), part_type: String::new(), len: 0 },
         Verdict::Proceed => {}
     }
     let wanted = field(request, "range");
@@ -116,27 +122,59 @@ pub fn plan(request: &Request, meta: &Meta, now: i64) -> Plan {
         Some(value) if applies => range::select(value, meta.len),
         _ => Selection::Whole,
     };
-    match selection {
+    // A compressed form is one coded byte stream; a multipart/byteranges body would
+    // be uncoded text. Send the whole coded file instead.
+    let selection = match selection {
+        Selection::Parts(_) if meta.coding.is_some() => Selection::Whole,
+        other => other,
+    };
+    match &selection {
         Selection::Unsatisfiable => {
             headers.push(("Content-Range", format!("bytes */{}", meta.len)));
-            return Plan { status: 416, headers, body: None };
+            return Plan { status: 416, headers, body: None, parts: Vec::new(), part_type: String::new(), len: meta.len };
         }
         Selection::Whole => headers.extend(validators),
         Selection::Partial { first, last } => {
             headers.extend(validators);
             headers.push(("Content-Range", format!("bytes {first}-{last}/{}", meta.len)));
         }
+        Selection::Parts(_) => {
+            headers.extend(validators);
+        }
     }
     if let Some(coding) = meta.coding {
         headers.push(("Content-Encoding", coding.to_string()));
     }
-    headers.push(("Content-Type", mime::content_type(meta.name).to_string()));
-    headers.push(("X-Content-Type-Options", "nosniff".to_string()));
-    headers.push(("Accept-Ranges", "bytes".to_string()));
-    match selection {
-        Selection::Partial { first, last } => Plan { status: 206, headers, body: Some((first, last - first + 1)) },
-        _ => Plan { status: 200, headers, body: Some((0, meta.len)) },
+    let content_type = mime::content_type(meta.name).to_string();
+    match &selection {
+        Selection::Parts(ranges) => {
+            let boundary = boundary(meta, ranges);
+            headers.push(("Content-Type", format!("multipart/byteranges; boundary={boundary}")));
+            headers.push(("X-Content-Type-Options", "nosniff".to_string()));
+            headers.push(("Accept-Ranges", "bytes".to_string()));
+            Plan { status: 206, headers, body: None, parts: ranges.clone(), part_type: content_type.clone(), len: meta.len }
+        }
+        _ => {
+            headers.push(("Content-Type", content_type));
+            headers.push(("X-Content-Type-Options", "nosniff".to_string()));
+            headers.push(("Accept-Ranges", "bytes".to_string()));
+            match selection {
+                Selection::Partial { first, last } => Plan { status: 206, headers, body: Some((first, last - first + 1)), parts: Vec::new(), part_type: String::new(), len: meta.len },
+                _ => Plan { status: 200, headers, body: Some((0, meta.len)), parts: Vec::new(), part_type: String::new(), len: meta.len },
+            }
+        }
     }
+}
+
+/// A boundary name for a multipart/byteranges body.
+fn boundary(meta: &Meta, ranges: &[(u64, u64)]) -> String {
+    let mut out = String::from("rattle-files");
+    out.push_str(&format!("-{:x}-{:x}", meta.len, meta.secs as u64));
+    if let Some((first, last)) = ranges.first() {
+        out.push_str(&format!("-{first:x}-{last:x}"));
+    }
+    out.push_str(&format!("-{}", ranges.len()));
+    out
 }
 
 /// All the lines of a field, joined with `, `: None when it is absent.

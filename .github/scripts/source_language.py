@@ -23,6 +23,8 @@ and with --base REF, against that commit:
 - rust-comes-back: a `.rs` file, or a file that only a Rust tool reads (TOOL_FILES), that the commit does not have,
   wherever it is. Rust only goes: a new file is a `.rt` file. Upstream's own files, with --upstream=REF, and those of
   BEFORE_THE_BAN may come in;
+- other-language-comes-in: a new file in one of OTHER (Python, shell, PowerShell and more). Upstream's own files and those
+  of OPEN_BEFORE_THE_REFUSAL may come in, and those that KEPT names with a reason;
 - dialect-comes-in: `#![dialect(Rust)]` in a crate that was all plain Rattle in that commit.
 
     python3 -B .github/scripts/source_language.py [--base REF] [--upstream=REF]
@@ -62,6 +64,70 @@ BEFORE_THE_BAN = (
     "antt/crates/antt-elab/tests/e281_offered_by_a_glob.rs",
     "antt/crates/antt-elab/tests/syntax_beside_an_operator.rs",
 )
+# The other languages that Rattle does the job of. What has to be in its own language is none of them: proofs (.lean, .antt),
+# build rules (BUILD.bazel, .bzl), code that a browser runs (.js) and code that stands for a C program (.c).
+OTHER = (".py", ".sh", ".bash", ".zsh", ".ps1", ".cmd", ".bat", ".awk", ".pl", ".rb", ".ts", ".go", ".java", ".kt", ".swift", ".lua")
+# New files in those languages of pull requests that were open before the refusal of 29 Dec 2026. No path is added here.
+OPEN_BEFORE_THE_REFUSAL = (
+    # 998
+    ".github/scripts/test_macos_port.py",
+    "rattle/bootstrap/linux-arm64/build_rattle_linux.py",
+    "rattle/bootstrap/linux-arm64/tests/run_musl_and_bionic_test.sh",
+    "rattle/bootstrap/macos/build_rattle.py",
+    "rattle/bootstrap/macos/check_native.py",
+    "rattle/bootstrap/macos/compile.py",
+    "rattle/bootstrap/macos/cross.sh",
+    "rattle/bootstrap/macos/generate_mounts.py",
+    "rattle/bootstrap/macos/generate_sources.py",
+    "rattle/bootstrap/macos/prepare_std.py",
+    "rattle/bootstrap/macos/prove_macos.py",
+    "rattle/bootstrap/macos/rebuild_local.py",
+    "rattle/bootstrap/macos/tests/arm64_cpu_lse/run_tests.sh",
+    "rattle/bootstrap/macos/tests/arm64_incremental/run_tests.py",
+    "rattle/bootstrap/macos/tests/linux_arm64_dynamic/run_docker_test.sh",
+    # 1028
+    "rattle/tests/unproved/return_slot.sh",
+    # 1086
+    ".github/scripts/test_owner_audit.py",
+    "tools/maintainer/owner_audit.py",
+    # 1104
+    "wasm-model/wasm/scripts/run_spec_tests.py",
+    "wasm-model/wasm/scripts/test_run_spec_tests.py",
+    # 1172
+    "stack/cargo-rattle/tests/test_advisories.py",
+    # 1230
+    "stack/cargo-rattle/tests/test_clean.py",
+    # 1281
+    "rattle/tests/ptx/driver_faults.py",
+    "rattle/tests/ptx/gpu_check.sh",
+    "rattle/tests/ptx/programs.py",
+    "rattle/tests/ptx/random_kernels.py",
+    # 1290
+    "rattle/bootstrap/macos/check_programs.py",
+    # 1317
+    "antt/bench/proofs/strict.py",
+    "antt/bench/proofs/test_strict.py",
+    # 1341
+    "rattle/bootstrap/linux-arm64/check_host.py",
+    # 1577
+    ".github/scripts/test_crypto_proofs.py",
+    # 1869
+    "rattle/tests/unproved/analysis.sh",
+    # 2066
+    ".github/scripts/test_upstream_sync.py",
+    # 2133
+    ".github/scripts/test_windows_programs.py",
+    # 2185
+    "ptx-model/cosim/fresh_emitted.py",
+    "ptx-model/cosim/test_fresh_emitted.py",
+    # 2191
+    "ptx-model/antt/check_emitted_controls.py",
+    # 2193
+    "rattle/tests/unproved/joined_objects.sh",
+)
+# Where another language is, for the long term, the better make than Rattle (the owner, 29 Dec 2026): path, or folder ending
+# in "/", and the reason. A pull request that adds a line says what Rattle cannot do there, and why that will stay so.
+KEPT = {}
 HIDDEN = '#[cfg(panic = "unwind")]'
 # The same mark in each spelling, also with more conditions. stack/controls.py (Waiting.left_out) looks for it too, and
 # test_source_language.py holds the two together.
@@ -91,7 +157,7 @@ def state_problems(files, built):
         name = f.rsplit("/", 1)[-1]
         if f.endswith(".rs") and not f.startswith(RUST_ROOTS):
             out.append(f"rust-outside: {f}: Rust source belongs to antt/ (the proof checker), and Rattle's "
-                       "Rust dialect to rattle/ and stack/. Write this in Rattle (.rt), or in Python if it is a tool")
+                       "Rust dialect to rattle/ and stack/. Write this in Rattle (.rt)")
         if f.startswith("stack/") and name in ("Cargo.toml", "Cargo.lock", "build.rs"):
             out.append(f"cargo: {f}: a crate of stack/ uses the standard library only and Cargo never builds it; "
                        "name it in CRATES of stack/test.sh instead")
@@ -152,9 +218,14 @@ def delta_problems(old_files, new_files, old_hidden, new_hidden):
     return out
 
 
+def kept(path, table):
+    """Whether a line of KEPT names the file or a folder above it."""
+    return any(path == k or k.endswith("/") and path.startswith(k) for k, why in table.items() if why.strip())
+
+
 def comes_back(old_files, new_files, upstream=()):
-    """The Rust files that a change brings in; a moved one counts too."""
-    known = {*old_files, *upstream, *BEFORE_THE_BAN}
+    """The files in Rust and the other languages that a change brings in; a moved one counts too."""
+    known = {*old_files, *upstream, *BEFORE_THE_BAN, *OPEN_BEFORE_THE_REFUSAL}
     out = []
     for f in sorted(set(new_files) - known):
         if f.endswith(".rs"):
@@ -164,6 +235,10 @@ def comes_back(old_files, new_files, upstream=()):
         elif f.rsplit("/", 1)[-1] in TOOL_FILES or f.endswith(CARGO_CONFIG):
             out.append(f"rust-comes-back: {f}: no new Cargo crate and no new settings of a Rust tool come in. The Rattle compiler, "
                        "its formatter and its linter need none")
+        elif f.endswith(OTHER) and not kept(f, KEPT):
+            out.append(f"other-language-comes-in: {f}: no new file in another language comes in. We write Rattle: "
+                       "write this program in a .rt file, or add it to a file that is there. If another language is the better "
+                       "make here for the long term, add the path to KEPT in this script with the reason")
     return out
 
 

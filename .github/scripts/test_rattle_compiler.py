@@ -26,7 +26,8 @@ def packed(data=b"compiler"):
     """A zip as GitHub gives an artifact: the one file `rattle`."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as it:
-        it.writestr("rattle", data)
+        # The pin and the download are packed separately. Keep the entry date fixed.
+        it.writestr(zipfile.ZipInfo("rattle"), data)
     return out.getvalue()
 
 
@@ -67,6 +68,12 @@ class Fetch(unittest.TestCase):
                               ask=ask, run=lambda command, check: self.ran.append(command))
             self.said = said.getvalue()
             return package, (Path(folder) / "new/download/rattle").read_bytes()
+
+    def test_the_same_compiler_packs_to_the_same_bytes_two_seconds_later(self):
+        with unittest.mock.patch("time.time", return_value=1700000000) as clock:
+            first = packed()
+            clock.return_value += 2
+            self.assertEqual(packed(), first)
 
     def test_it_gives_the_pinned_compiler_and_the_library_of_the_same_commit(self):
         package, compiler = self.fetch()

@@ -12,7 +12,7 @@
 
 use crate::links::{self, Links, Place};
 use crate::search;
-use crate::source::{Item, Module};
+use crate::source::{Item, Member, Module};
 
 /// The file a module's page is written to: `index.html` for the crate's
 /// root (`path` empty), else the crate's name and the module path joined
@@ -87,14 +87,14 @@ fn link(here: &str, place: &Place) -> Option<(String, usize)> {
         (label, label, end + 1)
     };
     let path = target.trim().trim_matches('`');
-    let href = if after.starts_with('(') { web(path) } else { None }.or_else(|| place.href(path))?;
+    let href = if after.starts_with('(') { web(path).map(|s| s.to_string()) } else { None }.or_else(|| place.href(path))?;
     // `fn@f` is shown as `f`, when the path is also the text.
     let kind = if length == end + 1 { path.find('@').map(|at| &path[..=at]) } else { None };
     let text = match kind {
         Some(kind) => inline(&shown.replacen(kind, "", 1), None),
         None => inline(shown, None),
     };
-    Some((format!("<a href=\"{}\">{text}</a>", escape(href)), length))
+    Some((format!("<a href=\"{}\">{text}</a>", escape(&href)), length))
 }
 
 /// Doc text, escaped, with each pair of backticks made a `<code>` span and,
@@ -197,6 +197,20 @@ pub fn anchor(item: &Item) -> String {
     format!("{}.{}", item.kind, item.name.replace("::", "."))
 }
 
+/// The name of a re-export item, linked to where it is written when known.
+fn use_name(item: &Item, place: &Place) -> String {
+    if let Some(href) = place.use_href(&item.target) {
+        format!("<a href=\"{}\">{}</a>", escape(&href), escape(&item.name))
+    } else {
+        escape(&item.name)
+    }
+}
+
+/// The anchor of a variant or field, scoped to its type.
+pub fn member_anchor(item: &Item, member: &Member) -> String {
+    format!("{}.{}.{}", member.kind, item.name, member.name)
+}
+
 /// The page of the module at `path` in crate `krate`.
 pub fn render(krate: &str, path: &[String], module: &Module, links: &Links) -> String {
     let full = std::iter::once(krate.to_string()).chain(path.iter().cloned()).collect::<Vec<_>>().join("::");
@@ -213,7 +227,7 @@ pub fn render(krate: &str, path: &[String], module: &Module, links: &Links) -> S
         out.push_str(&format!("<a href=\"{}\">{}</a>", escape(&file_name(krate, &path[..depth])), escape(name)));
     }
     out.push_str(&format!("</nav>\n<h1>{} <code>{}</code></h1>\n", if path.is_empty() { "Crate" } else { "Module" }, escape(&full)));
-    out.push_str(&doc_html(&module.doc, &Place { links, module: path, owner: None }));
+    out.push_str(&doc_html(&module.doc, &Place { links, krate, module: path, owner: None }));
     if !module.mods.is_empty() {
         out.push_str("<h2>Modules</h2>\n<ul>\n");
         for name in &module.mods {
@@ -227,14 +241,30 @@ pub fn render(krate: &str, path: &[String], module: &Module, links: &Links) -> S
     if !items.is_empty() {
         out.push_str("<h2>Items</h2>\n");
         for item in items {
+            let place = Place { links, krate, module: path, owner: links::owner(item) };
+            let name = if item.kind == "use" {
+                use_name(item, &place)
+            } else {
+                escape(&item.name)
+            };
             out.push_str(&format!(
-                "<section id=\"{}\">\n<h3><code>{}</code> {}</h3>\n<pre><code>{}</code></pre>\n{}</section>\n",
+                "<section id=\"{}\">\n<h3><code>{}</code> {}</h3>\n<pre><code>{}</code></pre>\n{}",
                 escape(&anchor(item)),
                 escape(&item.kind),
-                escape(&item.name),
+                name,
                 escape(&item.signature),
-                doc_html(&item.doc, &Place { links, module: path, owner: links::owner(item) })
+                doc_html(&item.doc, &place)
             ));
+            if !item.members.is_empty() {
+                let name = if item.kind == "enum" { "Variants" } else { "Fields" };
+                out.push_str(&format!("<h4>{name}</h4>\n<ul>\n"));
+                for member in &item.members {
+                    out.push_str(&format!("<li id=\"{}\"><code>{}</code></li>\n",
+                        escape(&member_anchor(item, member)), escape(&member.name)));
+                }
+                out.push_str("</ul>\n");
+            }
+            out.push_str("</section>\n");
         }
     }
     out.push_str("</body>\n</html>\n");

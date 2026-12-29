@@ -105,6 +105,17 @@ logic_test(
 )
 
 logic_test(
+    name = "joined_objects_test",
+    size = "small",
+    compiler = "//bazel:rattle",
+    data = [":core"],
+    program = "joined_objects.sh",
+    tags = [
+        "runs_program",
+    ],
+)
+
+logic_test(
     name = "macro_modules_test",
     size = "small",
     compiler = "//bazel:rattle",

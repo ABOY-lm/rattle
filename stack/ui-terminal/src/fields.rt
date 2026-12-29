@@ -18,6 +18,8 @@ pub type Drafts = BTreeMap<Path, Draft>;
 pub enum Kind {
     /// One line of text. Numbers, dates and ranges are typed too.
     Text,
+    /// A number, typed with digits, a sign and a decimal point.
+    Number,
     Area,
     Check,
     Radio,
@@ -55,6 +57,7 @@ pub fn kind(node: &Node) -> Option<Kind> {
             "radio" => Kind::Radio,
             "submit" | "reset" | "button" | "image" => Kind::Button,
             "file" => Kind::File,
+            "number" => Kind::Number,
             _ => Kind::Text,
         },
         _ => return None,
@@ -247,4 +250,57 @@ impl Edit {
         let line = &self.value[self.line_start()..self.line_end()];
         self.line_start() + line.char_indices().nth(column).map_or(line.len(), |(at, _)| at)
     }
+}
+
+/// Whether `c` may be typed in a number field.
+pub fn number_char(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E')
+}
+
+pub fn number_min(node: &Node) -> Option<f64> {
+    attr(node, "min")?.trim().parse().ok().filter(|n: &f64| n.is_finite())
+}
+
+pub fn number_max(node: &Node) -> Option<f64> {
+    attr(node, "max")?.trim().parse().ok().filter(|n: &f64| n.is_finite())
+}
+
+pub fn number_step(node: &Node) -> f64 {
+    let parsed = attr(node, "step").and_then(|step| {
+        if step.trim().eq_ignore_ascii_case("any") {
+            None
+        } else {
+            step.trim().parse().ok()
+        }
+    });
+    parsed.filter(|n: &f64| n.is_finite() && *n > 0.0).unwrap_or(1.0)
+}
+
+pub fn step_number(node: &Node, value: &str, up: bool) -> String {
+    let min = number_min(node);
+    let max = number_max(node);
+    let step = number_step(node);
+    let mut current: f64 = value.trim().parse().ok().or(min).unwrap_or(0.0);
+    if up {
+        current += step;
+    } else {
+        current -= step;
+    }
+    if let Some(min) = min {
+        current = current.max(min);
+    }
+    if let Some(max) = max {
+        current = current.min(max);
+    }
+    let rounded = (current * 1e10).round() / 1e10;
+    let mut s = format!("{}", rounded);
+    if s.contains('.') {
+        while s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+    }
+    s
 }

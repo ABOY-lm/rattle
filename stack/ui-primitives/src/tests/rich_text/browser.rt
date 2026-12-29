@@ -194,6 +194,22 @@ fn browser_paste_keeps_an_empty_item_that_holds_an_empty_block() {
 }
 
 #[test]
+fn browser_paste_leaves_only_the_nested_list_after_an_empty_item_paragraph() {
+    for (html, expected) in [
+        ("<ol><li><p></p><ul><li>b</li></ul></li></ol>", "- b"),
+        ("<ol><li><p> </p>\n<!--gap--><UL><li>b</li></UL></li></ol>", "- b"),
+        ("<ol><li><p>a</p><ul><li>b</li></ul></li></ol>", "1. a\n- b"),
+        ("<ol><li><p></p></li><li><ul><li>b</li></ul></li></ol>", "1. \n- b"),
+        ("<ol><li><p></p>a</li></ol>", "1. \n1. a"),
+        ("<ol><li><p></p><br>a</li></ol>", "1. \n1. /a"),
+    ] {
+        let mut edit = editor(Vec::new());
+        receive(&mut edit, &format!("paste-html 0 0 0 0 {}\n{html}plain", html.len())).unwrap();
+        assert_eq!(shown(&edit), expected, "{html}");
+    }
+}
+
+#[test]
 fn browser_paste_uses_good_html_even_when_its_plain_text_is_too_long() {
     let html = "<strong>é</strong>";
     let oversized = "x".repeat(crate::rich_text::MAX_HTML + 1);

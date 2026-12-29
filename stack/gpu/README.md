@@ -8,7 +8,9 @@ The PTX may come from [`emit_ptx`](../../rattle/docs/REFERENCE.md), which writes
 
 ## One or more GPUs
 
-Build the host with `STACK_OUT="$PWD/out" bash stack/test.sh gpu` from the repository root. Use trusted PTX with `vector_add(a, b, out, n)`, such as the `kernels.ptx` from [the PTX tests](../../rattle/tests/ptx/build_check.sh). The kernel must add exactly the first `n` pairs of floats and leave extra threads idle.
+Build the host with `STACK_OUT="$PWD/out" bash stack/test.sh gpu` from the repository root. On Linux, `rattle imports` lists the calls the host needs in an object file. `cc` (or `$CC`) links it with pthreads and libdl, and `rattle link --image` uses that executable to build the host. The build needs no CUDA library.
+
+Use trusted PTX with `vector_add(a, b, out, n)`, such as the `kernels.ptx` from [the PTX tests](../../rattle/tests/ptx/build_check.sh). The kernel must add exactly the first `n` pairs of floats and leave extra threads idle.
 
 ```sh
 out/gpu kernels.ptx 100003
@@ -32,7 +34,9 @@ The arguments after `--serve` are the device, port and maximum number of pairs. 
 out/gpu kernels.ptx 100003 0 @47001
 ```
 
-Here device 0 is local and `@47001` uses the forwarded port. A coordinator with only remote workers needs no CUDA driver. Use one port per worker. Start at most as many workers as there are pairs, since empty parts make no connection.
+Here device 0 is local and `@47001` uses the forwarded port. Use one port per worker. Start at most as many workers as there are pairs, since empty parts make no connection.
+
+A coordinator with only remote workers needs no CUDA driver. For example, forward a second worker on device 1 at port 47002 and run `out/gpu kernels.ptx 100003 @47001 @47002` on the coordinator. The workers can be on the same machine or on different machines.
 
 The worker gives a request 60 seconds from accept through the last write. It exits with status 124 at the deadline, even if the coordinator disconnected during a GPU call. Disconnecting does not cancel a running kernel immediately. The example uses GNU `timeout` on Linux to bound the whole process too, including the wait for a connection. Before retrying on the same device, check on the worker machine that the previous process has exited.
 
@@ -40,4 +44,15 @@ The worker gives a request 60 seconds from accept through the last write. It exi
 
 ## Tests
 
-`bash stack/test.sh gpu-core gpu` exercises the split, gather and loopback exchange without a GPU. The launch tests skip when there is no driver or device. The host has been tested on Windows 11 with an RTX 5070 and on Linux with RTX 3090 and RTX 5090 GPUs. Multi-device and multi-machine runs were tested on Linux workers.
+`bash stack/test.sh gpu-core gpu` exercises the split, gather and loopback exchange without a GPU. The launch tests skip when there is no driver or device. The Rattle-built host ran on one and two RTX 3090s on Linux and also split the work from a separate Linux machine without a visible driver. Earlier tests covered Windows 11 with an RTX 5070 and a rustc build across two Linux hosts with an RTX 3090 and an RTX 5090.
+
+To check driver loading on Linux without a GPU, give the host a library that lacks the CUDA entry points. With the PTX file above, this should fail with a missing `cuInit` symbol. A missing driver error here would mean the loader never opened the library.
+
+```sh
+(
+    dir=$(mktemp -d) || exit 1
+    trap 'rm -f "$dir/libcuda.so.1" && rmdir "$dir"' EXIT
+    cc -shared -x c /dev/null -o "$dir/libcuda.so.1" &&
+    LD_LIBRARY_PATH="$dir" out/gpu kernels.ptx 1
+)
+```

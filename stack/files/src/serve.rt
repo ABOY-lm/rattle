@@ -210,7 +210,7 @@ impl Files {
                 } else {
                     status
                 };
-                (Plan { status, headers: Vec::new(), body: None }, None)
+                (Plan { status, headers: Vec::new(), body: None, parts: Vec::new(), part_type: String::new(), len: 0 }, None)
             }
         };
         finish(plan, file, now)
@@ -233,7 +233,7 @@ impl Files {
                 // raw `%2f`) from redirecting to a double slash.
                 if self.directory_with_index(&names) {
                     let target = crate::location::location(&request.path, request.query.as_deref());
-                    return Ok((Plan { status: 301, headers: vec![("Location", target)], body: None }, None));
+                    return Ok((Plan { status: 301, headers: vec![("Location", target)], body: None, parts: Vec::new(), part_type: String::new(), len: 0 }, None));
                 }
                 return Err(404);
             }
@@ -433,14 +433,33 @@ fn open_status(e: io::Error) -> u16 {
 }
 
 /// A plan as a response: the body is the file, from its first byte.
-fn finish(plan: Plan, file: Option<File>, now: i64) -> Response {
-    let mut response = match (plan.body, file) {
-        (Some((first, count)), Some(mut file)) => match file.seek(SeekFrom::Start(first)) {
-            Ok(_) => Response::streaming_sized(plan.status, count, Pieces { file, left: count }),
-            Err(_) => return finish(Plan { status: 500, headers: Vec::new(), body: None }, None, now),
-        },
-        _ if plan.status == 304 => Response::new(304),
-        _ => Response::text(plan.status, message(plan.status)),
+fn finish(mut plan: Plan, file: Option<File>, now: i64) -> Response {
+    let mut response = if !plan.parts.is_empty() {
+        match file {
+            Some(mut file) => match multipart_body(&mut file, &plan) {
+                Ok((body, boundary)) => {
+                    for (name, value) in &mut plan.headers {
+                        if *name == "Content-Type" {
+                            *value = format!("multipart/byteranges; boundary={boundary}");
+                        }
+                    }
+                    let mut response = Response::new(plan.status);
+                    response.body = body;
+                    response
+                }
+                Err(_) => return finish(Plan { status: 500, headers: Vec::new(), body: None, parts: Vec::new(), part_type: String::new(), len: 0 }, None, now),
+            },
+            None => Response::text(plan.status, message(plan.status)),
+        }
+    } else {
+        match (plan.body, file) {
+            (Some((first, count)), Some(mut file)) => match file.seek(SeekFrom::Start(first)) {
+                Ok(_) => Response::streaming_sized(plan.status, count, Pieces { file, left: count }),
+                Err(_) => return finish(Plan { status: 500, headers: Vec::new(), body: None, parts: Vec::new(), part_type: String::new(), len: 0 }, None, now),
+            },
+            _ if plan.status == 304 => Response::new(304),
+            _ => Response::text(plan.status, message(plan.status)),
+        }
     };
     // `Date` on every answer (RFC 9110 section 6.6.1).
     let date = crate::date::format(now);
@@ -451,6 +470,77 @@ fn finish(plan: Plan, file: Option<File>, now: i64) -> Response {
         };
     }
     response
+}
+
+fn multipart_body(file: &mut File, plan: &Plan) -> io::Result<(Vec<u8>, String)> {
+    let boundary = plan
+        .headers
+        .iter()
+        .find(|(n, _)| *n == "Content-Type")
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("");
+    let mut boundary = boundary.split("boundary=").nth(1).unwrap_or("rattle-files-range-boundary").to_string();
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    for (first, last) in &plan.parts {
+        let count = last - first + 1;
+        file.seek(SeekFrom::Start(*first))?;
+        let mut bytes = Vec::new();
+        let mut left = count;
+        while left > 0 {
+            let mut piece = vec![0u8; left.min(PIECE as u64) as usize];
+            loop {
+                match file.read(&mut piece) {
+                    Ok(0) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "the file got shorter while it was sent",
+                        ));
+                    }
+                    Ok(n) => {
+                        piece.truncate(n);
+                        bytes.extend_from_slice(&piece);
+                        left -= n as u64;
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        parts.push(bytes);
+    }
+    // RFC 2046 section 5.1.1: the boundary must not appear in the encapsulated parts.
+    let base = boundary.clone();
+    let mut tries: u32 = 0;
+    loop {
+        let marker = format!("--{boundary}").into_bytes();
+        let collides = parts.iter().any(|bytes| bytes.windows(marker.len()).any(|w| w == marker.as_slice()));
+        if !collides || tries > 32 {
+            break;
+        }
+        tries += 1;
+        let suffix = format!("-{tries}");
+        let max_base = 70usize.saturating_sub(suffix.len());
+        let mut cut = base.clone();
+        if cut.len() > max_base {
+            cut.truncate(max_base);
+        }
+        boundary = format!("{cut}{suffix}");
+    }
+    let mut out = Vec::new();
+    for ((first, last), bytes) in plan.parts.iter().zip(parts.iter()) {
+        out.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Type: {}\r\nContent-Range: bytes {first}-{last}/{}\r\n\r\n",
+                plan.part_type, plan.len
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(bytes);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    Ok((out, boundary))
 }
 
 fn message(status: u16) -> &'static str {

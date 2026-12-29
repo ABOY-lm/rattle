@@ -189,7 +189,9 @@ def on_merge(base, head, root=ROOT, reviewed=False, upstream=None):
                     "commit-tree", tree, "-p", base, "-p", head, "-m", "The merge that is checked", cwd=root)
         git("init", "--quiet", str(folder), cwd=root)
         objects = (Path(root) / git("rev-parse", "--git-path", "objects", cwd=root)).resolve()
-        (folder / ".git/objects/info/alternates").write_text(f"{objects}\n", encoding="utf-8")
+        # Bytes, not text: on Windows write_text turns the "\n" into "\r\n", and git
+        # reads the "\r" as part of the object directory's name.
+        (folder / ".git/objects/info/alternates").write_bytes(f"{objects}\n".encode("utf-8"))
         git("update-ref", "HEAD", merge, cwd=folder)
         shutil.copy2(index, folder / ".git/index")
         cmd = [*PY, f"{SCRIPTS}/{Path(__file__).name}"]

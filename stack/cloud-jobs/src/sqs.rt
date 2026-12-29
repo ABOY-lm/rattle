@@ -124,18 +124,55 @@ impl Queue {
     /// Sends a job, to run after `delay` at the earliest, at most 15 minutes. Gives the queue's name for it. After
     /// `Error::Connection` it may be in the queue all the same, and sent again it is another job.
     pub fn send(&self, body: &str, delay: Duration) -> Result<String, Error> {
-        if body.is_empty() || body.len() > MAX_BODY {
-            return Err(Error::BadJob("a job has 1 byte to 1 MiB"));
-        }
-        if !body.chars().all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)) {
-            return Err(Error::BadJob("a job has a character that the queue refuses"));
-        }
+        Self::check_body(body)?;
         if delay > MAX_DELAY {
             return Err(Error::BadJob("a job waits for 15 minutes at most"));
         }
         let asked = self.ask(vec![field("MessageBody", text(body)), field("DelaySeconds", seconds(delay))]);
         let answer = self.api.call("AmazonSQS.SendMessage", &asked)?;
         answer.get("MessageId").and_then(|id| id.as_str()).map(str::to_string).ok_or(Error::Unreadable)
+    }
+
+    /// Sends a job to a first-in-first-out queue. `group` keeps the order of the jobs in it: a later one is not run
+    /// before an earlier one that has not finished. `dedup` is a key against duplicates: a second send with the same
+    /// key within the queue's 5-minute deduplication interval is the same job, not a new one. An empty key omits the
+    /// deduplication id and relies on the queue's content-based deduplication when enabled. A FIFO queue takes no
+    /// per-message delay, so none is sent.
+    pub fn send_fifo<G, D>(&self, body: &str, group: G, dedup: D) -> Result<String, Error>
+    where
+        G: Into<String>,
+        D: Into<String>,
+    {
+        Self::check_body(body)?;
+        let group = group.into();
+        let dedup = dedup.into();
+        if group.is_empty() || group.len() > 128 || !group.chars().all(Self::fifo_id_char) {
+            return Err(Error::BadJob("a FIFO group has 1 to 128 allowed characters"));
+        }
+        if !dedup.is_empty() && (dedup.len() > 128 || !dedup.chars().all(Self::fifo_id_char)) {
+            return Err(Error::BadJob("a FIFO deduplication key has 1 to 128 allowed characters"));
+        }
+        let mut fields = vec![field("MessageBody", text(body)), field("MessageGroupId", text(&group))];
+        if !dedup.is_empty() {
+            fields.push(field("MessageDeduplicationId", text(&dedup)));
+        }
+        let asked = self.ask(fields);
+        let answer = self.api.call("AmazonSQS.SendMessage", &asked)?;
+        answer.get("MessageId").and_then(|id| id.as_str()).map(str::to_string).ok_or(Error::Unreadable)
+    }
+
+    fn check_body(body: &str) -> Result<(), Error> {
+        if body.is_empty() || body.len() > MAX_BODY {
+            return Err(Error::BadJob("a job has 1 byte to 1 MiB"));
+        }
+        if !body.chars().all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)) {
+            return Err(Error::BadJob("a job has a character that the queue refuses"));
+        }
+        Ok(())
+    }
+
+    fn fifo_id_char(c: char) -> bool {
+        c.is_ascii_graphic()
     }
 
     /// Waits for a job, 20 seconds at most, and hides it from others for the time of `hold`. The caller then has to
@@ -173,6 +210,11 @@ impl Queue {
     ///
     /// `run` can still run twice for one job: when the machine stops between the end of `run` and `Once::set_done`, or
     /// when it takes longer than `hold`.
+    ///
+    /// FIFO gives ordered delivery, not ordered effects: if a job runs past `hold`, another worker may receive and
+    /// complete it (and its successors) while the first worker is still running, so the first worker's late commit can
+    /// happen after the next job's effects. To keep effects in order the destination must reject stale attempts (for
+    /// example by checking an attempt or version before committing); `Once` alone does not do this.
     pub fn work(&self, wait: Duration, once: &dyn Once, run: impl FnOnce(&Job) -> Result<(), String>) -> Result<Option<Outcome>, Error> {
         let Some(job) = self.receive(wait)? else { return Ok(None) };
         // If this fails, the job comes back after `hold`.

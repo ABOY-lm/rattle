@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::links::{Links, Place};
 use crate::page;
@@ -125,7 +125,7 @@ pub fn last() {}
 #[test]
 fn every_word_from_the_source_is_escaped() {
     let doc = "Uses `Vec<u8>` & <b>bold</b>.\n\n- one `a`\n  more\n- two\n\n```\nlet x = \"<script>\";\n```\nA ` lone tick.";
-    let html = page::doc_html(doc, &Place { links: &Links::default(), module: &[], owner: None });
+    let html = page::doc_html(doc, &Place { links: &Links::default(), krate: "k", module: &[], owner: None });
     assert_eq!(
         html,
         "<p>Uses <code>Vec&lt;u8&gt;</code> &amp; &lt;b&gt;bold&lt;/b&gt;.</p>\n<ul>\n<li>one <code>a</code> more</li>\n<li>two</li>\n</ul>\n\
@@ -177,6 +177,24 @@ fn a_missing_module_file_stops_the_run_before_any_page() {
     assert_eq!(run::generate(&dir, &out).unwrap(), ["index.html", "k.both.html", "search-index.js", "search.js"]);
 }
 
+/// Makes `link` a folder that leads to `target`.
+fn make_folder_link(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[test]
+fn a_symlink_into_src_is_refused() {
+    let dir = folder("symlink").join("k");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rt"), "//! Root.\n").unwrap();
+    let link = dir.join("out_link");
+    make_folder_link(&dir.join("src"), &link);
+    let out = link.join("doc");
+    let error = run::generate(&dir, &out).unwrap_err();
+    assert!(error.contains("inside the crate's src"), "{error}");
+    assert!(!dir.join("src/doc").exists());
+}
+
 fn path(text: &str) -> Vec<String> {
     text.split("::").filter(|w| !w.is_empty()).map(|w| w.to_string()).collect()
 }
@@ -194,8 +212,8 @@ fn a_path_is_read_from_the_module_of_its_comment() {
     let links = Links::new("k", &modules());
     let href = |module: &str, owner: Option<&str>, text: &str| -> String {
         let module = path(module);
-        let place = Place { links: &links, module: &module, owner };
-        place.href(text).unwrap_or("none").to_string()
+        let place = Place { links: &links, krate: "k", module: &module, owner };
+        place.href(text).unwrap_or("none".to_string())
     };
     for (module, text, want) in [
         ("", "Top", "index.html#struct.Top"),
@@ -235,7 +253,7 @@ fn a_path_is_read_from_the_module_of_its_comment() {
 #[test]
 fn links_in_doc_text_lead_to_items_and_web_addresses_only() {
     let links = Links::new("k", &modules());
-    let place = Place { links: &links, module: &[], owner: Some("Top") };
+    let place = Place { links: &links, krate: "k", module: &[], owner: Some("Top") };
     let html = |text: &str| -> String {
         let html = page::doc_html(text, &place);
         html.strip_prefix("<p>").and_then(|h| h.strip_suffix("</p>\n")).unwrap_or(&html).to_string()
@@ -327,4 +345,145 @@ fn a_search_finds_names_the_best_match_first() {
         "",
     ];
     assert_eq!(found.lines().collect::<Vec<_>>(), want);
+}
+
+#[test]
+fn a_renamed_reexport_is_shown_where_it_is_passed_on_with_a_link() {
+    let dir = folder("rename").join("mylib");
+    fs::create_dir_all(dir.join("src/inner")).unwrap();
+    fs::write(
+        dir.join("src/lib.rt"),
+        "//! Root.\npub mod inner;\n/// Renamed thing.\npub use inner::Thing as Renamed;\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/inner.rt"), "//! Inner.\n/// A thing.\npub struct Thing {}\n").unwrap();
+    let out = dir.join("doc");
+    run::generate(&dir, &out).unwrap();
+    let index = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(index.contains("pub use inner::Thing as Renamed;"), "{index}");
+    assert!(index.contains("href=\"mylib.inner.html#struct.Thing\""), "{index}");
+    assert!(index.contains(">Renamed</a>"), "{index}");
+}
+
+#[test]
+fn a_whole_module_reexport_is_shown_with_a_link() {
+    let dir = folder("glob").join("mylib");
+    fs::create_dir_all(dir.join("src/inner")).unwrap();
+    fs::write(
+        dir.join("src/lib.rt"),
+        "//! Root.\npub mod inner;\n/// All inner items.\npub use inner::*;\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/inner.rt"), "//! Inner.\n/// A thing.\npub struct Thing {}\npub fn work() {}\n").unwrap();
+    let out = dir.join("doc");
+    run::generate(&dir, &out).unwrap();
+    let index = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(index.contains("pub use inner::*;"), "{index}");
+    assert!(index.contains("<a href=\"mylib.inner.html\">*</a>"), "{index}");
+}
+
+#[test]
+fn a_reexport_across_two_crates_links_to_where_it_is_written() {
+    let base = folder("two");
+    let alpha = base.join("alpha");
+    let beta = base.join("beta");
+    fs::create_dir_all(alpha.join("src")).unwrap();
+    fs::create_dir_all(beta.join("src")).unwrap();
+    fs::write(alpha.join("src/lib.rt"), "//! Alpha.\npub mod inner;\n").unwrap();
+    fs::write(alpha.join("src/inner.rt"), "//! Inner.\n/// A thing.\npub struct Thing {}\n").unwrap();
+    fs::write(beta.join("src/lib.rt"), "//! Beta.\n/// Brought in.\npub use alpha::inner::Thing;\n").unwrap();
+    let alpha_modules = run::read_crate(&alpha).unwrap();
+    let beta_modules = run::read_crate(&beta).unwrap();
+    let links = Links::from_crates(&[("alpha", &alpha_modules), ("beta", &beta_modules)]);
+    let rendered = page::render("beta", &[], &beta_modules[0].1, &links);
+    assert!(rendered.contains("pub use alpha::inner::Thing;"), "{rendered}");
+    assert!(rendered.contains("href=\"alpha.inner.html#struct.Thing\""), "{rendered}");
+    assert!(rendered.contains(">Thing</a>"), "{rendered}");
+}
+
+#[test]
+fn a_grouped_reexport_is_shown_with_links() {
+    let dir = folder("group").join("mylib");
+    fs::create_dir_all(dir.join("src/inner")).unwrap();
+    fs::write(
+        dir.join("src/lib.rt"),
+        "//! Root.\npub mod inner;\npub use inner::{Thing as Renamed, work};\n",
+    )
+    .unwrap();
+    fs::write(dir.join("src/inner.rt"), "//! Inner.\npub struct Thing {}\npub fn work() {}\n").unwrap();
+    let out = dir.join("doc");
+    run::generate(&dir, &out).unwrap();
+    let index = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(index.contains("<a href=\"mylib.inner.html#struct.Thing\">Renamed</a>"), "{index}");
+    assert!(index.contains("<a href=\"mylib.inner.html#fn.work\">work</a>"), "{index}");
+}
+
+#[test]
+fn a_circular_reexport_does_not_loop() {
+    let dir = folder("circle").join("mylib");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/lib.rt"), "//! Root.\npub mod a;\npub mod b;\n").unwrap();
+    fs::write(dir.join("src/a.rt"), "//! A.\npub use crate::b::Thing;\n").unwrap();
+    fs::write(dir.join("src/b.rt"), "//! B.\npub use crate::a::Thing;\n").unwrap();
+    let out = dir.join("doc");
+    run::generate(&dir, &out).unwrap();
+    let a = fs::read_to_string(out.join("mylib.a.html")).unwrap();
+    // Shown, but no link (it is a circle).
+    assert!(a.contains("pub use crate::b::Thing;"), "{a}");
+    assert!(a.contains("<code>use</code> Thing</h3>"), "{a}");
+}
+
+#[test]
+fn public_type_members_have_links_on_their_types_page() {
+    let root = source::parse("//! See [types::Choice::Value] and [types::Point::x].\npub mod types;");
+    let types = source::parse(
+        r#"
+pub enum Choice {
+    Empty,
+    Value(Result<u8, u16>),
+    Named { left: u8, right: u8 },
+}
+pub struct Point<T> {
+    #[allow(dead_code)]
+    pub x: Result<T, u8>,
+    pub y: fn(u8) -> u8,
+    private: T,
+    pub(crate) restricted: T,
+}
+pub enum Compact { First, Last }
+"#,
+    );
+    let modules = vec![(vec![], root), (path("types"), types)];
+    let links = Links::new("k", &modules);
+    let home = page::render("k", &modules[0].0, &modules[0].1, &links);
+    let members = page::render("k", &modules[1].0, &modules[1].1, &links);
+    for (name, anchor) in [("types::Choice::Value", "variant.Choice.Value"), ("types::Point::x", "field.Point.x")] {
+        assert!(home.contains(&format!("<a href=\"k.types.html#{anchor}\">{name}</a>")), "{name}");
+    }
+    for anchor in [
+        "variant.Choice.Empty", "variant.Choice.Value", "variant.Choice.Named", "field.Point.x",
+        "field.Point.y", "variant.Compact.First", "variant.Compact.Last",
+    ] {
+        assert!(members.contains(&format!("id=\"{anchor}\"")), "expected {anchor}");
+    }
+    for anchor in ["field.Point.private", "field.Point.restricted", "field.Choice.left"] {
+        assert!(!members.contains(anchor), "unexpected {anchor}");
+    }
+}
+
+#[test]
+fn variant_and_method_with_the_same_name_remain_distinct() {
+    let module = source::parse(
+        "pub enum Choice { Same, Other }\nimpl Choice {\n    pub fn Same() -> Self { Self::Other }\n}\n",
+    );
+    let modules = vec![(vec![], module)];
+    let links = Links::new("k", &modules);
+    let place = Place { links: &links, krate: "k", module: &[], owner: Some("Choice") };
+    assert_eq!(place.href("Choice::Same"), None);
+    assert_eq!(place.href("Choice::Same()").as_deref(), Some("index.html#fn.Choice.Same"));
+    assert_eq!(place.href("variant@Self::Same").as_deref(), Some("index.html#variant.Choice.Same"));
+    assert_eq!(place.href("Self::Other").as_deref(), Some("index.html#variant.Choice.Other"));
+    let html = page::render("k", &[], &modules[0].1, &links);
+    assert!(html.contains("id=\"fn.Choice.Same\""));
+    assert!(html.contains("id=\"variant.Choice.Same\""));
 }

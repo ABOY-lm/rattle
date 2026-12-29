@@ -1,4 +1,4 @@
-use super::{SIGNATURE, chunk, decode, decode_native, encode};
+use super::{SIGNATURE, chunk, decode, decode_frames, decode_native, encode};
 use crate::{Error, Image};
 
 /// A file and the pixels it holds, as 8-bit RGBA.
@@ -67,6 +67,44 @@ fn picture(width: u32, height: u32, pixels: impl Fn(u32, u32) -> [u8; 4]) -> Ima
 fn layout(file: &[u8]) -> (u8, u8) {
     (file[25], file[24])
 }
+
+fn actl(num_frames: u32, num_plays: u32) -> Vec<u8> {
+    let mut d = num_frames.to_be_bytes().to_vec();
+    d.extend_from_slice(&num_plays.to_be_bytes());
+    d
+}
+
+fn fctl(seq: u32, w: u32, h: u32, x: u32, y: u32, delay_num: u16, delay_den: u16, dispose: u8, blend: u8) -> Vec<u8> {
+    let mut d = seq.to_be_bytes().to_vec();
+    d.extend_from_slice(&w.to_be_bytes());
+    d.extend_from_slice(&h.to_be_bytes());
+    d.extend_from_slice(&x.to_be_bytes());
+    d.extend_from_slice(&y.to_be_bytes());
+    d.extend_from_slice(&delay_num.to_be_bytes());
+    d.extend_from_slice(&delay_den.to_be_bytes());
+    d.push(dispose);
+    d.push(blend);
+    d
+}
+
+fn fdat(seq: u32, payload: &[u8]) -> Vec<u8> {
+    let mut d = seq.to_be_bytes().to_vec();
+    d.extend_from_slice(payload);
+    d
+}
+
+/// Raw unfiltered rows for a 2x2 RGBA image (filter 0 per row).
+fn raw_rgba(rows: &[[u8; 8]; 2]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(0);
+        out.extend_from_slice(row);
+    }
+    out
+}
+
+fn rgba_pixel(r: u8, g: u8, b: u8, a: u8) -> [u8; 4] { [r, g, b, a] }
+
 
 #[test]
 fn what_is_written_reads_back_as_the_same_pixels() {
@@ -195,9 +233,7 @@ fn a_colour_space_that_is_not_srgb_is_unsupported_unless_srgb_or_iccp_comes_firs
 }
 
 #[test]
-fn an_animated_png_and_an_unknown_critical_chunk_are_unsupported_and_an_unknown_ancillary_one_is_skipped() {
-    let actl = (b"acTL", vec![0, 0, 0, 2, 0, 0, 0, 0]);
-    assert_eq!(decode(&small(&[actl])), Err(Error::Unsupported("an animated PNG")));
+fn an_unknown_critical_chunk_is_unsupported_and_an_unknown_ancillary_one_is_skipped() {
     assert!(matches!(decode(&small(&[(b"ABCD", vec![1])])), Err(Error::Unsupported(_))));
     assert!(decode(&small(&[(b"abCD", vec![1, 2, 3]), (b"tEXt", b"Comment\0hello".to_vec())])).is_ok());
 }
@@ -292,6 +328,171 @@ fn a_file_too_large_is_refused_before_its_pixels_are_kept() {
     assert!(matches!(decode(&file(&chunks)), Err(Error::Invalid(_))));
 }
 
+
+#[test]
+fn decode_frames_on_a_plain_png_gives_one_frame() {
+    let image = picture(2, 2, |x, y| [(x * 10) as u8, (y * 20) as u8, 30, 255]);
+    let frames = decode_frames(&encode(&image)).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].image, image);
+    assert_eq!((frames[0].delay_num, frames[0].delay_den), (0, 0));
+}
+
+fn make_rgba_frame_data(width: u32, height: u32, pixels: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for y in 0..height {
+        raw.push(0); // filter none
+        for x in 0..width {
+            let p = pixels(x, y);
+            raw.extend_from_slice(&p);
+        }
+    }
+    compress::zlib(&raw)
+}
+
+fn animated_png_default_first() -> Vec<u8> {
+    // 2x2 RGBA canvas. Default image is first frame (red).
+    let frame1 = make_rgba_frame_data(2, 2, |_, _| [255, 0, 0, 255]);
+    // frame 2: 1x1 blue at (1,1), blend SOURCE, dispose NONE
+    let frame2 = make_rgba_frame_data(1, 1, |_, _| [0, 0, 255, 255]);
+    file(&[
+        (b"IHDR", ihdr(2, 2, 8, 6)),
+        (b"acTL", actl(2, 0)),
+        (b"fcTL", fctl(0, 2, 2, 0, 0, 10, 100, 0, 0)), // default frame, dispose none, blend source
+        (b"IDAT", frame1),
+        (b"fcTL", fctl(1, 1, 1, 1, 1, 20, 100, 0, 0)), // dispose none, blend source
+        (b"fdAT", fdat(2, &frame2)),
+        (b"IEND", Vec::new()),
+    ])
+}
+
+#[test]
+fn animated_png_blend_source_dispose_none() {
+    let frames = decode_frames(&animated_png_default_first()).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].delay_num, 10);
+    assert_eq!(frames[0].delay_den, 100);
+    assert_eq!(frames[1].delay_num, 20);
+    // frame 1: all red
+    assert_eq!(frames[0].image.pixels(), &[255,0,0,255, 255,0,0,255, 255,0,0,255, 255,0,0,255]);
+    // frame 2: bottom-right replaced with blue (source blend)
+    assert_eq!(frames[1].image.pixels(), &[255,0,0,255, 255,0,0,255, 255,0,0,255, 0,0,255,255]);
+}
+
+#[test]
+fn animated_png_blend_over() {
+    // 2x2 RGBA. Frame 1 red opaque. Frame 2: 1x1 semi-transparent green (128 alpha) at (0,0) blend OVER.
+    let frame1 = make_rgba_frame_data(2, 2, |_, _| [255, 0, 0, 255]);
+    let frame2 = make_rgba_frame_data(1, 1, |_, _| [0, 255, 0, 128]);
+    let bytes = file(&[
+        (b"IHDR", ihdr(2, 2, 8, 6)),
+        (b"acTL", actl(2, 0)),
+        (b"fcTL", fctl(0, 2, 2, 0, 0, 1, 100, 0, 0)),
+        (b"IDAT", frame1),
+        (b"fcTL", fctl(1, 1, 1, 0, 0, 1, 100, 0, 1)), // blend OVER
+        (b"fdAT", fdat(2, &frame2)),
+        (b"IEND", Vec::new()),
+    ]);
+    let frames = decode_frames(&bytes).unwrap();
+    // blended pixel at (0,0): out_a = 128 + 255*(127)/255 = 128+127 = 255
+    // r = (0*128 + 255*255*127/255) / 255 = (32385) / 255 = 127
+    // g = (255*128 + 0) / 255 = 32640/255 = 128
+    let p = &frames[1].image.pixels()[0..4];
+    assert_eq!(p[3], 255);
+    assert_eq!(p[1], 128); // green
+    assert!(p[0] == 127 || p[0] == 128); // rounding
+    // other pixels remain red
+    assert_eq!(&frames[1].image.pixels()[4..8], &[255,0,0,255]);
+}
+
+#[test]
+fn animated_png_dispose_background() {
+    // Frame 1: all red. Frame 2: blue 1x1 at (0,0), blend SOURCE, dispose BACKGROUND.
+    // Frame 3: green 1x1 at (1,1), blend SOURCE, dispose NONE.
+    let frame1 = make_rgba_frame_data(2, 2, |_, _| [255, 0, 0, 255]);
+    let frame2 = make_rgba_frame_data(1, 1, |_, _| [0, 0, 255, 255]);
+    let frame3 = make_rgba_frame_data(1, 1, |_, _| [0, 255, 0, 255]);
+    let bytes = file(&[
+        (b"IHDR", ihdr(2, 2, 8, 6)),
+        (b"acTL", actl(3, 0)),
+        (b"fcTL", fctl(0, 2, 2, 0, 0, 1, 100, 0, 0)),
+        (b"IDAT", frame1),
+        (b"fcTL", fctl(1, 1, 1, 0, 0, 1, 100, 1, 0)), // dispose BACKGROUND, blend SOURCE
+        (b"fdAT", fdat(2, &frame2)),
+        (b"fcTL", fctl(3, 1, 1, 1, 1, 1, 100, 0, 0)), // dispose NONE, blend SOURCE
+        (b"fdAT", fdat(4, &frame3)),
+        (b"IEND", Vec::new()),
+    ]);
+    let frames = decode_frames(&bytes).unwrap();
+    assert_eq!(frames.len(), 3);
+    // frame 2 shows blue at (0,0)
+    assert_eq!(&frames[1].image.pixels()[0..4], &[0,0,255,255]);
+    // frame 3: (0,0) was cleared to transparent by dispose background, (1,1) is green, others red
+    assert_eq!(&frames[2].image.pixels()[0..4], &[0,0,0,0]);
+    assert_eq!(&frames[2].image.pixels()[4..8], &[255,0,0,255]);
+    assert_eq!(&frames[2].image.pixels()[8..12], &[255,0,0,255]);
+    assert_eq!(&frames[2].image.pixels()[12..16], &[0,255,0,255]);
+}
+
+#[test]
+fn animated_png_dispose_previous() {
+    // Frame 1: all red. Frame 2: blue 1x1 at (0,0), blend SOURCE, dispose PREVIOUS.
+    // Frame 3: green 1x1 at (1,1), blend SOURCE, dispose NONE.
+    let frame1 = make_rgba_frame_data(2, 2, |_, _| [255, 0, 0, 255]);
+    let frame2 = make_rgba_frame_data(1, 1, |_, _| [0, 0, 255, 255]);
+    let frame3 = make_rgba_frame_data(1, 1, |_, _| [0, 255, 0, 255]);
+    let bytes = file(&[
+        (b"IHDR", ihdr(2, 2, 8, 6)),
+        (b"acTL", actl(3, 0)),
+        (b"fcTL", fctl(0, 2, 2, 0, 0, 1, 100, 0, 0)),
+        (b"IDAT", frame1),
+        (b"fcTL", fctl(1, 1, 1, 0, 0, 1, 100, 2, 0)), // dispose PREVIOUS, blend SOURCE
+        (b"fdAT", fdat(2, &frame2)),
+        (b"fcTL", fctl(3, 1, 1, 1, 1, 1, 100, 0, 0)), // dispose NONE, blend SOURCE
+        (b"fdAT", fdat(4, &frame3)),
+        (b"IEND", Vec::new()),
+    ]);
+    let frames = decode_frames(&bytes).unwrap();
+    assert_eq!(frames.len(), 3);
+    // frame 2 shows blue at (0,0)
+    assert_eq!(&frames[1].image.pixels()[0..4], &[0,0,255,255]);
+    // frame 3: (0,0) restored to red by dispose previous, (1,1) is green
+    assert_eq!(&frames[2].image.pixels()[0..4], &[255,0,0,255]);
+    assert_eq!(&frames[2].image.pixels()[4..8], &[255,0,0,255]);
+    assert_eq!(&frames[2].image.pixels()[8..12], &[255,0,0,255]);
+    assert_eq!(&frames[2].image.pixels()[12..16], &[0,255,0,255]);
+}
+
+#[test]
+fn animated_png_frames_in_wrong_order_are_rejected() {
+    let frame1 = make_rgba_frame_data(2, 2, |_, _| [255, 0, 0, 255]);
+    let frame2 = make_rgba_frame_data(1, 1, |_, _| [0, 0, 255, 255]);
+    // wrong sequence: fcTL uses seq 2 instead of 1
+    let bytes = file(&[
+        (b"IHDR", ihdr(2, 2, 8, 6)),
+        (b"acTL", actl(2, 0)),
+        (b"fcTL", fctl(0, 2, 2, 0, 0, 1, 100, 0, 0)),
+        (b"IDAT", frame1),
+        (b"fcTL", fctl(2, 1, 1, 1, 1, 1, 100, 0, 0)), // wrong seq
+        (b"fdAT", fdat(1, &frame2)),
+        (b"IEND", Vec::new()),
+    ]);
+    assert!(matches!(decode_frames(&bytes), Err(Error::Invalid("frame chunks out of order"))));
+}
+
+#[test]
+fn animated_png_limits_frames_and_total_pixels() {
+    let frame1 = make_rgba_frame_data(1, 1, |_, _| [0, 0, 0, 255]);
+    // acTL claims too many frames
+    let too_many = file(&[
+        (b"IHDR", ihdr(1, 1, 8, 6)),
+        (b"acTL", actl(2000, 0)),
+        (b"fcTL", fctl(0, 1, 1, 0, 0, 1, 100, 0, 0)),
+        (b"IDAT", frame1.clone()),
+        (b"IEND", Vec::new()),
+    ]);
+    assert_eq!(decode_frames(&too_many), Err(Error::TooLarge));
+}
 
 #[test]
 fn a_16_bit_picture_comes_back_the_same_after_writing_and_reading() {

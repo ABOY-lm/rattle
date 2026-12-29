@@ -64,13 +64,10 @@ KNOWN_LIBRARY=(
 # The library builds, but its tests do not.
 KNOWN_TESTS_DO_NOT_BUILD=(
   "https|they talk to openssl through the pipes of std::process::Child, which Rattle's std does not have"
-  "gpu|it calls the driver's functions, and Rattle links a call of foreign code only into a program with an --image"
 )
 
 # The library builds, but its program does not.
-KNOWN_PROGRAM=(
-  "gpu|it calls the driver's functions, and Rattle links a call of foreign code only into a program with an --image"
-)
+KNOWN_PROGRAM=()
 
 # The test builds and runs, and fails.
 KNOWN_TEST_FAILS=(
@@ -230,8 +227,16 @@ link_program() {
   done
   "$rattle" interface "${common[@]}" --output "$into/$name.rti" --codegen-output "$into/$name.rtc" "${opts[@]}" "$root" &&
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
-  "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" &&
-  "$rattle" link --unproved "${common[@]}" --output "$into/$name" "${objects[@]}" "$into/$name.rto"
+  "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
+  objects+=("$into/$name.rto")
+  # Programs using gpu need a host image for dlopen, dlsym and indirect driver calls.
+  local image=()
+  if [[ "$seen " == *" gpu "* ]]; then
+    "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
+    "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
+    image=(--image "$into/$name.image")
+  fi
+  "$rattle" link --unproved "${common[@]}" "${image[@]}" --output "$into/$name" "${objects[@]}"
 }
 
 first_error() { grep -m1 '^error' "$1" | cut -c1-200; }

@@ -118,7 +118,8 @@ options:
   --records FILE            the .contracts.records of each crate below, even indirectly, which make a
                             trial over its cache faster
   --unproved-module MODULE  prove only as much of it as the other modules use
-  --bodies FILE             a crate's bodies, which guide a verdict's optimizations
+  --bodies FILE             a crate's bodies, which guide a verdict's optimizations; for object with
+                            --whole-program, those of a crate that keeps an object of its own
   --foreign-stack BYTES     with --image or archive, how much stack foreign code can count on
                             (default: 100 KiB)
   --threads COUNT           how many threads to use (default: 1, or for build, up to one per processor)

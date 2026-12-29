@@ -102,7 +102,10 @@ pub const MAX_PAGE: usize = 4 << 20;
 /// that lets a browser keep it, since it must ask again after each change.
 /// Any other answer is `response` as it was.
 pub fn with_reload(response: Response, mark: &str) -> Response {
-    let html = response.headers().iter().any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.starts_with("text/html"));
+    let html = response.headers().iter().any(|(n, v)| {
+        n.eq_ignore_ascii_case("content-type")
+            && v.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+    });
     if response.status != 200 || !html || !response.is_streamed() {
         return response;
     }

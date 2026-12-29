@@ -231,6 +231,44 @@ fn a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully() {
     assert!(queue.take_failed().is_empty());
 }
 
+#[test]
+fn an_async_job_can_wait_and_then_succeed_or_fail() {
+    let queue = Queue::new(1);
+    let done = Arc::new(AtomicU32::new(0));
+    let d = Arc::clone(&done);
+    queue.push(Job::new_async("wait", move |_| {
+        let d = Arc::clone(&d);
+        async move {
+            runtime::sleep(Duration::from_millis(20)).await;
+            d.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }))
+    .map_err(|_| ())
+    .unwrap();
+
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&times);
+    let flaky = Job::new_async("flaky-wait", move |try_number| {
+        let seen = Arc::clone(&seen);
+        async move {
+            runtime::sleep(Duration::from_millis(5)).await;
+            seen.lock().unwrap().push((try_number, Instant::now()));
+            if try_number < 3 { Err(format!("try {try_number}")) } else { Ok(()) }
+        }
+    });
+    queue.push(flaky.tries(4).backoff(Duration::from_millis(10))).map_err(|_| ()).unwrap();
+
+    queue.wait_idle();
+    assert_eq!(done.load(Ordering::SeqCst), 1);
+    assert_eq!(queue.done(), 2);
+    assert!(queue.take_failed().is_empty());
+    let times = times.lock().unwrap();
+    assert_eq!(times.iter().map(|t| t.0).collect::<Vec<_>>(), [1, 2, 3]);
+    assert!(times[1].1 - times[0].1 >= Duration::from_millis(10));
+    assert!(times[2].1 - times[1].1 >= Duration::from_millis(20));
+}
+
 static CLOCK: AtomicI64 = AtomicI64::new(0);
 
 #[test]
@@ -401,4 +439,101 @@ fn a_scheduler_follows_a_clock_that_is_set_back() {
     assert!(scheduler.due(early).is_empty());
     assert_eq!(scheduler.next(), Some(1_798_000_020));
     assert_eq!(names(scheduler.due(1_798_000_020)), ["first"]);
+}
+
+
+#[test]
+fn an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully() {
+    let queue = Queue::new(3);
+    let ran = Arc::new(AtomicU32::new(0));
+    for n in 0..50 {
+        let ran = Arc::clone(&ran);
+        queue.push(Job::new_async(&format!("job {n}"), move |_| {
+            let ran = Arc::clone(&ran);
+            async move {
+                ran.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }))
+        .map_err(|_| ())
+        .unwrap();
+    }
+
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&times);
+    let flaky = Job::new_async("flaky", move |try_number| {
+        let seen = Arc::clone(&seen);
+        async move {
+            seen.lock().unwrap().push((try_number, Instant::now()));
+            if try_number < 4 { Err(format!("try {try_number}")) } else { Ok(()) }
+        }
+    });
+    queue.push(flaky.tries(5).backoff(Duration::from_millis(20))).map_err(|_| ()).unwrap();
+    let broken = Job::new_async("broken", |try_number| async move {
+        Err(format!("try {try_number}"))
+    });
+    queue.push(broken.tries(3).backoff(Duration::from_millis(1))).map_err(|_| ()).unwrap();
+
+    queue.wait_idle();
+    assert_eq!(ran.load(Ordering::SeqCst), 50);
+    assert_eq!(queue.done(), 51);
+    let failed = queue.take_failed();
+    assert_eq!(failed.len(), 1);
+    assert_eq!((failed[0].name.as_str(), &failed[0].errors[..]), ("broken", &["try 1".to_string(), "try 2".into(), "try 3".into()][..]));
+    assert!(queue.take_failed().is_empty());
+    let times = times.lock().unwrap();
+    assert_eq!(times.iter().map(|t| t.0).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert!(times[1].1 - times[0].1 >= Duration::from_millis(20));
+    assert!(times[2].1 - times[1].1 >= Duration::from_millis(40));
+    assert!(times[3].1 - times[2].1 >= Duration::from_millis(80));
+
+    let queue = Queue::new(1);
+    let (started, release) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (s, r) = (Arc::clone(&started), Arc::clone(&release));
+    queue.push(Job::new_async("slow", move |_| {
+        let s = Arc::clone(&s);
+        let r = Arc::clone(&r);
+        async move {
+            s.store(1, Ordering::SeqCst);
+            while r.load(Ordering::SeqCst) == 0 {
+                std::thread::yield_now();
+            }
+            Ok(())
+        }
+    }))
+    .map_err(|_| ())
+    .unwrap();
+    while started.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    for name in ["second", "third"] {
+        queue.push(Job::new(name, |_| Ok(()))).map_err(|_| ()).unwrap();
+    }
+    let releaser = std::thread::spawn(move || {
+        // Release after shutdown has started and set stopping, so the
+        // worker does not pick up queued jobs before shutdown runs.
+        std::thread::sleep(Duration::from_millis(200));
+        release.store(1, Ordering::SeqCst);
+    });
+    assert_eq!(queue.shutdown(), ["second", "third"]);
+    releaser.join().unwrap();
+    assert_eq!(queue.done(), 1);
+    assert!(queue.push(Job::new("late", |_| Ok(()))).is_err());
+
+    let queue = Queue::new(1);
+    let tried = Arc::new(AtomicU32::new(0));
+    let t = Arc::clone(&tried);
+    let again = Job::new_async("again", move |_| {
+        let t = Arc::clone(&t);
+        async move {
+            t.fetch_add(1, Ordering::SeqCst);
+            Err("no".into())
+        }
+    });
+    queue.push(again.tries(2).backoff(Duration::from_secs(60))).map_err(|_| ()).unwrap();
+    while tried.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    assert_eq!(queue.shutdown(), ["again"]);
+    assert!(queue.take_failed().is_empty());
 }

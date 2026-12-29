@@ -12,9 +12,10 @@ image=$1
 port=${SMOKE_PORT:-18080}
 name=notes-smoke-$$
 jar=$(mktemp)
-trap 'docker rm -f "$name" > /dev/null 2>&1 || :; rm -f "$jar"' EXIT
-# --read-only: the one place the app writes is its data folder, here a tmpfs of nobody's.
-docker run -d --read-only --cap-drop ALL --tmpfs /data:rw,mode=0700,uid=65534,gid=65534 --name "$name" -p "127.0.0.1:$port:8080" "$image" > /dev/null
+trap 'docker rm -fv "$name" > /dev/null 2>&1 || :; rm -f "$jar"' EXIT
+# A fresh volume inherits /data's owner from the image. A tmpfs with a
+# preset uid would hide a root-owned directory (#2101). rm -v removes the volume.
+docker run -d --read-only --cap-drop ALL -v /data --name "$name" -p "127.0.0.1:$port:8080" "$image" > /dev/null
 base=http://127.0.0.1:$port
 for _ in $(seq 50); do
   curl -fs "$base/health" > /dev/null && break

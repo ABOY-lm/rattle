@@ -171,6 +171,25 @@ fn a_refused_switch_is_answered_whole_with_bytes_behind_the_request() {
 }
 
 #[test]
+fn a_101_goes_out_with_the_connection_field_of_its_handler_and_is_no_last_answer_when_that_says_close() {
+    for field in ["Upgrade", "Upgrade, close"] {
+        let make = || {
+            let switch = move |_: &Call| {
+                let response = Response::new(101).header("Connection", field).unwrap();
+                response.switching(|mut socket, _| socket.write_all(b"the new protocol").unwrap_or(()))
+            };
+            Router::new().route("GET", "/up", Box::new(switch) as Handler)
+        };
+        for server in &both(&make) {
+            let mut client = connect(server.address);
+            client.write_all(b"GET /up HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\n\r\n").unwrap();
+            let out = whole(&mut client, server.mode);
+            assert_eq!(out, format!("HTTP/1.1 101 \r\nConnection: {field}\r\n\r\nthe new protocol"), "{}", server.mode);
+        }
+    }
+}
+
+#[test]
 fn a_switch_that_gets_no_thread_is_answered_whole_in_the_async_mode() {
     let server = serve_on(listen(), switching(), Some(config(10)));
     server.shared.fail_switches.store(true, Ordering::SeqCst);

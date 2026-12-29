@@ -38,6 +38,8 @@ Each component is a plain state value, with a `key` method for the keyboard on t
 | [`src/sidebar.rt`](src/sidebar.rt) | Navigation beside the page that folds away in a narrow window and gives focus back to its button |
 | [`src/table_of_contents.rt`](src/table_of_contents.rt) | A table of contents: links to the headings of a long page, nested by level, marking the section in view as the page scrolls |
 | [`src/virtual_list.rt`](src/virtual_list.rt) | A list of any length that builds only the rows near the visible part and the focused one; rows of different heights, measured as they show |
+| [`src/feed.rt`](src/feed.rt) | A growing list of articles with paging keys, load announcements and a retry button |
+| [`src/sortable_list.rt`](src/sortable_list.rt) | Reorder a list with a keyboard or pointer, with a preview and spoken positions |
 | [`src/scroll_area.rt`](src/scroll_area.rt) | A part that scrolls, with a scroll bar to style: the thumb is dragged, a press beside it moves a page, and the area takes the keys |
 | [`src/pull_to_refresh.rt`](src/pull_to_refresh.rt) | A list that loads again when a finger pulls it down from its top, or by its button |
 | [`src/file_drop.rt`](src/file_drop.rt) | A drop zone with a real file button: drag or choose files, checked against type, count and size limits, with a remove button for each chosen file |
@@ -86,6 +88,8 @@ outside the grid. A cell containing `details` needs an authored
 column when the browser would generate its own disclosure control. Give a
 box in a cell that scrolls `tabindex="-1"`: Chrome makes it a Tab stop
 otherwise, and the grid can't see from a stylesheet that it scrolls.
+For an `iframe`, `embed` or `object` in a cell, the grid sets `tabindex="-1"` on the embedding element and the embedded
+document controls its own Tab stops.
 
 Tab enters the last used row, or the first row on a new grid. Up/Down and
 Home/End move among visible rows. Right opens a closed parent or enters
@@ -144,6 +148,8 @@ The components hold state and markup; the app passes them what happened. For tho
 | Tree grid | Pass keys and clicked rows or cells to the grid, render again, and move focus to the target in its reply. Call `leave` when focus exits the whole table |
 | Data table | A click on a column name (`press`), and the text of a filter after each edit (`filter`); `shown` says which of its rows are shown |
 | Virtual list | How far it is scrolled (`scroll`), the height of the visible part (`set_view`) and of each row built (`measured`); after each change, scroll to `top` |
+| Feed | Which post received focus (`focus_post`), the last visible post when the page scrolls and after each render (`visible_through`), and each load's result |
+| Sortable list | Keys, handle focus and button activation, measured row heights and pointer positions, and cancellation on focus loss or pointer cancel. Apply a returned move to the app's rows after the drop. |
 | Scroll area | The lengths of the content and the view (`resize`), the position when it scrolls (`scroll`), and the pointer on the bar: `press`, `drag`, `release`; after each change, scroll to `position` |
 | Pull to refresh | The position when it scrolls (`scroll`), and the first finger: `press`, `drag`, `release`, or `cancel` when the platform takes the touch over. Load when `release` or `refresh` (the button) returns true, then call `done` |
 | File drop | `drag_over` when a drag enters, `leave` or `cancel` when it leaves, and `drop` or `choose` with the files; `remove` for the button on a chosen file |
@@ -152,6 +158,101 @@ The components hold state and markup; the app passes them what happened. For tho
 | Lightbox | The page and where it sits, the picture to show and the path of each small picture (`open`); `key` for Tab, Shift+Tab, Escape and arrows; `previous`, `next` or `show` for the buttons |
 | Tree view | A click on a name (`click`) or beside it, where the stylesheet draws the open or closed mark (`toggle`) |
 | Tags input | The text of the box after each edit (`type_text`); `leave` when focus leaves the whole field (not when it moves from the box to a tag); keys pressed on a tag (Backspace removes it) |
+
+## Feed
+
+`Feed::new(loaded)` starts with the posts the app already has. Give
+`view` their names and bodies by zero-based index, and supply the feed's
+name and status and button text in `feed::Words`. The app keeps the
+earlier posts in place when it appends a page. Their indices are their
+stable keys. Deduplicate results using the app's post IDs before giving
+the feed the append count. If the list shrinks or changes order, mount
+a new feed over the replacement list and restore focus to the retained
+post or a suitable nearby target. One article takes Tab. Links and
+buttons inside all articles keep their own Tab stops.
+
+Report the index of a post when it or a descendant gains focus. Pass
+the last post visible in the viewport to `visible_through`, when the page
+scrolls and also after each render: on a tall screen all the posts may
+fit, and then nothing scrolls. Either event can ask for one load when
+there is at most one post beyond it.
+`visible_through(None)` on an empty feed can ask for the first page.
+For an app-started load, call `loading` and start it when that returns
+true. Render the busy feed before starting a load. When it succeeds,
+call `added` with the number of new posts and append their content if
+accepted. An empty or duplicate-only batch keeps the load pending.
+Continue with the next cursor within that load, call `ended` at the end,
+or call `failed` if it could not finish. For a final page with posts, call
+`ended` after adding them and before rendering. Deliver each load's
+outcome once and discard callbacks from an earlier load.
+
+Pass Page Down and Page Up with the index of the article containing
+the event, or `None` for the feed itself. They move one post at a time.
+At the last post, Page Down can ask for more while keeping focus there.
+Appending a page leaves focus where it is. The app handles
+Control+Home and Control+End with the same call and the control flag.
+Move focus to the focusable element before or after the whole feed,
+respectively, for `Focus::Before` and `Focus::After`. Cancel the native
+key action when `Reply::handled` is true. Leave other keys to the
+browser or the control inside the article, and scroll a newly focused
+article into view.
+
+After `failed`, focus stays where it was and the status announces the
+failure. The retry button appears outside the feed. On its activation
+call `retry`, render, then apply the returned focus before starting the
+load. If the app removes a focused retry button for another reason,
+the app also moves that focus to a surviving target. Focus returns to
+the last article, or to the feed when it is empty. After `ended` the
+status announces the end, with a separate app-supplied message when
+there were no posts. The [example](examples/feed.rt) renders these
+states for the [Chrome check](test_tree_grid.py).
+
+## Sortable lists
+
+Give `SortableList::new` the row names in the app's order. `view` builds a
+named list and a polite live region. Give its row callback display content
+without focusable elements so the list has one Tab stop. Use `ENGLISH` or
+supply a `Words` formatter for the handle labels and announcements. The
+formatter receives a one-based place. When a move is canceled, it receives
+the original place and row count, even if the app removed the row.
+
+Up, Down, Home and End focus handles. Space or Enter picks up the focused
+row and sets the handle's pressed state. `ENGLISH` includes the move keys in
+the pickup announcement. A custom `Words` formatter supplies its own
+announcement. Up and Down preview the previous and next place in either
+text direction. Left and Right are aliases while lifted. Home and End preview
+the first and last place. Space or Enter drops the row. Escape or loss of focus cancels the move.
+Move focus according to `Reply::focus`,
+keep the handle visible, and prevent the key's default when `Reply::handled`
+is true. Prevent the default on repeated Space and Enter keydowns at the
+handle and skip passing them to `key`. Pass repeated arrow keys through.
+Route button activation without a key or pointer event through the same
+action. Pass a new handle's focus to `focus` and call `cancel` when focus
+leaves a lifted handle.
+
+For a pointer, pass a press on a handle and the primary pointer coordinates
+relative to the viewport. Pass the row heights in the app's order, including
+spacing, and the current scroll position to `drag`. The first movement past
+the threshold lifts the row and previews its current place. Feed each tick's
+`edge` result to the host's scroller, then pass the actual scroll position and
+pointer back to `drag`. On pointer up call
+`release`, and on pointer cancellation call `cancel`. Escape also cancels
+a press before it reaches the drag threshold.
+
+A returned `Move` supplies two zero-based indices. Remove the row at `from`,
+insert it at `to`, then update the names with `set_names`. A change to the
+names or row count during a lift cancels the move. Before replacing or
+reordering rows with the same names in the same order, call `cancel` so
+the pending move cannot apply to a different row. The preview does not
+change the app's order. This component builds all its rows. Moving between
+lists, moving several rows, and combining it with `virtual_list` are outside
+its scope.
+
+Run `python3 -B stack/ui-primitives/test_tree_grid.py --adapter` to check the
+example's event adapter and its planted faults in Chrome without building the app.
+Without `--adapter` the command runs that check and those of the tree grid and
+the feed. Once Rattle supports the browser target, it also checks the compiled
+example's keyboard, mouse and touch input, including a drag that scrolls.
 
 ## One-time codes
 
@@ -199,6 +300,7 @@ bridge finishes the draft before choosing what to undo. Redo also finishes
 the draft. These commands repaint the document after settling a draft, even
 when there is no history step to apply. A changed draft replaces the old redo history.
 Browser drop inserts at the pointed-to caret. Lists have one level.
+An empty paragraph immediately before a nested list adds no list item.
 
 ## Right to left
 

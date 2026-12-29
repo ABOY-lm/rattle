@@ -33,8 +33,8 @@ Tab and Shift+Tab move focus, Enter and Space press a button, Space checks a box
 ## What it does not do
 
 - Read style sheets or classes: only an element's own `style`, and of that `display`, flex direction and grow, `gap`, `padding`, vertical `margin`, `border`, `width`, colors and text styles. A cell counts as 8 by 16 pixels.
-- Merge table cells, scroll a part of the page, or keep focus inside an open dialog.
-- Validate fields, or limit what can be typed by an input's type. Dates, numbers and ranges are typed as text. A `select` holds one option, and a file can't be picked.
+- Merge table cells, or scroll a part of the page.
+- Validate fields, or limit what can be typed by an input's type. Number fields refuse other characters and step with Up and Down; dates and ranges are still typed as text. A `select` holds one option, and a file can't be picked.
 - Follow links or send forms to a server: the app handles the click or the submit.
 - Send key releases, mouse moves, or a `keydown` that says Shift was held with a plain key.
 - Speak to a screen reader, other than by the text on the screen.

@@ -36,8 +36,35 @@ theorem movkRoundTrip : decode (encode (.movK 31 43981 2)) = some (.movK 31 4398
 theorem ldrRoundTrip : decode (encode (.ldr 30 31 511)) = some (.ldr 30 31 511) := by decide
 theorem ldrRoundTrip0 : decode (encode (.ldr 0 1 0)) = some (.ldr 0 1 0) := by decide
 
+theorem ldrsbXRoundTrip : decode (encode (.ldrsb true 30 31 4095)) = some (.ldrsb true 30 31 4095) := by decide
+theorem ldrsbWRoundTrip : decode (encode (.ldrsb false 0 1 0)) = some (.ldrsb false 0 1 0) := by decide
+theorem ldrshXRoundTrip : decode (encode (.ldrsh true 30 31 4095)) = some (.ldrsh true 30 31 4095) := by decide
+theorem ldrshWRoundTrip : decode (encode (.ldrsh false 0 1 0)) = some (.ldrsh false 0 1 0) := by decide
+theorem ldrswRoundTrip : decode (encode (.ldrsw 30 31 4095)) = some (.ldrsw 30 31 4095) := by decide
 theorem strRoundTrip : decode (encode (.str 29 28 4095)) = some (.str 29 28 4095) :=
   by decide
+
+theorem ldrPostRoundTrip : decode (encode (.ldrPost 3 0 1 8)) = some (.ldrPost 3 0 1 8) := by decide
+theorem ldrPostNegRoundTrip : decode (encode (.ldrPost 2 30 31 0x1FC)) = some (.ldrPost 2 30 31 0x1FC) := by
+  decide
+theorem strPostRoundTrip : decode (encode (.strPost 3 0 1 8)) = some (.strPost 3 0 1 8) := by decide
+theorem strPostNegRoundTrip : decode (encode (.strPost 2 30 31 0x1FC)) = some (.strPost 2 30 31 0x1FC) := by
+  decide
+theorem ldrPreRoundTrip : decode (encode (.ldrPre 3 0 1 8)) = some (.ldrPre 3 0 1 8) := by decide
+theorem ldrPreNegRoundTrip : decode (encode (.ldrPre 1 5 6 0x1FF)) = some (.ldrPre 1 5 6 0x1FF) := by
+  decide
+theorem strPreRoundTrip : decode (encode (.strPre 3 0 1 8)) = some (.strPre 3 0 1 8) := by decide
+theorem strPreNegRoundTrip : decode (encode (.strPre 0 5 6 0x1FF)) = some (.strPre 0 5 6 0x1FF) := by
+  decide
+
+-- Writeback with the same general-purpose base and target is constrained unpredictable, so the
+-- model rejects it at decode time (like LDP/STP). SP (rn=31) and XZR (rt=31) are different.
+theorem ldrPostOverlapIsNone : decode (encode (.ldrPost 3 1 1 8)) = none := by decide
+theorem strPostOverlapIsNone : decode (encode (.strPost 3 1 1 8)) = none := by decide
+theorem ldrPreOverlapIsNone : decode (encode (.ldrPre 3 1 1 8)) = none := by decide
+theorem strPreOverlapIsNone : decode (encode (.strPre 3 1 1 8)) = none := by decide
+theorem ldrPostSpXzrDecodes : decode (encode (.ldrPost 3 31 31 8)) = some (.ldrPost 3 31 31 8) := by
+  decide
 
 theorem bRoundTrip : decode (encode (.b 0x3FFFFFF)) = some (.b 0x3FFFFFF) := by decide
 theorem bRoundTrip1 : decode (encode (.b 1)) = some (.b 1) := by decide
@@ -78,5 +105,8 @@ theorem fnmaddDoubleRoundTrip : decode (encode (.fnmadd true 1 2 3 31)) =
     some (.fnmadd true 1 2 3 31) := by decide
 theorem fnmaddSingleRoundTrip : decode (encode (.fnmadd false 31 30 29 4)) =
     some (.fnmadd false 31 30 29 4) := by decide
+
+theorem fcmpeRoundTrip : decode (encode (.fcmpe true 1 2)) = some (.fcmpe true 1 2) := by decide
+theorem fcselRoundTrip : decode (encode (.fcsel true 1 2 3 0)) = some (.fcsel true 1 2 3 0) := by decide
 
 end A64Test

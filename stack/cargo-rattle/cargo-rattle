@@ -36,6 +36,9 @@ the index, by name (`cargo rattle add http`, rfcs/0157-packages.md, step 5).
   cargo rattle tree [FOLDER]    print the dependency graph, as `cargo tree` does
   cargo rattle lock [FOLDER]    write Rattle.lock.json; --locked checks it is current
                                 (one for a whole workspace, at its root)
+  cargo rattle advisories [FOLDER]
+                                check the lock against the advisory list beside
+                                the tool; exit 1 when a package is affected
   cargo rattle vendor [PATH]    copy the source of every dependency into PATH
                                 (default: vendor), as `cargo vendor` does
   cargo rattle publish [FOLDER|ZIP|URL]
@@ -128,7 +131,14 @@ def _skip(path, folder):
 def file_url_path(url):
     """The local path of a file:/// URL. Percent escapes are decoded, and on
     Windows `file:///C:/x` becomes `C:\\x`, not `/C:/x` (RFC 8089, appendix E.2)."""
-    return urllib.request.url2pathname(urlsplit(url).path)
+    parsed = urlsplit(url)
+    if parsed.netloc or parsed.path.startswith("//"):
+        die("refused file URL with host or UNC path: %s" % q(url))
+    local = urllib.request.url2pathname(parsed.path)
+    check = local.replace("\\", "/") if os.name == "nt" else local
+    if check.startswith("//"):
+        die("refused file URL with host or UNC path: %s" % q(url))
+    return local
 
 
 def die(msg):
@@ -1410,6 +1420,12 @@ def cmd_tree(args):
 LOCK_FILE = "Rattle.lock.json"
 LOCK_FORMAT_VERSION = 1
 
+# The advisory list ships with the tool: reviewed packages with a known
+# vulnerability, so that a project cannot silence the check by carrying its
+# own copy. `advisories` checks the lock against it.
+ADVISORIES_FILE = "advisories.json"
+ADVISORIES_FORMAT_VERSION = 1
+
 
 def _lock_problems(lock):
     """What is wrong with the choice of versions in LOCK, as the build sees it: a
@@ -1616,6 +1632,78 @@ def cmd_lock(args):
         return
     write_own(path, path.parent, text)
     print("cargo rattle: wrote %s (%d package(s))" % (path.name, len(lock["packages"])))
+
+
+# ---------------------------------------------------------------------------
+# Advisories: `cargo rattle advisories` checks the lock file against the
+# advisory list that ships with the tool, and exits 1 when a locked package
+# has a known vulnerability, as `cargo audit` does against the RustSec
+# database. It reads local files only and never downloads.
+
+def _advisories_path():
+    """The advisory list: advisories.json beside this script, reviewed in the
+    repo, so a project with a vulnerability cannot empty its own copy."""
+    return Path(__file__).resolve().parent / ADVISORIES_FILE
+
+
+def _read_advisories():
+    """(package, affected, fixed, description) per entry of the advisory list,
+    or die. The list is reviewed data: a malformed entry is a refusal naming
+    it, never a package that goes unchecked by accident."""
+    path = _advisories_path()
+    if not path.is_file():
+        die("the advisory list %s is not here; it ships with `cargo rattle`" % path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        die("%s is not valid JSON: %s" % (path, e))
+    if type(data) is not dict or data.get("format_version") != ADVISORIES_FORMAT_VERSION \
+            or type(data.get("advisories")) is not list:
+        die("%s is not an advisory list of format_version %d"
+            % (path, ADVISORIES_FORMAT_VERSION))
+    advisories = []
+    for i, entry in enumerate(data["advisories"]):
+        if type(entry) is not dict or type(entry.get("package")) is not str \
+                or not entry["package"] or type(entry.get("description")) is not str \
+                or not entry["description"]:
+            die("%s: advisory %d is not an object with a `package` and a `description`"
+                % (path, i))
+        affected = entry.get("affected")
+        if type(affected) is not list or not affected or any(
+                type(v) is not str or not _VERS.fullmatch(v) for v in affected):
+            die("%s: advisory %d (%s): `affected` has to be a non-empty list of "
+                "versions like 1.2.3" % (path, i, entry["package"]))
+        fixed = entry.get("fixed")
+        if type(fixed) is not str or not _VERS.fullmatch(fixed):
+            die("%s: advisory %d (%s): `fixed` has to be a version like 1.2.3"
+                % (path, i, entry["package"]))
+        advisories.append((entry["package"], affected, fixed, entry["description"]))
+    return advisories
+
+
+def cmd_advisories(args):
+    """Check every package of the lock against the advisory list: print each
+    match with the version that fixes it and exit 1, or say there are none."""
+    folder = Path(args.folder or ".")
+    path = lock_folder(folder) / LOCK_FILE
+    lock = _read_lock(path)
+    if lock is None:
+        die("no %s in %s; run `cargo rattle lock` first" % (LOCK_FILE, path.parent))
+    advisories = _read_advisories()
+    hits = [(pkg["name"], pkg.get("version"), fixed, description)
+            for pkg in lock["packages"]
+            for name, affected, fixed, description in advisories
+            if pkg["name"] == name and pkg.get("version") in affected]
+    if not hits:
+        print("cargo rattle: no known vulnerabilities in the %d package(s) of %s"
+              % (len(lock["packages"]), path.name))
+        return
+    for name, version, fixed, description in hits:
+        print("  %s %s: %s (fixed in %s)" % (name, version, description, fixed))
+    print("cargo rattle: %d of %d package(s) in %s %s a known vulnerability"
+          % (len(hits), len(lock["packages"]), path.name,
+             "has" if len(hits) == 1 else "have"))
+    sys.exit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -2062,8 +2150,8 @@ def cmd_vendor(args):
     # A vendored folder may not be, or hold, a package that is a `path` already.
     for name, _entry in todo:
         dest = out / name
-        if (dest.exists() or dest.is_symlink()) and (
-                dest.is_symlink() or not (dest / CHECKSUM_FILE).is_file()):
+        if (dest.exists() or is_link(dest)) and (
+                is_link(dest) or not (dest / CHECKSUM_FILE).is_file()):
             problems.append((name, "%s exists and was not written by `cargo rattle "
                              "vendor`; move it away" % dest))
         for other, _e, folder in kept:
@@ -2112,7 +2200,7 @@ def cmd_vendor(args):
         keep = set(packages) | {f.relative_to(out).parts[0] for _n, _e, f in kept
                                 if f != out and out in f.parents}
         for child in sorted(out.iterdir()):
-            if child.name not in keep and child.is_dir() and not child.is_symlink() \
+            if child.name not in keep and child.is_dir() and not is_link(child) \
                     and (child / CHECKSUM_FILE).is_file():
                 shutil.rmtree(child)
                 print("cargo rattle: removed %s (no entry names it)" % child.name,
@@ -5646,21 +5734,20 @@ def _search_text(value, most=MOST_TEXT):
 
 
 def _listing_entry(item, where):
-    """One entry of search.json, or a Refusal that names it. The file is not trusted:
-    what it holds is shown in a terminal."""
+    """A checked terminal entry, or None for a name this client cannot read."""
     if type(item) is not dict or type(item.get("name")) is not str \
-            or not _INDEX_NAME.fullmatch(item["name"]) or len(item["name"]) > LONGEST_NAME \
             or type(item.get("version")) is not str or not _VERS.fullmatch(item["version"]) \
             or type(item.get("description")) is not str or type(item.get("yanked")) is not bool:
         raise Refusal("search-invalid", "%s has an entry that is not {\"name\", \"version\", "
-                      "\"description\", \"yanked\"} of the right forms: %s" % (where, q(item, 80)))
+                      "\"description\", \"yanked\"} of the right forms" % where)
+    if not _INDEX_NAME.fullmatch(item["name"]) or len(item["name"]) > LONGEST_NAME:
+        return None
     return {"name": item["name"], "version": item["version"], "yanked": item["yanked"],
             "description": _search_text(item["description"])}
 
 
 def read_listing(index):
-    """The list of every package of IndexSource `index`, each as {name, version, yanked,
-    description}: from its folder, or from the search.json of its site."""
+    """The readable entries from the folder or search.json, and the count of skipped names."""
     if index.local:
         listing = []
         for name in index.names():
@@ -5674,7 +5761,7 @@ def read_listing(index):
             listing.append({"name": name, "version": shown, "yanked": not open_,
                             "description": _search_text(description) if type(description) is str
                             else ""})
-        return listing
+        return listing, 0
     address = search_address(index.where)
     data = fetch(address, MOST_SEARCH, missing_ok=True)
     if data is None:
@@ -5687,7 +5774,13 @@ def read_listing(index):
         raise Refusal("search-invalid", "%s is not valid JSON" % q(address, 100)) from None
     if type(items) is not list:
         raise Refusal("search-invalid", "%s is not a list" % q(address, 100))
-    return [_listing_entry(item, q(address, 100)) for item in items]
+    where = q(address, 100)
+    listing = []
+    for item in items:
+        entry = _listing_entry(item, where)
+        if entry is not None:
+            listing.append(entry)
+    return listing, len(items) - len(listing)
 
 
 def search_matches(listing, query):
@@ -5715,7 +5808,11 @@ def _printable(text, encoding):
 
 def cmd_search(args):
     query = " ".join(args.query)
-    found = search_matches(read_listing(IndexSource(args.index)), query)
+    listing, skipped = read_listing(IndexSource(args.index))
+    if skipped:
+        print("cargo rattle: %d %s a newer cargo rattle" %
+              (skipped, "package needs" if skipped == 1 else "packages need"), file=sys.stderr)
+    found = search_matches(listing, query)
     if not found:
         print("cargo rattle: no package matches %s" % (q(query, 60) if query else "anything"),
               file=sys.stderr)
@@ -5897,10 +5994,10 @@ def cmd_install(args):
         if name in record:
             die("%s is already installed (from %s); add --force to replace it"
                 % (name, record[name]["path"]))
-        if dest.exists() or dest.is_symlink():
+        if dest.exists() or is_link(dest):
             die("%s exists and was not installed by `cargo rattle`; add --force to replace it"
                 % dest)
-    if dest.is_dir() and not dest.is_symlink():
+    if dest.is_dir() and (not is_link(dest) or os.name == "nt"):
         die("%s is a folder" % dest)
 
     print("cargo rattle: building %s in %s" % (label, folder))
@@ -5958,7 +6055,7 @@ def cmd_uninstall(args):
             "removed" % (root, ", ".join(q(m) for m in missing)))
     for name in names:
         dest = root / "bin" / name
-        if dest.is_dir() and not dest.is_symlink():
+        if dest.is_dir() and not is_link(dest):
             die("%s is a folder, not a program; it was left alone" % dest)
     for name in names:
         dest = root / "bin" / name
@@ -6430,16 +6527,16 @@ def _holds_archive(folder, data):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             want = {rel: entry_bytes(z, info) for rel, info in files}
         have = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*")
-                if p.is_symlink() or not p.is_dir()}
-        return not folder.is_symlink() and have.keys() == want.keys() \
-            and all(not p.is_symlink() and p.read_bytes() == want[k] for k, p in have.items())
+                if is_link(p) or not p.is_dir()}
+        return not is_link(folder) and have.keys() == want.keys() \
+            and all(not is_link(p) and p.read_bytes() == want[k] for k, p in have.items())
     except (OSError, Refusal, *_ZIP_ERRORS):
         return False
 
 
 def _put_away(path):
     """Remove what is at `path`, a link itself and not what it leads to."""
-    if path.is_symlink() or path.is_file():
+    if is_link(path) or path.is_file():
         path.unlink()
     elif path.exists():
         shutil.rmtree(path)
@@ -8439,22 +8536,28 @@ def cmd_clean(args):
     root, target = target_root(project, args)
     if args.release:
         target = own_path(target, root) / "release"
-    if not target.exists() and not target.is_symlink():
-        say("Removed", "0 files", False)
+    verb = "Summary" if args.dry_run else "Removed"
+    if not target.exists() and not is_link(target):
+        say(verb, "0 files", False)
         return
     files, size = 0, 0
-    if target.is_symlink() or not target.is_dir():
-        target.unlink()
+    if is_link(target) or not target.is_dir():
+        if not args.dry_run:
+            target.unlink()
     else:
         for path in target.rglob("*"):
-            if path.is_file() and not path.is_symlink():
+            if path.is_file() and not is_link(path):
                 files += 1
                 size += path.stat().st_size
-        if sys.version_info >= (3, 12):
+        if args.dry_run:
+            pass
+        elif sys.version_info >= (3, 12):
             shutil.rmtree(target, onexc=_make_writable)
         else:
             shutil.rmtree(target, onerror=_make_writable)
-    say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+    say(verb, "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+    if args.dry_run:
+        print("warning: no files deleted due to --dry-run", file=sys.stderr)
 
 
 def load_project_for_clean(args):
@@ -8469,6 +8572,9 @@ def load_project_for_clean(args):
 
 def _make_writable(function, path, _error):
     """A read-only file (Windows keeps the flag on what it copies) must not stop `clean`."""
+    if is_link(Path(path)):
+        os.unlink(path)
+        return
     os.chmod(path, 0o700)
     function(path)
 
@@ -8854,13 +8960,13 @@ def installed_toolchains():
     if not folder.is_dir():
         return []
     return sorted(p.name for p in folder.iterdir()
-                  if _TOOLCHAIN_NAME.fullmatch(p.name) and (p.is_dir() or p.is_symlink()))
+                  if _TOOLCHAIN_NAME.fullmatch(p.name) and (p.is_dir() or is_link(p)))
 
 
 def installed_sha256(folder):
     """The sha256 of the archive that an installed toolchain came from, or None for one that
     was linked."""
-    if folder.is_symlink():
+    if is_link(folder):
         return None
     try:
         data = read_json(folder / TOOLCHAIN_RECORD)
@@ -9073,7 +9179,7 @@ def cmd_toolchain_uninstall(args):
         die("not installed: %s; nothing was removed" % ", ".join(missing))
     for name in names:
         folder = toolchain_folder(name)
-        if folder.is_symlink():
+        if is_link(folder):
             folder.unlink()  # the link; the folder that you built stays
         else:
             # Renamed first, so a removal that is cut short leaves no half toolchain.
@@ -9092,7 +9198,7 @@ def cmd_toolchain_list(_args):
     for name in names:
         folder = toolchain_folder(name)
         print(name + (" (default)" if name == default else "")
-              + (" -> %s" % os.readlink(folder) if folder.is_symlink() else ""))
+              + (" -> %s" % os.readlink(folder) if is_link(folder) else ""))
 
 
 def cmd_toolchain_default(args):
@@ -9219,6 +9325,17 @@ def main():
                    "from a file:/// url or --archives, and what is not there from the "
                    "old lock file")
     p.set_defaults(fn=cmd_lock)
+
+    p = sub.add_parser(
+        "advisories",
+        help="check the lock against the list of known vulnerabilities",
+        description="Check every package of Rattle.lock.json against the advisory list "
+                    "that ships with `cargo rattle` (advisories.json beside the script): "
+                    "print each affected package with the advisory's description and the "
+                    "version that fixes it, and exit 1. With no match it says so and "
+                    "exits 0. Reads local files only and never downloads.")
+    p.add_argument("folder", nargs="?", help="a program folder (default: .)")
+    p.set_defaults(fn=cmd_advisories)
 
     p = sub.add_parser(
         "vendor", help="copy the source of every dependency into the repo",
@@ -9528,6 +9645,7 @@ def main():
     p.add_argument("-r", "--release", action="store_true", help="remove only target/release")
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the output folder to remove")
+    p.add_argument("--dry-run", action="store_true", help="print how much would go and remove nothing")
     p.set_defaults(fn=cmd_clean)
 
     p = sub.add_parser(

@@ -4,7 +4,7 @@
 //! card, menu, context menu, tabs, accordion, slider, switch, tooltip,
 //! select, combobox, number field, calendar, date picker, date range picker, colour picker,
 //! toggle group, toolbar, navigation menu, sidebar, data table, tree grid, tree view,
-//! virtual list, scroll area, pull to refresh, file drop, resizable panels, carousel,
+//! virtual list, feed, sortable list, scroll area, pull to refresh, file drop, resizable panels, carousel,
 //! toast, progress, loading, avatar, badge, separator, breadcrumb,
 //! pagination, sheet, and the document of a rich text editor. Each
 //! is a plain state value, with a `key` method for the keyboard on the ones
@@ -35,6 +35,7 @@ pub mod data_table;
 pub mod date_picker;
 pub mod date_range_picker;
 pub mod dialog;
+pub mod feed;
 pub mod file_drop;
 pub mod hover_card;
 pub mod key;
@@ -62,6 +63,7 @@ pub mod separator;
 pub mod sheet;
 pub mod sidebar;
 pub mod slider;
+pub mod sortable_list;
 pub mod switch;
 pub mod table_of_contents;
 pub mod tabs;

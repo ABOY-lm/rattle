@@ -196,6 +196,26 @@ class Ban(unittest.TestCase):
             self.assertEqual(kinds(S.comes_back(GOOD, GOOD + [f])), ["rust-comes-back"], f)
         self.assertEqual(S.comes_back(GOOD, GOOD + ["stack/http/src/new.rt"]), [])
 
+    def test_no_new_file_of_another_language_comes_in(self):
+        for f in ("tools/new.py", ".github/scripts/test_new.py", "stack/test2.sh", "rattle/bootstrap/macos/a.ps1", "a.cmd", "site/a.ts"):
+            self.assertEqual(kinds(S.comes_back(GOOD, GOOD + [f])), ["other-language-comes-in"], f)
+            self.assertEqual(S.comes_back(GOOD + [f], GOOD + [f]), [], f)
+            self.assertEqual(S.comes_back(GOOD, GOOD + [f], [f]), [], f)
+        for f in ("win-model/A.lean", "antt/tests/a.antt", "rattle/BUILD.bazel", "rattle/defs.bzl", "site/app.js",
+                  "rattle/tests/ffi/a.c", "tools/new.rt", "notes.md"):
+            self.assertEqual(S.comes_back(GOOD, GOOD + [f]), [], f)
+        self.assertEqual(S.comes_back(GOOD, GOOD + list(S.OPEN_BEFORE_THE_REFUSAL)), [])
+
+    def test_a_file_kept_in_another_language_with_a_reason_comes_in(self):
+        from unittest import mock
+        table = {"rattle/bootstrap/first.py": "runs before there is a Rattle", "web/": "why", "a.py": "  "}
+        with mock.patch.object(S, "KEPT", table):
+            for f in ("rattle/bootstrap/first.py", "web/deep/b.py"):
+                self.assertEqual(S.comes_back(GOOD, GOOD + [f]), [], f)
+            for f in ("rattle/bootstrap/first.py.sh", "web.rb", "a.py"):
+                self.assertEqual(kinds(S.comes_back(GOOD, GOOD + [f])), ["other-language-comes-in"], f)
+            self.assertEqual(kinds(S.comes_back(GOOD, GOOD + ["web/b.rs"])), ["rust-comes-back"])
+
     def test_no_new_settings_of_a_rust_tool_come_in(self):
         for f in ("tools/fast/Cargo.lock", "rust-toolchain.toml", "rattle/rustfmt.toml", "antt/crates/new/clippy.toml",
                   "antt/crates/new/miri.sh", "rattle/.cargo/config.toml"):

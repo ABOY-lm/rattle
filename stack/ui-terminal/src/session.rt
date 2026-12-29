@@ -50,11 +50,16 @@ pub struct Session<A: App> {
     /// `change`.
     before: Option<String>,
     scroll: usize,
+    /// Scroll offsets for parts that scroll, keyed by their path.
+    scrolls: std::collections::BTreeMap<Path, usize>,
     /// The next frame shows the focused element.
     reveal: bool,
     /// Of the tree and state as they are now, or `None`.
     page: Option<Page>,
     closed: bool,
+    /// Open dialogs focus is inside, each with where focus was before it
+    /// entered, innermost last.
+    dialog_openers: Vec<(Path, Option<Path>)>,
 }
 
 struct Fired {
@@ -99,6 +104,17 @@ fn disabled(root: &Element, path: &[usize]) -> bool {
     })
 }
 
+/// Whether `node` is an open dialog.
+fn is_open_dialog(node: &Node) -> bool {
+    if node.tag() == "dialog" {
+        attr(node, "open").is_some()
+    } else {
+        attr(node, "role").map(|role| role.split_whitespace().next().unwrap_or("")) == Some("dialog")
+            && attr(node, "hidden").is_none()
+            && attr(node, "aria-hidden") != Some("true")
+    }
+}
+
 /// The form a control belongs to.
 fn form_of(root: &Element, path: &[usize]) -> Option<Path> {
     if let Some(id) = node_at(root, path).and_then(|node| attr(node, "form")) {
@@ -141,9 +157,11 @@ impl<A: App> Session<A> {
             caret: 0,
             before: None,
             scroll: 0,
+            scrolls: std::collections::BTreeMap::new(),
             reveal: true,
             page: None,
             closed: false,
+            dialog_openers: Vec::new(),
         };
         session.caret = session.value().len();
         session
@@ -195,7 +213,19 @@ impl<A: App> Session<A> {
                     let dy = if down { 1.0 } else { -1.0 } * WHEEL_ROWS as f64;
                     let mode = WheelMode::Line;
                     let wheel = Wheel { dx: 0.0, dy, dz: 0.0, mode, x: x as f64, y: y as f64, modifiers };
-                    if self.fire(&path, Event::Wheel(wheel))?.prevented {
+                    let fired = self.fire(&path, Event::Wheel(wheel))?;
+                    if fired.prevented {
+                        return Ok(());
+                    }
+                    let target = fired.path.unwrap_or(path);
+                    self.arrange();
+                    // Scroll the part under the pointer when it can scroll.
+                    if let Some(container) = self.scrollable_container(&target, down) {
+                        let offset = self.scrolls.get(&container).copied().unwrap_or(0);
+                        let next = if down { offset.saturating_add(WHEEL_ROWS) } else { offset.saturating_sub(WHEEL_ROWS) };
+                        self.scrolls.insert(container, next);
+                        self.page = None;
+                        self.reveal = false;
                         return Ok(());
                     }
                 }
@@ -224,9 +254,10 @@ impl<A: App> Session<A> {
     /// Lays the page out if it changed, and keeps `scroll` on it.
     fn arrange(&mut self) {
         if self.page.is_none() {
-            let look = Look { drafts: &self.drafts, focus: self.focus.as_ref(), caret: self.caret };
+            let look = Look { drafts: &self.drafts, focus: self.focus.as_ref(), caret: self.caret, scrolls: &self.scrolls, reveal: self.reveal };
             self.page = Some(layout(self.runtime.shown(), self.columns, &look));
         }
+        // Reveal the focused element on the page before clamping part offsets.
         let page = self.page.as_ref().expect("it was just made");
         if std::mem::take(&mut self.reveal)
             && let Some(focus) = &self.focus
@@ -236,6 +267,20 @@ impl<A: App> Session<A> {
             self.scroll = self.scroll.max((last + 1).saturating_sub(self.lines)).min(first);
         }
         self.scroll = self.scroll.min(page.rows.len().saturating_sub(self.lines));
+        let (updates, offsets): (Vec<(Path, usize, usize)>, Vec<(Path, usize)>) = {
+            let page = self.page.as_ref().expect("it was just made");
+            let updates = page.scroll_parts.iter().map(|(path, (content, view))| (path.clone(), *content, *view)).collect();
+            let offsets = page.scroll_offsets.iter().map(|(path, offset)| (path.clone(), *offset)).collect();
+            (updates, offsets)
+        };
+        for (path, offset) in offsets {
+            self.scrolls.insert(path, offset);
+        }
+        for (path, content, view) in updates {
+            if let Some(offset) = self.scrolls.get_mut(&path) {
+                *offset = (*offset).min(content.saturating_sub(view));
+            }
+        }
     }
 
     fn hit(&mut self, x: usize, y: usize) -> Option<Path> {
@@ -247,6 +292,62 @@ impl<A: App> Session<A> {
         // `arrange` keeps it on the page.
         self.scroll = if down { self.scroll.saturating_add(rows) } else { self.scroll.saturating_sub(rows) };
         self.reveal = false;
+    }
+
+    /// Whether every ancestor of `path` is structurally visible.
+    fn structurally_visible(&self, path: &[usize]) -> bool {
+        for end in 1..=path.len() {
+            let Some(node) = self.node(&path[..end]) else { return false };
+            if attr(node, "hidden").is_some() {
+                return false;
+            }
+            if crate::style::Box::of(node).display == Some(crate::style::Display::None) {
+                return false;
+            }
+            if node.tag() == "dialog" && attr(node, "open").is_none() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether `path` is inside a part that can scroll.
+    fn scrolling_part(&self, path: &[usize]) -> bool {
+        for end in (0..=path.len()).rev() {
+            let at = &path[..end];
+            if let Some(node) = self.node(at) {
+                let shape = crate::style::Box::of(node);
+                if shape.height.is_some()
+                    && matches!(shape.overflow, crate::style::Overflow::Auto | crate::style::Overflow::Scroll)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// The nearest ancestor (or the element itself) that can scroll in the
+    /// requested direction.
+    fn scrollable_container(&self, path: &[usize], down: bool) -> Option<Path> {
+        for end in (0..=path.len()).rev() {
+            let at = &path[..end];
+            if let Some(node) = self.node(at) {
+                let shape = crate::style::Box::of(node);
+                if shape.height.is_some()
+                    && matches!(shape.overflow, crate::style::Overflow::Auto | crate::style::Overflow::Scroll)
+                {
+                    let (content, view) = self.page.as_ref()?.scroll_parts.get(at).copied().unwrap_or((0, 1));
+                    let offset = self.scrolls.get(at).copied().unwrap_or(0);
+                    let max = content.saturating_sub(view);
+                    let can = if down { offset < max } else { offset > 0 };
+                    if can {
+                        return Some(at.to_vec());
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn node(&self, path: &[usize]) -> Option<&Node> {
@@ -276,11 +377,44 @@ impl<A: App> Session<A> {
         for path in [&mut self.focus, &mut self.coming, &mut self.pressed] {
             *path = path.take().and_then(|path| follow(&path, patches));
         }
+        // Follow scrolling parts through patches, dropping removed ones.
+        let mut next_scrolls = std::collections::BTreeMap::new();
+        for (path, offset) in std::mem::take(&mut self.scrolls) {
+            if let Some(new_path) = follow(&path, patches)
+                && self.node(&new_path).is_some()
+            {
+                next_scrolls.insert(new_path, offset);
+            }
+        }
+        self.scrolls = next_scrolls;
         for (path, draft) in std::mem::take(&mut self.drafts) {
             if let Some(path) = follow(&path, patches)
                 && self.node(&path).is_some_and(|node| !draft.stale(node))
             {
                 self.drafts.insert(path, draft);
+            }
+        }
+        // Follow patches through the remembered paths too. A dialog that closed
+        // gives focus back if it was still inside, the innermost first.
+        let current_dialogs = self.open_dialogs();
+        let mut kept: Vec<(Path, Option<Path>)> = Vec::new();
+        let mut closed: Vec<(usize, Option<Path>, Option<Path>)> = Vec::new();
+        for (dialog, opener) in std::mem::take(&mut self.dialog_openers) {
+            let opener = opener.and_then(|path| follow(&path, patches));
+            match follow(&dialog, patches) {
+                Some(path) if current_dialogs.contains(&path) => kept.push((path, opener)),
+                now => closed.push((dialog.len(), now, opener)),
+            }
+        }
+        closed.sort_by_key(|(depth, _, _)| std::cmp::Reverse(*depth));
+        self.dialog_openers = kept;
+        for (_, dialog, opener) in closed {
+            // Focus that was inside a removed dialog is gone with it.
+            let focus_inside = self.focus.as_ref().map_or(true, |focus| {
+                dialog.as_ref().is_some_and(|dialog| focus.starts_with(dialog))
+            });
+            if focus_inside {
+                let _ = self.set_focus(opener.filter(|path| self.node(path).is_some()));
             }
         }
     }
@@ -289,6 +423,22 @@ impl<A: App> Session<A> {
     pub fn set_focus(&mut self, to: Option<Path>) -> Result<(), Runaway> {
         if to == self.focus {
             return Ok(());
+        }
+        // Remember where focus was before it enters an open dialog, so it can
+        // go back when that dialog closes. Each dialog it enters has its own
+        // entry, so nested dialogs return focus in order.
+        if let Some(to) = &to {
+            let inside: Vec<Path> = self.open_dialogs().into_iter().filter(|dialog| to.starts_with(dialog)).collect();
+            if inside.is_empty() {
+                // Focus left every open dialog: drop the remembered openers.
+                self.dialog_openers.clear();
+            }
+            for dialog in inside {
+                let was_inside = self.focus.as_ref().is_some_and(|focus| focus.starts_with(&dialog));
+                if !was_inside && !self.dialog_openers.iter().any(|(existing, _)| existing == &dialog) {
+                    self.dialog_openers.push((dialog, self.focus.clone()));
+                }
+            }
         }
         self.coming = to;
         self.commit()?;
@@ -343,8 +493,27 @@ impl<A: App> Session<A> {
             // What takes no cell, as in a closed dialog, can't be seen to have focus.
             order.retain(|path| {
                 let after = drawn.partition_point(|other| *other < path);
-                drawn.get(after).is_some_and(|other| other.starts_with(path))
+                if drawn.get(after).is_some_and(|other| other.starts_with(path)) {
+                    return true;
+                }
+                // A control scrolled out of a scrolling part is still reachable,
+                // unless it is hidden for another reason.
+                self.scrolling_part(path) && self.structurally_visible(path)
             });
+            // Keep focus inside an open dialog, as a dialog does.
+            if let Some(dialog) = self.active_dialog() {
+                let mut inside = order
+                    .iter()
+                    .filter(|path| path.starts_with(&dialog))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if inside.is_empty() {
+                    return self.set_focus(Some(dialog));
+                }
+                let current = self.focus.as_ref().filter(|focus| inside.iter().any(|path| path == *focus));
+                let next = next_focus(&inside, current, modifiers.shift);
+                return self.set_focus(next);
+            }
             let next = next_focus(&order, self.focus.as_ref(), modifiers.shift);
             return self.set_focus(next);
         }
@@ -355,6 +524,27 @@ impl<A: App> Session<A> {
             return Ok(());
         }
         let screen = self.lines.saturating_sub(1).max(1);
+        let rows = match key {
+            "ArrowUp" => Some((1usize, false)),
+            "ArrowDown" => Some((1, true)),
+            "PageUp" => Some((screen, false)),
+            "PageDown" | " " => Some((screen, true)),
+            "Home" => Some((usize::MAX, false)),
+            "End" => Some((usize::MAX, true)),
+            _ => None,
+        };
+        if let Some((rows, down)) = rows {
+            self.arrange();
+            if let Some(container) = self.focus.as_deref().and_then(|path| self.scrollable_container(path, down))
+            {
+            let offset = self.scrolls.get(&container).copied().unwrap_or(0);
+            let next = if down { offset.saturating_add(rows) } else { offset.saturating_sub(rows) };
+            self.scrolls.insert(container, next);
+            self.page = None;
+            self.reveal = false;
+            return Ok(());
+            }
+        }
         match key {
             "ArrowUp" => self.scroll_by(1, false),
             "ArrowDown" => self.scroll_by(1, true),
@@ -385,6 +575,34 @@ impl<A: App> Session<A> {
                 }
             }
             (Some(Kind::Area), "Enter") => self.edit(|edit, limit| edit.insert("\n", true, limit))?,
+            (Some(Kind::Number), "Enter") => {
+                self.commit()?;
+                if let Some(path) = self.focus.clone() {
+                    self.enter(&path)?;
+                }
+            }
+            (Some(Kind::Number), "ArrowUp" | "ArrowDown") => {
+                let up = key == "ArrowUp";
+                let new = fields::step_number(node, &self.value(), up);
+                let edit = Edit::new(new, usize::MAX);
+                self.changed(edit)?;
+            }
+            (Some(Kind::Number), _) => {
+                if key.chars().count() == 1 {
+                    if !fields::number_char(key.chars().next().unwrap()) {
+                        return Ok(false);
+                    }
+                    self.edit(|edit, limit| edit.insert(key, false, limit))?;
+                    return Ok(true);
+                }
+                let fixed = attr(node, "readonly").is_some();
+                let mut edit = Edit::new(self.value(), self.caret);
+                match edit.key(key, false, fixed) {
+                    Edited::No => return Ok(false),
+                    Edited::Moved => self.place(edit.caret),
+                    Edited::Changed => self.changed(edit)?,
+                }
+            }
             (Some(kind @ (Kind::Text | Kind::Area)), _) => {
                 let lines = kind == Kind::Area;
                 if key.chars().count() == 1 {
@@ -534,6 +752,14 @@ impl<A: App> Session<A> {
         let Some(path) = self.focus.clone().filter(|path| !disabled(self.runtime.shown(), path)) else { return Ok(()) };
         match self.node(&path).and_then(kind) {
             Some(kind @ (Kind::Text | Kind::Area)) => self.edit(|edit, limit| edit.insert(text, kind == Kind::Area, limit)),
+            Some(Kind::Number) => {
+                let filtered: String = text.chars().filter(|&c| fields::number_char(c)).collect();
+                if filtered.is_empty() {
+                    Ok(())
+                } else {
+                    self.edit(|edit, limit| edit.insert(&filtered, false, limit))
+                }
+            }
             _ => Ok(()),
         }
     }
@@ -582,6 +808,46 @@ impl<A: App> Session<A> {
         let mut order = focus_order(root);
         order.retain(|path| !disabled(root, path));
         order
+    }
+
+    /// The paths of every open dialog in the tree, in document order.
+    fn open_dialogs(&self) -> Vec<Path> {
+        let root = self.runtime.shown();
+        let mut out = Vec::new();
+        fn visit(element: &Element, path: &mut Path, out: &mut Vec<Path>) {
+            let Element::Node(node) = element else { return };
+            if is_open_dialog(node) {
+                out.push(path.clone());
+            }
+            for (index, child) in node.children().iter().enumerate() {
+                path.push(index);
+                visit(child, path, out);
+                path.pop();
+            }
+        }
+        visit(root, &mut Vec::new(), &mut out);
+        out
+    }
+
+    /// The innermost open dialog that holds `focus`, or, when focus is
+    /// outside every open dialog, the topmost (last in document order) one.
+    fn active_dialog(&self) -> Option<Path> {
+        let dialogs = self.open_dialogs();
+        if dialogs.is_empty() {
+            return None;
+        }
+        if let Some(focus) = &self.focus {
+            let mut containing: Vec<Path> = dialogs
+                .iter()
+                .filter(|dialog| focus.starts_with(*dialog))
+                .cloned()
+                .collect();
+            if !containing.is_empty() {
+                containing.sort_by_key(|path| path.len());
+                return containing.pop();
+            }
+        }
+        dialogs.last().cloned()
     }
 
     /// The element at `path` or the nearest one around it that takes focus.
@@ -646,7 +912,7 @@ impl<A: App> Session<A> {
                     "button" => Ok(()),
                     _ => self.submit(&at),
                 },
-                Kind::Text | Kind::Area | Kind::Select | Kind::File => Ok(()),
+                Kind::Text | Kind::Number | Kind::Area | Kind::Select | Kind::File => Ok(()),
             };
         }
         Ok(())

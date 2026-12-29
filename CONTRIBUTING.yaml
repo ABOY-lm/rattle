@@ -100,10 +100,10 @@ body:
     - rule: 'Name things as Rust does: Rust''s word, or a plain English one; never an invented name, brand or nickname'
       why: A newcomer reads what each thing is. [NAMING.yaml](NAMING.yaml) lists the words; `naming.py` refuses a new word or
         a retired name in CI
-    - rule: 'We write Rattle: a new file is `.rt`, and no new `.rs` file or Cargo.toml comes in, in any folder. Code in Rattle''s
+    - rule: 'We write Rattle: a new file is `.rt`, and no new `.rs` file, Cargo.toml or program in Python or a shell comes in, in any folder. Code in Rattle''s
         Rust dialect goes in a `.rt` file with `#![dialect(Rust)]` after its header'
       why: The Rust files we still have are being turned into Rattle, so their number only falls. `source_language.py`
-        refuses a new or moved one in CI; the files of upstream's own merges may come in
+        refuses a new or moved one in CI; the files of upstream's own merges may come in. Proofs, build rules, code for a browser and C are in their own languages, and so is what another language makes better for the long term; its path goes in `KEPT` of that script, with the reason
     - rule: Licensed under Apache 2.0, like upstream
       why: 'Inbound = outbound: what you send is licensed as the project is (see below)'
   commit-messages:

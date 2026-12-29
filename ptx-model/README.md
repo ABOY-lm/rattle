@@ -13,7 +13,7 @@ executable model and a set of checked examples, not a complete PTX ISA model.
 - 1D grid/block launch structures, overflow-free launch validation and ceiling division matching RFC #74 (`PTXModel/Grid.lean`);
 - traced sequential grid execution (`runGridTraced`) and data-race / bounds checking (`PTXModel/RaceCheck.lean`);
 - an executable co-simulation driver (`ptx-cosim` in `PTXModel/Main.lean`) and Python CUDA Driver API harness (`cosim/run_cosim.py`);
-- a CTA-level model (`PTXModel/Barrier.lean`, checked tests in `PTXModel/BarrierTests.lean`) with `.shared` and `.global` address spaces (`MemSpace`), explicit `AtomMem` (`List UInt32`) atomic counter cells, phase-locked `bar.sync` execution (`runCtaPhased`), barrier-divergence detection (early `ret` vs `bar.sync`, mismatched barrier IDs), phase-scoped data-race detection (`checkPhaseRaceFree`, with pure proofs `ctaConflicts_symm` and `ctaConflicts_irrefl`), scoped `atom.add.u32` (`cta` | `gpu` | `sys`), and generic power-of-two tree reduction (`reduceSumCtaCode`).
+- a CTA-level model (`PTXModel/Barrier.lean`, checked tests in `PTXModel/BarrierTests.lean`) with `.shared` and `.global` address spaces (`MemSpace`), explicit `AtomMem` (`List UInt32`) atomic counter cells, phase-locked `bar.sync` execution (`runCtaPhased`), barrier-divergence detection (early `ret` vs `bar.sync`, mismatched barrier IDs), phase-scoped data-race detection (`checkPhaseRaceFree`, with pure proofs `ctaConflicts_symm` and `ctaConflicts_irrefl`), scoped atomics on 32-bit integers (`cta` | `gpu` | `sys`) and launches of several CTAs (`runCtas`) that check whether the scopes fit, and generic power-of-two tree reduction (`reduceSumCtaCode`).
 
 The vector-add example stores three contiguous vectors in one memory allocation.
 The tests check the result, out-of-bounds threads, sentinel cells beyond `count`,
@@ -66,6 +66,32 @@ elan run leanprover/lean4:v4.33.1 lake exe ptx-cosim --reduce 4 3f800000,4000000
 `globs` to `#[.one `PTXModel]` so `lake build PTXModel` stays library-clean.
 No `lakefile.lean` changes are needed to add `Barrier.lean` and
 `BarrierTests.lean` because both are imported by `PTXModel.lean`.
+
+## Atomic operations
+
+On a 32-bit integer cell the CTA model has `atom.add.u32`, `atom.exch.b32`, `atom.min` and `atom.max` for `.u32` and
+`.s32`, `atom.and.b32`, `atom.or.b32`, `atom.xor.b32` (`CtaInstr.atomU32`) and `atom.cas.b32` (`CtaInstr.atomCasU32`).
+Each gives back what the cell held before. An operation of 64 bits or on floats is not modeled.
+
+`AtomOp.apply_right_comm` proves that the order of two threads does not change what they leave in a cell, for each of
+them but `exch`. The proof says nothing about compare-and-exchange, nor about the values that the threads get back: both
+depend on the order, and the model runs one order only.
+
+## Scopes of atomics
+
+An atomic names the threads that it is atomic for: `cta` the threads of its own CTA, `gpu` those of its device, `sys` all.
+Two atomics on one cell are free of a race only if **both** scopes include the other thread. That is the rule for
+"morally strong" operations of the
+[PTX memory consistency model](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#memory-consistency-model).
+
+| Four CTAs add to one global counter | Verdict of `checkPhaseRaceFree` |
+|---|---|
+| all with `gpu` or `sys` scope | free of a race |
+| all with `cta` scope | a race between two CTAs |
+| CTA 0 with `cta`, the others with `gpu` | a race: one side does not include the other |
+
+Inside one CTA every scope fits (`ctaConflicts_same_cta`). `bar.sync` orders the threads of one CTA only, so between two
+CTAs the phases do not count, and `.shared` memory is never common to two CTAs.
 
 ## Hardware co-simulation (#22, #297)
 
@@ -130,6 +156,33 @@ give another result. The theorem `saxpy` of `PTXModel/EmittedSaxpyProof.lean`:
 one number at `i` only has to show what one thread does alone, and `Elementwise.runs` says what the launch does under
 every interleaving. `EmittedSaxpy.lean` and `EmittedSaxpyTests.lean` are as for `vector_add`.
 
+Neither kernel has a data race. `PTXModel/EmittedRaceProof.lean` has a theorem for each, `vector_add_no_conflicts` and
+`saxpy_no_conflicts`:
+
+> For every launch as above of at most 2³² threads, and for every order of the threads' instructions, finished or not: no
+> turn fails, and no two threads touch the same byte when one of them writes it.
+
+`EmittedAccessTrace.lean` says what counts as a conflict and records the loads and stores of a run without changing the
+run. `EmittedConflictTests.lean` and `EmittedRaceTests.lean` have examples of both.
+
+### Kernels whose threads work together
+
+`emitted/group.ptx` has nine kernels of `rattle/tests/ptx/kernels/lib.rt` as `emit_ptx` wrote them, cut out of the
+module with its first lines: `block_sums` adds up each block's numbers in shared memory with `bar.sync`, `atomics_u32`
+has every thread change the same six cells, and `exchanges_u32` counts with compare-and-exchange and passes numbers on
+with exchange. The last two are there for `i32`, `u64` and `i64` too. `PTXModel/EmittedGroup.lean` reads such a text
+and runs it. The threads of all blocks take turns of a chosen length, from either end, and a launch with a data race is
+refused, by the rules of `Barrier.lean`. `PTXModel/EmittedGroupTests.lean` compares the results with plain sums and
+folds, and has launches that must be refused: a missing barrier, a load and a store in place of an atomic operation,
+and too little shared memory.
+
+These are runs, not theorems, and the model is stricter than PTX in two places. A thread that ends while others of its
+block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote. It is also
+simpler: memory has one order for all threads, so it can't judge a kernel that uses an atomic operation to tell another
+thread that other cells are ready. An atomic operation without a scope in its name has the scope `.gpu`, as the PTX
+manual says. Two atomic operations of which one has 32 bits and the other 64 are a data race when they have a byte in
+common: PTX lets them fit only when they overlap completely.
+
 `lake` doesn't watch the `.ptx` file, so build from clean after changing it. Nothing yet checks that the files are still
 what `emit_ptx` writes: those kernels are not on `main`.
 
@@ -186,6 +239,33 @@ nothing about other sizes or addresses. The model starts every register at
 zero, which a GPU does not promise: a kernel that reads a register before
 writing it can behave differently there.
 
+### Run freshly compiled entries on the CPU
+
+Build `ptx-cosim` with `lake build ptx-cosim` and have matching `rattle` and
+`emit_ptx` executables ready. From this directory, run:
+
+```sh
+python3 -B cosim/fresh_emitted.py --rattle /path/to/rattle --emit-ptx /path/to/emit_ptx
+```
+
+The driver compiles two Rattle sources in a temporary directory and submits
+each generated PTX module unchanged to `ptx-cosim --emitted`. The model expects
+the emitter's `vector_add_param_0` through `vector_add_param_3` names, in order,
+with types `u64`, `u64`, `u64` and `u32`. The command passes when the correct
+kernel returns 11, 22 and 33 with the sentinel intact and the racy kernel is
+refused with both writers identified. The planted store uses the lane's index
+within its block, so threads `(0,0)` and `(1,0)` both write the first output
+cell. Run with `clean` or `race` to get the model's exit status for just that
+launch. `--core` and `--model` can point to a different copy of the core source
+or the built model.
+
+Each run covers two blocks of two threads, a count of three and the buffers
+supplied by the driver. The model refuses unsupported instructions and ABI
+mismatches. Neither refusal counts as a race. The check covers the NVIDIA
+Rattle-to-PTX step of `compute-race-check` for these launches. The checklist
+still calls for the corresponding emission and model checks for other GPU
+vendors. Device execution and other launch dimensions are outside this check.
+
 ## Limits
 
 The companion AnTT abstraction is in `antt/` (#915). It uses natural numbers,
@@ -196,7 +276,9 @@ is not a general semantic twin.
 full axiomatic PTX weak memory-consistency model (Lustig et al.):
 
 - In each round, threads run in `tid` order up to the next collective or return. The model does not enumerate all concurrent interleavings, weak reorderings, or fence/acquire-release visibility edges.
-- `ctaConflicts` treats any two atomic accesses to the same `(phase, space, address)` as race-free; full PTX memory consistency additionally requires compatible scopes (`cta` / `gpu` / `sys`) for inter-CTA or host-visible synchronization.
+- Two atomic accesses to one cell are free of a race when the scope of each includes the thread of the other (`atomicsFit`). `cluster` scope, proxies, fences and acquire/release order are not modeled. So two CTAs that are ordered only by a fence or by acquire/release are reported as a race, and a race through different proxies is not found.
+- `runCtas` runs the CTAs of one device one after another. The check takes no order between them for granted, but it only sees the accesses of that one run: another order could take another branch. Two devices can be compared in a written trace, not launched.
+- `runCtas` refuses a kernel with an atomic on `.shared` memory, because `atomMem` is one memory for the whole launch.
 - `atomMem` (`List UInt32`) is stored separately from `globalMem`/`sharedMem` (`List Float32`) so integer atomic counters and exact binary32 cells do not alias silently; non-atomic vs atomic conflicts are still caught when `space` and `address` match in the same phase.
 - Warp ballots, independent thread scheduling and inter-CTA barriers are not modeled.
 - NaN payload bits are intentionally omitted from the cross-hardware bit-exact matrix.

@@ -161,6 +161,9 @@ def decodeFloat (x : Nat) : Option Instr :=
   else if x &&& 0xFFA08000 == 0x1F008000 then some (.fmsub double rd rn rm (register x 10))
   else if x &&& 0xFFA08000 == 0x1F200000 then some (.fnmadd double rd rn rm (register x 10))
   else if x &&& 0xFFA0FC1F == 0x1E202000 then some (.fcmp double rn rm)
+  else if x &&& 0xFFA0FC1F == 0x1E202010 then some (.fcmpe double rn rm)
+  else if x &&& 0xFFA00C00 == 0x1E200C00 then
+    some (.fcsel (x.testBit 22) (register x 0) (register x 5) (register x 16) (Fin.ofNat 16 (field x 15 12)))
   else none
 
 /-- Loads and stores of one register with their width in [31:30]. The 64-bit forms with an unsigned
@@ -175,11 +178,40 @@ def decodeSized (x : Nat) : Option Instr :=
   else if x &&& 0x3FFFFC00 == 0x089FFC00 then some (.stlr size rt rn)
   else if x &&& 0x3FE00C00 == 0x38400000 then some (.ldur size rt rn (f 20 12))
   else if x &&& 0x3FE00C00 == 0x38000000 then some (.stur size rt rn (f 20 12))
+  else if x &&& 0x3FE00C00 == 0x38400400 then
+    if rn.val != 31 && rt == rn then none else some (.ldrPost size rt rn (f 20 12))
+  else if x &&& 0x3FE00C00 == 0x38000400 then
+    if rn.val != 31 && rt == rn then none else some (.strPost size rt rn (f 20 12))
+  else if x &&& 0x3FE00C00 == 0x38400C00 then
+    if rn.val != 31 && rt == rn then none else some (.ldrPre size rt rn (f 20 12))
+  else if x &&& 0x3FE00C00 == 0x38000C00 then
+    if rn.val != 31 && rt == rn then none else some (.strPre size rt rn (f 20 12))
+  else if x &&& 0x3F800000 == 0x39800000 then
+    let wide := !x.testBit 22
+    match mkFin (f 31 30) 3 with
+    | some 0 => some (.ldrsb wide rt rn (f 21 10))
+    | some 1 => some (.ldrsh wide rt rn (f 21 10))
+    | some 2 => if wide then some (.ldrsw rt rn (f 21 10)) else none
+    | _ => none
   else match mkFin (f 31 30) 3 with
     | none => none
     | some part =>
       if x &&& 0x3FC00000 == 0x39400000 then some (.ldrPart part rt rn (f 21 10))
       else if x &&& 0x3FC00000 == 0x39000000 then some (.strPart part rt rn (f 21 10))
+      else if x &&& 0x3FE00C00 == 0x38600800 then
+        match mkFin (f 20 16) 32, mkFin (f 15 13) 8 with
+        | some rm, some option =>
+          if option.val == 0b010 || option.val == 0b011 || option.val == 0b110 || option.val == 0b111 then
+            some (.ldrPartReg part rt rn rm option (f 12 12 == 1))
+          else none
+        | _, _ => none
+      else if x &&& 0x3FE00C00 == 0x38200800 then
+        match mkFin (f 20 16) 32, mkFin (f 15 13) 8 with
+        | some rm, some option =>
+          if option.val == 0b010 || option.val == 0b011 || option.val == 0b110 || option.val == 0b111 then
+            some (.strPartReg part rt rn rm option (f 12 12 == 1))
+          else none
+        | _, _ => none
       else none
 
 /-- Branches to a register and the words without operands. -/
@@ -323,6 +355,18 @@ def decode (w : BitVec 32) : Option Instr :=
       else if f 23 22 == 0b00 then some (.str rt rn (f 21 10))
       else none
     | _, _ => none
+  -- Load and store, 64-bit, register offset: size = 11, 111000, bit 21
+  -- set, and 10 in bits [11:10]; opc 01 is LDR and 00 is STR.
+  else if top6 == 0b111110 && f 29 24 == 0b111000 && f 21 21 == 1 && f 11 10 == 0b10 then
+    match mkFin (f 4 0) 32, mkFin (f 9 5) 32, mkFin (f 20 16) 32, mkFin (f 15 13) 8 with
+    | some rt, some rn, some rm, some option =>
+      let s := f 12 12 == 1
+      if option.val == 0b010 || option.val == 0b011 || option.val == 0b110 || option.val == 0b111 then
+        if f 23 22 == 0b01 then some (.ldrReg rt rn rm option s)
+        else if f 23 22 == 0b00 then some (.strReg rt rn rm option s)
+        else none
+      else none
+    | _, _, _, _ => none
   -- Return: 1101011001011111 in bits 31..16, zero fields elsewhere.
   else if f 31 16 == 0xD65F && f 15 10 == 0 && f 4 0 == 0 then
     match mkFin (f 9 5) 32 with

@@ -72,6 +72,7 @@ fn read_blocks(html: &str, keep_empty: bool) -> Result<Vec<Block>, Refused> {
         block: Block::empty(Kind::Paragraph),
         keep_empty,
         explicit: None,
+        empty_item_paragraph: false,
         space: false,
         heading: None,
         lists: Vec::new(),
@@ -122,6 +123,8 @@ struct Reader<'a> {
     block: Block,
     keep_empty: bool,
     explicit: Option<&'static str>,
+    /// A closed empty `p` in a list item may lead into a nested list.
+    empty_item_paragraph: bool,
     /// It ends in a space that is dropped if nothing follows.
     space: bool,
     heading: Option<Level>,
@@ -266,7 +269,8 @@ impl<'a> Reader<'a> {
                 } else {
                     self.deeper_lists += 1;
                 }
-                // An item that holds a list is that list.
+                // An item that only holds a list becomes that list. An empty
+                // paragraph before the nested list does not add an item.
                 self.explicit = None;
                 self.end_block(false);
             }
@@ -314,6 +318,12 @@ impl<'a> Reader<'a> {
                 self.end_block(self.explicit == Some("li"));
             }
             _ if BLOCKS.contains(&name) => {
+                if name == "p" && self.keep_empty && self.explicit == Some("p")
+                    && matches!(self.block.kind, Kind::Item(_)) && self.block.is_empty()
+                {
+                    self.empty_item_paragraph = true;
+                    return;
+                }
                 self.pre = self.pre.saturating_sub(usize::from(name == "pre"));
                 self.end_block(self.explicit == Some(name));
             }
@@ -363,6 +373,9 @@ impl<'a> Reader<'a> {
     fn text(&mut self, text: &str) {
         if self.dropped.is_some() {
             return;
+        }
+        if self.empty_item_paragraph && text.bytes().any(|byte| !is_space(byte)) {
+            self.end_block(true);
         }
         let first_break = if self.pre_starts { text.strip_prefix("\r\n").or(text.strip_prefix('\n')) } else { None };
         let text = first_break.unwrap_or(text);
@@ -418,12 +431,16 @@ impl<'a> Reader<'a> {
     }
 
     fn line_break(&mut self) {
+        if self.empty_item_paragraph {
+            self.end_block(true);
+        }
         self.drop_space();
         self.push("\n");
     }
 
     /// Ends the block, if there is one, and starts the next.
     fn end_block(&mut self, keep_explicit: bool) {
+        let keep_explicit = std::mem::take(&mut self.empty_item_paragraph) || keep_explicit;
         self.drop_space();
         let kind = match (self.lists.last(), self.heading) {
             (Some(list), _) => Kind::Item(*list),
