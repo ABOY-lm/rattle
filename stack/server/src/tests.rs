@@ -143,7 +143,14 @@ fn undated(out: &str) -> String {
     let mut parts = out.split("\r\nDate: ");
     let mut kept = parts.next().unwrap_or_default().to_string();
     for part in parts {
-        kept.push_str(&part[part.find("\r\n").unwrap_or(part.len())..]);
+        // Only a date as the server writes it, 29 bytes: a body with `Date: ` in it stays as it is.
+        match part.get(25..31) {
+            Some(" GMT\r\n") => kept.push_str(&part[29..]),
+            _ => {
+                kept.push_str("\r\nDate: ");
+                kept.push_str(part);
+            }
+        }
     }
     kept
 }
@@ -1699,3 +1706,9 @@ mod signals;
 mod switch;
 mod transport;
 mod tunnel;
+
+#[test]
+fn only_the_servers_date_lines_are_taken_out_of_an_answer() {
+    let out = "HTTP/1.1 200 OK\r\nDate: Tue, 29 Dec 2026 08:00:00 GMT\r\nContent-Length: 13\r\n\r\nhi\r\nDate: extra";
+    assert_eq!(undated(out), "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nhi\r\nDate: extra");
+}

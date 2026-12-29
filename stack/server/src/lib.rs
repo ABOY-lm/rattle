@@ -1389,8 +1389,9 @@ fn dated(response: Response) -> Response {
     if response.status < 200 || response.headers().iter().any(|(name, _)| name.eq_ignore_ascii_case("date")) {
         return response;
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     let mut cache = DATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Read under the lock: a thread that read the clock before another must not put an older second back.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     response.header("Date", date_of(&mut cache, now)).expect("a date is a valid header value")
 }
 
