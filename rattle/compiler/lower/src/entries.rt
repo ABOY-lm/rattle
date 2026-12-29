@@ -126,7 +126,6 @@ impl<'a> Context<'a> {
         initializer: Function<'_>,
         id: ItemId,
         writable: bool,
-        link_section: Option<Name>,
         used: bool,
         out: &mut Lowered,
     ) -> Result<(), Error>
@@ -150,7 +149,7 @@ impl<'a> Context<'a> {
             initializer.local(),
             initializer.index(),
         );
-        context.static_item_in(id, initializer.body(), writable, link_section, used, out)
+        context.static_item_in(id, initializer.body(), writable, used, out)
     }
 
     pub fn check_zeros(initializer: Function<'_>) -> Result<(), Error> {

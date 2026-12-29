@@ -67,7 +67,6 @@ quote_static it = record_of [
   ("type", quote_ty it.type),
   ("initial", quote_constant it.initial),
   ("writable", quote_bool it.writable),
-  ("used", quote_bool it.used),
 ]
 
 abbrev pub quote_entered : Entry → (function : Term) → Term

@@ -50,7 +50,6 @@ impl<'a> Context<'a> {
         id: ItemId,
         initializer: Ranged<'_>,
         writable: bool,
-        link_section: Option<Name>,
         used: bool,
         out: &mut Lowered,
     ) -> Result<(), Error>
@@ -86,7 +85,6 @@ impl<'a> Context<'a> {
                 ty,
                 initial,
                 writable,
-                link_section,
                 used,
             }),
         );

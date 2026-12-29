@@ -28,20 +28,20 @@ use std::marker::Model;
 use std::{fmt, str};
 
 /// An identifier that owns its text. A contract sees only the text.
-#[derive(Debug, Drop, Clone, Pack)]
+#[derive(Debug, Drop)]
 pub struct Name {
     text: Spelling,
 }
 
 /// Most names are short, and those need no allocation.
-#[derive(Drop, Clone, Pack)]
+#[derive(Drop)]
 pub(crate) enum Spelling {
     Short(Short),
     Long(String),
 }
 
 /// A text that is kept in place.
-#[derive(Drop, Clone, Pack)]
+#[derive(Drop)]
 pub(crate) struct Short {
     len: u8,
     bytes: [u8; SHORT_NAME_BYTES],

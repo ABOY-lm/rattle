@@ -309,7 +309,7 @@ fn define_static(
 {
     let (contents, slots) = x64_backend::compile_static(item, layouts)?;
     define_startup(declared, item, &slots, contents.pointers(), out)?;
-    define_with_section(declared, Symbol::Static(item.id), contents, item.link_section.clone(), out);
+    define_with_section(declared, Symbol::Static(item.id), contents, None, out);
     Ok(())
 }
 

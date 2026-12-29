@@ -1,6 +1,5 @@
 # Part of #1816: groundwork for #[link_section] and #[used] on statics (metadata plumbing; attributes still refused).
 files:
-  - {"path": "rattle/compiler/base/src/name.rt", "change": "edited", "why": "Derive Clone/Pack for Name so it can be carried in packed MIR statics (#1816)"}
   - {"path": "rattle/compiler/mir/src/item.rt", "change": "edited", "why": "Carry link_section and used on MIR statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/statics.rt", "change": "edited", "why": "Plumb link_section and used when lowering statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/entries.rt", "change": "edited", "why": "Plumb link_section and used through static lowering entry (#1816)"}
@@ -35,6 +34,4 @@ files:
   - {"path": "rattle/compiler/interpreter/tests/src/generics.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
   - {"path": "rattle/compiler/mir/tests/src/tests.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
   - {"path": "rattle/compiler/proving/quote/tests/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
-  - {"path": "rattle/compiler/proving/quote/src/items.rt", "change": "edited", "why": "Update static quote for used/link_section fields (#1816)"}
-  - {"path": "rattle/compiler/proving/quote/specs/Items.antt", "change": "edited", "why": "Update static quote spec for used field (#1816)"}
   - {"path": "rattle/compiler/lower/tests/statics/src/main.rt", "change": "edited", "why": "Update static test caller for link_section/used parameters (#1816)"}

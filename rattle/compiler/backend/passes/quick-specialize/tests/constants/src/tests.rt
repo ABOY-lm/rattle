@@ -56,7 +56,6 @@ fn holding(name: &str, ty: Ty, bits: u128, writable: bool) -> (ItemId, PackedDec
         ty,
         initial: Constant::Scalar(ty, bits),
         writable,
-        link_section: None,
         used: false,
     };
     (id(name), PackedDeclaration::new(&Declaration::Static(item)))

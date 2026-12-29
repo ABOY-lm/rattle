@@ -92,7 +92,6 @@ fn pointer(name: &str, function: &str) -> Named<PackedDeclaration> {
         ty: Ty::NonNull,
         initial: Constant::Function(ItemId::root(function), List::new(&[])),
         writable: false,
-        link_section: None,
         used: false,
     }));
     Named::new(ItemId::root(name), Name::new(name), packed)

@@ -284,7 +284,6 @@ impl Cases {
             ty: Ty::Bool,
             initial,
             writable: true,
-        link_section: None,
         used: false,
         };
         self.add(

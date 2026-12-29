@@ -173,7 +173,6 @@ fn example_static() -> PackedDeclaration {
         ty: Ty::Term(0),
         initial: Constant::Aggregate(Ty::Term(0), 0, fields.as_constants()),
         writable: true,
-        link_section: None,
         used: false,
     }))
 }
@@ -214,7 +213,6 @@ fn with_initial(fields: &ConstantBuf) -> PackedDeclaration {
         ty: U8,
         initial: aggregate(0, fields),
         writable: true,
-        link_section: None,
         used: false,
     }))
 }
@@ -285,7 +283,6 @@ fn saved(initial: Constant<'_>) -> (usize, Vec<u128>) {
         ty: U8,
         initial,
         writable: false,
-        link_section: None,
         used: false,
     })));
     let decoded: PackedDeclaration = encoding::from_bytes(&bytes).expect("a valid file");

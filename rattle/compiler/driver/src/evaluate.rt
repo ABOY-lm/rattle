@@ -102,7 +102,7 @@ impl Pending {
         value: known::Function<'_>,
     ) -> Result<Self, lower::Error> {
         let mut out = Lowered::new();
-        match Context::static_item(value, target.id, target.writable, target.link_section.clone(), target.used, &mut out) {
+        match Context::static_item(value, target.id, target.writable, target.used, &mut out) {
             Ok(()) => {
                 let (_, mut declarations) = out.into_parts();
                 let (id, declaration) = declarations.pop().ok_or(lower::Error::NotConstant)?;
