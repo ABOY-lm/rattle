@@ -425,7 +425,8 @@ fn refuses_unknown_tags() {
     assert!(decode::<PackedFunction>(&changed(&function, nested_tag, 255)).is_none());
 
     // The field ends with its tag, a type of two bytes and two more. One byte follows.
-    let field_tag = declaration.len().checked_sub(6).expect("a field");
+    // link_section (None tag) and used (bool) now follow writable.
+    let field_tag = declaration.len().checked_sub(8).expect("a field");
     assert!(decode::<PackedDeclaration>(&changed(&declaration, field_tag, 255)).is_none());
 }
 
