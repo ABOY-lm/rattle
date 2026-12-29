@@ -14,7 +14,7 @@ use crate::passes::{ILL_FORMED, built_ins, lower_derived, lower_in_order};
 use crate::scope::Scope;
 use crate::scope::reals::const_returner;
 use crate::scratch::Scratch;
-use base::ItemId;
+use base::{ItemId, Name};
 use drops::{is_derivable_drop, is_destructor};
 use field_order::{Orders, SimpleTypes};
 use interpreter::{Computation, Fault, Options, Outcome};
