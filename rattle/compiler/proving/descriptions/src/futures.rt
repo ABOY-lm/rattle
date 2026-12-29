@@ -621,11 +621,11 @@ impl<'a> Values<'a> {
         // Use the callee's laws in binder order. Two bounds may share a law,
         // or two distinct bounds may be passed the same witness. Only the
         // former share a law in the pick, so find each path before substitution.
-        let generics = match Generics::new(item, &[]) {
+        let (generics, laws) = match Generics::for_future_laws(item) {
             Ok(it) => it,
             Err(error) => return Draft::Written(Err(error)),
         };
-        for (_, bound) in &generics.values.laws {
+        for bound in &laws {
             let Some(witness) = generics
                 .law_path(bound)
                 .and_then(|path| self.at_path(&path, arguments))
