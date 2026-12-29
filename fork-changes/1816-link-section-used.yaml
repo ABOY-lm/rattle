@@ -1,8 +1,5 @@
-# Fixes #1816: accept #[used] and #[link_section] on statics (Linux start; refuse unsupported cases).
+# Part of #1816: groundwork for #[link_section] and #[used] on statics (metadata plumbing; attributes still refused).
 files:
-  - {"path": "rattle/compiler/resolve/src/attributes.rt", "change": "edited", "why": "Recognize #[used] and #[link_section] attributes and validate their form/placement (#1816)"}
-  - {"path": "rattle/compiler/resolve/src/headers.rt", "change": "edited", "why": "Reject #[link_section] on thread-local statics (#1816)"}
-  - {"path": "rattle/compiler/resolve/src/collect/foreign.rt", "change": "edited", "why": "Reject #[used] and #[link_section] on foreign statics (#1816)"}
   - {"path": "rattle/compiler/mir/src/item.rt", "change": "edited", "why": "Carry link_section and used on MIR statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/statics.rt", "change": "edited", "why": "Plumb link_section and used when lowering statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/entries.rt", "change": "edited", "why": "Plumb link_section and used through static lowering entry (#1816)"}
