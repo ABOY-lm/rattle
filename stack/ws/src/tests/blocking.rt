@@ -80,6 +80,29 @@ fn a_fault_or_an_early_end_is_an_error_and_a_fault_sends_its_close() {
 }
 
 #[test]
+fn recv_does_not_replay_early_bytes_after_a_failed_read() {
+    // The bytes from the handshake can be more than one read would bring.
+    let data = vec![42; 9000];
+    let frame = client(BINARY, &data);
+    let mut socket = server_over(frame, usize::MAX);
+    assert_eq!(socket.recv().unwrap(), Some(Message::Binary(data)));
+    assert_eq!(socket.recv().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    assert_eq!(socket.recv().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+}
+
+#[test]
+fn close_continues_where_recv_stopped_in_the_buffer() {
+    let frames = [client(TEXT, b"one"), client(TEXT, b"in flight"), client(CLOSE, b"")].concat();
+    for early in [12, frames.len()] {
+        let mut socket = server_over(frames.clone(), early);
+        assert_eq!(socket.recv().unwrap(), Some(Message::Text("one".into())));
+        socket.close(CloseCode::NORMAL, "").unwrap();
+        assert_eq!(socket.state(), State::Closed);
+        assert_eq!(written(socket), unmasked(CLOSE, b"\x03\xE8"));
+    }
+}
+
+#[test]
 fn close_waits_for_the_peers_close_and_drops_what_comes_before_it() {
     let frames = [client(TEXT, b"in flight"), client(CLOSE, b"\x03\xE8")].concat();
     let mut socket = server_over(frames, 0);
