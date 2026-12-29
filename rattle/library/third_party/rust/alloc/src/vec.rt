@@ -32,6 +32,7 @@ pub use zeroed::Zeroable;
 use buffer::{
     allocate_in, dangling_address, deallocate_in, doubled, grow_to, make_room, reallocate_at,
 };
+ghost { from native.List use get_elem? };
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 use core::marker::Owns;
@@ -656,7 +657,15 @@ impl<T: Drop, const N: usize> TryFrom<Vec<T>> for [T; N] {
 }
 
 impl<T: PartialEq, A: Allocator> PartialEq for Vec<T, A> {
-    fn eq(&self, other: &Self) -> bool {
+    fn eq(&self, other: &Self) -> bool
+        total_if {
+            (length self.now ≡ length other.now →
+                (i : ℕ) (x y : T) → get_elem? self.now i ≡ Some x → get_elem? other.now i ≡ Some y →
+                T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y }))
+            × specs.vec.Always (A-Allocator.allocate-total_if this-call) (A-Allocator.deallocate-total_if this-call)
+                (A-Allocator.allocate_zeroed-total_if this-call) (A-Allocator.reallocate-total_if this-call)
+        }
+    {
         self.deref() == other.deref()
     }
 }
