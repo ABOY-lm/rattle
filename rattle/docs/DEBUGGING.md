@@ -30,28 +30,32 @@ Only a function that begins as the baseline generator begins one gets an unwind 
 
 ## A session
 
-Copied from a run on 25 December 2026, on `rattle/tests/debug_info/app.rt`, with gdb 17.1. Line 20 is `fn square`, line 30 `fn main`, and line 34 is `counter.bump(square(i));` inside `main`.
+Copied from a run with Preview 4 and gdb 17.2 on Linux x86-64, on `rattle/tests/debug_info/app.rt`. Line 15 is `fn bump`, line 20 `fn square`, line 30 `fn main`, and line 34 is `counter.bump(i);` inside `main`.
 
 ```console
 $ rattle build --unproved -g --crate-name app --output app core=std/core.rti app=app.rt,core
 note: -g builds with the baseline generator, so that a debugger can unwind
-$ gdb -q -batch -nx -ex 'break app::square' -ex run -ex bt -ex finish \
+note: this build checks no proof, so no theorem covers it
+$ gdb -q -batch -nx -ex 'break app::square' -ex run -ex bt -ex finish -ex finish \
       -ex 'info line app.rt:34' -ex 'break app.rt:34' ./app
 Breakpoint 1 at 0x6170: file app.rt, line 20.
 
 Breakpoint 1, app::square () at app.rt:20
 20	fn square(x: u64) -> u64 {
 #0  app::square () at app.rt:20
-#1  0x00007574d73f64c6 in app::main () at app.rt:30
-#2  0x00007574d73f67fe in _start ()
-0x00007574d73f64c6 in app::main () at app.rt:30
+#1  0x00007fffe7ff110f in app::impl-Counter::bump () at app.rt:15
+#2  0x00007fffe7ff14d5 in app::main () at app.rt:30
+#3  0x00007fffe7ff17de in _start ()
+0x00007fffe7ff110f in app::impl-Counter::bump () at app.rt:15
+15	    fn bump(&mut self, value: u64) {
+0x00007fffe7ff14d5 in app::main () at app.rt:30
 30	fn main() -> u8 {
 Line number 34 is out of range for "app.rt".
 No compiled code for line 34 in file "app.rt".
 Make breakpoint pending on future shared library load? (y or [n]) [answered N; input not from terminal]
 ```
 
-`main` calls `square` on line 34, and the backtrace says line 30: the line of its `fn`.
+`main` calls `bump` on line 34, and `bump` calls `square` on line 16. The backtrace says 30 and 15: the lines of their `fn`s.
 
 ## Without `-g`
 
@@ -59,7 +63,7 @@ Nothing that is loaded changes, with `-g` or without it, for the same level (`ra
 
 ## Checking
 
-`rattle/tests/debug_info/gdb.sh` drives gdb over `app.rt` and checks what this page says; `gdb_planted.sh` renames `.debug_frame` and requires `gdb.sh` to fail. Both need gdb, so they are `manual`: run them by name.
+`rattle/tests/debug_info/gdb.sh` drives gdb over `app.rt` and checks what this page says. `gdb_planted.sh` first runs the check on an intact program, then renames `.debug_frame` and requires the backtrace to lose a caller. Both need gdb, so they are `manual`: run them by name.
 
 ## VS Code
 

@@ -15,7 +15,7 @@
 set -euo pipefail
 
 command -v gdb > /dev/null || { echo "gdb.sh needs gdb"; exit 1; }
-rattle=$(realpath -s "$RATTLE")
+rattle=$(realpath -s "${RATTLE:?set RATTLE to the compiler path}")
 here=$(realpath -s "$(dirname "$0")")
 if [[ -n ${RATTLE_STD:-} ]]; then
     core=$(realpath -s "$RATTLE_STD")/core
@@ -42,6 +42,7 @@ fi
 # line NAME: the line of the first `fn NAME`.
 line() { awk -v word="fn $1" 'index($0, word) { print NR; exit }' app.rt; }
 square=$(line square)
+bump=$(line bump)
 main=$(line main)
 
 # gdb COMMAND...: the batch session, with each command as one -ex.
@@ -53,24 +54,30 @@ session() {
 # expect OUTPUT PATTERN: the session shows PATTERN.
 expect() { grep -q -- "$2" <<< "$1" || { echo "missing: $2"; echo "$1"; exit 1; }; }
 
+# Check the full chain from square, including its caller's caller.
+callers() {
+    expect "$1" "#1 .* app::impl-Counter::bump () at .*app.rt:$bump$"
+    expect "$1" "#2 .* app::main () at .*app.rt:$main$"
+    expect "$1" "#3 .* _start ()"
+}
+
 call=$(grep -n 'counter.bump' app.rt | head -1 | cut -d: -f1)
 
 out=$(session "break app.rt:$square" run bt)
 expect "$out" "Breakpoint 1 at .*: file .*app.rt, line $square"
-expect "$out" "app::square .* at .*app.rt:$square"
-expect "$out" "#1 .* app::main () at .*app.rt:$main"
-expect "$out" "#2 .* _start ()"
+expect "$out" "#0 .*app::square () at .*app.rt:$square$"
+callers "$out"
 
 # The same from each of the next instructions, which are the steps of the prologue and the body.
 for steps in 1 2 3 4 5 6 8 12; do
     out=$(session "break app::square" run "stepi $steps" bt)
-    expect "$out" "#1 .* app::main () at .*app.rt:$main"
-    expect "$out" "#2 .* _start ()"
+    callers "$out"
     if grep -q '??\|_table_' <<< "$out"; then echo "a frame has no name after $steps steps"; echo "$out"; exit 1; fi
 done
 
-out=$(session "break app::square" run finish)
-expect "$out" "app::main () at .*app.rt:$main"
+out=$(session "break app::square" run finish finish)
+expect "$out" "app::impl-Counter::bump () at .*app.rt:$bump$"
+expect "$out" "app::main () at .*app.rt:$main$"
 
 out=$(session "info line app.rt:$main")
 expect "$out" "Line $main of \".*app.rt\" starts at address .* <app::main>"
