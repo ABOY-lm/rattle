@@ -461,6 +461,7 @@ impl AddAssign<&str> for String {
 }
 
 impl Extend<char> for String {
+    ghost extend_gives = { specs.text.KeepsText };
     ghost extend_one_gives = { λ before item after. after ≡ before ++ specs.utf8.encode item };
 
     #[partial]
@@ -482,6 +483,7 @@ impl Extend<char> for String {
 }
 
 impl<'a> Extend<&'a char> for String {
+    ghost extend_gives = { specs.text.KeepsText };
     ghost extend_one_gives = { λ before item after. after ≡ before ++ specs.utf8.encode item.now };
 
     #[partial]
@@ -503,6 +505,7 @@ impl<'a> Extend<&'a char> for String {
 }
 
 impl<'a> Extend<&'a str> for String {
+    ghost extend_gives = { specs.text.KeepsText };
     ghost extend_one_gives = { λ before item after. after ≡ before ++ item.now };
 
     #[partial]
@@ -524,6 +527,7 @@ impl<'a> Extend<&'a str> for String {
 }
 
 impl Extend<String> for String {
+    ghost extend_gives = { specs.text.KeepsText };
     ghost extend_one_gives = { λ before item after. after ≡ before ++ item };
 
     #[partial]
