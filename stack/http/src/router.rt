@@ -117,6 +117,10 @@ fn matches(pattern: &[Segment], segments: &[&str]) -> Option<Vec<(String, String
 /// `%41` → `A`. None when a `%` is not followed by two hex digits or the
 /// result is not UTF-8.
 pub fn percent_decode(s: &str) -> Option<String> {
+    // Most paths, names and values have nothing to decode.
+    if !s.contains('%') {
+        return Some(s.to_string());
+    }
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
