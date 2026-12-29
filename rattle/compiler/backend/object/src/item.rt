@@ -188,8 +188,8 @@ impl Definition {
     }
 
     pub fn with_section(mut self, section: Option<Name>) -> Self
-        ensures { result.declaration ≡ self.old.declaration }
-        ensures { result.contents ≡ self.old.contents }
+        ensures { result.declaration ≡ self.declaration }
+        ensures { result.contents ≡ self.contents }
     {
         self.section = section;
         self
