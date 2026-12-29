@@ -186,10 +186,10 @@ fn connect(addresses: &[SocketAddr], deadline: Instant) -> Result<TcpStream, Fai
 
 /// A connection whose every read and write waits only until the deadline, and which notes
 /// whether any byte has come.
-struct Within<'a> {
-    stream: &'a mut TcpStream,
-    deadline: Instant,
-    got_bytes: bool,
+pub(crate) struct Within<'a> {
+    pub(crate) stream: &'a mut TcpStream,
+    pub(crate) deadline: Instant,
+    pub(crate) got_bytes: bool,
 }
 
 impl Within<'_> {
@@ -199,9 +199,19 @@ impl Within<'_> {
     }
 }
 
+/// What setting a timeout came to. macOS refuses it with `InvalidInput` on a connection that has
+/// ended both ways, as a reset leaves it. A read or a write there returns at once, and only it says
+/// what happened, so the refusal is left out. (`left` never gives the other invalid input, zero.)
+pub(crate) fn unless_ended(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 impl Read for Within<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(self.left()?))?;
+        unless_ended(self.stream.set_read_timeout(Some(self.left()?)))?;
         let n = self.stream.read(buf)?;
         self.got_bytes |= n > 0;
         Ok(n)
@@ -210,7 +220,7 @@ impl Read for Within<'_> {
 
 impl Write for Within<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.set_write_timeout(Some(self.left()?))?;
+        unless_ended(self.stream.set_write_timeout(Some(self.left()?)))?;
         self.stream.write(buf)
     }
     fn flush(&mut self) -> io::Result<()> {

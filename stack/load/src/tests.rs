@@ -3,7 +3,7 @@
 //! nothing, answer garbage or reset.
 
 use crate::args::{parse, parse_duration, parse_size};
-use crate::exchange::{classify, classify_io, Failure};
+use crate::exchange::{classify, classify_io, unless_ended, Failure, Within};
 use crate::histogram::{bucket, Histogram};
 use crate::report::Report;
 use crate::run::{run, start, Config, Schedule};
@@ -552,6 +552,27 @@ fn a_server_that_resets_the_connection_is_a_reset() {
     } else {
         assert!(report.failures.keys().all(|f| matches!(f, Failure::Reset | Failure::Closed)), "{:?}", report.failures);
     }
+}
+
+#[test]
+fn a_connection_that_was_reset_says_so_and_not_that_its_timeout_was_refused() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    for write in [true, false] {
+        let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        stream.write_all(b"unread").unwrap();
+        let theirs = listener.accept().unwrap().0;
+        theirs.peek(&mut [0]).unwrap();
+        // Closed with bytes still unread: that is a reset.
+        drop(theirs);
+        std::thread::sleep(150 * MS);
+        let mut within = Within { stream: &mut stream, deadline: Instant::now() + Duration::from_secs(5), got_bytes: false };
+        let error = if write { within.write(b"x") } else { within.read(&mut [0]) }.unwrap_err();
+        let ended = [io::ErrorKind::ConnectionReset, io::ErrorKind::ConnectionAborted, io::ErrorKind::BrokenPipe];
+        assert!(ended.contains(&error.kind()), "write: {write}, {error}");
+    }
+    // Only that refusal is left out.
+    let other = unless_ended(Err(io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
 }
 
 #[test]
