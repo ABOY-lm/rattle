@@ -39,6 +39,18 @@ def key(chrome, name, code, *, text="", modifiers=0, command=None):
         chrome.page("Input.dispatchKeyEvent", params)
 
 
+def compose(chrome, text, replace=None):
+    length = len(text.encode("utf-16-le")) // 2
+    params = {"text": text, "selectionStart": length, "selectionEnd": length}
+    if replace is not None:
+        params["replacementStart"], params["replacementEnd"] = replace
+    chrome.page("Input.imeSetComposition", params)
+
+
+def commit(chrome, text):
+    chrome.page("Input.insertText", {"text": text})
+
+
 def run(chrome, url):
     chrome.page("Page.bringToFront")
     chrome.page("Page.navigate", {"url": url})
@@ -114,7 +126,7 @@ def run(chrome, url):
     check(chrome, "Array.from(one.children).slice(1, 4).map(p => p.textContent)", ["", "a", "שלום"])
     check(chrome, "two.firstChild.textContent", "Other editor")
 
-    # Use Chrome's real clipboard. Paste is suppressed while copy/cut work.
+    # Use Chrome's real clipboard for copy, cut and paste.
     chrome.send("Browser.grantPermissions", {
         "origin": url.removesuffix("/"), "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
     check(chrome, "at(one.children[3].firstChild, 2, one.children[3].firstChild, 0); true", True)
@@ -132,11 +144,16 @@ def run(chrome, url):
         if (event.isTrusted) window.pastes++;
     }, true); true""", True)
     key(chrome, "v", "KeyV", modifiers=2, command="Paste")
-    check(chrome, "[pastes, one.children[3].textContent]", [1, "ום"])
-    chrome.page("Input.imeSetComposition", {"text": "日", "selectionStart": 1, "selectionEnd": 1})
-    check(chrome, "one.children[3].textContent.includes('日')", True)
-    chrome.page("Input.insertText", {"text": "日本"})
-    chrome.wait("one.children[3].textContent", "ום", "composition repaired")
+    check(chrome, "[pastes, one.children[3].textContent]", [1, "שלום"])
+    check(chrome, "clickId('undo'); one.children[3].textContent", "ום")
+    check(chrome, "window.beforeCompose = notes.length; true", True)
+    compose(chrome, "日")
+    check(chrome, "one.children[3].textContent.includes('日') && notes.length === beforeCompose", True)
+    commit(chrome, "日本")
+    chrome.wait("notes.length", chrome.evaluate("beforeCompose + 1"), "composition committed")
+    check(chrome, "one.children[3].textContent", "日本ום")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "one.children[3].textContent", "ום")
 
     # With no plain argument, let the browser make its correction. Only
     # a bare text-node correction is accepted. Structure changes are discarded.
@@ -176,7 +193,7 @@ def run(chrome, url):
     key(chrome, "Enter", "Enter", modifiers=8)
     check(chrome, "two.firstChild.querySelector('br') !== null && two.childElementCount === 1", True)
     check(chrome, "clickId('unmount'); !one.isConnected && !two.isConnected", True)
-    print("rich text: trusted editing, undo/redo, clipboard, composition guard, repair and unmount passed")
+    print("rich text: trusted editing, undo/redo, clipboard, composition, repair and unmount passed")
 
 
 def integration(chrome, url):
@@ -223,6 +240,320 @@ def integration(chrome, url):
     key(chrome, "x", "KeyX", text="x")
     check(chrome, "one.lastChild.getBoundingClientRect().height > one.clientHeight && caretVisible()", True)
     print("rich text: app event forwarding, cancellation and caret scrolling passed")
+
+
+def transfers(chrome, url):
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("document.querySelector('#second > div')?.textContent", "Other editor", "transfer editor ready")
+    chrome.send("Browser.grantPermissions", {
+        "origin": url.removesuffix("/"), "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+    check(chrome, """(async () => {
+        window.target = document.querySelector('#second > div');
+        target.focus();
+        getSelection().collapse(target.firstChild.firstChild, 0);
+        const html = new Blob(['<strong>Rich</strong>'], {type:'text/html'});
+        const plain = new Blob(['Plain'], {type:'text/plain'});
+        await navigator.clipboard.write([new ClipboardItem({'text/html':html, 'text/plain':plain})]);
+        return true;
+    })()""", True)
+    key(chrome, "v", "KeyV", modifiers=2, command="Paste")
+    check(chrome, "[target.textContent, target.querySelector('strong')?.textContent]", ["RichOther editor", "Rich"])
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "target.textContent", "Other editor")
+    check(chrome, """window.pasteHtml = (html, plain) => {
+        const data = new DataTransfer();
+        data.setData('text/html', html);
+        data.setData('text/plain', plain);
+        target.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, cancelable:true}));
+        return target.textContent;
+    }; pasteHtml('', 'Fallback')""", "FallbackOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+
+    check(chrome, "pasteHtml('<svg><text>drawing</text></svg>', 'Drawing')", "DrawingOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "pasteHtml('<svg><text>drawing</text></svg>', '')", "Other editor")
+    check(chrome, """(() => {
+        const text = target.firstChild.firstChild;
+        getSelection().setBaseAndExtent(text, 0, text, text.length);
+        pasteHtml('<ol><li></li></ol>', 'Unused');
+        return [target.firstElementChild.localName, target.querySelector('li')?.textContent];
+    })()""", ["ol", ""])
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "getSelection().collapse(target.firstChild.firstChild, 0); target.textContent", "Other editor")
+
+    # Use the actual Rust limit and a multibyte comment to check UTF-8 bytes.
+    check(chrome, """(() => {
+        const prefix = '<strong>Bound</strong><!--', suffix = '-->';
+        const bytes = Number(target.parentElement.dataset.maxHtml) - prefix.length - suffix.length;
+        window.boundaryHtml = extra => prefix + 'é'.repeat(Math.floor(bytes / 2))
+            + ' '.repeat(bytes % 2 + extra) + suffix;
+        return pasteHtml(boundaryHtml(0), 'Fallback');
+    })()""", "BoundOther editor")
+    check(chrome, "target.querySelector('strong')?.textContent", "Bound")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "pasteHtml(boundaryHtml(1), 'Oversized fallback')", "Oversized fallbackOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+
+    check(chrome, "navigator.clipboard.writeText('First\\nSecond').then(() => true)", True)
+    key(chrome, "v", "KeyV", modifiers=2, command="Paste")
+    check(chrome, "Array.from(target.children, p => p.textContent)", ["First", "SecondOther editor"])
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+
+    x, y = chrome.evaluate("""(() => {
+        const last = target.firstChild.firstChild, range = document.createRange();
+        target.scrollIntoView({block:'center'});
+        getSelection().collapse(last, 0);
+        range.setStart(last, last.length - 1);
+        range.setEnd(last, last.length);
+        const rect = range.getBoundingClientRect();
+        return [rect.right - 1, (rect.top + rect.bottom) / 2];
+    })()""")
+    data = {"items": [{"mimeType": "text/plain", "data": "!"}], "dragOperationsMask": 1}
+    for action in ("dragEnter", "dragOver", "drop"):
+        chrome.page("Input.dispatchDragEvent", {"type": action, "x": x, "y": y, "data": data})
+    check(chrome, "target.textContent", "Other editor!")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "target.textContent", "Other editor")
+    check(chrome, """(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(['ignored'], 'file.txt'));
+        target.dispatchEvent(new DragEvent('drop', {dataTransfer:data, cancelable:true}));
+        return target.textContent;
+    })()""", "Other editor")
+    print("rich text: HTML clipboard, plain clipboard and pointed drop passed")
+
+
+def input_methods(chrome, url):
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("document.querySelector('#second > div')?.textContent", "Other editor", "IME editor ready")
+    check(chrome, """window.ime = document.querySelector('#second > div'); window.imePatches = [];
+        document.addEventListener('editor-patch', e => imePatches.push(e.detail));
+        ime.focus(); getSelection().collapse(ime.firstChild.firstChild, 0); true""", True)
+    # A dead-key-sized draft. Two further letters use a fresh composition
+    # for every character, as with an Android keyboard.
+    for draft, final in [("´", "é"), ("a", "a"), ("b", "b")]:
+        count = chrome.evaluate("imePatches.length")
+        compose(chrome, draft)
+        check(chrome, "imePatches.length", count)
+        commit(chrome, final)
+        chrome.wait("imePatches.length", count + 1, "one composition paint")
+        check(chrome, "imePatches.at(-1).blocks.length", 1)
+    check(chrome, "ime.textContent", "éabOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "ime.textContent", "éaOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "ime.textContent", "éOther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "ime.textContent", "Other editor")
+
+    # Chrome selects the replacement word before starting the composition.
+    check(chrome, "getSelection().collapse(ime.firstChild.firstChild, 5); true", True)
+    count = chrome.evaluate("imePatches.length")
+    compose(chrome, "Ót", replace=(0, 5))
+    check(chrome, "ime.textContent", "Ót editor")
+    commit(chrome, "Óther")
+    chrome.wait("imePatches.length", count + 1, "word replacement committed")
+    check(chrome, "ime.textContent", "Óther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "[ime.textContent, getSelection().toString()]", ["Other editor", "Other"])
+
+    # The browser reports the current draft when focus leaves.
+    check(chrome, "getSelection().collapse(ime.firstChild.firstChild, 5); true", True)
+    count = chrome.evaluate("imePatches.length")
+    compose(chrome, "字")
+    check(chrome, "ime.textContent", "Other字 editor")
+    x, y = chrome.evaluate("""(() => {
+        const button = document.createElement('button');
+        button.id = 'outside';
+        button.textContent = 'Outside editor';
+        button.style.cssText = 'position:fixed; top:4px; left:4px; z-index:1';
+        ime.closest('main').before(button);
+        const rect = button.getBoundingClientRect();
+        return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+    })()""")
+    for kind in ("mousePressed", "mouseReleased"):
+        chrome.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+    chrome.wait("imePatches.length", count + 1, "blur settled composition")
+    check(chrome, "[ime.textContent, document.activeElement.id]", ["Other字 editor", "outside"])
+    check(chrome, "ime.focus(); document.getElementById('second').command('undo'); ime.textContent", "Other editor")
+
+    # Cancel a backward range crossing blocks. Chrome's draft can remove
+    # those blocks from the DOM, so the original selection must be rebuilt.
+    check(chrome, """window.front = document.querySelector('#first > div'); front.focus();
+        getSelection().setBaseAndExtent(front.children[2].firstChild, 2, front.querySelector('strong').firstChild, 1); true""", True)
+    count = chrome.evaluate("imePatches.length")
+    compose(chrome, "あ")
+    check(chrome, "imePatches.length", count)
+    compose(chrome, "")
+    chrome.wait(f"imePatches.length > {count}", True, "cancel restored the document")
+    check(chrome, """[front.firstChild.textContent, front.children[2].textContent,
+        getSelection().direction, getSelection().anchorOffset, getSelection().focusOffset,
+        imePatches.at(-1).undo]""", ["bold😀tail", "שלום", "backward", 2, 1, False])
+
+    # Also exercise a native target range that differs from the live selection.
+    count = chrome.evaluate("imePatches.length")
+    check(chrome, """(() => {
+        const text = ime.firstChild.firstChild;
+        ime.focus();
+        getSelection().collapse(text, 5);
+        ime.dispatchEvent(new CompositionEvent('compositionstart'));
+        const range = new StaticRange({startContainer:text, startOffset:0, endContainer:text, endOffset:5});
+        ime.dispatchEvent(new InputEvent('beforeinput', {
+            inputType:'insertCompositionText', data:'Ó', isComposing:true, targetRanges:[range]}));
+        ime.dispatchEvent(new CompositionEvent('compositionend', {data:'Óther'}));
+        return true;
+    })()""", True)
+    chrome.wait("imePatches.length", count + 1, "composition applied the input range")
+    check(chrome, "ime.textContent", "Óther editor")
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "[ime.textContent, getSelection().isCollapsed, getSelection().focusOffset]", ["Other editor", True, 5])
+    print("rich text: native composition, per-letter drafts, recomposition, blur and cancellation passed")
+
+
+def model_paint_during_composition(chrome, url):
+    for after_preview in (False, True):
+        chrome.page("Page.navigate", {"url": url})
+        chrome.wait("document.querySelector('#first strong')?.textContent", "bold", "model edit fixture ready")
+        check(chrome, """window.editor = document.getElementById('first');
+            window.draft = editor.firstElementChild;
+            draft.focus(); getSelection().collapse(draft.querySelector('strong').firstChild, 2);
+            window.imeMessages = [];
+            editor.addEventListener('rich-text', e => imeMessages.push(e.detail.split(/[ \\n]/)[0]));
+            draft.dispatchEvent(new CompositionEvent('compositionstart'));
+            window.preview = data => draft.dispatchEvent(new InputEvent('beforeinput',
+                {inputType:'insertCompositionText', data, isComposing:true}));
+            true""", True)
+        if after_preview:
+            check(chrome, "preview('x'); imeMessages.at(-1)", "compose-update")
+        check(chrome, """editor.dispatchEvent(new CustomEvent('test-edit', {bubbles:true}));
+            draft.children[2].textContent""", "שלום")
+        check(chrome, """preview('y');
+            draft.dispatchEvent(new CompositionEvent('compositionend', {data:'z'})); true""", True)
+        expected = "boxld" if after_preview else "bozld"
+        chrome.wait("draft.querySelector('strong')?.textContent", expected, "composition settled after model paint")
+        check(chrome, "[draft.children[2].textContent, imeMessages.slice(-2)]", ["לום", ["compose-end", "sync"]])
+    print("rich text: app paints before and after the first composition preview passed")
+
+
+def stale_composition_target(chrome, url):
+    for action, focus, target, expected in (
+        ("test-same", 0, 0, ["old😀tail", "", "שלום", "Another paragraph"]),
+        ("test-repaint", 0, 0, ["old😀tail", "", "שלום", "Another paragraph"]),
+        ("test-insert", 3, 3, ["bo", "ld😀tail", "", "שלום", "Another paragraph"]),
+        # The block that is now in the target's place has the same text.
+        ("test-insert-repaint", 5, 5, ["bo", "ld😀tail", "", "שלום", "Another paragraph", "Another paragraph"]),
+        ("test-edit", 0, 2, ["bold😀tail", "", "לום", "Another paragraph"]),
+    ):
+        chrome.page("Page.navigate", {"url": url})
+        chrome.wait("document.querySelector('#first strong')?.textContent", "bold", "stale target fixture ready")
+        check(chrome, f"""(() => {{
+            const slot = document.getElementById('first'), surface = slot.firstElementChild;
+            const text = index => surface.children[index].querySelector('strong')?.firstChild ??
+                surface.children[index].firstChild;
+            surface.focus(); getSelection().collapse(text({focus}), 2);
+            window.imeMessages = [];
+            slot.addEventListener('rich-text', e => imeMessages.push(e.detail.split(/[ \\n]/)[0]));
+            surface.dispatchEvent(new CompositionEvent('compositionstart'));
+            slot.dispatchEvent(new CustomEvent('{action}', {{bubbles:true}}));
+            const node = text({target});
+            const range = new StaticRange({{startContainer:node, startOffset:1, endContainer:node, endOffset:2}});
+            surface.dispatchEvent(new InputEvent('beforeinput', {{inputType:'insertCompositionText',
+                data:'x', isComposing:true, targetRanges:[range]}}));
+            surface.dispatchEvent(new CompositionEvent('compositionend', {{data:'z'}}));
+            return true;
+        }})()""", True)
+        chrome.wait("imeMessages.includes('sync')", True, f"{action} caused a deferred sync")
+        check(chrome, "imeMessages.filter(name => name.startsWith('compose-'))", [])
+        check(chrome, f"Array.from(document.querySelector('#first > div').children)"
+              f".slice(0, {len(expected)}).map(node => node.textContent)", expected)
+    print("rich text: changed selection and target blocks discarded stale composition text")
+
+
+def composition_beside_other_changes(chrome, url):
+    # The app changes other blocks and adds one, before the first preview. The composed block stays as and where it was.
+    for action, block, first, count in (("test-edit-append", 2, "old😀tail", 100), ("test-append", 98, "bold😀tail", 100)):
+        chrome.page("Page.navigate", {"url": url})
+        chrome.wait("document.querySelector('#first strong')?.textContent", "bold", "append fixture ready")
+        check(chrome, f"""(() => {{
+            const slot = document.getElementById('first'), surface = slot.firstElementChild;
+            surface.focus(); getSelection().collapse(surface.children[{block}].firstChild, 2);
+            window.imeMessages = [];
+            slot.addEventListener('rich-text', e => imeMessages.push(e.detail.split(/[ \\n]/)[0]));
+            surface.dispatchEvent(new CompositionEvent('compositionstart'));
+            slot.dispatchEvent(new CustomEvent('{action}', {{bubbles:true}}));
+            surface.dispatchEvent(new InputEvent('beforeinput',
+                {{inputType:'insertCompositionText', data:'x', isComposing:true}}));
+            surface.dispatchEvent(new CompositionEvent('compositionend', {{data:'z'}}));
+            return true;
+        }})()""", True)
+        text = {2: "שלzום", 98: "Anzother paragraph"}[block]
+        chrome.wait(f"document.querySelector('#first > div').children[{block}].textContent", text, f"{action} kept the text")
+        check(chrome, "imeMessages.filter(name => name.startsWith('compose-'))",
+              ["compose-start", "compose-update", "compose-end"])
+        check(chrome, "(all => [all[0].textContent, all.length])(document.querySelector('#first > div').children)",
+              [first, count])
+    print("rich text: a composition is kept when the app changes and adds other blocks")
+
+
+def late_paint_before_composition_preview(chrome, url):
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("document.querySelector('#first strong')?.textContent", "bold", "late paint fixture ready")
+    check(chrome, """(() => {
+        const slot = document.getElementById('first'), surface = slot.firstElementChild;
+        const text = surface.querySelector('strong').firstChild;
+        surface.focus(); getSelection().collapse(text, 2);
+        const write = slot.write.bind(slot);
+        window.latePaint = null;
+        slot.write = detail => { latePaint = detail; };
+        surface.dispatchEvent(new InputEvent('beforeinput', {inputType:'insertText', data:'t'}));
+        text.insertData(2, 't'); getSelection().collapse(text, 3);
+        surface.dispatchEvent(new InputEvent('input', {inputType:'insertText', data:'t'}));
+        slot.write = write;
+        window.imeMessages = [];
+        slot.addEventListener('rich-text', e => imeMessages.push(e.detail.split(/[ \\n]/)[0]));
+        surface.dispatchEvent(new CompositionEvent('compositionstart'));
+        write(latePaint);
+        surface.dispatchEvent(new InputEvent('beforeinput',
+            {inputType:'insertCompositionText', data:'x', isComposing:true}));
+        surface.dispatchEvent(new CompositionEvent('compositionend', {data:'z'}));
+        return true;
+    })()""", True)
+    chrome.wait("document.querySelector('#first strong')?.textContent", "botzld", "composition after late typing paint")
+    check(chrome, "imeMessages.filter(name => name.startsWith('compose-'))",
+          ["compose-start", "compose-update", "compose-end"])
+    print("rich text: a late typing paint kept the composition target valid")
+
+
+def deletion_during_composition(chrome, url):
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("document.querySelector('#second > div')?.textContent", "Other editor", "deletion fixture ready")
+    check(chrome, """window.deleteWhileComposing = withInsertion => {
+        window.draft = document.querySelector('#second > div');
+        draft.focus();
+        const text = draft.firstChild.firstChild;
+        getSelection().setBaseAndExtent(text, 0, text, 5);
+        draft.dispatchEvent(new CompositionEvent('compositionstart'));
+        const range = new StaticRange({startContainer:text, startOffset:4, endContainer:text, endOffset:5});
+        draft.dispatchEvent(new InputEvent('beforeinput', {
+            inputType:'deleteContentBackward', isComposing:true, targetRanges:[range]}));
+        text.deleteData(4, 1);
+        draft.dispatchEvent(new InputEvent('input', {inputType:'deleteContentBackward', isComposing:true}));
+        if (withInsertion) {
+            const remaining = new StaticRange({startContainer:text, startOffset:0, endContainer:text, endOffset:4});
+            draft.dispatchEvent(new InputEvent('beforeinput', {
+                inputType:'insertCompositionText', data:'Othe', isComposing:true, targetRanges:[remaining]}));
+        }
+        draft.dispatchEvent(new CompositionEvent('compositionupdate', {data:'Othe'}));
+        draft.dispatchEvent(new CompositionEvent('compositionend', {data:'Othe'}));
+        return true;
+    }; true""", True)
+    for insertion in ("false", "true"):
+        check(chrome, f"deleteWhileComposing({insertion})", True)
+        chrome.wait("document.getElementById('undo').disabled", False, "deletion composition settled")
+        check(chrome, "draft.textContent", "Othe editor")
+        key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+        check(chrome, "[draft.textContent, getSelection().toString()]", ["Other editor", "Other"])
+    print("rich text: a composing deletion kept the original replacement range")
 
 
 def shadow(chrome):
@@ -281,5 +612,12 @@ if __name__ == "__main__":
                 run(chrome, f"http://127.0.0.1:{server.server_port}/")
                 shadow(chrome)
                 integration(chrome, f"http://127.0.0.1:{server.server_port}/")
+                transfers(chrome, f"http://127.0.0.1:{server.server_port}/")
+                input_methods(chrome, f"http://127.0.0.1:{server.server_port}/")
+                model_paint_during_composition(chrome, f"http://127.0.0.1:{server.server_port}/")
+                stale_composition_target(chrome, f"http://127.0.0.1:{server.server_port}/")
+                composition_beside_other_changes(chrome, f"http://127.0.0.1:{server.server_port}/")
+                late_paint_before_composition_preview(chrome, f"http://127.0.0.1:{server.server_port}/")
+                deletion_during_composition(chrome, f"http://127.0.0.1:{server.server_port}/")
             finally:
                 chrome.close()

@@ -93,6 +93,18 @@ fn place(file: &Path, text: &str) -> io::Result<()> {
     fs::File::create_new(file)?.write_all(text.as_bytes())
 }
 
+/// Detect changes to a file linked into the copy even if size and mtime stay the same.
+#[cfg(unix)]
+pub fn change(about: &fs::Metadata) -> Option<(u64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((about.ino(), about.ctime(), about.ctime_nsec()))
+}
+
+#[cfg(not(unix))]
+pub fn change(_: &fs::Metadata) -> Option<(u64, i64, i64)> {
+    None
+}
+
 /// Makes a folder that only this user can read, as unsaved text goes there.
 #[cfg(unix)]
 fn create(folder: &Path) -> io::Result<()> {

@@ -1,15 +1,12 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """Tests of rustc_uses.py. The names of the two programs are put together, so that no line here is a call."""
-import json
+import contextlib
+import io
 import unittest
 import unittest.mock
-from pathlib import Path
 
-import rattle_compiler
 import rustc_uses as U
-
-ROOT = Path(__file__).resolve().parents[2]
 
 R, C = "rustc", "cargo"
 
@@ -31,7 +28,12 @@ class Calls(unittest.TestCase):
                            ("stack/x/test.py", f'say("{R}", "--edition")'),
                            ("stack/x/test.py", f'subprocess.run("{C} build", shell=True)'),
                            ("stack/x/src/tests.rs", f'let c = Command::new("{R}")'),
-                           ("stack/x/src/main.rt", f'let c = Command::new("{C}")')):
+                           ("stack/x/src/main.rt", f'let c = Command::new("{C}")'),
+                           ("stack/x/Containerfile", f"RUN {C} build --release"),
+                           (".github/actions/x/action.yml", f"      run: {R} -O a.rs"),
+                           ("stack/x/BUILD.bazel", 'load("@rules_' + 'rust//rust:defs.bzl", "rust_binary")'),
+                           ("stack/x/BUILD", '    "@rules_' + 'rust//rust:defs.bzl",'),
+                           ("stack/x/defs.bzl", 'load("@rules_' + 'rust//rust:defs.bzl", "rust_library")')):
             self.assertEqual(count(path, line), 1, (path, line))
 
     def test_a_script_without_an_ending_is_read_by_its_first_line(self):
@@ -54,115 +56,100 @@ class Calls(unittest.TestCase):
             self.assertEqual(count(path, line), 0, (path, line))
 
     def test_antt_is_exempt_and_nothing_else(self):
-        for path in ("antt/build.sh", "rattle/bootstrap.sh", "rattle/bootstrap/stage1.sh"):
-            self.assertEqual(count(path, f"{R} -O a.rs", f"{C} build"), 0, path)
-        for path in ("antt.sh", "stack/antt/build.sh", "rattle/tests/run.sh", "tools/build.sh"):
-            self.assertEqual(count(path, f"{R} -O a.rs", f"{C} build"), 2, path)
-        self.assertEqual(count("tools/build.sh", f"{C} build -p antt", f"cd antt && {C} build"), 0)
-        self.assertEqual(count("tools/build.sh", f"{R} -O antt.rs", f"{C} build -p antthill"), 2)
+        self.assertEqual(count("antt/build.sh", f"{R} -O a.rs", f"{C} build"), 0)
+        for path in ("antt.sh", "stack/antt/build.sh", "rattle/bootstrap.sh", "rattle/bootstrap/stage1.sh", "tools/build.sh"):
+            self.assertEqual(count(path, f"{R} -O a.rs", f"cd antt && {C} build -p antt"), 2, path)
+
+    def test_every_rust_tool_is_a_call_and_so_is_installing_one(self):
+        for path, line in (("made-up/a.sh", f"{"rust"}up toolchain install"), ("made-up/a.sh", f"curl https://sh.{"rust"}up.rs | sh"), ("made-up/a.sh", f"{C}-miri setup"),
+                           ("made-up/a.sh", "rust" + "fmt --check a.rs"), (".github/workflows/x.yml", "  - uses: dtol" + "nay/rust-toolchain@abc"),
+                           (".github/workflows/x.yml", "  - uses: Swat" + "inem/rust-cache@abc"), ("a.py", f'run(["{"rust"}up", "show"])'),
+                           ("a.cmd", f"{C} build"), ("a.toml", f'run = ["{C}", "test"]'), ("docs.json", f'{{"run": "{C} test"}}'),
+                           ("tools/x.yaml", f"  command: {C} test"), ("x/Dockerfile.linux", f"RUN {C} build"),
+                           ("rattle/.bazelrc", "build --@rules_" + "rust//rust/toolchain/channel=nightly")):
+            self.assertEqual(count(path, line), 1, (path, line))
+
+    def test_a_document_counts_by_its_code_blocks(self):
+        self.assertEqual(count("a/README.md", f"Run {C} build.", "```sh", f"{C} build", f"# {C} test", "```", f"or {C} test"), 1)
+
+    def test_what_compares_with_rust_is_not_read(self):
+        for path in U.COMPARES:
+            self.assertEqual(count(path + "x.yaml" * path.endswith("/"), f'  rust: "{C} test"'), 0, path)
 
 
-class Change(unittest.TestCase):
-    def test_a_new_rustc_call_fails(self):
-        found = U.problems({"made-up/a.sh": ["1"], "made-up/b.sh": ["1"]}, {"made-up/a.sh": ["1", "2"], "made-up/b.sh": ["1"]})
-        self.assertEqual([p.split(":")[0] for p in found], ["more"])
-        self.assertEqual([p.split(":")[0] for p in U.problems({"made-up/a.sh": ["1"]}, {"made-up/a.sh": ["1"], "made-up/new.sh": ["1"]})], ["more"])
+class Commit(unittest.TestCase):
+    def main(self, files, left=None):
+        def git(*args, **_):
+            return b"".join(b"HEAD:%s\0" % path.encode() for path in files)
+        said = io.StringIO()
+        with (unittest.mock.patch.object(U, "git", git), unittest.mock.patch.object(U, "LEFT", left or {}),
+              unittest.mock.patch.object(U, "texts", lambda ref, paths: [(p, files[p]) for p in paths]),
+              contextlib.redirect_stderr(said), contextlib.redirect_stdout(io.StringIO())):
+            return U.main(), said.getvalue()
 
-    def test_a_removed_call_cannot_return(self):
-        found = U.problems({"made-up/a.sh": [], "made-up/b.sh": ["1", "2"]}, {"made-up/a.sh": ["1"], "made-up/b.sh": []})
-        self.assertEqual([p.split(":")[0] for p in found], ["returned"])
+    def test_one_call_anywhere_fails_and_is_named(self):
+        ended, said = self.main({"made-up/a.sh": "true\n", "made-up/b.sh": f"true\n{R} -O a.rs\n"})
+        self.assertEqual(ended, 1)
+        self.assertIn(f"made-up/b.sh:2: {R} -O a.rs", said)
 
-    def test_fewer_the_same_and_a_moved_call_pass(self):
-        old = {"made-up/a.sh": ["1", "2"], "made-up/b.sh": ["1"]}
-        for new in (old, {"made-up/a.sh": ["1"], "made-up/b.sh": []}, {}, {"made-up/moved.sh": ["1", "2"], "made-up/b.sh": ["1"]}):
-            self.assertEqual(U.problems(old, new), [], new)
+    def test_a_commit_with_no_call_outside_antt_passes(self):
+        self.assertEqual(self.main({"made-up/a.sh": f"# {R} -O a.rs\n", "antt/build.sh": f"{C} build\n"}), (0, ""))
 
+    def test_a_search_that_finds_no_file_at_all_has_not_passed(self):
+        # antt/ names its build tool on every page. A search that finds not even that searched nothing.
+        with self.assertRaises(SystemExit) as ended:
+            self.main({})
+        self.assertIn("found 0 files of the commit that name a Rust tool", str(ended.exception))
 
-def a_place(*files, **more):
-    return {"name": "a place", "files": list(files), "runs": "a job", "blocked_by": "something", "removed_by": "something else", **more}
+    def test_the_whole_commit_is_read_wherever_the_check_is_started(self):
+        # Started in a folder, git lists and searches that folder alone: the check judged a part of the tree, or crashed.
+        import os, subprocess, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            run = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args], cwd=tmp, check=True, capture_output=True)
+            run("init", "-q")
+            Path(tmp, "deep").mkdir()
+            Path(tmp, "deep/in.rt").write_text("#![dialect(Rust)]\ncargo build\n")
+            Path(tmp, "top.rt").write_text("#![dialect(Rust)]\ncargo build\n")
+            run("add", "-A")
+            run("commit", "-qm", "two files")
+            before = os.getcwd()
+            os.chdir(Path(tmp, "deep"))
+            try:
+                listed = U.git("ls-tree", "-r", "--name-only", "HEAD").decode().split()
+            finally:
+                os.chdir(before)
+        self.assertEqual(sorted(listed), ["deep/in.rt", "top.rt"])
 
+    def test_a_git_that_fails_is_not_read_as_a_commit_without_calls(self):
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            before = os.getcwd()
+            os.chdir(tmp)
+            try:
+                with self.assertRaises(SystemExit) as ended:
+                    U.git("show", "no-such-commit-of-this-test:no-file")
+                # Status 1 of a search says that no line was found, and is no failure where the caller says so.
+                found = U.git("grep", "-q", "a line", ok=(0, 1))
+            finally:
+                os.chdir(before)
+        self.assertIn("rustc_uses: git show failed", str(ended.exception))
+        self.assertEqual(found, b"")
 
-LISTS = 'KNOWN_LIBRARY=(\n  "lsp|why"\n)\nKNOWN_TEST_FAILS=(\n  "a::b|why"\n  "c::d|why"\n)\nlisted() {\n  "$1"\n}\n'
-LEAVES = {"lists": "stack/rattle.sh", "target": "linux", "green_commits": 10}
-
-
-class Places(unittest.TestCase):
-    def test_the_list_is_written_one_way(self):
-        self.assertEqual((ROOT / U.PLACES).read_text(encoding="utf-8"), json.dumps(json.loads((ROOT / U.PLACES).read_text(encoding="utf-8")), indent=2) + "\n")
-
-    def test_a_file_that_calls_rustc_has_a_row(self):
-        self.assertEqual(U.place_problems({"made-up/a.sh": ["1"], "made-up/b.sh": ["1"], "made-up/c.sh": []}, [a_place("made-up/a.sh")]),
-                         [f"places: made-up/b.sh calls rustc or cargo, and no row of {U.PLACES} says where it runs and what removes it"])
-
-    def test_a_file_with_no_call_left_leaves_the_list(self):
-        self.assertEqual(U.place_problems({"made-up/a.sh": ["1"], "made-up/b.sh": []}, [a_place("made-up/a.sh", "made-up/b.sh", "gone.sh")]), [
-            "places: made-up/b.sh has no call of rustc or cargo left, so it leaves `a place`",
-            "places: gone.sh has no call of rustc or cargo left, so it leaves `a place`"])
-
-    def test_a_row_says_where_it_runs_what_blocks_it_and_what_removes_it(self):
-        for key in ("runs", "blocked_by", "removed_by"):
-            self.assertEqual(U.place_problems({"made-up/a.sh": ["1"]}, [a_place("made-up/a.sh", **{key: ""})]), [f"places: `a place` does not say `{key}`"])
-        self.assertEqual(U.place_problems({"made-up/a.sh": ["1"]}, [a_place("made-up/a.sh"), a_place("made-up/a.sh")]), ["places: made-up/a.sh is in two rows"])
-
-    def left(self, new, lists=LISTS, passed=10, old_places=None, new_places=None):
-        self.asked = []
-
-        def record(target, enough):
-            self.asked.append((target, enough))
-            return passed
-        old_places = [a_place("stack/test.sh", "made-up/other.sh", leaves_after=LEAVES)] if old_places is None else old_places
-        return U.left_problems({"stack/test.sh": ["1", "2"], "made-up/other.sh": ["1"]}, new, old_places,
-                               old_places if new_places is None else new_places, lambda path: lists, record)
-
-    def test_the_known_failures_are_counted(self):
-        self.assertEqual(U.known(LISTS), 3)
-        self.assertEqual(U.known("KNOWN_LIBRARY=(\n)\n"), 0)
-        self.assertGreater(U.known((ROOT / "stack/rattle.sh").read_text(encoding="utf-8")), 30)
-
-    def test_rustc_leaves_the_stack_only_when_nothing_is_listed_as_failing_under_rattle(self):
-        self.assertEqual(self.left({"stack/test.sh": [], "made-up/other.sh": ["1"]}),
-                         ["left: stack/test.sh stops calling rustc, and stack/rattle.sh still lists 3 known failures under Rattle"])
-
-    def test_rustc_leaves_the_stack_only_after_ten_green_commits_of_the_rattle_job(self):
-        self.assertEqual(self.left({"made-up/other.sh": ["1"]}, lists="KNOWN_LIBRARY=(\n)\n", passed=9),
-                         ["left: stack/test.sh stops calling rustc, and the Rattle job of linux has passed on 9 commits of main in a row, not 10"])
-        self.assertEqual(self.asked, [("linux", 10)])
-        self.assertEqual(self.left({"made-up/other.sh": ["1"]}, lists="KNOWN_LIBRARY=(\n)\n", passed=10), [])
-
-    def test_a_call_fewer_in_a_file_that_keeps_one_asks_for_no_proof(self):
-        self.assertEqual(self.left({"stack/test.sh": ["1"], "made-up/other.sh": ["1"]}), [])
-        self.assertEqual(self.asked, [])
-        self.assertEqual(self.left({"stack/test.sh": [], "made-up/other.sh": []}, old_places=[a_place("stack/test.sh", "made-up/other.sh")]), [])
-
-    def test_the_list_only_gets_shorter(self):
-        old = [a_place("stack/test.sh")]
-        self.assertEqual(self.left({}, old_places=old, new_places=[a_place("stack/test.sh", "made-up/new.sh")]),
-                         ["places: the list names 2 files, and 1 before: it only gets shorter"])
-        self.assertEqual(self.left({}, old_places=old, new_places=[a_place("made-up/moved.sh")]), [])
-        self.assertEqual(self.left({}, old_places=[], new_places=[a_place("made-up/a.sh", "made-up/b.sh")]), [])
-
-    def test_the_proof_names_a_row_and_a_script_that_exist(self):
-        places = json.loads((ROOT / U.PLACES).read_text(encoding="utf-8"))["places"]
-        rules = [place["leaves_after"] for place in places if "leaves_after" in place]
-        self.assertTrue(any("stack/test.sh" in place["files"] and "leaves_after" in place for place in places))
-        targets = [row["name"] for row in rattle_compiler.load()["targets"]]
-        for rule in rules:
-            self.assertIn(rule["target"], targets)
-            self.assertGreaterEqual(rule["green_commits"], 10)
-            self.assertGreater(U.known((ROOT / rule["lists"]).read_text(encoding="utf-8")), 0)
+    def test_a_listed_file_may_have_exactly_its_calls(self):
+        two = {"made-up/a.sh": f"{C} build\n{C} test\n"}
+        self.assertEqual(self.main(two, {"made-up/a.sh": 2}), (0, ""))
+        self.assertIn("one more came in", self.main(two, {"made-up/a.sh": 1})[1])
+        self.assertIn("take the difference off LEFT", self.main(two, {"made-up/a.sh": 3})[1])
+        self.assertIn("take the difference off LEFT", self.main({"antt/build.sh": f"{C} build\n"}, {"made-up/a.sh": 1})[1])
 
     def test_one_git_reads_every_file_of_a_commit(self):
         files = {"made-up/a.sh": "two words  # \u00fcber\n", "made-up/empty.sh": "", "made-up/b.sh": "two\nlines"}
         said = b"".join(b"%040d blob %d\n%s\n" % (n, len(t.encode()), t.encode()) for n, t in enumerate(files.values()))
-        with unittest.mock.patch.object(U, "git_bytes", return_value=said) as git:
+        with unittest.mock.patch.object(U, "git", return_value=said) as git:
             self.assertEqual(dict(U.texts("HEAD", list(files))), files)
         git.assert_called_once_with("cat-file", "--batch", said="".join(f"HEAD:{path}\n" for path in files).encode())
-
-    def test_the_check_may_ask_github_for_the_record(self):
-        text = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        step = text.split("      - name: The quick checks of the whole tree (tree_checks.py)\n")[1].split("      - name:")[0]
-        self.assertIn("          GH_TOKEN: ${{ github.token }}", step)
-        self.assertIn("      actions: read   # rustc_uses.py asks how often the Rattle job passed on main\n", text.split("\n  repo:\n")[1].split("steps:")[0])
 
 
 if __name__ == "__main__":

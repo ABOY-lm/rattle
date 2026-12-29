@@ -208,7 +208,7 @@ const fingers = list => Array.from(list ?? []).flatMap(t =>
     [t.identifier, t.clientX, t.clientY, t.radiusX, t.radiusY, t.force]);
 
 // The frame kinds from 5 on: every name in `ui_state::events::names`, in
-// its order, and the fields `typed.rs` reads. `keys` are the modifiers.
+// its order, and the fields `typed.rt` reads. `keys` are the modifiers.
 const typed = new Map();
 for (const [names, fields] of [
     ["click input submit"],
@@ -257,15 +257,28 @@ const LONG_PRESS = 500; // Milliseconds, as `gestures::LONG_PRESS`.
 const TICK = "#tick";
 typed.set(TICK, [1 << 17, () => []]);
 
-// A page can make a `CustomEvent` with a standard name. Its data is its
-// detail, so it goes as a custom event.
-const isTyped = event => typed.has(event.type) && !(event instanceof CustomEvent);
+const customDetail = typeof CustomEvent === "function"
+    ? Object.getOwnPropertyDescriptor(CustomEvent.prototype, "detail")?.get
+    : null;
+const callGetter = Function.prototype.call;
+function isCustomEvent(event) {
+    if (!event || typeof event !== "object") return false;
+    if (customDetail) {
+        try {
+            callGetter.call(customDetail, event);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+    return event instanceof CustomEvent;
+}
 
 // How many numbers and texts, the numbers as f64, then each text after its
 // length. What an event that a script made lacks is zero.
-function pack(event, target, encoder) {
+function pack(type, event, target, encoder) {
     const keys = event.shiftKey | event.ctrlKey << 1 | event.altKey << 2 | event.metaKey << 3;
-    const fields = typed.get(event.type)[1](event, keys, target);
+    const fields = typed.get(type)[1](event, keys, target);
     const numbers = fields.filter(field => typeof field !== "string");
     const texts = fields.filter(field => typeof field === "string").map(text => encoder.encode(text));
     const bytes = new Uint8Array(texts.reduce((sum, text) => sum + 4 + text.length, 8 + 8 * numbers.length));
@@ -289,7 +302,7 @@ function customNames(value, found) {
     if (!Array.isArray(value)) {
         for (const name of Object.keys(value)) {
             const type = name.startsWith("data-on-") ? name.slice(8) : null;
-            if (type && !events.includes(type)) found.add(type);
+            if (type && !events.includes(type) && !type.startsWith("#")) found.add(type);
         }
         return found;
     }
@@ -377,23 +390,24 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
     let applying = false;
     const composing = new WeakSet();
     function handle(event) {
-        if (applying) return;
+        if (applying || event.type === CONTACT || event.type === TICK) return;
+        const custom = isCustomEvent(event);
         // Selecting or dragging text starts at a text node, which has no
         // listeners.
-        const inText = event.target.nodeType === Node.TEXT_NODE && isTyped(event) && !events.includes(event.type);
+        const inText = event.target.nodeType === Node.TEXT_NODE && !custom && typed.has(event.type) && !events.includes(event.type);
         const field = inText ? event.target.parentNode : event.target;
-        if (event.type === "compositionstart") {
+        if (!custom && event.type === "compositionstart") {
             if (field.hasAttribute?.("data-ui-field")) composing.add(field);
             return;
         }
-        if (event.type === "compositionend") {
+        if (!custom && event.type === "compositionend") {
             if (composing.delete(field) && field.value !== field.defaultValue) deliver("input", field, event);
             return;
         }
         // Heard twice, handled once: a standard event that bubbles waits
         // until the elements inside have had it, as a click does.
         const early = event.eventPhase === Event.CAPTURING_PHASE;
-        if (listening.has(event.type) && early === (isTyped(event) && event.bubbles)) return;
+        if (listening.has(event.type) && early === (!custom && typed.has(event.type) && event.bubbles)) return;
         deliver(event.type, field, event);
     }
 
@@ -491,12 +505,13 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
             // a pair of signed coordinates or the remaining UTF-8 bytes. A
             // custom event's name comes first, after its length.
             const short = events.indexOf(type);
-            const kind = call !== undefined ? ANSWER : short >= 0 && short < CUSTOM ? short : isTyped(event) ? typed.get(type)[0] : CUSTOM;
+            const custom = isCustomEvent(event);
+            const kind = call !== undefined ? ANSWER : short >= 0 && short < CUSTOM ? short : !custom && typed.has(type) ? typed.get(type)[0] : CUSTOM;
             const text = kind === 1 ? draft ?? inputValue(target) : kind === 3 ? event.key :
                 kind === CUSTOM || kind === ANSWER ? detailJson(event) : "";
             const name = kind === CUSTOM ? encoder.encode(type) : null;
             const payload = name ? concat(name, encoder.encode(text)) :
-                kind > CUSTOM && kind !== ANSWER ? pack(event, target, encoder) : encoder.encode(text ?? "");
+                kind > CUSTOM && kind !== ANSWER ? pack(type, event, target, encoder) : encoder.encode(text ?? "");
             const offset = 8 + 4 * path.length + (name ? 4 : 0);
             const input = bytes(offset + (kind === 0 ? 8 : payload.length));
             const words = new DataView(input.buffer, input.byteOffset, input.byteLength);

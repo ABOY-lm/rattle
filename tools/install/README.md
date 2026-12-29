@@ -2,7 +2,7 @@
 
 *This page is Open Rattle's, not upstream's (#1371). It is kept beside the script, under `tools/`, where the owner reads a change before it merges: it holds the command that people paste into a shell, and the steps that make the release key.*
 
-**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, build the compiler from source as [the README](../../rattle/README.md#building-from-source) says. `install.sh` installs nothing: its release key is empty until the owner makes the key, and after that there is nothing to download until the first release is published.
+**No release has been published yet.** Everything below is ready for the first one, which is the owner's decision. Until then, contributors use the compiler that CI uses, which [stack/README.md](../../stack/README.md#build-and-test) says how to fetch, and everyone else builds it from source as [the README](../../rattle/README.md#building-from-source) says. `install.sh` installs nothing: its release key is empty until the owner makes the key, and after that there is nothing to download until the first release is published.
 
 ## One command
 

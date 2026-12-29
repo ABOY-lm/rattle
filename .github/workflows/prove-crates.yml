@@ -5,6 +5,9 @@
 #
 #   gh workflow run prove-crates.yml -f commit=FULL_ID -f crates="compiler/cli compiler/cli/rattle, compiler/typeck"
 #
+# For a landing, start it on main (--ref main), whatever branch the commit is on: the
+# landing counts only a run whose workflow and scripts are main's (landing_proofs.py).
+#
 # A crate is named by its folder in rattle/. A comma starts another machine; the
 # crates of one machine are proved one after another and share what they have in
 # common. The compiler that checks them is of the same commit (last-compiler.yml). If
@@ -39,12 +42,16 @@ on:
       crates:
         type: string
         required: true
+      group:
+        description: "A short name for the concurrency group, for more crates than its name has room for"
+        type: string
 
 permissions:
   contents: read
 
+# GitHub starts no run whose group has a name of 400 characters or more.
 concurrency:
-  group: prove-crates-${{ inputs.commit }}-${{ inputs.crates }}
+  group: prove-crates-${{ inputs.group || format('{0}-{1}', inputs.commit, inputs.crates) }}
   cancel-in-progress: false
 
 jobs:

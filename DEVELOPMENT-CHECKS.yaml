@@ -7,6 +7,7 @@ stack: stack/test.sh (crates), python3 stack/controls.py (negative controls)
 controls: python3 -B .github/scripts/ci_controls.py plants a bug per rule and needs its one test to fail.
 scripts:
   antt_std_check.py: Checks AnTT's standard library twice with a built antt; the second run must load every module from the cache.
+  merge_queue.py: What the merge bot and the sweep ask of main's merge queue.
   automerge_bot.py: The merge bot; approves first-time CI runs and merges what the gate passes.
   automerge_gate.py: Decides whether a pull request may merge with no maintainer.
   bootstrap_half.py: Runs half of rattle/bootstrap.sh for the weekly build from source, or all of it with the last compiler, and says at which stage it stopped.
@@ -14,6 +15,7 @@ scripts:
   ci_controls.py: Negative controls for the CI scripts.
   ci_queue.py: The collector GC.yaml describes; cancels workflow runs nobody waits for and deletes closed pull requests' caches.
   ci_slots.py: Shares the CI machines; admits, defers and restarts pull request runs by pusher, starts long jobs, raises the stalled-merging alarm, writes the usage report and names a workflow that fails every time it runs (.github/ci-budget.yaml).
+  claim.py: Takes or releases an issue on /claim and /release, holding the per-person claim limit (claim.yml).
   codeowners.py: Checks CODEOWNERS owners against MAINTAINERS.
   compiler_key.py: Names the compiler's sources, as the key under which CI caches the compiler built from them.
   crate_index.py: The package index record format and validator.
@@ -24,6 +26,7 @@ scripts:
   floor_docs.py: Fails a floor document that is missing, a rule with no check, or a root document DOCUMENTATION.yaml does not list.
   fork_changes.py: Checks FORK-CHANGES.yaml and the files of fork-changes/ against the real diff from upstream.
   fork_table.py: Rebuilds the site's fork comparison table.
+  holds.py: Asks for the reason of a `hold` label and tells the owner of one without news for two days.
   free_ports.py: Refuses a test port taken from a dropped listener.
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   indexnow.py: Tells search engines which site pages changed.
@@ -51,11 +54,13 @@ scripts:
   review_hold.py: Says which requests for changes still hold a pull request, whoever wrote it and however it is merged.
   root_yaml.py: Fails a root YAML document that repeats a key or an id, or lacks a field its row_shapes names, a ruling whose status nothing backs, and a folder with no lane in AUDIT.yaml.
   same_bytes.py: Compares the compilers that two bootstraps of one commit made, for the weekly build from source.
-  rustc_uses.py: Lets the calls of rustc and cargo outside antt/ only become fewer, keeps the list of where each runs (.github/rustc-places.json), and lets rustc leave the stack's build only with proof.
+  rustc_uses.py: Refuses every start of rustc, cargo or another Rust tool outside antt/, but for the counted ones of its list, which only gets shorter.
+  proved_text.py: Refuses a shipped file of stack/ whose text is not that of the proved .rt file it names.
+  subjects.py: Fails a check that found none of what it judges (no file, no row, no package), so that an empty search never prints ok.
   site_assets.py: Versions stylesheet and script links by content hash.
   site_faq.py: Keeps the FAQ markup and the visible questions equal.
   skill_models.py: Checks that the shipped skills keep their specialist step.
-  source_language.py: Refuses a file, crate or hidden test that rustc alone would build where we write Rattle.
+  source_language.py: Refuses a file, crate or hidden test that rustc alone would build where we write Rattle, settings of a Rust tool, and the Rust dialect in a crate of plain Rattle.
   source_build.py: Says which compilers a bootstrap.yml run holds, and finds the passed run that built a commit's from source (last-compiler.yml, outside_projects.py).
   stack_browser.py: Runs the browser tests of stack/ that it is given in headless Chrome, then one planted bug that they must catch.
   stack_scope.py: Picks the stack crates whose negative controls a pull request runs, on how many parts, and its browser tests (a whole run takes all).

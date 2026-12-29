@@ -57,6 +57,11 @@ enforcement:
   - gate:.github/scripts/compiler_key.py
   - test:.github/scripts/test_compiler_key.py::test_every_compiler_in_the_cache_has_this_key
   - test:.github/scripts/test_compiler_key.py::test_a_push_starts_the_build_for_exactly_the_sources
+  the-merge-queue-tests-main-as-it-will-be:
+  - test:.github/scripts/test_merge_queue.py::test_both_required_checks_run_in_the_queue
+  - test:.github/scripts/test_merge_queue.py::test_a_hold_put_on_in_the_queue_fails_the_required_check
+  - test:.github/scripts/test_trusted_base.py::test_a_change_that_undoes_the_one_ahead_in_the_queue_is_seen
+  - gate:.github/scripts/ci_controls.py
   a-red-run-holds-every-merge:
   - gate:.github/scripts/red_runs.py
   - gate:.github/scripts/trusted_base.py
@@ -84,6 +89,7 @@ enforcement:
   - gate:.github/scripts/landing_proofs.py
   - workflow:.github/workflows/prove-main.yml::The crates that nobody has proved as they are now
   - test:.github/scripts/test_landing_proofs.py::test_a_crate_is_due_when_its_own_or_a_used_contract_changed
+  - test:.github/scripts/test_landing_proofs.py::test_github_starts_a_full_night
   - test:.github/scripts/test_nightly.py::test_every_workflow_that_runs_by_the_clock_is_watched
   a-proof-counts-at-its-own-commit:
   - gate:.github/scripts/prove_crates.py
@@ -134,16 +140,15 @@ enforcement:
   - test:.github/scripts/test_rattle_compiler.py::test_a_run_that_did_not_compare_its_two_builds_gives_nothing
   - test:.github/scripts/test_rattle_compiler.py::test_the_pin_never_moves_back
   - workflow:.github/workflows/bootstrap.yml::Open the pull request that moves the pin (.github/rattle-compiler.json)
-  every-use-of-rustc-on-a-runner-is-listed:
+  only-the-proof-checker-is-built-with-rustc:
   - gate:.github/scripts/rustc_uses.py
-  - test:.github/scripts/test_rustc_uses.py::test_a_file_that_calls_rustc_has_a_row
-  - test:.github/scripts/test_rustc_uses.py::test_a_file_with_no_call_left_leaves_the_list
-  - test:.github/scripts/test_rustc_uses.py::test_the_list_only_gets_shorter
+  - test:.github/scripts/test_rustc_uses.py::test_one_call_anywhere_fails_and_is_named
+  - test:.github/scripts/test_rustc_uses.py::test_a_commit_with_no_call_outside_antt_passes
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
-  rustc-leaves-the-stack-with-proof:
-  - test:.github/scripts/test_rustc_uses.py::test_rustc_leaves_the_stack_only_when_nothing_is_listed_as_failing_under_rattle
-  - test:.github/scripts/test_rustc_uses.py::test_rustc_leaves_the_stack_only_after_ten_green_commits_of_the_rattle_job
-  - test:.github/scripts/test_rattle_compiler.py::test_a_failure_ends_the_row_and_a_run_without_the_job_does_not
+  the-shipped-text-is-the-proved-text:
+  - gate:.github/scripts/proved_text.py
+  - test:.github/scripts/test_proved_text.py::test_a_changed_line_is_named
+  - test:.github/scripts/test_proved_text.py::test_this_tree_passes
   a-red-scheduled-job-has-one-issue:
   - gate:.github/scripts/nightly.py
   - test:.github/scripts/test_nightly.py::test_red_days_have_one_issue_and_no_comment
@@ -165,13 +170,14 @@ body:
   closed-prs-stop-their-runs: Runs for a closed pull request are cancelled; the head of an open one never is.
   repo-check-scripts-are-tested: The repo-check scripts have unit tests, and each planted bug in ci_controls.py fails exactly its named tests.
   merge-only-the-reviewed-head: A maintainer lands a pull request at the commit they reviewed, after the full check list passes.
-  main-runs-its-scope-and-everything-once-a-day: A push to main runs the planted bugs of stack/ that the changes since main's last green run can break, as a pull request does; after a red run, and once a day in a run that main-whole.yml starts, every job and every planted bug runs, and that run's verdict is main's.
+  main-runs-its-scope-and-everything-once-a-day: A push to main runs the planted bugs of stack/ that the changes since main's last green run can break, as a pull request does, less those that a merged pull request's own green run caught in the same code; after a red run, and once a day in a run that main-whole.yml starts, every job and every planted bug runs, and that run's verdict is main's.
   the-quick-checks-have-one-list: Every quick check of the whole tree is a row of tree_checks.py, which the workflow, tools/check.py, the merge bot and land-pr.sh run; the last two run it on the tree the merge makes with main as it is right before the merge.
   what-is-left-to-ci-runs-in-ci: tools/check.py --before-ci leaves out a step only when a job that ci-ok needs runs the same command for the same change; a step that no such job runs stays in, and so does the merge with main.
   a-standing-request-holds-every-merge: A request for changes from the owner, a core maintainer or a maintainer holds the pull request, for every way of merging and for every author, until that reviewer approves, or until 7 days after a new review request another core maintainer who did not write the change approves the exact head and answers each blocking point; that approval outlives only a merge of the base branch that no hand touched, which the script proves by making the merge of each changed file again; a new commit, the author's word, silence and a dismissal by the author's side never end it.
   an-approval-of-the-exact-head-lets-the-bot-merge: The merge bot merges a pull request that asks for a person's look once a core maintainer with no commit in it approved its newest commit; no approval answers a red check, an objection, an open conversation or a missing proof run.
   every-workflow-is-in-the-ci-budget: Every workflow has a kind in .github/ci-budget.yaml; a job over long_minutes lives only in a long workflow, and every matrix sets max-parallel.
   a-cached-compiler-is-named-by-its-sources: The cache of main holds compilers that runs of bootstrap.yml built, each under the key that compiler_key.py makes of its sources; a workflow only restores one, and says so when it was built from other sources.
+  the-merge-queue-tests-main-as-it-will-be: Where main has a merge queue, a pull request waits in it while ci-ok and trusted-base run once more on main with that change and the ones ahead of it, and main moves only when both pass. The merge bot queues what it would have merged and starts those runs itself; a core maintainer who may pass the review rule can still merge directly.
   a-red-run-holds-every-merge: ci-ok answers only for the jobs of its own workflow. A red or unfinished job of any other workflow that a pull request started at its newest commit fails trusted-base, a required check, so it holds the merge bot, the button and land-pr.sh alike. A job that no machine took, or that waits for a Mac, holds nothing; one that passed at the same commit in a run started by hand counts. The sweep starts trusted-base again when the other runs have ended (ci_slots.py pump).
   a-proof-passes-before-the-landing: A pull request that changes a file that a proof reads waits in trusted-base until prove-crates.yml has passed the crates it changes and, for a changed contract, the crates that use it (up to 40). For rattle/logic, a library of lemmas, the model of x86 or antt, one crate that is proved with it stands for all. A run counts at the newest commit, or at one since which no commit changed what a proof reads and only main was merged in. When a run proves library/core or library/std on a machine of its own, its crates of the compiler count only with a passed proof of those. A crate without a theorem says `proved = False` in its BUILD.bazel, and only then no run is asked for. A change after which a crate has lost its theorem names that crate by its folder in the Soundness section; a crate that moved with all its files has lost nothing.
   every-proof-gets-its-night: prove-main.yml proves on main, each night, crates for which anything that their proof reads differs from the commit they last passed at, those with own changes first, up to 48 a night. It finds what a landing did not wait for. A red night opens one issue (nightly.yml).
@@ -185,8 +191,8 @@ body:
   one-script-gets-the-rattle-compiler: A job that needs a Rattle compiler it did not build gets it from rattle_compiler.py, which takes only the pinned bytes that main built for that system; with none it fails, and rustc never stands in.
   a-system-is-a-row-not-a-copied-job: A system that the stack is built for with Rattle is a row of .github/rattle-compiler.json; a waiting row says what it waits for, and a required one has a compiler and a runner that merges wait for.
   the-pinned-compiler-moves-by-its-own-pull-request: After each build from source on main whose two compilers are the same bytes, bootstrap.yml opens the pull request that moves the pin and starts its tests, so a new compiler can break only that pull request and no pin outlives its artifact.
-  every-use-of-rustc-on-a-runner-is-listed: Every file outside antt/ that starts rustc or cargo has a row in .github/rustc-places.json saying where it runs, what blocks the Rattle build there and what removes it; the list is exact and only gets shorter.
-  rustc-leaves-the-stack-with-proof: The rustc build of stack/ goes only when stack/rattle.sh lists no known failure and the Rattle job has passed on ten commits of main in a row; until then both run.
+  only-the-proof-checker-is-built-with-rustc: No script, workflow or test outside antt/ starts rustc or cargo. What Rattle cannot build or test yet is not built or tested; a TODO row says what it waits for.
+  the-shipped-text-is-the-proved-text: Where stack/ ships the text of a proved .rt file without its contracts, proved_text.py compares the two on every change.
   a-red-scheduled-job-has-one-issue: A workflow that the clock starts once a day or less often has one issue while its newest scheduled run on main is red; it is written again after each run and closed by a green one, and a cancelled run changes nothing.
   a-long-daily-job-runs-only-for-something-new: A daily job over light_minutes does not run on the commit its last scheduled run passed on; a red commit is always tried again.
   outside-projects-are-built-before-a-release: Before a release, outside-projects.yml builds the public projects of .github/outside-projects.json with the last compiler and the new one, without a secret. One that is worse holds the release until its looked_at line says why it may go on.

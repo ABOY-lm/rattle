@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ def packed(data=b"compiler"):
     """A zip as GitHub gives an artifact: the one file `rattle`."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as it:
-        it.writestr("rattle", data)
+        # The pin and the download are packed separately. Keep the entry date fixed.
+        it.writestr(zipfile.ZipInfo("rattle"), data)
     return out.getvalue()
 
 
@@ -67,6 +69,12 @@ class Fetch(unittest.TestCase):
             self.said = said.getvalue()
             return package, (Path(folder) / "new/download/rattle").read_bytes()
 
+    def test_the_same_compiler_packs_to_the_same_bytes_two_seconds_later(self):
+        with unittest.mock.patch("time.time", return_value=1700000000) as clock:
+            first = packed()
+            clock.return_value += 2
+            self.assertEqual(packed(), first)
+
     def test_it_gives_the_pinned_compiler_and_the_library_of_the_same_commit(self):
         package, compiler = self.fetch()
         self.assertEqual(compiler, b"compiler")
@@ -79,9 +87,17 @@ class Fetch(unittest.TestCase):
 
     def test_a_system_with_no_compiler_is_an_error_and_never_another_compiler(self):
         for system, machine in (("Darwin", "arm64"), ("Linux", "aarch64"), ("Windows", "AMD64")):
-            with self.assertRaisesRegex(R.Refused, f"no Rattle compiler for {system} {machine} yet.*Nothing is built with rustc instead"):
+            with self.assertRaisesRegex(R.Refused, f"no Rattle compiler for {system} {machine} yet.*No other compiler stands in"):
                 self.fetch(system=system, machine=machine)
             self.assertEqual((self.asked, self.ran), ([], []))
+
+    def test_the_refusal_names_a_script_that_is_there_and_can_be_run(self):
+        with self.assertRaises(R.Refused) as refused:
+            self.fetch(system="Darwin", machine="arm64")
+        self.assertIn("stack/in-linux.sh COMMAND", str(refused.exception))
+        script = ROOT / "stack/in-linux.sh"
+        if (ROOT / ".git").exists():  # ci_controls.py runs a copy that lacks the script
+            self.assertTrue(os.access(script, os.X_OK), "stack/in-linux.sh cannot be run")
 
     def test_other_bytes_than_the_named_ones_are_refused_before_anything_runs(self):
         with self.assertRaisesRegex(R.Refused, "SHA-256"):
@@ -265,6 +281,14 @@ class Pin(unittest.TestCase):
         said, written = self.offer(data)
         self.assertEqual((said, written, self.ran), (f"{NEWER} is the pin already", None, []))
 
+    def test_the_programs_run_after_every_build_of_the_compiler(self):
+        """Only the weekly build ran them, and three tests stayed broken on main for a day."""
+        text = (ROOT / R.load()["workflow"]).read_text(encoding="utf-8")
+        job = re.search(r"(?m)^  programs:\n((?:    .*\n)+)", text)[1]
+        self.assertIn("    needs: [last, second, same]\n", job)
+        self.assertIn("(needs.second.result == 'success' || needs.last.result == 'success')", job)
+        self.assertIn("    uses: ./.github/workflows/rattle-programs.yml\n", job)
+
     def test_bootstrap_offers_what_it_built_on_main_and_compared(self):
         text = (ROOT / R.load()["workflow"]).read_text(encoding="utf-8")
         self.assertEqual(text.count(f"    name: {R.load()['built_twice']}\n"), 1)
@@ -276,41 +300,6 @@ class Pin(unittest.TestCase):
         self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", text, re.M), ["contents", "pull-requests", "actions"])
         self.assertEqual(re.findall(r"^ +(\w[\w-]*): write", job, re.M), ["contents", "pull-requests", "actions"])
         self.assertNotIn("secrets.", job)
-
-
-class Record(unittest.TestCase):
-    def test_a_failure_ends_the_row_and_a_run_without_the_job_does_not(self):
-        self.assertEqual(R.green_commits(["success", "skipped", "cancelled", "success", None, "failure", "success"]), 2)
-        self.assertEqual(R.green_commits(["success", "timed_out", "success"]), 1)
-        self.assertEqual(R.green_commits(["cancelled", "failure", "success"]), 0)
-        self.assertEqual(R.green_commits([]), 0)
-
-    def record(self, conclusions, target="linux", enough=10):
-        self.asked = []
-
-        def ask(*args, out=None):
-            self.asked.append(args[1])
-            if "/workflows/" in args[1]:
-                return json.dumps({"workflow_runs": [{"id": at} for at in range(len(conclusions))]})
-            at = int(args[1].split("/runs/")[1].split("/")[0])
-            return json.dumps({"jobs": [{"name": "another job", "conclusion": "failure"}] + (
-                [{"name": R.JOB.format(name="linux"), "conclusion": conclusions[at]}] if conclusions[at] != "absent" else [])})
-        return R.record(a_file(), target, enough, ask=ask)
-
-    def test_the_record_is_the_job_s_own_on_the_pushes_to_main(self):
-        self.assertEqual(self.record(["success", "absent", "success", "failure", "success"]), 2)
-        self.assertEqual(self.asked[0], "repos/o/r/actions/workflows/antt.yml/runs?branch=main&event=push&status=completed&per_page=100")
-        self.assertEqual(len(self.asked), 5)
-        self.assertEqual(self.record(["success"] * 30, enough=10), 10)
-        self.assertEqual(len(self.asked), 11)
-
-    def test_a_row_that_no_merge_waits_for_has_no_record(self):
-        self.assertEqual(self.record(["success"] * 12, target="mac"), 0)
-        self.assertEqual(self.asked, [])
-
-    def test_the_job_is_named_as_the_workflow_names_it(self):
-        text = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
-        self.assertIn("    name: " + R.JOB.format(name="${{ matrix.target.name }}") + "\n", text)
 
 
 RESTORE = "      - uses: actions/cache/restore@abc # v6\n        with:\n          path: rattle/build/rattle\n          key: k\n"

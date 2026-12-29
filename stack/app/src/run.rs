@@ -102,7 +102,10 @@ pub const MAX_PAGE: usize = 4 << 20;
 /// that lets a browser keep it, since it must ask again after each change.
 /// Any other answer is `response` as it was.
 pub fn with_reload(response: Response, mark: &str) -> Response {
-    let html = response.headers().iter().any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.starts_with("text/html"));
+    let html = response.headers().iter().any(|(n, v)| {
+        n.eq_ignore_ascii_case("content-type")
+            && v.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+    });
     if response.status != 200 || !html || !response.is_streamed() {
         return response;
     }
@@ -536,7 +539,6 @@ fn tool(program: &str, args: &[&OsStr]) -> Result<(), String> {
 }
 
 /// Looks for the tools a build needs, on this machine.
-#[cfg(panic = "unwind")]
 pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
     let system = if cfg!(target_os = "macos") {
         doctor::System::Mac
@@ -545,48 +547,30 @@ pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
     } else {
         doctor::System::Other
     };
-    // A folder of its own, also for each of two calls at once: `create_dir` fails if someone else made it first.
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static CALLS: AtomicU64 = AtomicU64::new(0);
-    let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let scratch = std::env::temp_dir().join(format!("app-doctor-{}-{call}", std::process::id()));
-    fs::create_dir(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     let chrome = std::env::var("CHROME").ok();
-    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| start(ask, &scratch));
-    let _ = fs::remove_dir_all(&scratch);
-    Ok(findings)
+    let mut refused = None;
+    let findings = doctor::examine(system, chrome.as_deref(), &mut |ask| {
+        start(ask).unwrap_or_else(|e| {
+            refused = Some(e);
+            doctor::Answer::Absent
+        })
+    });
+    match refused {
+        Some(e) => Err(format!("cannot look for the tools, since this program cannot start another one here: {e}")),
+        None => Ok(findings),
+    }
 }
 
-/// Rattle's standard library, whose panics abort, can't start a program.
-#[cfg(not(panic = "unwind"))]
-pub fn doctor() -> Result<Vec<doctor::Finding>, String> {
-    Err("doctor starts other programs, which an app command built with Rattle can't do yet: build it with rustc".into())
-}
-
-/// Starts one program, and waits for it. What it compiles goes into `scratch`.
-#[cfg(panic = "unwind")]
-fn start(ask: &doctor::Ask, scratch: &Path) -> doctor::Answer {
-    use std::process::{Command, Stdio};
-    let mut command = Command::new(ask.program);
-    command.args(ask.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if !ask.source.is_empty() {
-        command.arg("-o").arg(scratch.join("made"));
-    }
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return doctor::Answer::Absent,
-        Err(e) => return doctor::Answer::Failed(e.to_string()),
-    };
-    if let Some(mut input) = child.stdin.take() {
-        // A program that ends without reading its input is judged by how it ends.
-        let _ = input.write_all(ask.source.as_bytes());
-    }
-    match child.wait_with_output() {
+/// Starts one program, and waits for it. An error is a system or a standard library that starts none.
+fn start(ask: &doctor::Ask) -> io::Result<doctor::Answer> {
+    Ok(match std::process::Command::new(ask.program).args(ask.args).output() {
         Ok(done) if done.status.success() => doctor::Answer::Said(String::from_utf8_lossy(&done.stdout).into_owned()),
         Ok(done) => {
             let said = if done.stderr.is_empty() { done.stdout } else { done.stderr };
             doctor::Answer::Failed(String::from_utf8_lossy(&said).into_owned())
         }
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => return Err(e),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => doctor::Answer::Absent,
         Err(e) => doctor::Answer::Failed(e.to_string()),
-    }
+    })
 }

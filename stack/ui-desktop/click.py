@@ -1,6 +1,6 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Open a real window with examples/click.rs on Windows and use it as a person does: click its button twice with the
+"""Open a real window with examples/click.rt on Windows and use it as a person does: click its button twice with the
 mouse, then the X in its title bar. First the app sends its page a message, which must not count as a click, and the
 page tries to leave for another site. The window fills the screen before the clicks, and has to stay that way when the
 app calls `focus`. The mouse pointer is taken for a moment and put back. Then examples/window.rs changes the size and
@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from test import CRATES, HERE
+from test import CRATES, HERE, programs
 from test import window as change_window
 
 ON_TOP, KEEP_PLACE_AND_SIZE = -1, 0x3
@@ -33,14 +33,10 @@ WANTED = ["message: whole, the user did nothing yet", "mouse: Clicked 1 times", 
 
 
 def build(directory):
-    flags = ["rustc", "--edition=2024", "-Dwarnings", "-L", str(directory)]
-    for folder, name in CRATES:
-        target = directory / f"lib{name}.rlib"
-        subprocess.run([*flags, "--crate-type=rlib", "--crate-name", name, HERE.parent / folder / "src/lib.rs",
-                        "-o", target], check=True)
-        flags.extend(["--extern", f"{name}={target}"])
-    for example in ("click", "window"):
-        subprocess.run([*flags, HERE / f"examples/{example}.rs", "-o", directory / f"{example}.exe"], check=True)
+    built = programs.build(directory / "built", [folder for folder, _ in CRATES],
+                           {name: HERE / f"examples/{name}.rt" for name in ("click", "window")}, system="Windows")
+    for name, program in built.items():
+        shutil.copy(program, directory / f"{name}.exe")
     return directory / "click.exe"
 
 
@@ -137,6 +133,7 @@ def use(user, running):
 def main():
     if sys.platform != "win32":
         raise SystemExit("click: this test is for Windows")
+    programs.needs("Windows")
     work = Path(tempfile.mkdtemp())
     user, before = system(), wintypes.POINT()
     site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)

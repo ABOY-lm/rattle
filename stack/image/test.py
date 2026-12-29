@@ -105,7 +105,7 @@ fn main() {
 def build_tool(workdir):
     src = Path(workdir) / "tool.rs"
     src.write_text(TOOL_SOURCE)
-    return str(programs.build(Path(workdir) / "out", ["image"], {"tool": src}, flags="-C opt-level=3")["tool"])
+    return str(programs.build(Path(workdir) / "out", ["image"], {"tool": src})["tool"])
 
 
 def ours(tool, path):

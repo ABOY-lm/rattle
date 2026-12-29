@@ -28,6 +28,7 @@ Standard library only; Python 3.9 or newer on Linux, macOS or Windows.
 """
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -42,6 +43,7 @@ UPSTREAM = "https://github.com/anthropics/rattle.git"
 PY = [sys.executable, "-B"]
 sys.path.insert(0, str(ROOT / SCRIPTS))
 import pr_box  # noqa: E402  (the lines for the description)
+import rattle_compiler  # noqa: E402  (which systems have a Rattle compiler)
 import tree_checks  # noqa: E402  (the list of the quick checks)
 # Their tests need more memory or time than a check before each push should
 # take, and no required job runs them.
@@ -54,9 +56,12 @@ NAMES_A_FAILURE = re.compile(r"(FAIL|ERROR|FAILED|MISSED)\b|error(\[\w+\])?:|tes
 
 
 class Step:
-    """`job` is the job of antt.yml that runs the same command on every pull request that needs it."""
-    def __init__(self, name, cmd, cwd=".", missing=None, job=None):
-        self.name, self.cmd, self.cwd, self.missing, self.job = name, cmd, cwd, missing, job
+    """`job` is the job of antt.yml that runs the same command on every pull request that needs it.
+
+    `missing` says why the step can't run here. `left_out` says that we chose not to run it, on any machine.
+    """
+    def __init__(self, name, cmd, cwd=".", missing=None, job=None, left_out=False):
+        self.name, self.cmd, self.cwd, self.missing, self.job, self.left_out = name, cmd, cwd, missing, job, left_out
 
 
 def script(name, *args):
@@ -103,15 +108,17 @@ def antt_steps(files):
     for crate in antt_crates(files):
         # antt-export and the like build in seconds; the two long ones are named, never run unasked.
         long = f"long; run (cd antt && ./devloop.sh {crate}) if you changed how it behaves" if crate in LONG_TESTS else None
-        steps.append(Step(f"cargo test -p {crate}", ["cargo", "test", "-p", crate], "antt", long or cargo))
+        steps.append(Step(f"cargo test -p {crate}", ["cargo", "test", "-p", crate], "antt", long or cargo, left_out=bool(long)))
     return steps
 
 
-def has_wasm():
-    if not shutil.which("rustup"):
+def has_compiler():
+    """Whether stack/test.sh gets a Rattle compiler here (stack/compiler.sh)."""
+    try:
+        return bool(os.environ.get("STACK_RATTLE") or rattle_compiler.compiler_for(
+            rattle_compiler.load(), platform.system(), platform.machine()))
+    except rattle_compiler.Refused:
         return False
-    done = subprocess.run(["rustup", "target", "list", "--installed"], cwd=ROOT, capture_output=True, text=True)
-    return "wasm32-unknown-unknown" in done.stdout
 
 
 def has_chrome():
@@ -130,18 +137,16 @@ def stack_scope(files, base):
 def stack_steps(files, base):
     scope = stack_scope(files, base)
     crates = scope["stack_crates"].split()
-    rustc = None if shutil.which("rustc") else "rustc is not installed (rustup.rs)"
+    rattle = None if has_compiler() else "there is no Rattle compiler for this system yet; --before-ci leaves it to the pull request's CI"
     bash = None if shutil.which("bash") else "test.sh needs bash (Git for Windows has one)"
-    web = (None if has_wasm() else "run: rustup target add wasm32-unknown-unknown") or \
-          (None if has_chrome() else "no Chrome or Chromium found; set CHROME to one")
-    steps = [Step("stack crate tests", ["bash", "stack/test.sh"], missing=rustc or bash, job="stack")]
+    web = None if has_chrome() else "no Chrome or Chromium found; set CHROME to one"
+    steps = [Step("stack crate tests", ["bash", "stack/test.sh", *crates], missing=rattle or bash, job="stack-rattle")]
     if scope["stack_controls"] == "true":
-        steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rustc or bash,
+        steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rattle or bash,
                           job="stack"))
-    steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], missing=rustc,
-                      job="stack"))
+    steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], job="stack"))
     if browser := scope["stack_browser"].split():
-        steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rustc or web, job="stack"))
+        steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rattle or web, job="stack"))
     return steps
 
 
@@ -213,14 +218,26 @@ def shown(out):
     return named + lines[-END:]
 
 
-def report(steps, runner=None, say=None):
-    """Run each step; returns (names that failed, names not run)."""
+def has_every_tool():
+    """Whether who started this says so. check-branch.yml does, since the same file installs the tools; a workflow
+    that is older than a step here doesn't, and then the step is not run, as on any machine that lacks its tool."""
+    return os.environ.get("CHECK_HAS_EVERY_TOOL") == "true"
+
+
+def report(steps, runner=None, say=None, equipped=None):
+    """Run each step; returns (names that failed, names not run).
+
+    Where every tool is said to be installed, a step that can't start has failed: a green run would say that it
+    passed. Only a step that is left out by choice is not run there.
+    """
     runner, say = runner or run, say or print
+    equipped = has_every_tool() if equipped is None else equipped
     failed, skipped = [], []
     for step in steps:
         if step.missing:
-            say(f"NOT RUN  {step.name}: {step.missing}")
-            skipped.append(step.name)
+            lacks = equipped and not step.left_out
+            say(f"{'FAILED ' if lacks else 'NOT RUN'}  {step.name}: {step.missing}")
+            (failed if lacks else skipped).append(step.name)
             continue
         code, out, took = runner(step)
         say(f"{'ok     ' if code == 0 else 'FAILED '}  {step.name} ({took:.0f} s)")

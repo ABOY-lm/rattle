@@ -1,5 +1,5 @@
 //! Tests of `foreign`. Each module is for one system, so its tests run only there: `prng` and the second `webview` on
-//! Windows (`stack\test.ps1 foreign`), the first `webview` and `platform` on macOS. On any other system the crate is
+//! Windows (once Rattle builds for it), the first `webview` and `platform` on macOS. On any other system the crate is
 //! empty.
 
 #[cfg(target_os = "macos")]

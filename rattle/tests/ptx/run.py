@@ -19,11 +19,15 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 RESULTS = 48
 THREADS = 128
 MASK = 2**64 - 1
+# A launch takes less than a hundredth of a second, and the screen may stand still during one.
+LONGEST_LAUNCH = 1
 
 
 class Gpu:
@@ -71,11 +75,21 @@ class Gpu:
         self.call("cuMemcpyDtoH_v2", out, address, C.c_size_t(size))
         return out.raw
 
+    def free(self, address: C.c_uint64) -> None:
+        self.call("cuMemFree_v2", address)
+
     def launch(self, kernel: str, arguments: list, blocks: int, threads: int, shared: int = 0) -> None:
         function = C.c_void_p()
         self.call("cuModuleGetFunction", C.byref(function), self.module, kernel.encode())
         pointers = (C.c_void_p * len(arguments))(*[C.addressof(argument) for argument in arguments])
         self.call("cuLaunchKernel", function, blocks, 1, 1, threads, 1, 1, shared, None, pointers, None)
+        end = time.monotonic() + LONGEST_LAUNCH
+        # CUDA_ERROR_NOT_READY.
+        while self.driver.cuStreamQuery(None) == 600:
+            if time.monotonic() > end:
+                # The driver would wait for the kernel when this process ends, unless it ends at once.
+                threading.Timer(0.2, os._exit, [1]).start()
+                raise RuntimeError(f"the launch hasn't ended after {LONGEST_LAUNCH} s")
         self.call("cuCtxSynchronize")
 
 

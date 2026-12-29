@@ -1,0 +1,326 @@
+//! The tests that launch kernels run where there is a GPU, and say so where there is none, as on CI.
+
+use super::*;
+use gpu_core::{Dim3, Param};
+
+/// `vector_add(a, b, out, n)` adds two arrays of `f32`, one thread for each element.
+const ADD: &str = "
+.version 8.0
+.target sm_70
+.address_size 64
+.visible .entry vector_add(.param .u64 a, .param .u64 b, .param .u64 out, .param .u32 n)
+{
+    .reg .pred %p;
+    .reg .u32 %r<5>;
+    .reg .u64 %rd<8>;
+    .reg .f32 %f<3>;
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %ntid.x;
+    mov.u32 %r2, %tid.x;
+    mad.lo.u32 %r3, %r0, %r1, %r2;
+    ld.param.u32 %r4, [n];
+    setp.ge.u32 %p, %r3, %r4;
+    @%p ret;
+    ld.param.u64 %rd0, [a];
+    ld.param.u64 %rd1, [b];
+    ld.param.u64 %rd2, [out];
+    mul.wide.u32 %rd3, %r3, 4;
+    add.u64 %rd4, %rd0, %rd3;
+    add.u64 %rd5, %rd1, %rd3;
+    add.u64 %rd6, %rd2, %rd3;
+    ld.global.f32 %f0, [%rd4];
+    ld.global.f32 %f1, [%rd5];
+    add.f32 %f2, %f0, %f1;
+    st.global.f32 [%rd6], %f2;
+    ret;
+}
+";
+
+/// The first GPU, unless this machine has no driver or no GPU.
+fn first() -> Option<Gpu> {
+    match Gpu::new(0) {
+        Ok(gpu) => Some(gpu),
+        // `CUDA_ERROR_NO_DEVICE`.
+        Err(Error::NoDriver | Error::Driver { code: 100, .. }) => {
+            eprintln!("no GPU here: nothing was launched");
+            None
+        }
+        Err(error) => panic!("{error}"),
+    }
+}
+
+fn numbers(count: usize, step: f32) -> Vec<f32> {
+    (0..count).map(|i| i as f32 * step).collect()
+}
+
+fn add_arguments(a: &Buffer<f32>, b: &Buffer<f32>, out: &Buffer<f32>, count: usize) -> [Arg; 4] {
+    [a.arg(), b.arg(), out.arg(), Arg::U32(count as u32)]
+}
+
+#[test]
+fn a_gpu_that_is_not_there_is_an_error() {
+    assert!(Gpu::new(10_000).is_err());
+    assert!(matches!(Gpu::new(u32::MAX), Err(Error::TooLarge | Error::NoDriver | Error::OldDriver(_))));
+}
+
+#[test]
+fn a_kernel_adds_two_arrays_and_leaves_what_is_past_them() {
+    let Some(gpu) = first() else { return };
+    assert!(!gpu.name().unwrap().is_empty());
+    let module = gpu.load(ADD).unwrap();
+    for count in [1, 3, 256, 300, 10_000] {
+        let a = gpu.buffer_from(&numbers(count, 1.0)).unwrap();
+        let b = gpu.buffer_from(&numbers(count, 0.5)).unwrap();
+        let out = gpu.buffer_from(&vec![-1.0f32; count + 37]).unwrap();
+        let launch = Launch::over(count as u32, 256).unwrap();
+        // SAFETY: each buffer has `count` numbers or more.
+        unsafe { module.launch("vector_add", &launch, &add_arguments(&a, &b, &out, count)).unwrap() };
+        let mut got = vec![0.0; count + 37];
+        out.read(&mut got).unwrap();
+        let mut expected = numbers(count, 1.5);
+        expected.resize(count + 37, -1.0);
+        assert_eq!(got, expected, "{count}");
+    }
+}
+
+#[test]
+fn a_stream_copies_launches_and_times() {
+    let Some(gpu) = first() else { return };
+    let module = gpu.load(ADD).unwrap();
+    let count = 100_000;
+    let mut host = gpu.pinned::<f32>(count).unwrap();
+    host.copy_from_slice(&numbers(count, 1.0));
+    let mut back = gpu.pinned::<f32>(count).unwrap();
+    let a = gpu.buffer::<f32>(count).unwrap();
+    let out = gpu.buffer::<f32>(count).unwrap();
+    let stream = gpu.stream().unwrap();
+    let (before, after) = (gpu.event().unwrap(), gpu.event().unwrap());
+
+    stream.record(&before).unwrap();
+    stream
+        .scope(|scope| {
+            scope.write(&a, &host)?;
+            let launch = Launch::over(count as u32, 256).unwrap();
+            // SAFETY: the buffers have `count` numbers and live longer than the scope.
+            unsafe { scope.launch(&module, "vector_add", &launch, &add_arguments(&a, &a, &out, count))? };
+            scope.read(&out, &mut back)?;
+            stream.record(&after)
+        })
+        .unwrap();
+    after.synchronize().unwrap();
+
+    assert_eq!(&back[..], &numbers(count, 2.0)[..]);
+    let milliseconds = after.since(&before).unwrap();
+    assert!(milliseconds >= 0.0, "{milliseconds}");
+}
+
+#[test]
+fn what_cannot_be_right_is_refused_before_the_driver_runs_it() {
+    let Some(gpu) = first() else { return };
+    let module = gpu.load(ADD).unwrap();
+    let a = gpu.buffer::<f32>(4).unwrap();
+    let launch = Launch::over(4, 4).unwrap();
+    let launched = |kernel: &str, launch: &Launch, arguments: &[Arg]| {
+        // SAFETY: nothing of this is launched.
+        unsafe { module.launch(kernel, launch, arguments) }
+    };
+    let right = add_arguments(&a, &a, &a, 4);
+    assert!(matches!(launched("absent", &launch, &right), Err(Error::NoKernel(_))));
+    let short = launched("vector_add", &launch, &right[..3]);
+    assert!(matches!(short, Err(Error::Arguments(ArgError::Count { declared: 4, given: 3 }))));
+    let wrong = launched("vector_add", &launch, &[right[0], right[1], right[2], Arg::U64(4)]);
+    assert!(matches!(wrong, Err(Error::Arguments(ArgError::Type { at: 3, declared: Param::Bits(32) }))));
+    let large = Launch { block: Dim3::line(2048), ..launch };
+    assert!(matches!(launched("vector_add", &large, &right), Err(Error::Launch(LaunchError::BlockTooLarge))));
+
+    assert!(matches!(a.write(&[0.0; 5]), Err(Error::Lengths { buffer: 4, slice: 5 })));
+    assert!(matches!(gpu.load(".version 8.0\nnonsense"), Err(Error::Module(_))));
+    assert!(matches!(gpu.buffer::<f64>(usize::MAX), Err(Error::TooLarge)));
+    assert!(gpu.buffer::<f32>(0).unwrap().is_empty());
+    assert!(gpu.pinned::<f32>(0).unwrap().is_empty());
+}
+
+/// One thread sums 1 through n. The device clock is shared across multiprocessors, so we can compare
+/// the two intervals even if the threads run on different ones. No thread waits for the other.
+const TIMED_SUM: &str = "
+.version 8.0
+.target sm_70
+.address_size 64
+.visible .entry timed_sum(.param .u64 out, .param .u64 n)
+{
+    .reg .pred %more;
+    .reg .u64 %dst, %i, %sum, %start, %end;
+    ld.param.u64 %dst, [out];
+    ld.param.u64 %i, [n];
+    mov.u64 %sum, 0;
+    mov.u64 %start, %globaltimer;
+again:
+    add.u64 %sum, %sum, %i;
+    sub.u64 %i, %i, 1;
+    setp.ne.u64 %more, %i, 0;
+    @%more bra again;
+    mov.u64 %end, %globaltimer;
+    st.global.u64 [%dst], %start;
+    st.global.u64 [%dst+8], %end;
+    st.global.u64 [%dst+16], %sum;
+    ret;
+}
+";
+
+fn interval(out: &Buffer<u64>, n: u64) -> (u64, u64) {
+    let mut got = [0; 3];
+    out.read(&mut got).unwrap();
+    let [start, end, sum] = got;
+    assert_eq!(sum, n * (n + 1) / 2);
+    assert!(start < end);
+    (start, end)
+}
+
+#[test]
+fn two_streams_can_read_one_input() {
+    let Some(gpu) = first() else { return };
+    let module = gpu.load(ADD).unwrap();
+    let (a, b) = (gpu.stream().unwrap(), gpu.stream().unwrap());
+    let input = gpu.buffer_from(&[1.0f32, -2.0, 3.0]).unwrap();
+    let mut x = gpu.buffer::<f32>(3).unwrap();
+    let mut y = gpu.buffer::<f32>(3).unwrap();
+    let launch = Launch::over(3, 32).unwrap();
+    a.scope(|left| {
+        let args = [left.input(&input)?, left.input(&input)?, left.arg(&mut x)?, Arg::U32(3)];
+        // SAFETY: both launches read three elements and write separate three-element outputs.
+        unsafe { left.launch(&module, "vector_add", &launch, &args)? };
+        b.scope(|right| {
+            let args = [right.input(&input)?, right.input(&input)?, right.arg(&mut y)?, Arg::U32(3)];
+            // SAFETY: the shared input stays unchanged until both streams have finished.
+            unsafe { right.launch(&module, "vector_add", &launch, &args) }
+        })
+    })
+    .unwrap();
+    for buffer in [&x, &y] {
+        let mut got = [0.0; 3];
+        buffer.read(&mut got).unwrap();
+        assert_eq!(got, [2.0, -4.0, 6.0]);
+    }
+}
+
+#[test]
+fn two_streams_time_independent_launches() {
+    // The driver may serialize work. Only require overlap on a machine set up to demonstrate it.
+    let require_overlap = std::env::var("RATTLE_GPU_REQUIRE_OVERLAP").as_deref() == Ok("1");
+    let Some(gpu) = first() else {
+        assert!(!require_overlap, "overlap needs a GPU");
+        return;
+    };
+    let module = gpu.load(TIMED_SUM).unwrap();
+    let launch = Launch::over(1, 1).unwrap();
+    let (a, b) = (gpu.stream().unwrap(), gpu.stream().unwrap());
+    let (mut x, mut y) = (gpu.buffer::<u64>(3).unwrap(), gpu.buffer::<u64>(3).unwrap());
+    let (a0, a1) = (gpu.event().unwrap(), gpu.event().unwrap());
+    let (b0, b1) = (gpu.event().unwrap(), gpu.event().unwrap());
+    let (m, n) = (250_000u64, 300_000u64);
+
+    // Each scope waits on return. Nest them to submit both kernels before either wait.
+    a.scope(|left| {
+        let dst = left.arg(&mut x)?;
+        a.record(&a0)?;
+        // SAFETY: one thread writes three words to x, which lives until after both waits.
+        unsafe { left.launch(&module, "timed_sum", &launch, &[dst, Arg::U64(m)])? };
+        a.record(&a1)?;
+        b.scope(|right| {
+            let dst = right.arg(&mut y)?;
+            b.record(&b0)?;
+            // SAFETY: as above, with a separate buffer y.
+            unsafe { right.launch(&module, "timed_sum", &launch, &[dst, Arg::U64(n)])? };
+            b.record(&b1)
+        })
+    })
+    .unwrap();
+
+    let (ms_a, ms_b) = (a1.since(&a0).unwrap(), b1.since(&b0).unwrap());
+    assert!(ms_a > 0.0 && ms_b > 0.0);
+    let (start_a, end_a) = interval(&x, m);
+    let (start_b, end_b) = interval(&y, n);
+    let overlap = end_a.min(end_b).saturating_sub(start_a.max(start_b));
+    eprintln!("streams took {ms_a} ms and {ms_b} ms, kernels overlapped for {overlap} device ticks");
+    if require_overlap {
+        assert!(overlap > 0, "the kernels ran in sequence");
+    }
+}
+
+// The stub never touches a pointer. Let setup succeed, but refuse any unexpected call,
+// in particular allocations that would have to return a valid host pointer.
+pub(super) fn driver_status(call: &str) -> c_int {
+    match call {
+        "cuCtxSetCurrent" | "cuModuleLoadDataEx" | "cuModuleGetFunction" | "cuMemAlloc_v2"
+        | "cuMemcpyHtoD_v2" | "cuStreamCreate" | "cuStreamSynchronize" | "cuStreamDestroy_v2"
+        | "cuMemFree_v2" | "cuModuleUnload" | "cuDevicePrimaryCtxRelease_v2" => 0,
+        "cuLaunchKernel" => 701,
+        "cuMemcpyDtoH_v2" => 700,
+        _ => 1,
+    }
+}
+
+#[test]
+fn launch_and_copy_errors_keep_the_driver_call_and_code() {
+    let gpu = Gpu { api: Api::stub(), device: 0, context: std::ptr::null_mut() };
+    let module = gpu.load(ADD).unwrap();
+    let a = gpu.buffer::<f32>(4).unwrap();
+    let stream = gpu.stream().unwrap();
+    let launch = Launch::over(4, 4).unwrap();
+    let failed = stream.scope(|scope| {
+        // SAFETY: the stub returns an error without visiting any address.
+        unsafe { scope.launch(&module, "vector_add", &launch, &add_arguments(&a, &a, &a, 4)) }
+    });
+    assert!(matches!(failed, Err(Error::Driver { call: "cuLaunchKernel", code: 701 })));
+    let copied = a.read(&mut [0.0; 4]);
+    assert!(matches!(copied, Err(Error::Driver { call: "cuMemcpyDtoH_v2", code: 700 })));
+}
+
+#[test]
+fn a_scope_reports_an_error_that_arrives_at_the_wait() {
+    unsafe extern "system" fn failed_wait(_: Handle) -> c_int {
+        719
+    }
+
+    let mut api = Api::stub();
+    api.stream_synchronize = failed_wait;
+    let gpu = Gpu { api, device: 0, context: std::ptr::null_mut() };
+    let stream = gpu.stream().unwrap();
+    let waited = stream.scope(|_| Ok(()));
+    assert!(matches!(waited, Err(Error::Driver { call: "cuStreamSynchronize", code: 719 })));
+}
+
+#[test]
+fn cublas_multiplies_packed_rectangular_matrices() {
+    let required = std::env::var("RATTLE_GPU_REQUIRE_BLAS").as_deref() == Ok("1");
+    let Some(gpu) = first() else {
+        assert!(!required, "cuBLAS needs a GPU");
+        return;
+    };
+    let blas = match gpu.blas() {
+        Err(Error::NoBlas) if !required => {
+            eprintln!("no cuBLAS here: no matrix product was run");
+            return;
+        }
+        other => other.unwrap(),
+    };
+    // Different m, k and n expose a swapped operand or a wrong leading dimension.
+    let shape = gpu_core::GemmShape::new(2, 4, 3).unwrap();
+    let a = gpu.buffer_from(&[1.0f32, 2.0, 3.0, -1.0, 0.0, 2.0]).unwrap();
+    let b = gpu.buffer_from(&[1.0f32, 0.0, 2.0, 3.0, 0.0, 1.0, -2.0, 1.0, 4.0, 3.0, 0.0, 2.0]).unwrap();
+    let mut c = gpu.buffer::<f32>(8).unwrap();
+    for _ in 0..2 {
+        blas.sgemm(&shape, &a, &b, &mut c).unwrap();
+        let mut got = [0.0; 8];
+        c.read(&mut got).unwrap();
+        assert_eq!(got, [13.0, 11.0, -2.0, 11.0, 7.0, 6.0, -2.0, 1.0]);
+    }
+    if let Ok(other) = Gpu::new(1) {
+        let foreign = other.buffer::<f32>(a.len()).unwrap();
+        assert!(matches!(blas.sgemm(&shape, &foreign, &b, &mut c), Err(Error::WrongContext)));
+    }
+    let mut short = gpu.buffer::<f32>(5).unwrap();
+    assert!(matches!(blas.sgemm(&shape, &short, &b, &mut c), Err(Error::Lengths { .. })));
+    assert!(matches!(blas.sgemm(&shape, &a, &short, &mut c), Err(Error::Lengths { .. })));
+    assert!(matches!(blas.sgemm(&shape, &a, &b, &mut short), Err(Error::Lengths { .. })));
+}

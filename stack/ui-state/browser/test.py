@@ -19,9 +19,11 @@ import programs  # noqa: E402
 
 
 def build(work, output):
-    # The page's program is rustc's until Rattle has the browser for a target.
-    built = programs.build(work / "out", ["ui-state"], {"example": (HERE / "example.rs", "--crate-type=cdylib")},
-                           flags="--target=wasm32-unknown-unknown -Copt-level=s", compiler="rustc")
+    source = work / "source"
+    source.mkdir()
+    for file in (HERE / "example.rt", HERE.parent / "src/tests/router/pages.rt"):
+        shutil.copy(file, source)
+    built = programs.build(work / "out", ["ui-state"], {"example": source / "example.rt"}, system="the browser")
     shutil.copyfile(built["example"], output)
 
 

@@ -12,15 +12,15 @@
 //! passes it), and a chunked body is decoded in full, with its trailers
 //! dropped, before the handler runs; an unknown path gets 404 and
 //! a known path with another method gets 405 with `Allow`; a handler that
-//! panics gets 500 and the server keeps serving (under rustc only: a
-//! program built with Rattle aborts on a panic, so a handler that can fail
-//! returns `Err(Failure)` through `fallible`, which gets the same 500 under
-//! both); past `MAX_CONNECTIONS`
+//! panics gets 500 and the server keeps serving (once a panic
+//! can be caught: today it ends the program, so a handler that can fail
+//! returns `Err(Failure)` through `fallible`, which gets the same 500); past `MAX_CONNECTIONS`
 //! open at once (not counting the switched ones, which have `MAX_UPGRADED` of
 //! their own), a new connection gets 503 at once; an HTTP/1.1 connection
 //! serves up to `MAX_REQUESTS` requests, one after the other, and answers
 //! pipelined ones in order; it closes, and says `Connection: close`, after
-//! `Connection: close` or HTTP/1.0, after a body that ends with the
+//! `Connection: close` (from the client, or from the handler in its answer)
+//! or HTTP/1.0, after a body that ends with the
 //! connection (`Response::until_close`), after a refused request, a request
 //! whose body was not read in full, a panic, the last allowed request or
 //! `TIMEOUT` of silence, so no body is ever parsed as the next request;
@@ -32,7 +32,7 @@
 //! a client that still sends when it has its last answer gets that answer whole
 //! and then a clean end: the write side is shut down, and what comes is read
 //! and dropped for at most `DRAIN_TIME` and `MAX_DRAIN` bytes (`Drain`,
-//! the tests in `tests/drain.rs`);
+//! the tests in `tests/drain.rt`);
 //! `HEAD` is answered as `GET` without the body. An HTTP/1.1 request with
 //! `Expect: 100-continue` gets `100 Continue` before its body is read, unless
 //! it is answered at once with its final status (413, 404, 405) or some of
@@ -48,7 +48,7 @@
 //! a short body (or none) against its `Content-Length`, never a wrong one.
 //!
 //! A handler must return an error, not panic. What is said here of a panic
-//! holds under rustc only: a program built with Rattle aborts on a panic, so
+//! holds only once a panic can be caught: today it ends the program, so
 //! one bad request would end the server (issue #1162).
 //!
 //! A shortage of the system costs the connection that meets it, never the
@@ -59,7 +59,7 @@
 //! last error.
 //!
 //! The same port speaks HTTP/2 with prior knowledge (RFC 9113 section 3.3),
-//! chosen by the first 24 bytes (`h2.rs` has the rules and the tests in
+//! chosen by the first 24 bytes (`h2.rt` has the rules and the tests in
 //! `tests/h2.rs`): the client preface means HTTP/2, anything else is
 //! HTTP/1.1 as above. A handler is the same for both.
 //!
@@ -74,6 +74,7 @@
 //! only when nothing can connect there, and `Report::woken` says so. A full
 //! connection limit does not matter, the stop is checked before the limit.
 //! (The async mode needs no such connection, its tasks are woken.)
+//! `signals::StopSignals` calls it at SIGTERM or Ctrl+C.
 //!
 //! A `Transport` is what `Server<T>` leaves open: how a socket becomes the stream that requests are read from
 //! (`Plain` is the socket itself; the `https` crate has TLS). `Transport::accept` runs on the connection's own
@@ -99,6 +100,8 @@ mod asynch;
 pub use asynch::{serve_async, AsyncConfig, MAX_ASYNC_CONNECTIONS};
 
 mod h2;
+#[cfg(any(unix, windows))]
+pub mod signals;
 mod tunnel;
 
 pub use h2::{answer_of, fields_of, request_of, Bad, MAX_STREAMS, MAX_TUNNELS};
@@ -1064,6 +1067,9 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
             stream.flush()?;
             return Ok(End::Answered);
         }
+        // A handler closes the connection by saying so (RFC 9112 section 9.6). (A `101` that hands it over is not
+        // asked: no request is read after it anyway.)
+        let keep = keep && !says_close(&answer.response);
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
             match send_streamed(stream, life, &response, answer.head)? {
@@ -1333,7 +1339,19 @@ fn final_answer(response: Response) -> Response {
     response
 }
 
+/// Whether some `Connection` field of `response` lists `close`, read as `Request::wants_close` reads the client's.
+fn says_close(response: &Response) -> bool {
+    response.headers().iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("connection")
+            && value.split(',').any(|item| item.trim_matches(|c| c == ' ' || c == '\t').eq_ignore_ascii_case("close"))
+    })
+}
+
+/// `response` with `Connection: close`, unless its handler has said so already.
 fn closing(response: Response) -> Response {
+    if says_close(&response) {
+        return response;
+    }
     response.header("Connection", "close").expect("valid header")
 }
 

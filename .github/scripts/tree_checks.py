@@ -83,9 +83,9 @@ CHECKS = (
     Check("FORK-CHANGES.yaml", script("fork_changes.py", "{upstream}")),
     Check("floor documents", script("floor_docs.py")),
     Check("MISTAKES.yaml", script("mistakes.py"), ("--commits", "{base}..HEAD")),
-    Check("language of each source file", script("source_language.py"), ("--base", "{base}")),
-    # Asks GitHub one thing, and only for a change that takes rustc out of the stack's build.
-    Check("calls of rustc and cargo", script("rustc_uses.py"), ("--base", "{base}")),
+    Check("language of each source file", script("source_language.py"), ("--base", "{base}", "--upstream={upstream}")),
+    Check("calls of rustc and cargo", script("rustc_uses.py")),
+    Check("shipped text of the proved files", script("proved_text.py")),
     Check("REDTEST-CHECKLIST.yaml", script("redtest_checklist.py", "--check"), warns=True),
 )
 
@@ -189,7 +189,9 @@ def on_merge(base, head, root=ROOT, reviewed=False, upstream=None):
                     "commit-tree", tree, "-p", base, "-p", head, "-m", "The merge that is checked", cwd=root)
         git("init", "--quiet", str(folder), cwd=root)
         objects = (Path(root) / git("rev-parse", "--git-path", "objects", cwd=root)).resolve()
-        (folder / ".git/objects/info/alternates").write_text(f"{objects}\n", encoding="utf-8")
+        # Bytes, not text: on Windows write_text turns the "\n" into "\r\n", and git
+        # reads the "\r" as part of the object directory's name.
+        (folder / ".git/objects/info/alternates").write_bytes(f"{objects}\n".encode("utf-8"))
         git("update-ref", "HEAD", merge, cwd=folder)
         shutil.copy2(index, folder / ".git/index")
         cmd = [*PY, f"{SCRIPTS}/{Path(__file__).name}"]

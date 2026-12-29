@@ -35,17 +35,29 @@ class CheckBranch(unittest.TestCase):
         # Without it the step passes whatever the check answered: tee is the last command.
         self.assertIn("set -o pipefail", CODE)
 
-    def test_the_browser_tests_find_the_browser_target(self):
-        # check.py builds stack/ with the default toolchain, and antt/ pins another one.
-        steps = [s for s in CODE.split("\n      - ") if "rustup target add wasm32-unknown-unknown" in s]
-        self.assertTrue([s for s in steps if "working-directory" not in s], steps)
-        self.assertLess(CODE.rindex("rustup target add"), CODE.index("tools/check.py \"$"))
+    def test_the_compiler_is_fetched_before_the_branch_is_there(self):
+        # The one step with the token runs main's own script; check.py finds the compiler in STACK_RATTLE.
+        fetch = step("The Rattle compiler that builds stack/")
+        self.assertIn('rattle_compiler.py fetch "$RUNNER_TEMP/rattle"', fetch)
+        self.assertIn('STACK_RATTLE=$RUNNER_TEMP/rattle/package" >> "$GITHUB_ENV"', fetch)
+        self.assertLess(CODE.index("rattle_compiler.py fetch"), CODE.index("Merge the branch into main"))
+        self.assertEqual(CODE.count("github.token"), 1)
+
+    def test_the_runner_has_the_tools_that_the_repo_checks_need(self):
+        # tools/check.py fails a step that a runner can't start. The repo job of antt.yml gets the same file.
+        def whole(text):
+            return text.split("      - name: Get actionlint\n", 1)[1].split("\n      - ", 1)[0]
+        repo = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
+        self.assertIn("      - name: Get actionlint\n", CODE)
+        self.assertIn('          CHECK_HAS_EVERY_TOOL: "true"', CODE.split("      - name: The check\n", 1)[1].split("        run: |\n", 1)[0])
+        self.assertEqual(whole(CODE), whole(repo))
+        self.assertIn('echo "$SHA256  $f" | sha256sum -c -', step("Get actionlint"))
+        self.assertLess(CODE.index("Get actionlint"), CODE.index("Merge the branch into main"))
 
     def test_the_branch_gets_no_right_and_no_secret(self):
-        self.assertEqual(re.findall(r"^permissions:\n((?:  .*\n)+)", CODE, re.M), ["  contents: read\n"])
+        self.assertEqual(re.findall(r"^permissions:\n((?:  .*\n)+)", CODE, re.M), ["  contents: read\n  actions: read   # the Rattle compiler is an artifact of bootstrap.yml\n"])
         self.assertIn("persist-credentials: false", CODE)
         self.assertNotIn("secrets.", CODE)
-        self.assertNotIn("github.token", CODE)
 
     def test_no_input_is_a_part_of_a_shell_text(self):
         for name in ("Merge the branch into main", "The check"):

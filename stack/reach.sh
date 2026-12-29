@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 #
-# What a run builds of the crates of stack/: test.sh (rustc) and rattle.sh (Rattle) both read this file with
-# `source`, so the two make one choice. They give it CRATES (the rows "folder:crate_name:dependencies" in build
-# order) and want (the folders named on the command line, with a space on each side of every one).
+# What a run builds of the crates of stack/: rattle.sh reads this file with `source`. It gives it CRATES (the rows
+# "folder:crate_name:dependencies" in build order) and want (the folders named on the command line, with a space on each side of every one).
 #
 # controls.py tests one planted change at a time, with a clean build to take from:
 #   STACK_REUSE=DIR      take a library from DIR, a clean build, unless its

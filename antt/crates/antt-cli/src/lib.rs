@@ -2111,12 +2111,19 @@ fn begins_as_an_interface(at: &str) -> std::io::Result<bool> {
     Ok(first == begins)
 }
 
-/// Whether the file at `at` is the record of an interface ([`antt_elab::interface::record`]).
+/// Whether the file at `at` is the record of an interface ([`antt_elab::interface::record`]): it has the fields, each of its type,
+/// that `--recheck-links` asks of one. Names alone don't tell: another tool's file may have a `root` too.
 fn is_a_record(at: &str) -> std::io::Result<bool> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Names = BTreeSet<String>;
+    type Lines = BTreeMap<String, (bool, Option<String>)>;
     // (read only as far as it is JSON)
     let file = std::io::BufReader::new(std::fs::File::open(at)?);
     let record = serde_json::from_reader::<_, serde_json::Value>(file);
-    Ok(record.is_ok_and(|it| it.get("root").is_some() && it.get("wrote").is_some()))
+    Ok(record.is_ok_and(|it| {
+        let fields = ["root", "wrote", "read", "checked", "lines"].map(|key| it[key].clone());
+        serde_json::from_value::<(String, String, Names, Names, Lines)>(fields.into()).is_ok()
+    }))
 }
 
 /// `antt interface DIR FILE`: checks the modules at DIR, and writes what they show into FILE ([`antt_elab::interface`]).

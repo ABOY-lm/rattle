@@ -71,7 +71,7 @@ fn browser_body(boundary: &str) -> Vec<u8> {
 }
 
 // A build with Rattle leaves out the test of the script and its helper: its std has no `std::process::Command`, and there is no Node.js to run.
-// `panic` is "abort" there and "unwind" under rustc, so the attribute keeps it under rustc only (stack/rattle.sh).
+// Rattle's `panic` is "abort", so the attribute keeps it out until a panic can be caught (stack/rattle.sh).
 /// Sends `profile()` from Node's own `FormData` and `fetch`, through
 /// `form.js`'s `send`: the bytes a browser with the script sends.
 #[cfg(panic = "unwind")]
@@ -193,7 +193,17 @@ fn a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs() {
     let done = post(&own, b"name=x");
     assert_eq!((done.status, header(&done, "location")), (303, Some("/a/b?c=d")));
     // A page elsewhere, or no page, goes to `/`; the body may choose.
-    for referer in ["https://shop.test.evil/x", "http://shop.test:8080/x", "http://evil.test/x", "http://shop.test//evil.test/x", "/relative"] {
+    for referer in [
+        "https://shop.test.evil/x",
+        "http://shop.test:8080/x",
+        "http://evil.test/x",
+        "http://shop.test//evil.test/x",
+        "http://shop.test/\\evil.test/x",
+        "http://shop.test/a\tb",
+        "http://shop.test/a\u{b}b",
+        "http://shop.test/a\u{7f}b",
+        "/relative",
+    ] {
         let done = post(&[host, ("content-type", FORM), ("referer", referer)], b"name=x");
         assert_eq!((done.status, header(&done, "location")), (303, Some("/")), "{referer}");
     }
@@ -209,7 +219,7 @@ fn a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs() {
     let json = post(&[host, ("content-type", FORM), ("accept", "text/html, application/json;q=0.9")], b"name=");
     assert_eq!((json.status, header(&json, "content-type")), (200, Some("application/json")));
     assert_eq!(json.body, b"{\"err\":\"a name is needed\"}");
-    assert_eq!(ran(), before + 9);
+    assert_eq!(ran(), before + 13);
 }
 
 struct Plain;

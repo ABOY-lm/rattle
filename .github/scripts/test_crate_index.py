@@ -1524,6 +1524,7 @@ NET_CASES = [
     ("a-status-line-of-http-2", "dl-response", {A_ZIP: b"HTTP/2 200\r\n\r\n"}, GOOD_URL, None),
     ("a-header-line-without-a-colon", "dl-response", {A_ZIP: b"HTTP/1.1 200 OK\r\nbad header\r\n\r\n"}, GOOD_URL, None),
     ("a-folded-header", "dl-response", {A_ZIP: b"HTTP/1.1 200 OK\r\nX-A: a\r\n b\r\n\r\n"}, GOOD_URL, None),
+    ("a-long-header-line-that-is-not-ascii", "dl-response", {A_ZIP: b"HTTP/1.1 200 OK\r\nX-A:" + b" " * 6000 + b"\x80\r\n\r\n"}, GOOD_URL, None),
     ("a-header-that-never-ends", "dl-response", {A_ZIP: [b"HTTP/1.1 200 OK\r\n"] + [b"X-A: " + b"a" * 1000 + b"\r\n"] * 40}, GOOD_URL, None),
     ("the-answer-ends-in-the-header", "dl-response", {A_ZIP: b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n"}, GOOD_URL, None),
     ("a-content-encoding", "dl-response", {A_ZIP: http(200, b"abc", ["Content-Encoding: gzip"])}, GOOD_URL, None),
@@ -1742,6 +1743,12 @@ class Network(unittest.TestCase):
         net, _ = refused_download(self, {A_ZIP: [head] + [lambda: b"x"] * 10000}, "dl-timeout", tick=1.0, seconds=30)
         self.assertLessEqual(net.served, len(head) + 30)
         self.assertGreaterEqual(net.clock.now - 1000.0, 30)
+
+    def test_spaces_and_tabs_around_the_value_of_a_header_are_not_part_of_it(self):
+        net = FakeNet({A_ZIP: b"HTTP/1.1 200 OK\r\nContent-Length: \t 3 \t\r\nX-Empty:\r\nX-Blank:   \r\n\r\nabc"})
+        self.assertEqual(net.downloader().fetch(GOOD_URL), b"abc")
+        net = FakeNet({A_ZIP: b"HTTP/1.1 302 Found\r\nLocation:   /h1 \t\r\nContent-Length: 0\r\n\r\n", (GOOD_HOST, "/h1"): http(200, b"moved")})
+        self.assertEqual(net.downloader().fetch(GOOD_URL), b"moved")
 
     def test_a_read_that_ends_after_the_limit_is_too_late_even_if_nothing_more_is_needed(self):
         refused_download(self, {A_ZIP: http(200, b"complete in one piece")}, "dl-timeout", tick=100.0, seconds=60)

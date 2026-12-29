@@ -3,6 +3,8 @@
 
 -- Sequential vector addition over the model's nonnegative whole-number floats.
 
+pub mod Interleaved
+
 unfoldable from PTXModel.Interp use InterpComputes
 from PTXModel.Memory use Memory, byteIndex, loadCell, loadF32, storeCell, storeF32
 unfoldable from PTXModel.Memory use MemoryComputes

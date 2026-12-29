@@ -20,13 +20,15 @@ let running = scheduler.spawn(Arc::clone(&queue), system_clock);
 
 ## Jobs
 
-A job is a name and a function given its try number (1 for the first). An `Err` or a panic is a failure: with tries left, the job waits `backoff`, then twice that, four times, and so on (at most a day), and runs again; with none left, it goes to `take_failed` with the error of every try. A panic leaves the worker alive and reads `panicked: <message>`, but only when built with `rustc`: under Rattle [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts) and the whole program ends, so a job must return `Err`, not panic ([#1162](https://github.com/openrattleorg/rattle/issues/1162)). Ready jobs run in the order they became ready.
+A job is a name and a function given its try number (1 for the first). An `Err` or a panic is a failure: with tries left, the job waits `backoff`, then twice that, four times, and so on (at most a day), and runs again; with none left, it goes to `take_failed` with the error of every try. A panic leaves the worker alive and reads `panicked: <message>`, but only once a panic can be caught: today [a panic aborts](../../rattle/docs/REFERENCE.md#a-panic-aborts) and the whole program ends, so a job must return `Err`, not panic ([#1162](https://github.com/openrattleorg/rattle/issues/1162)). Ready jobs run in the order they became ready.
+
+`Job::new_async` takes a function that returns a future. The future is run to its end on the worker thread through the runtime, with the same tries, backoff, shutdown and left-behind behaviour as a plain job.
 
 `shutdown` stops taking jobs (a `push` after it gives the job back), lets the running jobs finish, joins the workers and returns the names of the jobs that had not started or were waiting for their next try. Dropping the queue does the same.
 
 ## Cron times
 
-Five fields, `minute hour day month weekday`, as in most Unix crons: `*`, `5`, `1-5`, `*/15`, `1-30/2`, `5/20` (5 to the end, every 20), lists joined by commas, three-letter English names for months and weekdays, and Sunday as 0 or 7. When both the day of the month and the weekday are given (neither starts with `*`), either one matching is enough. `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly` stand for their five fields. A time that no date has (`0 0 30 2 *`) is refused.
+Five fields, `minute hour day month weekday`, as in most Unix crons: `*`, `5`, `1-5`, `*/15`, `1-30/2`, `5/20` (5 to the end, every 20), lists joined by commas, three-letter English names for months and weekdays, and Sunday as 0 or 7. When both the day of the month and the weekday are given (neither starts with `*`), either one matching is enough. `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly` stand for their five fields. `@reboot` stands for a task that runs once, on the first call of `due` after the scheduler is made, and never again. A time that no date has (`0 0 30 2 *`) is refused.
 
 `Cron::parse_with_seconds("*/10 * * * * *")` runs every ten seconds. It takes six fields, never five or an `@` name: seconds (0 to 59) first, written like the others. `Cron::parse` runs at second zero.
 
@@ -34,7 +36,7 @@ Times are wall-clock times in the scheduler's zone (see [`datetime`](../datetime
 
 ## Scheduling
 
-`due(now)` returns the job of each task whose time has come, in the order the tasks were added, and moves each to its first time after `now`. A task asleep past several of its times (the machine slept) runs once, not once per missed time. The thread from `spawn` reads its clock about once a second, so a job can be pushed a second late, and a time in every second (`* * * * * *`) loses one now and then; `Running::stop` (or dropping it) stops it.
+`due(now)` returns the job of each task whose time has come, in the order the tasks were added, and moves each to its first time after `now`. A task asleep past several of its times (the machine slept) runs once, not once per missed time. A `@reboot` task runs on the first call of `due` for that scheduler and never again, so it runs once per process: when the process restarts, the scheduler is made again and the task runs on the next start. The thread from `spawn` reads its clock about once a second, so a job can be pushed a second late, and a time in every second (`* * * * * *`) loses one now and then; `Running::stop` (or dropping it) stops it.
 
 If `now` is earlier than the latest `now` seen by `add` or `due`, the clock was set back. A task that is due even by the corrected clock runs once, and then every task is scheduled again from `now`, for its next cron time by that clock. A time that a task had already run at before the correction can run again, also after a small correction.
 
@@ -51,8 +53,8 @@ Only one opener at a time: the system holds a lock on `<path>.lock`, and a secon
 ## What it does not do
 
 - **Share one queue between machines**: `queue` lives in memory and `durable` allows one process at a time. A database is the place for that.
-- **Async jobs**: a job is a plain function on a worker thread.
-- **Years** in cron times, and `@reboot`.
+- **A waiting async job keeps its worker thread**: while an async job awaits, it still holds that worker, so use as many workers as jobs that wait at once.
+- **Years** in cron times.
 
 ## Tests
 

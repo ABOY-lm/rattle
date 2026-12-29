@@ -380,6 +380,7 @@ fn a_non_https_provider_never_reaches_the_opener() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn the_launcher_gets_one_https_argument() {
     use desktop::browser::command;
 

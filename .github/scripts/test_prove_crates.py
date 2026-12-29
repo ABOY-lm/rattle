@@ -88,6 +88,19 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "has no commit"):
             P.plan(ONE, "compiler/cli", P.MAIN)
 
+    def test_a_run_that_no_landing_counts_says_so(self):
+        for started_from, said in (("origin/main", ""), ("HEAD~0", ""), ("theirs", "start it with --ref main")):
+            if started_from == "theirs":
+                subprocess.run(["git", "fetch", "-q", "origin", self.forks], check=True, capture_output=True)
+                started_from = self.forks
+            told = io.StringIO()
+            asked = {"COMMIT": self.ours, "CRATES": "compiler/cli", "GITHUB_REF": "refs/heads/b", "GITHUB_SHA": started_from}
+            with unittest.mock.patch.dict(os.environ, asked), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(told):
+                self.assertEqual(P.main(["plan"]), 0)
+            self.assertIn(said, told.getvalue())
+            self.assertEqual(bool(said), bool(told.getvalue()))
+
 
 class Target(unittest.TestCase):
     def test_the_crate_is_told_from_its_tests_and_twins(self):

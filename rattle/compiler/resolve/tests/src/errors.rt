@@ -142,6 +142,12 @@ fn a_variant_is_as_visible_as_its_enum() {
 }
 
 #[test]
+fn a_repr_is_not_both_rusts_and_cs() {
+    assert_refused("#[repr(Rust, C)] struct S;", Error::Unsupported(resolve::Feature::Repr));
+    assert_refused("#[repr(u8, Rust)] enum E { A }", Error::Unsupported(resolve::Feature::Repr));
+}
+
+#[test]
 fn a_list_attribute_takes_no_value() {
     assert_refused("#[repr = \"C\"] struct S;", Error::MalformedAttribute);
     assert_refused("#[derive = \"Clone\"] struct S;", Error::MalformedAttribute);
@@ -393,6 +399,30 @@ fn cyclic_constants_through_types() {
 }
 
 #[test]
+fn features_of_the_cpu_change_nothing() {
+    for text in [
+        "#[target_feature(enable = \"sha,sse2\")] fn f() {} fn g() { f() }",
+        "#[target_feature(enable = \"sha\", enable = r\"sse2\")] unsafe fn f() {}",
+        "struct S; impl S { #[target_feature(enable = \"avx2\")] fn f(&self) {} }",
+    ] {
+        assert_accepted(text);
+    }
+    for text in [
+        "#[target_feature] fn f() {}",
+        "#[target_feature()] fn f() {}",
+        "#[target_feature = \"sha\"] fn f() {}",
+        "#[target_feature(\"sha\")] fn f() {}",
+        "#[target_feature(enable)] fn f() {}",
+        "#[target_feature(enable = 1)] fn f() {}",
+        "#[target_feature(disable = \"sha\")] fn f() {}",
+        "#[target_feature(enable = \"sha\", junk)] fn f() {}",
+    ] {
+        assert_refused(text, Error::MalformedAttribute);
+    }
+    assert_refused("#[target_feature(enable = \"sha\")] struct S;", Error::MisplacedAttribute);
+}
+
+#[test]
 fn raw_strings_in_attributes_and_abis() {
     for text in [
         "unsafe extern \"C\" { #[link_name = r\"C\"] fn puts(p: *const u8) -> i32; }",
@@ -616,6 +646,17 @@ fn intrinsics() {
     let text = "#[intrinsic = \"abort\"] fn f() -> !;";
     assert_refused(text, Error::OnlyInLibrary);
     accepted("std", text, &[core()]);
+}
+
+#[test]
+fn system_calls_have_a_crate_of_their_own() {
+    let text = "#[system_call = \"mmap\"] unsafe fn f(size: usize) -> isize;";
+    assert_refused(text, Error::OnlyInLibrary);
+    accepted("linux_calls", text, &[core()]);
+
+    // It has no other right of the library.
+    let (_definitions, errors) = resolve("linux_calls", "#[default_in_dyn] trait Shape {}", &[core()]);
+    assert_eq!(errors.first().map(|it| it.error), Some(Error::OnlyInLibrary));
 }
 
 #[test]

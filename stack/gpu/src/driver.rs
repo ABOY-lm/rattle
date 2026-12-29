@@ -38,13 +38,14 @@ mod platform {
     }
 }
 
-// `target_env` is empty on Linux only under Rattle, whose programs are static and load no library.
-#[cfg(all(target_os = "linux", not(target_env = "")))]
+#[cfg(target_os = "linux")]
 mod platform {
     use std::ffi::{c_char, c_int, c_void};
 
-    #[link(name = "dl")]
+    // Rattle links libdl into the host image. rustc takes the library name here.
+    #[cfg_attr(not(target_env = ""), link(name = "dl"))]
     unsafe extern "C" {
+        pub(super) fn dlclose(library: *mut c_void) -> c_int;
         fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
         fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     }
@@ -52,8 +53,12 @@ mod platform {
     const RTLD_NOW: c_int = 2;
 
     pub fn open() -> Option<*mut c_void> {
+        open_named(c"libcuda.so.1")
+    }
+
+    pub(super) fn open_named(name: &std::ffi::CStr) -> Option<*mut c_void> {
         // SAFETY: the name ends in 0.
-        let library = unsafe { dlopen(c"libcuda.so.1".as_ptr(), RTLD_NOW) };
+        let library = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
         (!library.is_null()).then_some(library)
     }
 
@@ -67,7 +72,7 @@ mod platform {
 }
 
 /// There is no CUDA driver for the other systems.
-#[cfg(not(any(windows, all(target_os = "linux", not(target_env = "")))))]
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use std::ffi::c_void;
 
@@ -83,6 +88,39 @@ mod platform {
     }
 }
 
+/// One reference to the optional Linux cuBLAS library.
+pub(crate) struct BlasLibrary(Handle);
+
+impl BlasLibrary {
+    #[cfg(target_os = "linux")]
+    pub fn open() -> Result<Self, Error> {
+        platform::open_named(c"libcublas.so.13")
+            .or_else(|| platform::open_named(c"libcublas.so.12"))
+            .map(BlasLibrary)
+            .ok_or(Error::NoBlas)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn open() -> Result<Self, Error> {
+        Err(Error::NoBlas)
+    }
+
+    pub fn symbol(&self, name: &'static str) -> Result<Handle, Error> {
+        let terminated = format!("{name}\0");
+        // SAFETY: the library is live and the name ends in 0.
+        let address = unsafe { platform::symbol(self.0, &terminated) };
+        if address.is_null() { Err(Error::BlasSymbol(name)) } else { Ok(address) }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for BlasLibrary {
+    fn drop(&mut self) {
+        // SAFETY: this is the one reference returned by open_named.
+        unsafe { platform::dlclose(self.0) };
+    }
+}
+
 macro_rules! api {
     ($($field:ident = $symbol:literal ($($argument:ty),*);)*) => {
         pub struct Api {
@@ -90,6 +128,15 @@ macro_rules! api {
         }
 
         impl Api {
+            // Keep the test driver's signatures in step with the real ones.
+            #[cfg(test)]
+            pub fn stub() -> Api {
+                $(unsafe extern "system" fn $field($(_: $argument),*) -> c_int {
+                    crate::tests::driver_status($symbol)
+                })*
+                Api { $($field,)* }
+            }
+
             /// The driver's functions. The library stays loaded until the process ends, so they stay good.
             pub fn load() -> Result<Api, Error> {
                 let library = platform::open().ok_or(Error::NoDriver)?;

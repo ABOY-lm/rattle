@@ -500,6 +500,44 @@ fn the_version_7_vector_of_appendix_a_is_built_from_its_fields() {
     assert_eq!(uuid.to_string(), "017f22e2-79b0-7cc3-98c4-dc0c0c07398f");
 }
 
+/// Version 5 (RFC 9562, appendix A): the SHA-1 name-based UUID for the
+/// DNS namespace and the name "www.example.com".
+#[test]
+fn the_version_5_vector_of_appendix_a() {
+    let uuid = Uuid::new_v5(Uuid::NAMESPACE_DNS, b"www.example.com");
+    assert_eq!(uuid.to_string(), "2ed6657d-e927-568b-95e1-2665a8aea6a2");
+    assert_eq!(uuid.version(), 5);
+    assert_eq!(uuid.variant(), Variant::Rfc9562);
+}
+
+/// The four namespaces of RFC 9562 are the documented constants.
+#[test]
+fn the_rfc_9562_namespaces_are_constants() {
+    assert_eq!(Uuid::NAMESPACE_DNS.to_string(), "6ba7b810-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_URL.to_string(), "6ba7b811-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_OID.to_string(), "6ba7b812-9dad-11d1-80b4-00c04fd430c8");
+    assert_eq!(Uuid::NAMESPACE_X500.to_string(), "6ba7b814-9dad-11d1-80b4-00c04fd430c8");
+}
+
+/// Version 5 is deterministic: the same inputs give the same UUID.
+#[test]
+fn version_5_is_deterministic() {
+    let a = Uuid::new_v5(Uuid::NAMESPACE_DNS, b"www.example.com");
+    let b = Uuid::new_v5(Uuid::NAMESPACE_DNS, b"www.example.com");
+    assert_eq!(a, b);
+    // A different name gives a different UUID.
+    let c = Uuid::new_v5(Uuid::NAMESPACE_DNS, b"www.example.org");
+    assert_ne!(a, c);
+}
+
+/// Version 5 accepts a namespace by reference and a name as text.
+#[test]
+fn version_5_accepts_references_and_strings() {
+    let ns = Uuid::NAMESPACE_DNS;
+    let uuid = Uuid::new_v5(&ns, "www.example.com");
+    assert_eq!(uuid.to_string(), "2ed6657d-e927-568b-95e1-2665a8aea6a2");
+}
+
 /// The generator keeps the low 48 bits of a time, as `new_v7` does: one
 /// past them does not count as later.
 #[test]

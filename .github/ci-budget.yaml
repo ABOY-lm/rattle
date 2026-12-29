@@ -79,6 +79,7 @@ workflows:
   antt.yml: tests
   landing.yml: long
   slow-kernel.yml: paths
+  antt-with-rattle.yml: paths
   codegen-bench.yml: paths
   models.yml: paths
   model-hardware.yml: paths
@@ -87,11 +88,11 @@ workflows:
   install.yml: paths
   platforms.yml: gated
   windows-tests.yml: own-file
-  windows-packages.yml: paths
   stack-cloud.yml: light
   trusted-base.yml: light
   x86-run.yml: light
   pr-closed.yml: light
+  queue-hold.yml: light
   automerge.yml: no-pr
   bootstrap.yml: no-pr
   check-branch.yml: no-pr

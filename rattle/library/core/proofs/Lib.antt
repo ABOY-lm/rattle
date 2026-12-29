@@ -1114,7 +1114,7 @@ pub from Rattle.core.crate.proofs.Numbers.Operators.Indices {𝓁} use
     option-impl-Option-T-unwrap, slice-checked_index, slice-checked_index_mut
 pub from Rattle.core.crate.proofs.Process {𝓁} use
     hint-unreachable_unchecked-by_hand, process-abort-by_hand
-pub from Rattle.core.crate.proofs.Report {𝓁} use panicking-report-by_hand
+pub from Rattle.core.crate.proofs.Report {𝓁} use panicking-ending-report-by_hand
 pub from Rattle.core.crate.proofs.Shared.OnceCell {𝓁} use
     cell-once_cell-impl-Drop-for-OnceCell-T-drop-by_hand,
     cell-once_cell-impl-OnceCell-T-filled-by_hand, cell-once_cell-impl-OnceCell-T-get_or_init,
@@ -1240,7 +1240,13 @@ pub from Rattle.core.crate.proofs.Sequences.Slice.InOrder {𝓁} use
     slice-sortedness-impl-RefSlice-a-T-is_sorted_by-returns-else-split_first-clause-asks,
     slice-sortedness-impl-RefSlice-a-T-is_sorted_by-returns-else-split_first-clause-tests,
     slice-sortedness-impl-RefSlice-a-T-is_sorted_by-returns-then-not-is_in_order-clause-asks,
-    slice-sortedness-impl-RefSlice-a-T-is_sorted_by-returns-then-not-is_in_order-clause-tests
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by-returns-then-not-is_in_order-clause-tests,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-loop-item-preserved,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-returns-clause-asks,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-returns-clause-tests,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-returns-else-split_first-clause-asks,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-returns-then-not-clause-asks,
+    slice-sortedness-impl-RefSlice-a-T-is_sorted_by_key-returns-then-not-clause-tests
 pub from Rattle.core.crate.proofs.Sequences.Slice.Lender {𝓁} use
     slice-disjoint-lender-impl-Lender-a-T-give_back-by_hand,
     slice-disjoint-lender-impl-Lender-a-T-lend-by_hand,
@@ -1258,6 +1264,8 @@ pub from Rattle.core.crate.proofs.Sequences.Slice.Parts {𝓁} use
 pub from Rattle.core.crate.proofs.Sequences.Slice.Views {𝓁} use
     slice-views-are_bytes-by_hand, slice-views-array_of_one-by_hand, slice-views-empty_mut-by_hand,
     slice-views-from_ref-by_hand, slice-views-to_mut_array-by_hand
+pub from Rattle.core.crate.proofs.Sequences.Slice.Making {𝓁} use
+    slice-moves-impl-MutSlice-a-T-fill_with-returns-clause-same
 pub from Rattle.core.crate.proofs.Sequences.Slice.ByWords.Words {𝓁} use
     slice-words-after_match, slice-words-before_match
 pub from Rattle.core.crate.proofs.Unsafe.MaybeUninit {𝓁} use

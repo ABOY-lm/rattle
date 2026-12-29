@@ -12,6 +12,7 @@ from unittest import mock
 
 import landing_proofs as L
 import prove_crates
+from test_ci_queue import fill, group_of, jobs
 
 HEAD, OLD, MAIN, OTHER, MERGED = "a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40
 LIBRARY = 'rattle_library(name = "x")\n'
@@ -78,7 +79,7 @@ class Needed(unittest.TestCase):
 
     def test_what_no_proof_reads_needs_none(self):
         self.assertEqual(self.needs(
-            "antt/crates/antt-values/tests/read.rs", "antt/docs/lib/a.md", "antt/port/cubical/src/A.antt", "stack/ui/src/lib.rs",
+            "antt/crates/antt-values/tests/read.rs", "antt/docs/lib/a.md", "antt/port/cubical/src/A.antt", "stack/ui/src/lib.rt",
             "rattle/library/std/README.md", "rattle/library/std/tests/fs/src/main.rt", "rattle/library/std/tests/a.rt",
             "rattle/compiler/cli/listing/src/main.rt", "rattle/docs/a.rt", "rattle/logic/sep/tests/src/A.antt",
             "win-model/win-user/antt/A.antt", "x86-model/x86/C.antt"), [])
@@ -130,6 +131,11 @@ class Stated(unittest.TestCase):
     def test_a_folder_without_code_and_one_that_ships_nothing_are_not_asked(self):
         self.assertEqual(tree().unstated(["rattle/compiler/BUILD.bazel", "rattle/compiler/lemmas/src/A.antt", "rattle/logic/sep/src/A.antt",
                                           "rattle/library/std/tests/fs/src/main.rt", "README.md"]), [])
+
+    def test_a_crate_below_unproved_ships_nothing_and_its_neighbours_do(self):
+        self.assertFalse(L.ships("library/unproved/libc"))
+        self.assertTrue(L.ships("library/unproved_libc"))
+        self.assertTrue(L.ships("library/std"))
 
 
 class Dropped(unittest.TestCase):
@@ -289,11 +295,13 @@ class RealTree(unittest.TestCase):
 
     def test_the_reference_says_which_platforms_have_files_of_their_own_and_that_no_proof_reads_them(self):
         others = {L.OTHER_PLATFORM.search(it)[0] for it in self.paths if L.OTHER_PLATFORM.search(it)}
-        self.assertEqual(others, {".wasm.rt", ".windows.rt"})
+        self.assertEqual(others, {".unwind.rt", ".wasm.rt", ".windows.rt"})
         said = text_of("rattle/docs/REFERENCE.md")
         self.assertIn("For Linux a `.windows.rt` file is never read. For WebAssembly the same holds of `NAME.wasm.rt`, and each target "
                       "reads only its own files.", said)
         self.assertIn("A step that makes or checks a proof refuses both targets", said)
+        self.assertIn("In a build with `--panic unwind`, a file `NAME.unwind.rt` takes the place of `NAME.rt` in the same way.", said)
+        self.assertIn("A step that makes or checks a proof refuses `--panic unwind`.", said)
 
     def test_prove_crates_can_take_every_crate(self):
         self.assertLess({"library/std", "library/core", "compiler/cli", "compiler/cli/rattle", "compiler/typeck"},
@@ -418,6 +426,34 @@ class Verdict(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f'%0A  gh workflow run prove-crates.yml -R o/r -f commit={HEAD} -f crates="library/std"\n', out)
 
+    def test_no_command_starts_a_crate_whose_run_still_goes_on(self):
+        # The run that goes on names other crates than the two that are needed: another list, the same proof.
+        code, out = self.judged([run("compiler/cli, compiler/types", conclusion=None)])
+        self.assertEqual(code, 1)
+        self.assertIn(f'The commands:%0A  gh workflow run prove-crates.yml -R o/r -f commit={HEAD} -f crates="library/std"%0A', out)
+        self.assertIn("%0A  going: compiler/cli (", out)
+        self.assertEqual(out.count("gh workflow run"), 1)
+        code, out = self.judged([run("library/std", conclusion=None), run("compiler/cli", conclusion=None)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("gh ", out)
+        self.assertNotIn("The commands:", out)
+        self.assertIn("%0A  going: compiler/cli, library/std (", out)
+
+    def test_the_newest_run_of_a_crate_at_the_commit_says_how_it_stands(self):
+        asked = [({"conclusion": None}, HEAD, {"library/std"}), ({"conclusion": "failure"}, HEAD, {"library/std", "compiler/cli"}),
+                 ({"conclusion": "success"}, HEAD, {"compiler/cli", "compiler/types"}), ({"conclusion": None}, OLD, {"library/os"})]
+        self.assertEqual(L.newest(asked, HEAD, {"library/std", "compiler/cli", "compiler/types", "library/os"}),
+                         {"library/std": "going", "compiler/cli": "failed", "compiler/types": "passed"})
+        dated = [({"conclusion": "failure", "created_at": "2026-12-01T00:00:00Z"}, HEAD, {"library/std"}),
+                 ({"conclusion": None, "created_at": "2026-12-02T00:00:00Z"}, HEAD, {"library/std"})]
+        self.assertEqual(L.newest(dated, HEAD, {"library/std"}), {"library/std": "going"})
+
+    def test_a_run_that_failed_or_does_not_count_gets_no_command_either(self):
+        code, out = self.judged([run("compiler/cli", conclusion="failure")], files=self.FILES[1:])
+        self.assertEqual(code, 1)
+        self.assertIn("%0A  failed: compiler/cli (", out)
+        self.assertNotIn("gh ", out)
+
     def test_a_crate_without_a_theorem_lands_only_if_it_says_so(self):
         code = "rattle/compiler/new/src/lib.rt"
 
@@ -461,7 +497,7 @@ class Verdict(unittest.TestCase):
     def test_a_change_without_proofs_asks_github_nothing(self):
         def ask(path):
             raise AssertionError(path)
-        self.assertEqual(self.judged([], ["stack/ui/src/lib.rs"], ask=ask)[0], 0)
+        self.assertEqual(self.judged([], ["stack/ui/src/lib.rt"], ask=ask)[0], 0)
 
     def test_runs_that_cannot_be_read_hold_the_landing(self):
         def ask(path):
@@ -484,13 +520,12 @@ class Verdict(unittest.TestCase):
     def test_crates_too_long_for_one_run_are_split_between_runs(self):
         crates = [f"compiler/backend/passes/number-{i}/executable" for i in range(25)]
         text = (L.ROOT / ".github/workflows/prove-crates.yml").read_text()
-        group = re.search(r"^concurrency:\n  group: (.*)$", text, re.M)[1]
         found = []
         for command in L.commands(crates, HEAD, MAIN, "o/r", False):
             asked = re.search(r'crates="(.*)"', command)[1]
-            name = group.replace("${{ inputs.commit }}", HEAD).replace("${{ inputs.crates }}", asked)
-            self.assertNotIn("${{", name)
-            self.assertLessEqual(len(name), 400)  # GitHub's limit
+            name = group_of(text, {"inputs": {"commit": HEAD, "crates": asked}})[0]
+            self.assertEqual(name, f"prove-crates-{HEAD}-{asked}")
+            self.assertLess(len(name), 400)  # GitHub's limit
             found += [it for machine in prove_crates.machines(asked) for it in machine]
         self.assertEqual(sorted(found), sorted(crates))
 
@@ -560,6 +595,18 @@ class Night(unittest.TestCase):
         groups = prove_crates.machines(L.machines([f"compiler/c{i}" for i in range(L.NIGHTLY * L.IN_A_GROUP)], L.NIGHTLY))
         self.assertEqual({len(it) for it in groups}, {L.IN_A_GROUP})
         self.assertEqual(L.machines([], L.NIGHTLY), "")
+
+    def test_github_starts_a_full_night(self):
+        # Every night was red before its first machine (#1973): the crates of a full night named the concurrency group.
+        crates = L.machines([f"compiler/backend/passes/number-{i}/executable" for i in range(L.NIGHTLY * L.IN_A_GROUP)], L.NIGHTLY)
+        night, called = ((L.ROOT / f".github/workflows/{it}.yml").read_text() for it in ("prove-main", "prove-crates"))
+        given = re.findall(r"^      (\w+): (.*)$", jobs(night)["prove"].partition("    with:\n")[2], re.M)
+        context = {"github": {"sha": HEAD}, "needs": {"due": {"outputs": {"crates": crates}}}}
+        inputs = {name: fill(value, context) for name, value in given}
+        self.assertEqual((inputs["commit"], inputs["crates"]), (HEAD, crates))
+        name = group_of(called, {"inputs": inputs})[0]
+        self.assertLess(len(name), 400)  # GitHub's limit
+        self.assertIn(HEAD, name)
 
 
 if __name__ == "__main__":

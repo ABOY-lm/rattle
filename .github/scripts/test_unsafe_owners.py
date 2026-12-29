@@ -268,6 +268,17 @@ class Tree(unittest.TestCase):
         self.assertEqual([f for f, verdict, _ in self.rows("\n".join(lines)) if verdict == "UNOWNED"],
                          ["antt/crates/antt-appendvec", "antt/crates/antt-process-sys", "antt/crates/antt-values"])
 
+    def test_each_crate_that_the_antt_program_is_built_from_has_an_owner(self):
+        named = {}
+        for folder, doc in self.manifests.items():
+            named.setdefault(doc.get("package", {}).get("name"), set()).add(folder)
+        used = {folder: U.uses(folder, self.manifests, named)[0] for folder, doc in self.manifests.items() if "package" in doc}
+        program = U.all_used("antt/crates/antt", used)
+        verdicts = {folder: verdict for folder, verdict, _ in self.rows(self.owners)}
+        # The language server only shows what the others decided.
+        self.assertEqual({folder for folder in program if verdicts[folder] != "owned"}, {"antt/crates/antt-lsp"})
+        self.assertLessEqual({"antt/crates/antt-elab", "antt/crates/antt-refiner", "antt/kernels/judge"}, program)
+
     def test_the_images_of_the_bootstrap_are_built_with_antt(self):
         named = {doc["package"]["name"]: {folder} for folder, doc in self.manifests.items() if "package" in doc}
         found, lost = U.uses("rattle/bootstrap/image", self.manifests, named)

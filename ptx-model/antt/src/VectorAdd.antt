@@ -22,7 +22,7 @@ pub floatZero : ℕ
 floatZero = zero
 
 -- Initial registers for one thread. The three vectors are contiguous in global memory.
-initialRegs : ℕ → ℕ → Regs
+pub initialRegs : ℕ → ℕ → Regs
 initialRegs countN indexN = [
   (aPtr, u32 0),
   (bPtr, u32 (countN * 4)),

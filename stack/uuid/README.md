@@ -8,6 +8,7 @@ Universally Unique Identifiers (RFC 9562) in plain Rust: parse and format the ca
 | `Uuid::version` | The version number | The high 4 bits of octet 6, 0 to 15 |
 | `Uuid::variant` | The variant | From the high bits of octet 8: `Ncs`, `Rfc9562`, `Microsoft`, `Future` |
 | `Uuid::new_v4` | Version 4 (random) | From `crypto::random`, the OS source. An `Error` when there is none, never a predictable value. `new_v4_from_random` takes the bytes directly, for tests |
+| `Uuid::new_v5` | Version 5 (name-based, SHA-1) | From a namespace UUID and the name's bytes; the same inputs always give the same UUID. `NAMESPACE_DNS`, `NAMESPACE_URL`, `NAMESPACE_OID` and `NAMESPACE_X500` are the RFC 9562 namespaces |
 | `Uuid::new_v7` | Version 7 (Unix time plus random) | From a Unix time in milliseconds (truncated to 48 bits) and 10 random bytes: `rand_a` (12 bits) and `rand_b` (62 bits), in the layout of RFC 9562 |
 | `GeneratorV7` | A monotonic version 7 generator | Each call takes the current Unix time in milliseconds and returns a UUID strictly greater than every one before it: within one millisecond, and when the clock goes back |
 
@@ -50,7 +51,7 @@ The derived `Ord` compares the 16 bytes as a big-endian integer, which is byte o
 
 ## What it does not do
 
-- **Versions 1, 2, 3, 5, 6 and 8.** Only version 4 (random) and version 7 (Unix time plus random) are made here. The other versions need a clock, a node identifier, a namespace or a caller-supplied layout, none of which this crate owns.
+- **Versions 1, 2, 3, 6 and 8.** Version 4 (random), version 5 (name-based, SHA-1) and version 7 (Unix time plus random) are made here. The other versions need a clock, a node identifier or a caller-supplied layout, none of which this crate owns. Version 5 takes a namespace UUID and the name's bytes and uses `crypto::sha1`.
 - **Reading the clock.** A Unix time in milliseconds is always an argument. The caller decides where it comes from.
 - **Other text forms.** The 32-digit simple form, Microsoft's mixed-endian GUID layout, base64 and other encodings are not read or written.
 

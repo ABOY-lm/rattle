@@ -35,6 +35,7 @@ class Key(unittest.TestCase):
             first = after("rattle/compiler/cli/src/main.rt", "1")
             self.assertRegex(first, r"^compiler-Linux-[0-9a-f]{64}$")
             for page in ("rattle/README.md", "rattle/compiler/README.md", "rattle/docs/a.txt", "rattle/tests/a/src/main.rt",
+                         "rattle/library/unproved/a/src/lib.rt", "rattle/library/third_party/num-bigint/src/a.rt",
                          "stack/a/src/lib.rs", "README.md"):
                 self.assertEqual(after(page, "2"), first, page)
             keys = {first}

@@ -362,6 +362,10 @@ class Gate(Judging):
                      '#[path = "notes.md"] mod notes;', '#[path="notes.md"] mod notes;'):
             self.held("unsafe", edits={"docs/x.rs": line + "\n"})
 
+    def test_a_file_of_rattle_is_read_like_one_of_rust(self):
+        self.held("unsafe", edits={"docs/x.rt": "#![dialect(Rust)]\nfn f() { unsafe { g() } }\n"})
+        self.assertEqual(self.judge({"docs/x.rt": "#![dialect(Rust)]\nfn f() { g() }\n"}), ("auto", []))
+
     def test_a_crate_that_no_longer_forbids_unsafe_code_is_held(self):
         self.held("unsafe", edits={"docs/sealed.rs": "pub fn f() {}\n"})
         self.held("unsafe", edits={"docs/sealed.rs": None})
@@ -598,8 +602,8 @@ class Conflicts(unittest.TestCase):
             G.conflicts("main", "no-such-branch", cwd=self.repo.dir)
 
     def test_a_conflict_in_code_is_the_authors_move(self):
-        text = G.conflict_text(["FORK-CHANGES.yaml", "stack/client/src/lib.rs"])
-        self.assertIn("- `FORK-CHANGES.yaml`\n- `stack/client/src/lib.rs`\n", text)
+        text = G.conflict_text(["FORK-CHANGES.yaml", "stack/client/src/lib.rt"])
+        self.assertIn("- `FORK-CHANGES.yaml`\n- `stack/client/src/lib.rt`\n", text)
         self.assertIn("your move", text)
         self.assertNotIn("don't need to do anything", text)
 
@@ -659,6 +663,14 @@ class Owners(unittest.TestCase):
         for path in (".github/automerge.yaml", ".github/scripts/automerge_gate.py",
                      "tools/maintainer/land-pr.sh", "site/index.html", "CLAUDE.md", "skills/x/SKILL.md"):
             self.assertTrue(G.owned(path, rules), path)
+
+    def test_the_licence_files_never_count_as_ownerless(self):
+        # The gate read "**/LICENSE*" as a file of that very name, so a new licence below stack/ had no owner for it.
+        rules = G.owner_rules((ROOT / ".github/CODEOWNERS").read_text())
+        for path in ("stack/new/LICENSE.md", "docs/LICENCE", "stack/a/UNLICENSE", "stack/a/COPYING.txt", "stack/a/COPYRIGHT",
+                     ".github/ISSUE_TEMPLATE/LICENSE"):
+            self.assertTrue(G.owner_alone(path, rules), path)
+        self.assertFalse(G.owner_alone("stack/a/src/licence.rt", rules))
 
     def test_trusted_base_refuses_an_ownerless_line_after_an_owned_one(self):
         with self.assertRaises(T.BadPattern):

@@ -121,6 +121,14 @@ pub(crate) fn interface_in(path: &str, file: Vec<u8>) -> Result<(Versions, Inter
     }
 }
 
+/// Refuses a file of a crate that was built with another `--panic`.
+pub fn check_unwinding(path: &str, found: &Versions, unwinds: bool) -> Result<(), String> {
+    if found.unwinds() == unwinds {
+        return Ok(());
+    }
+    Err(format!("error: {}", messages::other_panic(path, unwinds)))
+}
+
 /// The checksums of an interface's file, from the bytes that a step went on to use.
 #[derive(Drop)]
 pub struct Summed {
@@ -145,8 +153,13 @@ impl Summed {
 
 /// It takes what `to_bytes` gave.
 #[unconfined]
-pub fn write_interface(path: &str, interface: &Interface, file: Vec<u8>) -> Result<(), String> {
-    let mut versions = Versions::none();
+pub fn write_interface(
+    path: &str,
+    interface: &Interface,
+    file: Vec<u8>,
+    unwinds: bool,
+) -> Result<(), String> {
+    let mut versions = Versions::with_unwinding(unwinds);
     versions.add_interface(interface);
     write_chunks(path, &[header::new(Kind::Interface, versions), file])
 }
@@ -362,7 +375,7 @@ pub fn remove_old(path: &str) -> Result<(), String> {
     }
 
     // Only its text tells a file of shims from a module.
-    if path.ends_with(".rs") && !foreign::are_shims(&read(path)?) {
+    if (path.ends_with(".rt") || path.ends_with(".rs")) && !foreign::are_shims(&read(path)?) {
         return Err(format!(
             "error: writing {path} would overwrite a source file"
         ));

@@ -1559,7 +1559,8 @@ _GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
 _REDIRECTS = (301, 302, 303, 307, 308)
 _TOKEN = rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 _STATUS_LINE = re.compile(rb"HTTP/1\.[01] ([0-9]{3})(?: [\x20-\x7e]*)?")
-_HEADER_LINE = re.compile(rb"(" + _TOKEN + rb"):[ \t]*([\x20-\x7e\t]*?)[ \t]*")
+# The spaces around a value are taken off after the match, so the pattern reads a line in one pass.
+_HEADER_LINE = re.compile(rb"(" + _TOKEN + rb"):([\x20-\x7e\t]*)")
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _QUERY = re.compile(r"(?:[A-Za-z0-9._~&=+-]|%[0-9A-Fa-f]{2})*")  # of a redirect only; a url of the index has none
 
@@ -1753,7 +1754,7 @@ class Download:
             header = _HEADER_LINE.fullmatch(line)
             if not header:
                 raise _no("dl-response", "a header line of the answer is not `name: value`")
-            headers.setdefault(header.group(1).lower().decode("ascii"), []).append(header.group(2).decode("ascii"))
+            headers.setdefault(header.group(1).lower().decode("ascii"), []).append(header.group(2).strip(b" \t").decode("ascii"))
         return int(found.group(1)), headers
 
     def _location(self, host, headers):

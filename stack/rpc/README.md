@@ -139,7 +139,7 @@ rpc::download_fn! {
 // client: std::io::copy(&mut fetch::open(&transport, "a.bin".to_string())?, &mut out)
 ```
 
-The body gives a `Download` over any `Read`; the server reads it 64 KiB at a time (`download::PIECE`) and writes each piece as a frame, then an end frame. On the client `open` gives a `Reader`, a `Read` that hands out the bytes as they arrive. A download cut before its end frame makes a read fail with `UnexpectedEof`, so a short file is never taken for a whole one; a source that fails partway sends its error's text, and the read fails with it after the bytes before. The function's own `Err` comes back from `open` as `Error::Failed`. The framing is described at the top of [`src/download.rs`](src/download.rs), so a page can read it with `fetch`.
+The body gives a `Download` over any `Read`; the server reads it 64 KiB at a time (`download::PIECE`) and writes each piece as a frame, then an end frame. On the client `open` gives a `Reader`, a `Read` that hands out the bytes as they arrive. A download cut before its end frame makes a read fail with `UnexpectedEof`, so a short file is never taken for a whole one; a source that fails partway sends its error's text, and the read fails with it after the bytes before. The function's own `Err` comes back from `open` as `Error::Failed`. The framing is described at the top of [`src/download.rt`](src/download.rt), so a page can read it with `fetch`.
 
 ## Shared state
 
@@ -156,7 +156,7 @@ let router = rpc::mount_with(router, vec![list::route(), save::route()], state);
 
 ## Client and server builds
 
-`server_fn!` always writes `name::call`. The route and the function body are written only under `--cfg rpc_server` (or in tests), so a client build does not hold the body, its constants or its secrets. A test compiles [`src/tests/shop.rs`](src/tests/shop.rs) both ways and looks for a secret string in each object file.
+`server_fn!` always writes `name::call`. The route and the function body are written only under `--cfg rpc_server` (or in tests), so a client build does not hold the body, its constants or its secrets. No test compares the two builds yet: a test under Rattle cannot start a compiler.
 
 ## What it does not do
 

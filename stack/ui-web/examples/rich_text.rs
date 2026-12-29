@@ -1,7 +1,7 @@
 //! Two editors with independent documents and an ordinary app patch.
 use json::Value;
 use ui::element::{Element, Node};
-use ui_primitives::rich_text::{browser, Block, Document, Kind, Marks, RichText, Run};
+use ui_primitives::rich_text::{browser, Block, Document, Kind, Marks, Position, RichText, Run, MAX_HTML};
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 
@@ -33,8 +33,12 @@ fn publish(id: &str, editor: &RichText, patch: browser::Patch) {
 }
 
 fn slot(id: &str, label: &str) -> Element {
-    Element::node(Node::new("rattle-rich-text").unwrap().attr("id", id).unwrap()
-        .attr("aria-label", label).unwrap().attr("data-on-rich-text", id).unwrap())
+    let mut node = Node::new("rattle-rich-text").unwrap().attr("id", id).unwrap()
+        .attr("aria-label", label).unwrap().attr("data-on-rich-text", id).unwrap();
+    if cfg!(rich_text_tests) {
+        node = node.attr("data-max-html", &MAX_HTML.to_string()).unwrap();
+    }
+    Element::node(node)
 }
 
 impl App for Example {
@@ -65,6 +69,35 @@ impl App for Example {
             }
             return;
         }
+        if cfg!(rich_text_tests) {
+            let patch = match name {
+                "edit-other-block" | "edit-same-block" | "repaint-same-block" => {
+                    let first = if name == "edit-other-block" { 2 } else { 0 };
+                    state.first.delete_range(Position::new(first, 0), Position::new(first, 1));
+                    Some(if name == "repaint-same-block" {
+                        browser::Patch::repaint(&state.first)
+                    } else {
+                        browser::Patch { first, removed: Some(1), added: 1 }
+                    })
+                }
+                "insert-before-target" => browser::receive(&mut state.first, "enter 0 2 0 2").unwrap(),
+                "repaint-inserted-block" => {
+                    browser::receive(&mut state.first, "enter 0 2 0 2").unwrap();
+                    Some(browser::Patch::repaint(&state.first))
+                }
+                "append-block" => browser::receive(&mut state.first, "enter 98 17 98 17").unwrap(),
+                "edit-and-append-block" => {
+                    browser::receive(&mut state.first, "enter 98 17 98 17").unwrap();
+                    state.first.delete_range(Position::new(0, 0), Position::new(0, 1));
+                    Some(browser::Patch::repaint(&state.first))
+                }
+                _ => None,
+            };
+            if let Some(patch) = patch {
+                publish("first", &state.first, patch);
+                return;
+            }
+        }
         let Event::Custom { name: "rich-text", detail } = event else { return };
         let editor = match name {
             "first" => &mut state.first,
@@ -88,6 +121,13 @@ impl App for Example {
             for event in ["keydown", "click", "pointerdown", "focusin", "focusout"] {
                 section = section.attr(&format!("data-on-{event}"), "around-editor").unwrap();
             }
+            section = section.attr("data-on-test-edit", "edit-other-block").unwrap()
+                .attr("data-on-test-same", "edit-same-block").unwrap()
+                .attr("data-on-test-repaint", "repaint-same-block").unwrap()
+                .attr("data-on-test-insert", "insert-before-target").unwrap()
+                .attr("data-on-test-insert-repaint", "repaint-inserted-block").unwrap()
+                .attr("data-on-test-append", "append-block").unwrap()
+                .attr("data-on-test-edit-append", "edit-and-append-block").unwrap();
         }
         Element::node(section.child(Element::node(patch)).unwrap()
             .child(slot("first", &format!("First document ({})", state.count))).unwrap()

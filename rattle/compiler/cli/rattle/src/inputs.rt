@@ -266,6 +266,7 @@ fn has(all: &Checksums, name: &Name, sum: u64) -> bool {
 }
 
 /// The checksum of the options that change what a crate's source means, in whichever order they come.
+/// `--source-folder` isn't one: it only says which files may be read, and what they held is recorded.
 #[never_panics]
 fn options_of(arguments: &Arguments<'_>, krate: &str) -> u64 {
     let (mut features, mut variables) = (

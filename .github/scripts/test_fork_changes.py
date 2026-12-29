@@ -74,6 +74,27 @@ class OnARepo(unittest.TestCase):
         self.assertIn("conflicts", printed)
         self.assertNotIn("differs from upstream", printed)
 
+    def test_a_leftover_conflict_marker_is_refused_by_file_and_line(self):
+        (self.dir / "FORK-CHANGES.yaml").write_text("files:\n<<<<<<< HEAD\n")
+        (self.dir / F.PARTS).mkdir()
+        (self.dir / F.PARTS / "part.yaml").write_text("files:\n  - one\n>>>>>>> origin/main\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(F.run("upstream", self.dir), 1)
+        printed = out.getvalue()
+        self.assertIn("::error file=FORK-CHANGES.yaml::FORK-CHANGES.yaml line 2 has a conflict marker '<<<<<<<'", printed)
+        self.assertIn("::error file=fork-changes/part.yaml::fork-changes/part.yaml line 3 has a conflict marker '>>>>>>>'",
+                      printed)
+
+    def test_tidy_refuses_a_leftover_conflict_marker_and_leaves_the_file_alone(self):
+        text = "files:\n<<<<<<< HEAD\n"
+        (self.dir / "FORK-CHANGES.yaml").write_text(text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(F.run("--tidy", self.dir), 1)
+        self.assertIn("::error file=FORK-CHANGES.yaml::FORK-CHANGES.yaml line 2 has a conflict marker", out.getvalue())
+        self.assertEqual((self.dir / "FORK-CHANGES.yaml").read_text(), text)
+
 
 class CrissCross(unittest.TestCase):
     """Two merge bases: a three-dot diff reads one of them and can hide a fork change."""
@@ -140,6 +161,13 @@ class Problems(unittest.TestCase):
         self.assertEqual(len(found), 2, found)
         self.assertIn("repeats a reason", found[0])
         self.assertEqual(F.row_problems(self.HEAD + self.row("a.rs", "first") + self.row("b.rs", "first")), [])
+
+    def test_conflict_markers_are_found_at_the_start_of_a_line(self):
+        text = "files:\n<<<<<<< HEAD\n  - ours\n||||||| base\n=======\n>>>>>>> main\n"
+        self.assertEqual(F.conflict_markers(text),
+                         [(2, "<<<<<<<"), (4, "|||||||"), (5, "======="), (6, ">>>>>>>")])
+        self.assertEqual(F.conflict_markers(self.row("a.rs", "mentions <<<<<<< inside a row")), [])
+        self.assertEqual(F.conflict_markers(" <<<<<<< indented\n"), [])
 
     def test_tidy_says_each_reason_once_and_loses_none(self):
         text = (self.HEAD + self.row("a.rs", "first") + self.row("a.rs", "first; mine")

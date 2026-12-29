@@ -33,6 +33,7 @@ impl<'m> Scope<'m> for Only<'m> {
         Conditions {
             configuration: self.configuration,
             allows_any: self.is_rs,
+            edition: Configuration::NEWEST_EDITION,
         }
     }
 }

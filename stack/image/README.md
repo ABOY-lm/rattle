@@ -14,8 +14,8 @@ let bytes = match format {
 
 | Module | Function | Notes |
 |---|---|---|
-| (root) | `Image`, `decode(bytes)`, `Format::of(bytes)` | 8-bit RGBA, colour not multiplied by alpha, with the file's ICC profile; at most `MAX_PIXELS` (8192 × 8192) |
-| `png` | `decode(bytes)`, `encode(&Image)` | Every colour type, bit depth and interlacing; writes the smallest of grey, colour and a palette of 1 to 8 bits |
+| (root) | `Image`, `decode(bytes)`, `Format::of(bytes)` | 8-bit or 16-bit RGBA, colour not multiplied by alpha, with the file's ICC profile; at most `MAX_PIXELS` (8192 × 8192) |
+| `png` | `decode(bytes)`, `decode_native(bytes)`, `decode_frames(bytes)`, `encode(&Image)` | Every colour type, bit depth and interlacing; animated PNG (APNG) frames with delay, dispose and blend; writes the smallest of grey, colour and a palette of 1 to 8 bits, or 16-bit when the image is 16-bit |
 | `jpeg` | `decode(bytes)`, `encode(&Image, quality)` | Baseline, extended and progressive with Huffman codes; writes baseline 4:2:0 with tables made for each picture |
 | `resize` | `resize(&Image, width, height)`, `height_for(&Image, width)` | Lanczos with three lobes, in linear light, colour weighted by alpha |
 | `icc` | `to_srgb(&Image)` | The colours of a picture with an ICC profile, such as Display P3, in sRGB; the picture has no profile afterwards |
@@ -25,7 +25,7 @@ let bytes = match format {
 - **Reading matches other decoders.** A JPEG reads as libjpeg-turbo reads it (Pillow, and most browsers): the same integer inverse DCT, the same smooth upsampling of half-size chroma, the same YCbCr to RGB. A PNG reads exactly, with 16-bit samples rounded to the nearest 8-bit value.
 - **Writing keeps the picture.** A PNG reads back as exactly the pixels given. A JPEG is written as libjpeg writes it, step by step: Pillow with `optimize=True, subsampling=2` writes the same bytes.
 - **Resizing works on light.** Pixels are averaged in linear light, with the colour weighted by its alpha: a black and white checkerboard becomes the grey it looks like (188 in sRGB, not 128), and a transparent pixel's colour never shows at the edge of an opaque one.
-- **What would look different is refused.** A file that uses a part of its format not read here is `Unsupported`, so a caller can leave it as it is: an animated PNG (its other frames would be lost), a PNG whose colours are given by a gamma or primaries other than sRGB's with no `sRGB` or `iCCP` chunk, a CMYK JPEG, arithmetic coding, 12-bit and lossless JPEG.
+- **What would look different is refused.** A file that uses a part of its format not read here is `Unsupported`, so a caller can leave it as it is: a PNG whose colours are given by a gamma or primaries other than sRGB's with no `sRGB` or `iCCP` chunk, a CMYK JPEG, arithmetic coding, 12-bit and lossless JPEG.
 - **A damaged file is an error, never a panic.** Truncated and changed files, a picture larger than `MAX_PIXELS` (refused before its pixels take memory), and a small zlib stream that would inflate past the picture's size are all errors.
 - **Colours turn into sRGB as LittleCMS turns them**, within one step of 255 (below). `decode` never does it: an app calls `icc::to_srgb` where it wants sRGB, best before `resize`. Alpha is kept, a grey stays a grey (when the profile's three curves are the same and its colours add up to white), and a picture that is in sRGB already keeps its pixels.
 - **The same input gives the same bytes**, so a resized picture's hashed name in `assets` changes only when its source does.
@@ -47,15 +47,15 @@ let picture = match image::icc::to_srgb(&picture) {
 - **`Unsupported`, each with its own words:** a profile with tables (`A2B0` and the like), of grey or CMYK, that does not lead to XYZ, of another version or a device link, with more than 100 tags, or whose colours do not add up to the white D50, as in some old profiles.
 - **Colours are relative to white**, and what sRGB cannot show is clipped in each channel. The profile's own white (`wtpt`, `chad`) and a `cicp` tag are not used.
 - **A damaged profile is an error, never a panic**, and its size and counts cost neither memory nor time.
-- **The arithmetic is only what IEEE 754 fixes to the last bit** (`+ - * /`, no `powf`), so other machines should give the same bytes. A test pins them; it has been run on x86-64, with rustc and with Rattle's compiler.
+- **The arithmetic is only what IEEE 754 fixes to the last bit** (`+ - * /`, no `powf`), so other machines should give the same bytes. A test pins them; it has been run on x86-64.
 - The one step holds for LittleCMS with its `NOOPTIMIZE` flag, as the test asks it, and by default, where it takes a shorter way for 8-bit pictures: compared once over all 2^24 colours with 16 profiles.
 
 ## What it does not do
 
 - **AVIF and WebP**: the next step of #323. An AV1 encoder is its own large piece of work.
-- **GIF**, and the other frames of an animated PNG.
+- **Animated GIFs**: only the first frame is read.
 - **Colour conversion** to anything but sRGB, and from profiles with tables or of grey.
-- **16-bit output**: 16-bit PNGs are read as 8 bits.
+- **16-bit colour management**: 16-bit PNGs keep their samples, but `icc::to_srgb` and `resize` work on 8-bit images.
 - **The smallest PNG**: `png::encode` compares its direct layout with a palette layout when one is available (for images with at most 256 distinct RGBA pixels), compressing each with `compress::zlib`. That encoder chooses the shortest stored, fixed-code or dynamic-code DEFLATE form, but the result is not guaranteed to be smaller than another encoder's PNG.
 
 ## Tests

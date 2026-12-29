@@ -14,6 +14,8 @@ owner's paths until the owner's approval is on the commit, and nothing starts
 it again when that approval arrives. Then it does the same for each older run of
 the check that is still red: GitHub refuses the merge while one is, though a newer
 run passed. One goes at a time, for trusted-base.yml cancels the run before it.
+A run that GitHub fails to start leaves no check to wait for, so after ten minutes
+without one the run is started again, twice at most.
 
 Exit 0: the check, reported by GitHub Actions, passed on SHA. 1: it ended any
 other way. 2: no verdict yet, or GitHub could not be asked.
@@ -29,6 +31,8 @@ CHECK = "ci-ok"
 ACTIONS = 15368  # the GitHub Actions app; a check of this name from another app counts for nothing
 EVERY = int(os.environ.get("CI_OK_EVERY", "60"))  # seconds between two questions
 LONGEST = 6 * 3600
+NO_START = 600  # seconds without a new check after which a started run counts as not started
+REFUSALS = 5  # so often in a row GitHub may refuse to start an old red run again
 
 
 def newest(runs, check=CHECK, after=0):
@@ -71,7 +75,13 @@ def rerun(run):
     gh("-X", "POST", f"repos/{REPO}/actions/jobs/{run['id']}/rerun")
 
 
-def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
+def rerun_whole(run):
+    """Start the whole run of a check again. GitHub refuses while the run is still going."""
+    whole = run["details_url"].partition("/runs/")[2].partition("/")[0]
+    gh("-X", "POST", f"repos/{REPO}/actions/runs/{whole}/rerun")
+
+
+def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun, rerun_whole=rerun_whole):
     argv = list(argv)
     wait, again, check = "--wait" in argv, "--rerun" in argv, CHECK
     if "--check" in argv[:-1]:
@@ -81,6 +91,8 @@ def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
         print("usage: ci_ok.py FULL_SHA [--check NAME] [--rerun] [--wait]", file=sys.stderr)
         return 2
     sha, start, after, once_more, judged = shas[0], clock(), 0, again, set()
+    started, since, tries = None, start, 0  # the run started last, when, and how often it was started again
+    refused = 0  # how often in a row GitHub did not start an old red run again
     while True:
         try:
             runs = ask(sha, check)
@@ -88,19 +100,27 @@ def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
             if now == "failed" and again:
                 # Only a run newer than the failed one counts from here on.
                 again, failed = False, newest(runs, check, after)
+                started, since, tries = failed, clock(), 0
                 rerun(failed)
                 after, now = failed["id"], "pending"
                 print(f"{check}: failed on {sha[:9]}; started once more")
             old = [r for r in old_red(runs, check) if r["check_suite"]["id"] not in judged] if once_more else []
             if now == "passed" and old:
-                after, now = newest(runs, check, after)["id"], "pending"
-                judged.add(old[0]["check_suite"]["id"])
                 again = False  # what comes back from here on has had its second run
+                refused += 1
                 rerun(old[0])
+                # Only a request that GitHub took counts: after a refusal the old run is still red, and is asked for again.
+                started, since, tries, refused = old[0], clock(), 0, 0
+                judged.add(old[0]["check_suite"]["id"])
+                after, now = newest(runs, check, after)["id"], "pending"
                 print(f"{check}: an older run on {sha[:9]} is red beside the newer one; started once more")
+            if started and tries < 2 and newest(runs, check, after) is None and clock() - since > NO_START:
+                since, tries = clock(), tries + 1
+                rerun_whole(started)
+                print(f"{check}: the run started on {sha[:9]} never came; started again")
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
             print(f"{check}: could not ask GitHub: {e}", file=sys.stderr)
-            now = "pending"
+            now = "failed" if refused >= REFUSALS else "pending"
         if now != "pending" or not wait or clock() - start > LONGEST:
             print(f"{check}: {now} on {sha[:9]}")
             return {"passed": 0, "failed": 1, "pending": 2}[now]

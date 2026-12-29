@@ -2,7 +2,7 @@
 # bug of stack/, whatever changed. A push to main runs only the planted bugs
 # that its change can break (antt.yml, stack_scope.py), as a pull request does.
 # This run is the net below that: it finds what a wrong scope let through, and
-# what changed outside the repository (a new runner image, a new rustc).
+# what changed outside the repository (a new runner image).
 #
 # It only starts the run. The run is one of main like any other that is
 # started by hand: its verdict is main's verdict, so a red one holds the merge

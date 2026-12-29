@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/out/build"
-          cp -r rattle/build/windows/{rattle.exe,rattle_host.dll,std,SHA256SUMS} "$RUNNER_TEMP/out/build/"
+          cp -R rattle/build/windows/{rattle.exe,rattle_host.dll,std,SHA256SUMS} "$RUNNER_TEMP/out/build/"
           bash rattle/tests/windows/self-build/prepare.sh "$RUNNER_TEMP/out/sources"
           { echo '```'; cat rattle/build/windows/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           tar -C "$RUNNER_TEMP/out" -czf "$RUNNER_TEMP/compiler.tar.gz" .

@@ -17,10 +17,19 @@ class Declarations(unittest.TestCase):
                      "Cursor (claude-sonnet-5-5)", "GitHub Copilot (gpt-5)"):
             self.assertIsNone(M.declaration_problem(good), good)
 
+    def test_a_versionless_model_id_passes(self):
+        for good in ("OpenCode Go (opencode-go/beam-contributor)",
+                     "Beam Contributor (opencode-go/beam-contributor)",
+                     "OpenCode (beam-contributor)", "OpenCode Go (beam contributor)"):
+            self.assertIsNone(M.declaration_problem(good), good)
+
     def test_a_bare_tool_or_a_bare_model_fails(self):
         for bad in ("Antigravity", "anti gravity", "Claude", "Claude Opus 5.5", "ChatGPT", "an LLM",
                     "Antigravity (gemini)", "Cursor (auto)", "Claude Code (opus)", "Antigravity (4.0)",
-                    "Cursor (latest)", "gemini-4-neon (gemini-4-neon)"):
+                    "Cursor (latest)", "gemini-4-neon (gemini-4-neon)",
+                    "Claude Code (claude-sonnet)", "Claude Code (claude-code)", "Cursor (claude-code)",
+                    "Claude Code (model)", "Claude Code (some-model)", "Beam Contributor (beam-contributor)",
+                    "opencode-go/beam-contributor"):
             self.assertIsNotNone(M.declaration_problem(bad), bad)
 
 
@@ -47,6 +56,18 @@ class Commits(unittest.TestCase):
         self.assertTrue(M.problems(body, [("a" * 40, DAY, msg)]))
         ok = msg + "Assisted-by: Claude Code (claude-opus-5-5)\n"
         self.assertEqual(M.problems(body, [("a" * 40, DAY, ok)]), [])
+
+    def test_the_description_can_name_a_commits_tool(self):
+        body = TICKED.format("Claude Code (claude-opus-5-5)")
+        for msg in ("x: y\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n",
+                    "x: y\n\nAssisted-by: Antigravity\n"):
+            log = [("a" * 40, DAY, msg)]
+            self.assertEqual(M.problems(body + "\nCommit " + "a" * 10 + ": Claude Code (claude-opus-5-5)\n", log), [])
+            for bad in ("Commit " + "b" * 10 + ": Claude Code (claude-opus-5-5)",  # another commit
+                        "Commit " + "a" * 9 + ": Claude Code (claude-opus-5-5)",  # too short to be sure
+                        "Commit " + "a" * 10 + ": Claude Code",
+                        "<!-- Commit " + "a" * 10 + ": Claude Code (claude-opus-5-5) -->"):
+                self.assertTrue(M.problems(body + "\n" + bad + "\n", log), bad)
 
     def test_an_ai_trailer_needs_the_box_ticked(self):
         log = [("a" * 40, DAY, "x: y\n\nAssisted-by: Claude Code (claude-opus-5-5)\n")]
@@ -99,6 +120,29 @@ class MergeCommits(unittest.TestCase):
         log = list(M.commits(self.base, "HEAD", cwd=self.dir))
         self.assertTrue(any("Antigravity" in message for _, _, message in log), log)
         self.assertTrue(M.problems(UNTICKED, log))
+
+
+class Verdict(unittest.TestCase):
+    """main() itself: what problems() finds is what the check ends with."""
+    def ended(self, argv, found=()):
+        from unittest import mock
+        import contextlib
+        import io
+        said = io.StringIO()
+        with mock.patch.object(M, "commits", lambda *args: []), mock.patch.object(M, "problems", lambda *args: list(found)), \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+            return M.main(argv), said.getvalue()
+
+    def test_a_problem_fails_the_check_and_is_said_as_an_error(self):
+        self.assertEqual(self.ended(["a", "b"], ["no model"]), (1, "::error::no model\n"))
+
+    def test_no_problem_passes_and_says_so(self):
+        ended, said = self.ended(["a", "b"])
+        self.assertEqual(ended, 0)
+        self.assertIn("every AI disclosure names", said)
+
+    def test_a_call_without_both_commits_is_not_a_pass(self):
+        self.assertEqual(self.ended(["a"])[0], 2)
 
 
 if __name__ == "__main__":

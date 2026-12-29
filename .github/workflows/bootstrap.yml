@@ -33,6 +33,8 @@ on:
       - "!rattle/examples/**"
       - "!rattle/reference/**"
       - "!rattle/tests/**"
+      - "!rattle/library/third_party/num-bigint/**"
+      - "!rattle/library/unproved/**"
       - "!x86-model/x86-demo/**"
       - "!x86-model/x86-examples/**"
       - "!**/README.md"
@@ -221,9 +223,11 @@ jobs:
 
   # The new compiler on the programs of rattle/tests (#1493), after both uploads
   # are compared. A failed comparison still lets us see the program results.
+  # Also after a push: a pull request runs them only when it changes that lane, so
+  # three tests stayed broken on main until the weekly build (#2151).
   programs:
-    needs: [second, same]
-    if: "!cancelled() && needs.second.result == 'success'"
+    needs: [last, second, same]
+    if: "!cancelled() && (needs.second.result == 'success' || needs.last.result == 'success')"
     uses: ./.github/workflows/rattle-programs.yml
     permissions:
       contents: read

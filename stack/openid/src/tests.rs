@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 mod account;
 mod apple;
 mod certificates;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod desktop;
 mod known;
 
@@ -205,7 +205,7 @@ impl Inside {
         json(200, &format!(r#"{{"access_token":"an access token","token_type":"Bearer","expires_in":3600,"refresh_token":"{refresh}","id_token":"{input}.{signature}"}}"#))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn authorize_desktop(&self, request: &Request) -> Response {
         let query = request.query.as_deref().unwrap();
         let ask = |name: &str| field(query, name).unwrap();
@@ -313,7 +313,7 @@ impl Provider {
             .route("POST", "/revoke", Box::new(move |call: &Call| {
                 revoke.revoke(call.request.header("Authorization"), std::str::from_utf8(call.body).unwrap())
             }) as Handler);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let router = {
             let provider = Arc::clone(&inside);
             router.route("GET", "/authorize", Box::new(move |call: &Call| provider.authorize_desktop(call.request)) as Handler)
@@ -526,6 +526,25 @@ fn a_key_that_the_provider_withdrew_is_not_used_for_longer_than_a_day() {
     assert_eq!(provider.key_fetches(), 1);
     assert_eq!(refused(whole(&provider, &sign_in, NOW + KEY_AGE + 1)), Error::IdToken(Failure::UnknownKey));
     assert_eq!(provider.key_fetches(), 2);
+}
+
+#[test]
+fn stale_keys_fail_closed_after_a_failed_refresh() {
+    let provider = Provider::new();
+    let sign_in = provider.connect().unwrap();
+    provider.set(|b| b.claims = ("\"exp\":1800003600", "\"exp\":1800900000"));
+    provider.set(|b| (b.shows, b.keys) = (vec![(8, "k2")], Some((503, ""))));
+    // First call past KEY_AGE tries to refresh and reports 503.
+    let expired = NOW + KEY_AGE + 1;
+    assert_eq!(refused(whole(&provider, &sign_in, expired)), Error::Status(503));
+    assert_eq!(provider.key_fetches(), 2);
+    // While inside KEY_WAIT cooldown, the expired old key k1 must NOT be trusted.
+    assert_eq!(refused(whole(&provider, &sign_in, expired + 1)), Error::IdToken(Failure::UnknownKey));
+    assert_eq!(provider.key_fetches(), 2);
+    // Once KEY_WAIT elapses and the provider recovers with k1, verification succeeds again.
+    provider.set(|b| (b.shows, b.keys) = (vec![(7, "k1")], None));
+    whole(&provider, &sign_in, expired + KEY_WAIT).unwrap();
+    assert_eq!(provider.key_fetches(), 3);
 }
 
 #[test]

@@ -14,8 +14,6 @@ folder with `rattle` and `std/`, which rattle/bootstrap/release.sh makes).
 Run: python3 -m unittest discover -s tests -v
 """
 
-import contextlib
-import hashlib
 import json
 import os
 import re
@@ -1276,7 +1274,7 @@ class Clean(Base):
         self.assertFalse((folder / "target").exists())
 
 
-@unittest.skipUnless(os.name == "nt", "cargo-rattle.cmd and launcher.rs are for Windows")
+@unittest.skipUnless(os.name == "nt", "cargo-rattle.cmd is for Windows")
 class WindowsStarters(unittest.TestCase):
     """A project that you cloned must not be able to supply the Python that starts the tool."""
 
@@ -1324,20 +1322,6 @@ class WindowsStarters(unittest.TestCase):
                         ignore=shutil.ignore_patterns("Lib", "Scripts", "Doc", "include", "libs", "tcl", "Tools"))
         done = self.start(self.tool / "cargo-rattle.cmd")
         self.assertEqual(done.returncode, 0, done.stderr)
-
-    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build the launcher")
-    def test_the_launcher_does_not_take_a_python_from_the_current_folder(self):
-        exe = self.tool / "cargo-rattle.exe"
-        built = subprocess.run(["rustc", "--edition", "2021", "-O", "-C", "panic=abort",
-                                str(SCRIPT.parent / "windows" / "launcher.rs"), "-o", str(exe)],
-                               capture_output=True, text=True, timeout=300)
-        self.assertEqual(built.returncode, 0, built.stderr)
-        self.refused(self.start(exe))
-        for entry in (".", "", "..\\stranger"):
-            self.refused(self.start(exe, self.path + ";" + entry))
-        done = self.start(exe, self.path + ";" + str(Path(sys.executable).parent), cwd=self.tool)
-        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cargo rattle " + cargo_rattle.VERSION),
-                         done.stderr)
 
 
 class StartingTheCompiler(unittest.TestCase):

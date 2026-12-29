@@ -22,18 +22,6 @@ changed=$(git -C "$top" diff --name-only ${base:-HEAD~1} HEAD)
 if grep -q '^antt/.*\.rs$' <<< "$changed"; then
   (cd "$top/antt" && cargo fmt --all --check > /dev/null) || { echo "pre-push: run (cd antt && cargo fmt --all)" >&2; exit 1; }
 fi
-# ci-queue negative controls: a planted bug in the CI automation must still
-# fail its named tests, or those tests stopped guarding it. Only those of the
-# changed files run here; the repo checks job runs them all. A failure prints
-# its last lines (MISTAKES: a-hook-failed-without-a-name).
-if grep -qE '^(\.github/(workflows|scripts)|tools/(maintainer|hooks))/' <<< "$changed"; then
-  said=$(python3 -B "$top/.github/scripts/ci_controls.py" --changed "${base:-HEAD~1}" 2>&1) || {
-    tail -n 20 <<< "$said" >&2
-    echo "pre-push: a CI-automation negative control was not caught; run python3 -B .github/scripts/ci_controls.py --changed ${base:-HEAD~1}" >&2; exit 1; }
-fi
-# workflow-group-not-stopped, ci-queue-grew-unbounded: each workflow keeps the
-# concurrency group and triggers that keep the queue of runs short, and a
-# closed pull request's runs are stopped.
-if grep -qE '^\.github/(workflows/|scripts/(ci_queue|test_ci_queue|test_pr_closed)\.py$)' <<< "$changed"; then
-  (cd "$top/.github/scripts" && python3 -B -m unittest test_pr_closed test_ci_queue > /dev/null 2>&1) || { echo "pre-push: a workflow lost a group or trigger that keeps the run queue short; run python3 -B -m unittest discover -s .github/scripts -p 'test_*queue*.py' and -p 'test_pr_closed.py'" >&2; exit 1; }
-fi
+# The unit tests of the scripts and their planted bugs do not run here: tools/check.py runs them once,
+# no pull request starts its CI without that, and the repo checks job runs them again
+# (MISTAKES: main-proved-again-what-a-pull-request-had-proved).

@@ -55,7 +55,7 @@ git switch -q main && git merge -q --ff-only origin/main
 # main's own copy, kept aside: the PR's copy must not judge the PR.
 aside=$(mktemp -d)
 trap 'rm -rf "$aside"' EXIT
-cp tools/maintainer/ci_ok.py .github/scripts/keep_both.py .github/scripts/review_hold.py .github/scripts/red_runs.py "$aside"
+cp tools/maintainer/ci_ok.py tools/maintainer/why_red.py .github/scripts/keep_both.py .github/scripts/review_hold.py .github/scripts/red_runs.py "$aside"
 ci_ok=$aside/ci_ok.py; keep_both=$aside/keep_both.py; review_hold=$aside/review_hold.py; red_runs=$aside/red_runs.py
 roles=$aside/MAINTAINERS
 main_before=$(git rev-parse HEAD)
@@ -74,7 +74,7 @@ case "$(git rev-parse "$before")" in
 esac
 
 clean=1
-if ! git merge -q --no-edit origin/main; then
+if ! git -c merge.conflictStyle=merge merge -q --no-edit origin/main; then
   clean=
   # Three files resolve themselves: FORK-CHANGES.yaml keeps both sides' rows,
   # MISTAKES.yaml keeps both sides' lessons (mistakes.py --resolve stops when
@@ -144,7 +144,7 @@ gh api -X POST "repos/$repo/statuses/$head" -f state=success -f context=owner-ap
 if ! python3 -B "$ci_ok" "$head" --wait || ! python3 -B "$red_runs" "$repo" "$head" --wait >&2 ||
    ! python3 -B "$ci_ok" "$head" --check trusted-base --rerun --wait; then
   git branch -D "land-$pr" >/dev/null
-  echo "land-pr: #$pr is not merged: ci-ok, trusted-base and the other workflows have not all passed on $head" >&2; exit 1
+  echo "land-pr: #$pr is not merged, ${head:0:9} is not green: $(python3 -B "$aside/why_red.py" "$head" | tr '\n' ' ')" >&2; exit 1
 fi
 # Asked now and not earlier: a check that passed an hour ago knows no newer
 # review (MISTAKES: landed-over-a-request-for-changes).
@@ -180,7 +180,13 @@ echo "land-pr: #$pr merged"
 # anything the page is built from. This is pages.yml's path list (test_land_pr.py
 # keeps the two in step): the GitHub workflow only builds, so a publish
 # happens here or not at all.
-page_paths='^(site/|\.github/workflows/pages\.yml$|\.github/wrangler/|\.github/scripts/(build_site\.sh|fork_table\.py|support_matrix\.py|table_svg\.py)$|FUNCTIONALITY-CHECKLIST\.yaml$|tools/site-stats/numbers\.json$)'
-if git diff --name-only "$main_before" HEAD | grep -qE "$page_paths"; then
+page_paths='^(site/|\.github/workflows/pages\.yml$|\.github/wrangler/|\.github/scripts/(build_site\.sh|fork_table\.py|functionality_checklist\.py|subjects\.py|support_matrix\.py|table_svg\.py)$|FUNCTIONALITY-CHECKLIST\.yaml$|tools/site-stats/numbers\.json$)'
+if git -c core.quotePath=false diff --name-only "$main_before" HEAD | grep -qE "$page_paths"; then
+  # The fork table asks GitHub about every fork, for many minutes. Whoever holds a lock while this script runs names a
+  # file in LAND_SITE_LATER, and publishes once the next landing may begin.
+  if [ -n "${LAND_SITE_LATER:-}" ]; then
+    echo "$pr" >>"$LAND_SITE_LATER"
+    exit 0
+  fi
   tools/maintainer/deploy-site.sh || echo "land-pr: #$pr landed but the site did not publish; run tools/maintainer/deploy-site.sh" >&2
 fi

@@ -745,8 +745,7 @@ fn machine(system: System, chrome: Option<&str>, differs: impl Fn(&Ask) -> Optio
     doctor::examine(system, chrome, &mut |ask| {
         differs(ask).unwrap_or_else(|| {
             Answer::Said(match ask.program {
-                "rustc" if ask.source.is_empty() => "rustc 1.98.0 (88d9e12ae 2026-08-18)\n".into(),
-                "rustc" => String::new(),
+                "rattle" => "usage: rattle COMMAND\n".into(),
                 "python3" => "Python 3.14.2\n".into(),
                 _ => "Chromium 140.0.1\n".into(),
             })
@@ -771,56 +770,39 @@ fn doctor_passes_a_machine_with_every_tool() {
         assert_eq!(findings.iter().any(|f| f.name == "Chrome"), system != System::Windows);
     }
     let text = doctor::report(&machine(System::Mac, None, |_| None));
-    assert!(text.starts_with("ok        rustc            rustc 1.98.0 (88d9e12ae 2026-08-18)\n"), "{text}");
+    assert!(text.starts_with("ok        Rattle  the compiler is on the path\nok        Python  Python 3.14.2\n"), "{text}");
     assert!(text.ends_with("This machine can build an app.\n"), "{text}");
 }
 
 #[test]
 fn doctor_says_how_to_get_what_is_missing() {
-    // No WebAssembly library: the error of the compiler, and the command that installs it.
-    let findings = machine(System::Other, None, |ask| {
-        ask.args.contains(&doctor::WASM).then(|| Answer::Failed("note: hm\nerror[E0463]: can't find crate for `std`\n  |\n".into()))
-    });
-    assert!(!doctor::healthy(&findings));
-    assert_eq!(finding(&findings, "native programs").state, State::Ready);
-    let wasm = finding(&findings, "WebAssembly");
-    assert!(is_missing(wasm) && wasm.detail == "error[E0463]: can't find crate for `std`", "{wasm:?}");
+    let findings = machine(System::Other, None, |ask| (ask.program == "rattle").then_some(Answer::Absent));
+    assert!(is_missing(finding(&findings, "Rattle")) && !doctor::healthy(&findings));
     let text = doctor::report(&findings);
-    assert!(text.contains("\nmissing   WebAssembly      error[E0463]") && text.contains("rustup target add wasm32-unknown-unknown"), "{text}");
+    assert!(text.starts_with("missing   Rattle  not found\n") && text.contains("put the Rattle compiler on the path"), "{text}");
     assert!(!text.contains("can build an app"), "{text}");
-
-    // No linker: each system has its own way to get one.
-    let fixes = [System::Mac, System::Windows, System::Other].map(|system| {
-        let findings = machine(system, None, |ask| (ask.source.starts_with("fn main")).then(|| Answer::Failed("error: linker `cc` not found".into())));
-        let linker = finding(&findings, "native programs");
-        assert!(is_missing(linker) && !doctor::healthy(&findings));
-        linker.state.clone()
-    });
-    assert!(fixes[0] != fixes[1] && fixes[1] != fixes[2] && fixes[0] != fixes[2]);
-
-    // No rustc: what needs it is not tried, and not called missing.
-    let findings = machine(System::Other, None, |ask| {
-        assert!(ask.program != "rustc" || ask.source.is_empty(), "compiled without a compiler");
-        (ask.program == "rustc").then_some(Answer::Absent)
-    });
-    assert!(is_missing(finding(&findings, "rustc")) && !doctor::healthy(&findings));
-    assert_eq!(finding(&findings, "WebAssembly").state, State::Skipped);
-    assert_eq!(finding(&findings, "native programs").state, State::Skipped);
+    // The compiler ends badly when it is asked for nothing it knows: it is there.
+    let findings = machine(System::Other, None, |ask| (ask.program == "rattle").then(|| Answer::Failed("usage".into())));
+    assert_eq!(finding(&findings, "Rattle").state, State::Ready);
+    // A tool that is there and does not run: the line that says why.
+    let findings = machine(System::Other, None, |ask| (ask.program == "python3").then(|| Answer::Failed("note: hm\nerror: no library\n".into())));
+    let python = finding(&findings, "Python");
+    assert!(is_missing(python) && python.detail == "python3 does not run: error: no library", "{python:?}");
 }
 
 #[test]
 fn doctor_refuses_a_tool_that_is_too_old_or_has_no_version() {
     for (said, good) in [
-        ("rustc 1.85.0 (4d91de4e4 2025-02-17)", true),
-        ("rustc 1.84.1 (e71f9a9a9 2025-01-27)", false),
-        ("rustc 1.100.0-nightly (abc 2026-12-01)", true),
-        ("rustc 2.0.0", true),
-        ("rustc 1.9.0", false),
-        ("rustc", false),
+        ("Python 3.9.0", true),
+        ("Python 3.8.20", false),
+        ("Python 3.100.0rc1", true),
+        ("Python 4.0", true),
+        ("Python 2.7.18", false),
+        ("Python", false),
         ("", false),
     ] {
-        let findings = machine(System::Other, None, |ask| (ask.program == "rustc" && ask.source.is_empty()).then(|| Answer::Said(said.into())));
-        assert_eq!(finding(&findings, "rustc").state == State::Ready, good, "{said:?}");
+        let findings = machine(System::Other, None, |ask| (ask.program == "python3").then(|| Answer::Said(said.into())));
+        assert_eq!(finding(&findings, "Python").state == State::Ready, good, "{said:?}");
         assert_eq!(doctor::healthy(&findings), good, "{said:?}");
     }
     // On Windows `python3` may be a stand-in that only names a shop; `python` is the real one.
@@ -836,7 +818,7 @@ fn doctor_refuses_a_tool_that_is_too_old_or_has_no_version() {
 
 #[test]
 fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
-    let findings = machine(System::Mac, None, |ask| (!["rustc", "python3"].contains(&ask.program)).then_some(Answer::Absent));
+    let findings = machine(System::Mac, None, |ask| (!["rattle", "python3"].contains(&ask.program)).then_some(Answer::Absent));
     assert!(is_missing(finding(&findings, "Chrome")) && doctor::healthy(&findings));
     assert!(doctor::report(&findings).contains("\noptional  Chrome "));
     // CHROME that names nothing is not passed over for another, as in the tests.
@@ -844,19 +826,4 @@ fn doctor_can_do_without_chrome_and_takes_the_one_it_is_given() {
     assert!(is_missing(finding(&findings, "Chrome")));
     let findings = machine(System::Mac, Some("/my/chrome"), |ask| (ask.program == "/my/chrome").then(|| Answer::Said("Mine 1.0\u{1b}[2J".into())));
     assert_eq!(finding(&findings, "Chrome").detail, "Mine 1.0[2J", "a control character went to the terminal");
-}
-
-/// This test was compiled here, so rustc is here and links programs.
-#[cfg(panic = "unwind")]
-#[test]
-fn doctor_finds_the_compiler_that_built_this_test() {
-    let findings = run::doctor().unwrap();
-    assert_eq!(finding(&findings, "rustc").state, State::Ready, "{findings:?}");
-    assert_eq!(finding(&findings, "native programs").state, State::Ready, "{findings:?}");
-    let wasm = finding(&findings, "WebAssembly");
-    assert!(wasm.state == State::Ready || wasm.detail.starts_with("error"), "{wasm:?}");
-    // No other test calls run::doctor, so every folder of this process is from the call above.
-    let ours = format!("app-doctor-{}-", std::process::id());
-    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().map(|entry| entry.unwrap().file_name()).filter(|name| name.to_string_lossy().starts_with(&ours)).collect();
-    assert!(left.is_empty(), "left its folder behind: {left:?}");
 }

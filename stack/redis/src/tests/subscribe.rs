@@ -672,9 +672,12 @@ fn a_full_queue_is_an_error_and_what_it_holds_can_still_be_taken() {
         assert_eq!(sub.subscribe(&[b"b"]), Err(Error::TooLarge("the message queue")));
         assert!(!sub.is_usable());
         assert_eq!(sub.pending_messages(), 2);
+        assert_eq!(sub.next_message(Duration::MAX), Err(Error::BadRequest("the timeout is too long")));
+        assert_eq!(sub.pending_messages(), 2);
         assert_eq!(sub.next_message(WAIT), Ok(Some(told(b"a", b"1"))));
         assert_eq!(sub.next_message(WAIT), Ok(Some(told(b"a", b"2"))));
         assert_eq!(sub.next_message(WAIT), Err(Error::Unusable));
+        assert_eq!(sub.next_message(Duration::MAX), Err(Error::BadRequest("the timeout is too long")));
         drop(sub);
         fake.finish();
     });
@@ -934,6 +937,27 @@ fn a_wait_too_long_to_be_a_time_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn a_wait_too_long_to_be_a_time_leaves_queued_messages_in_order() {
+    let fake = Fake::start(|p| {
+        assert_eq!(p.read_command(), args(&[b"SUBSCRIBE", b"a", b"b"]));
+        p.send(&[
+            subscribed(b"a", 1), message(b"a", b"first"), message(b"a", b"second"), subscribed(b"b", 2),
+        ].concat());
+        assert!(p.closed());
+    });
+    let mut sub = subscriber(&fake);
+    sub.subscribe(&[b"a", b"b"]).unwrap();
+    assert_eq!(sub.pending_messages(), 2);
+    assert_eq!(sub.next_message(Duration::MAX), Err(Error::BadRequest("the timeout is too long")));
+    assert_eq!(sub.pending_messages(), 2);
+    assert!(sub.is_usable());
+    assert_eq!(sub.next_message(Duration::ZERO), Ok(Some(told(b"a", b"first"))));
+    assert_eq!(sub.next_message(Duration::ZERO), Ok(Some(told(b"a", b"second"))));
+    drop(sub);
+    fake.finish();
+}
+
+#[test]
 fn a_server_that_is_gone_without_a_word_is_found_by_ping_over_both() {
     over_tcp_and_tls(
         &short(Duration::from_secs(1)),
@@ -1076,6 +1100,29 @@ impl Drop for TestUser {
             let _ = Connection::connect(&self.config, &options()).and_then(|mut admin| admin.command(&words));
         }
     }
+}
+
+#[test]
+fn an_unusable_admin_connection_retries_deleting_the_test_user() {
+    let first = Fake::start(|p| {
+        assert_eq!(p.read_command(), args(&[b"PING"]));
+        p.stream.cut();
+        assert!(p.closed());
+    });
+    let (deleted, received) = std::sync::mpsc::channel();
+    let retry = Fake::start(move |p| {
+        assert_eq!(p.read_command(), args(&[b"ACL", b"DELUSER", b"test-user"]));
+        p.send(&integer(1));
+        deleted.send(()).unwrap();
+        assert!(p.closed());
+    });
+
+    let mut admin = connect(&first);
+    assert_eq!(admin.command(&[b"PING"]), Err(Error::Io(io::ErrorKind::UnexpectedEof)));
+    drop(TestUser { admin, config: retry.config(), name: "test-user".to_string() });
+    received.recv_timeout(WAIT).expect("cleanup retries on a new connection");
+    first.finish();
+    retry.finish();
 }
 
 /// Sixteen hex digits that no other run has.

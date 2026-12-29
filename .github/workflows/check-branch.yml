@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # the Rattle compiler is an artifact of bootstrap.yml
 
 concurrency:
   # One run per checked branch, also when the ref is main for all of them.
@@ -52,6 +53,26 @@ jobs:
           # The branch is compared with main, and with upstream's history.
           fetch-depth: 0
           persist-credentials: false
+      # Before the branch is merged in, so no code of a branch that is named runs beside the token.
+      - name: The Rattle compiler that builds stack/
+        if: ${{ inputs.check != 'before-ci' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B .github/scripts/rattle_compiler.py fetch "$RUNNER_TEMP/rattle"
+          echo "STACK_RATTLE=$RUNNER_TEMP/rattle/package" >> "$GITHUB_ENV"
+      # tools/check.py fails a step that this runner can't start, so every tool of the repo checks is here.
+      - name: Get actionlint
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          f="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/$f"
+          echo "$SHA256  $f" | sha256sum -c -
+          tar xzf "$f" -C "$RUNNER_TEMP" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          rm "$f"
       - name: Merge the branch into main
         if: ${{ inputs.branch != '' || inputs.commit != '' }}
         env:
@@ -75,13 +96,10 @@ jobs:
         working-directory: antt
         run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add wasm32-unknown-unknown
-      # antt/ pins its own toolchain; the browser tests of stack/ use the runner's.
-      - name: Let the default toolchain build for the browser too
-        run: rustup target add wasm32-unknown-unknown
       - name: The check
         id: check
         env:
+          CHECK_HAS_EVERY_TOOL: "true"   # so a step that can't start here fails, instead of being left out
           CHECK: ${{ inputs.check }}
           COMMIT: ${{ inputs.commit }}
         run: |

@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: Apache-2.0
 
 files:
-  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "R101, R111, R131, E190 and E269 are shut (#1913, #1915, #1914, #1929, #1930)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Six open rows say what their fixes do: E172, R101, R131, R111, E190 and E269 (#1269, #1913, #1914, #1915, #1929, #1930)"}

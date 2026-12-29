@@ -84,6 +84,11 @@ def plan(commit, crates, ref):
     return [{"name": "-".join(group).replace("/", "-")[:80], "crates": " ".join(group)} for group in groups]
 
 
+def counts(started_from):
+    """Whether a landing counts this run: landing_proofs.py wants the workflow and the scripts of a commit of main."""
+    return git("merge-base", "--is-ancestor", started_from, "origin/main").returncode == 0
+
+
 def target(crate, kinds):
     """The kind and the label of the one crate with proofs among what `bazel query --output=label_kind` lists of a package.
 
@@ -245,6 +250,10 @@ def main(argv):
     try:
         if argv == ["plan"]:
             print("groups=" + json.dumps(plan(commit, crates, os.environ.get("GITHUB_REF", MAIN))))
+            if not counts(os.environ.get("GITHUB_SHA", "origin/main")):
+                print("::warning::No landing will count this run, because its branch has commits that main lacks. It only "
+                      "tells whether the proofs pass. For a landing, start it with --ref main and the same commit.",
+                      file=sys.stderr)
             return 0
         if argv[:1] == ["prove"] and len(argv) == 5:
             sources, cache, minutes, output = Path(argv[1]).resolve(), argv[2], float(argv[3]), Path(argv[4])

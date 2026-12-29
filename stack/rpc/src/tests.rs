@@ -478,48 +478,6 @@ fn two_functions_with_one_name_are_refused_at_start() {
     mount(Router::new(), vec![sum_json::route(), sum_json::route()]);
 }
 
-// A build with Rattle leaves out the test below and its two helpers: its std has no `std::process::Command`, and there is no rustc to run.
-// `panic` is "abort" there and "unwind" under rustc, so the attribute keeps it under rustc only (stack/rattle.sh).
-/// Builds `src/tests/shop.rs` as an object file, with `extra` flags, beside
-/// this test program's libraries, and gives back its bytes.
-#[cfg(panic = "unwind")]
-fn build_shop(name: &str, extra: &[&str]) -> Vec<u8> {
-    let libraries = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let source = std::path::Path::new(file!()).parent().unwrap().join("tests/shop.rs");
-    let output = std::env::temp_dir().join(format!("rpc-shop-{}-{name}.o", std::process::id()));
-    let status = std::process::Command::new("rustc")
-        .args(["--edition", "2024", "--crate-type", "lib", "--crate-name", "shop", "--emit", "obj", "-L"])
-        .arg(&libraries)
-        .arg("--extern")
-        .arg(format!("rpc={}", libraries.join("librpc.rlib").display()))
-        .args(extra)
-        .arg(&source)
-        .arg("-o")
-        .arg(&output)
-        .status()
-        .expect("rustc runs");
-    assert!(status.success(), "{name} build of the shop failed");
-    let bytes = std::fs::read(&output).unwrap();
-    std::fs::remove_file(&output).unwrap();
-    bytes
-}
-
-#[cfg(panic = "unwind")]
-fn holds(bytes: &[u8], needle: &str) -> bool {
-    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
-}
-
-#[test]
-#[cfg(panic = "unwind")]
-fn a_client_build_holds_no_server_body() {
-    let marker = "server-only-discount-7f3a91";
-    let client = build_shop("client", &[]);
-    let server = build_shop("server", &["--cfg", "rpc_server"]);
-    assert!(holds(&server, marker), "the server build lost the body, so this test proves nothing");
-    assert!(holds(&client, "/rpc/") || holds(&client, "total"), "the client build has no caller");
-    assert!(!holds(&client, marker), "the client build holds a server function's body");
-}
-
 /// A signed-in user, as the sign-in check gives it to a body.
 #[derive(Debug, PartialEq)]
 struct User {
