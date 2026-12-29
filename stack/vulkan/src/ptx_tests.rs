@@ -140,3 +140,27 @@ fn the_float_modes_are_asked_for_only_where_there_are_floats() {
     assert_eq!(modes(&translate(&device, "saxpy").unwrap()), 2);
     assert_eq!(modes(&translate(&module("    ret;\n"), "k").unwrap()), 0);
 }
+
+#[test]
+fn folded_offsets_and_vector_loads_stores_translate_and_validate() {
+    let body = concat!(
+        "    .reg .u32 %r<6>;\n",
+        "    .reg .u64 %rd<4>;\n\n",
+        "    ld.param.u64 %rd0, [k_param_0];\n",
+        "    ld.u32 %r0, [%rd0+8];\n",
+        "    st.u32 [%rd0+-4], %r0;\n",
+        "    ld.v4.u32 {%r1, %r2, %r3, %r4}, [%rd0+16];\n",
+        "    st.v4.u32 [%rd0+32], {%r1, %r2, %r3, %r4};\n",
+        "    ld.v2.u64 {%rd1, %rd2}, [%rd0+48];\n",
+        "    st.v2.u64 [%rd0+64], {%rd1, %rd2};\n",
+        "    ld.v2.u32 {%r0, %r5}, [%rd0+80];\n",
+        "    st.v2.u32 [%rd0+88], {%r0, %r5};\n",
+        "    ret;\n",
+    );
+    let words = translate(&module(body), "k").unwrap();
+    assert_eq!(words[0], SPIRV_MAGIC);
+    validate(&words, "offsets_and_vectors");
+    // Malformed vector widths (such as 256-bit v4.u64) are still refused.
+    let bad = "    .reg .u64 %rd<5>;\n\n    ld.v4.u64 {%rd1, %rd2, %rd3, %rd4}, [%rd0];\n    ret;\n";
+    assert!(translate(&module(bad), "k").is_err());
+}

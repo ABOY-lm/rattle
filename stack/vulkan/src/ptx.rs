@@ -298,6 +298,8 @@ fn known(op: &str) -> bool {
     let any = integer || bits || matches!(ty, "f32" | "f64");
     match name {
         "ld" | "ld.param" | "st" | "mov" | "selp" => any || (name == "mov" && ty == "pred"),
+        "ld.v2" | "st.v2" => any,
+        "ld.v4" | "st.v4" => matches!(ty, "u32" | "s32" | "b32" | "f32"),
         "setp.eq" | "setp.ne" => integer || bits,
         "setp.gt" | "setp.ge" | "setp.lt" | "setp.le" => integer,
         "add" | "sub" | "mul.lo" | "div" | "rem" => integer,
@@ -400,12 +402,36 @@ impl Translation<'_> {
         Ok(self.m.value(65, p, &[self.local, index]))
     }
 
-    /// A pointer of the device's memory to a `ty` at the address in `register`.
-    fn global(&mut self, register: &str, ty: Ty) -> Result<u32, Unsupported> {
-        let address = self.read(register, Ty::U64)?;
+    /// Splits `base` or `base+offset` (including negative `base+-16`) into `(base, offset)`.
+    fn parse_address(address: &str) -> Result<(&str, i64), Unsupported> {
+        match address.split_once('+') {
+            Some((base, offset)) => {
+                let offset: i64 = offset
+                    .parse()
+                    .map_err(|_| Unsupported(format!("the operand `{address}`")))?;
+                Ok((base, offset))
+            }
+            None => Ok((address, 0)),
+        }
+    }
+
+    /// Computes a 64-bit device address from `register` or `register+offset`.
+    fn global_address(&mut self, address: &str) -> Result<u32, Unsupported> {
+        let (base, offset) = Self::parse_address(address)?;
+        let base_val = self.read(base, Ty::U64)?;
+        if offset == 0 {
+            return Ok(base_val);
+        }
+        let delta = self.m.constant(Ty::U64, offset as u64);
+        let u64t = self.m.scalar(Ty::U64);
+        Ok(self.m.value(128, u64t, &[base_val, delta]))
+    }
+
+    /// Turns a 64-bit device address value into a `PhysicalStorageBuffer` pointer to `ty`.
+    fn global_ptr(&mut self, address: u32, ty: Ty) -> u32 {
         let t = self.m.scalar(ty);
         let p = self.m.pointer(5349, t);
-        Ok(self.m.value(120, p, &[address]))
+        self.m.value(120, p, &[address])
     }
 
     fn load_store(&mut self, line: &Line) -> Result<(), Unsupported> {
@@ -414,12 +440,82 @@ impl Translation<'_> {
             return no(line.op.as_str());
         }
         let is_load = line.op.starts_with("ld.");
+        let size: u32 = if matches!(ty, Ty::U32 | Ty::F32) { 4 } else { 8 };
+        let lanes: usize = if line.op.contains(".v4.") {
+            4
+        } else if line.op.contains(".v2.") {
+            2
+        } else {
+            1
+        };
+        if lanes > 1 {
+            if line.args.len() != lanes + 1 {
+                return no(line.op.as_str());
+            }
+            let (raw_regs, addr_arg) = if is_load {
+                (&line.args[..lanes], line.args[lanes].as_str())
+            } else {
+                (&line.args[1..], line.args[0].as_str())
+            };
+            let Some(address) = addr_arg.strip_prefix('[').and_then(|x| x.strip_suffix(']')) else {
+                return no(format!("the address `{addr_arg}`"));
+            };
+            let mut regs = Vec::with_capacity(lanes);
+            for (i, raw) in raw_regs.iter().enumerate() {
+                let s = if i == 0 {
+                    let Some(s) = raw.strip_prefix('{') else { return no(line.op.as_str()) };
+                    s
+                } else {
+                    raw.as_str()
+                };
+                let s = if i + 1 == lanes {
+                    let Some(s) = s.strip_suffix('}') else { return no(line.op.as_str()) };
+                    s
+                } else {
+                    s
+                };
+                let s = s.trim();
+                if s.is_empty() || s.contains('{') || s.contains('}') {
+                    return no(line.op.as_str());
+                }
+                regs.push(s);
+            }
+            let base_addr = self.global_address(address)?;
+            let u64t = self.m.scalar(Ty::U64);
+            let lane_addr = |this: &mut Self, lane: usize| -> u32 {
+                if lane == 0 {
+                    base_addr
+                } else {
+                    let delta = this.m.constant(Ty::U64, (lane as u64) * u64::from(size));
+                    this.m.value(128, u64t, &[base_addr, delta])
+                }
+            };
+            if is_load {
+                let t = self.m.scalar(ty);
+                for (lane, reg) in regs.into_iter().enumerate() {
+                    let addr = lane_addr(self, lane);
+                    let pointer = self.global_ptr(addr, ty);
+                    let loaded = self.m.value(61, t, &[pointer, 2, size]);
+                    self.write(reg, loaded, ty)?;
+                }
+            } else {
+                let mut vals = Vec::with_capacity(lanes);
+                for reg in regs {
+                    vals.push(self.read(reg, ty)?);
+                }
+                for (lane, v) in vals.into_iter().enumerate() {
+                    let addr = lane_addr(self, lane);
+                    let pointer = self.global_ptr(addr, ty);
+                    self.m.emit(62, &[pointer, v, 2, size]);
+                }
+            }
+            return Ok(());
+        }
         let [a, b] = line.args.as_slice() else { return no(line.op.as_str()) };
         let (value, address) = if is_load { (a, b) } else { (b, a) };
         let Some(address) = address.strip_prefix('[').and_then(|x| x.strip_suffix(']')) else {
             return no(format!("the address `{address}`"));
         };
-        let size: u32 = if matches!(ty, Ty::U32 | Ty::F32) { 4 } else { 8 };
         if line.op.starts_with("ld.param.") {
             let Some(at) = self.kernel.params.iter().position(|p| p.1 == address) else {
                 return no(format!("the parameter `{address}`"));
@@ -432,7 +528,14 @@ impl Translation<'_> {
             let loaded = self.m.value(61, t, &[pointer]);
             return self.write(value, loaded, declared);
         }
-        if let Some(&offset) = self.local_addresses.get(address) {
+        let (base, local_delta) = Self::parse_address(address)?;
+        if let Some(&base_offset) = self.local_addresses.get(base) {
+            let Some(offset) = i64::from(base_offset)
+                .checked_add(local_delta)
+                .and_then(|v| u32::try_from(v).ok())
+            else {
+                return no("an offset in the thread's memory that is too large");
+            };
             let u = self.m.scalar(Ty::U32);
             if is_load {
                 let low_pointer = self.word(offset)?;
@@ -465,7 +568,8 @@ impl Translation<'_> {
             return Ok(());
         }
         // `Aligned`, and the size, which `PhysicalStorageBuffer` accesses have to say.
-        let pointer = self.global(address, ty)?;
+        let addr_id = self.global_address(address)?;
+        let pointer = self.global_ptr(addr_id, ty);
         if is_load {
             let t = self.m.scalar(ty);
             let loaded = self.m.value(61, t, &[pointer, 2, size]);
