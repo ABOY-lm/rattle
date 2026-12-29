@@ -9,7 +9,11 @@
 //! before it sent any byte of an answer), `Malformed` (bytes came that are not an answer, or
 //! the answer was cut short), `TooLarge` or `Other`; a timeout is never an answer; a
 //! connection is kept for the next request while the server allows it (not after
-//! `Connection: close`, nor after an answer with no length, which ends with the connection);
+//! `Connection: close`, nor after an answer with no length, which ends with the connection,
+//! nor after an HTTP/1.0 answer that doesn't say `keep-alive`); an answer that came before the
+//! server had read the whole request counts, also if sending the rest failed, and after a
+//! refusal (400 and above) of a request with a body the connection isn't used again, since the
+//! server may close it without reading the rest;
 //! a kept connection that the server closed in the meantime is not an error for a request
 //! that may be repeated (RFC 9110 section 9.2.2): it is sent again once on a new connection,
 //! and counted as a retry; a request that may not be repeated (POST) is counted as failed.
@@ -93,6 +97,7 @@ pub struct Link {
     timeout: Duration,
     method: String,
     idempotent: bool,
+    has_body: bool,
     bytes: Vec<u8>,
     limits: Options,
     stream: Option<TcpStream>,
@@ -106,6 +111,7 @@ impl Link {
             timeout,
             method: spec.method().to_string(),
             idempotent: spec.is_idempotent(),
+            has_body: spec.has_body(),
             bytes: spec.to_bytes(keep_alive),
             limits: Options { timeout, ..Options::default() },
             stream: None,
@@ -131,17 +137,18 @@ impl Link {
                     }
                 },
             };
-            let mut within = Within { stream: &mut stream, deadline, got_bytes: false };
+            let mut within = Within { stream: &mut stream, deadline, got_bytes: false, start: Vec::new() };
             let sent = within.write_all(&self.bytes).map_err(|e| classify_io(e.kind()));
-            let answer = match sent {
-                // The server may answer before it has read all of a body and close; read what is there.
-                Ok(()) => receive(&mut within, &self.method, &self.limits).map_err(|e| classify(e, within.got_bytes)),
-                Err(failure) => Err(failure),
-            };
+            // The server may answer before it has read all of a body and close; read what is there.
+            let answer = receive(&mut within, &self.method, &self.limits);
             let got_bytes = within.got_bytes;
+            let answer = answer.map_err(|e| sent.err().unwrap_or(classify(e, got_bytes)));
+            let is_1_0 = within.start == b"HTTP/1.0";
             match answer {
                 Ok(answer) => {
-                    let ends_with_close = answer.header("connection").is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("close")));
+                    let connection = |word: &str| answer.header("connection").is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(word)));
+                    let refused_early = sent.is_err() || (self.has_body && answer.status >= 400);
+                    let ends_with_close = connection("close") || (is_1_0 && !connection("keep-alive")) || refused_early;
                     let no_length = answer.header("content-length").is_none()
                         && answer.header("transfer-encoding").is_none()
                         && !matches!(answer.status, 204 | 304)
@@ -184,12 +191,17 @@ fn connect(addresses: &[SocketAddr], deadline: Instant) -> Result<TcpStream, Fai
     Err(failed)
 }
 
+/// The most that one `write` is given: on macOS the timeout of a socket counts each wait for room, not the
+/// whole call, so one large `write` to a slow reader would never time out.
+const WRITE_SLICE: usize = 64 * 1024;
+
 /// A connection whose every read and write waits only until the deadline, and which notes
-/// whether any byte has come.
+/// whether any byte has come, and the first eight, which name the version of HTTP.
 pub(crate) struct Within<'a> {
     pub(crate) stream: &'a mut TcpStream,
     pub(crate) deadline: Instant,
     pub(crate) got_bytes: bool,
+    pub(crate) start: Vec<u8>,
 }
 
 impl Within<'_> {
@@ -214,6 +226,8 @@ impl Read for Within<'_> {
         unless_ended(self.stream.set_read_timeout(Some(self.left()?)))?;
         let n = self.stream.read(buf)?;
         self.got_bytes |= n > 0;
+        let missing = 8 - self.start.len();
+        self.start.extend_from_slice(&buf[..n.min(missing)]);
         Ok(n)
     }
 }
@@ -221,7 +235,7 @@ impl Read for Within<'_> {
 impl Write for Within<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         unless_ended(self.stream.set_write_timeout(Some(self.left()?)))?;
-        self.stream.write(buf)
+        self.stream.write(&buf[..buf.len().min(WRITE_SLICE)])
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())

@@ -58,6 +58,10 @@ impl Spec {
         self
     }
 
+    pub fn has_body(&self) -> bool {
+        !self.body.is_empty()
+    }
+
     pub fn method(&self) -> &str {
         &self.method
     }

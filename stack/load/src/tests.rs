@@ -565,7 +565,7 @@ fn a_connection_that_was_reset_says_so_and_not_that_its_timeout_was_refused() {
         // Closed with bytes still unread: that is a reset.
         drop(theirs);
         std::thread::sleep(150 * MS);
-        let mut within = Within { stream: &mut stream, deadline: Instant::now() + Duration::from_secs(5), got_bytes: false };
+        let mut within = Within { stream: &mut stream, deadline: Instant::now() + Duration::from_secs(5), got_bytes: false, start: Vec::new() };
         let error = if write { within.write(b"x") } else { within.read(&mut [0]) }.unwrap_err();
         let ended = [io::ErrorKind::ConnectionReset, io::ErrorKind::ConnectionAborted, io::ErrorKind::BrokenPipe];
         assert!(ended.contains(&error.kind()), "write: {write}, {error}");
@@ -629,6 +629,72 @@ fn an_answer_that_ends_with_the_connection_is_not_kept() {
     });
     let report = run(config(address, "GET", "/", 1, requests(5))).unwrap();
     assert_eq!((report.answered, report.failed(), report.retries, report.connects), (5, 0, 0, 5));
+}
+
+#[test]
+fn an_http_1_0_answer_ends_its_connection_unless_it_says_that_it_does_not() {
+    // The version comes in two pieces: it's looked for in what came, not in one read.
+    let old = |answer: &'static [u8], times: usize| {
+        peer(move |mut s| {
+            for _ in 0..times {
+                read_request(&mut s);
+                let _ = s.write_all(b"HTTP/");
+                std::thread::sleep(20 * MS);
+                let _ = s.write_all(answer);
+            }
+        })
+    };
+    let post = |address: SocketAddr| {
+        let mut c = config(address, "POST", "/", 1, requests(6));
+        c.spec = c.spec.body(b"data".to_vec());
+        run(c).unwrap()
+    };
+    let report = post(old(b"1.0 200 OK\r\nContent-Length: 2\r\n\r\nok", 1));
+    assert_eq!((report.answered, report.failed(), report.retries, report.connects), (6, 0, 0, 6), "{report:?}");
+    let report = post(old(b"1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok", 6));
+    assert_eq!((report.answered, report.failed(), report.retries, report.connects), (6, 0, 0, 1), "{report:?}");
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+fn an_answer_before_the_whole_body_was_read_is_an_answer() {
+    let address = peer(|mut s| {
+        s.read_exact(&mut [0; 1024]).unwrap();
+        s.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
+        // Closed with the rest unread, so the client can't send it.
+        std::thread::sleep(100 * MS);
+    });
+    let mut c = config(address, "POST", "/", 1, requests(4));
+    c.spec = c.spec.body(vec![b'x'; 32 << 20]);
+    let report = run(c).unwrap();
+    assert_eq!(report.statuses.iter().map(|(s, n)| (*s, *n)).collect::<Vec<_>>(), vec![(413, 4)], "{report:?}");
+    assert_eq!((report.failed(), report.connects), (0, 4), "a connection on which sending failed was used again");
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+fn a_connection_is_not_used_again_after_a_refused_body() {
+    // The body fits into the buffers of the system, so sending it works, and then the server closes.
+    let address = peer(|mut s| {
+        s.read_exact(&mut [0; 512]).unwrap();
+        s.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
+        std::thread::sleep(50 * MS);
+    });
+    let mut c = config(address, "POST", "/", 1, requests(6));
+    c.spec = c.spec.body(vec![b'x'; 8 << 10]);
+    let report = run(c).unwrap();
+    assert_eq!((report.statuses.get(&413), report.failed(), report.connects), (Some(&6), 0, 6), "{report:?}");
+}
+
+#[test]
+fn one_write_is_given_at_most_64_kib() {
+    // Nobody reads, so without the limit the system takes what it has room for.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let _theirs = listener.accept().unwrap().0;
+    let mut within = Within { stream: &mut stream, deadline: Instant::now() + Duration::from_secs(5), got_bytes: false, start: Vec::new() };
+    let n = within.write(&[0; 256 * 1024]).unwrap();
+    assert!(n <= 64 * 1024, "{n}");
 }
 
 // ---- the report and the command line ----
