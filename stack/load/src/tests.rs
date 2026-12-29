@@ -740,6 +740,18 @@ fn the_baseline_is_the_first_look_after_the_warmup() {
 }
 
 #[test]
+fn the_last_look_cannot_be_its_own_baseline() {
+    // The interval is longer than the run. Only the last look is past the warm-up.
+    let first = point(0, Some(MIB), Some(4), 0);
+    let last = point(12, Some(12 * MIB), Some(9), 16);
+    let verdict = judge(&[first, last], 16, &bounds());
+    assert_eq!(verdict.problems.len(), 3, "{verdict:?}");
+    assert!(verdict.problems.iter().any(|p| p.contains("16 requests failed")), "{verdict:?}");
+    assert!(verdict.notes.iter().any(|n| n.contains("first sample")), "{verdict:?}");
+    assert!(judge(&[first, point(12, Some(MIB), Some(4), 0)], 16, &bounds()).passed());
+}
+
+#[test]
 fn memory_and_open_files_may_grow_up_to_their_bounds_and_no_more() {
     let run = |rss: u64, fds: u64| judge(&[point(10, Some(100 * MIB), Some(10), 0), point(20, Some(rss), Some(fds), 0)], 5, &bounds());
     assert!(run(110 * MIB, 14).passed(), "exactly at the bounds passes");
@@ -872,4 +884,11 @@ fn a_soak_run_fails_when_requests_fail() {
     let (report, _, verdict) = short_soak(c, bounds, &mut Growing(0));
     assert_eq!(report.failed(), 0);
     assert!(verdict.problems.iter().any(|p| p.contains("requests failed after the baseline")), "{verdict:?}");
+
+    // Even a single request must have a sample before it and one after it.
+    let c = config(server.address, "GET", "/boom", 1, requests(1));
+    let (_, points, verdict) = short_soak(c, bounds, &mut Growing(0));
+    assert_eq!((points[0].at, points[0].failed), (Duration::ZERO, 0));
+    assert_eq!(points.last().unwrap().failed, 1);
+    assert!(!verdict.passed(), "{verdict:?}");
 }

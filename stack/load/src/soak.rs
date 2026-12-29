@@ -12,13 +12,13 @@
 //! a call into the system that this crate does not make).
 //!
 //! The properties it keeps, tested in `tests.rs`: the first point at or after the warm-up is
-//! the baseline, so what a server takes at its start is not growth; the run fails when the
-//! most memory seen after the baseline passes it by more than `rss_growth` bytes, or the most
-//! open files by more than `fd_growth`, or the failures counted after the baseline are more
-//! than `failures`, and a value exactly at its bound passes; it fails when no request was
-//! answered, when the server's numbers can no longer be read after they could, and when
-//! there is no sample; a system that cannot be measured is said to be not measured, not
-//! passed; `parse_vm_rss` reads kibibytes from the status text of Linux.
+//! the baseline if another point follows it. Otherwise the first sample is the baseline.
+//! The run fails when the most memory seen after the baseline passes it by more than
+//! `rss_growth` bytes, or the most open files by more than `fd_growth`, or the failures
+//! counted after the baseline are more than `failures`. A value exactly at its bound passes.
+//! The run also fails if no request was answered, if the server's numbers disappear or if
+//! there is no sample. The report lists any measurements the system cannot provide.
+//! `parse_vm_rss` reads kibibytes from the status text of Linux.
 
 use crate::run::{start, Config};
 use crate::report::Report;
@@ -125,10 +125,11 @@ pub fn judge(points: &[Point], answered: u64, bounds: &Bounds) -> Verdict {
     if answered == 0 {
         verdict.problems.push("no request was answered".to_string());
     }
-    let base = points.iter().position(|p| p.at >= bounds.warmup).unwrap_or(0);
+    // The last sample compared with itself would hide every failure and all growth.
+    let base = points[..points.len() - 1].iter().position(|p| p.at >= bounds.warmup).unwrap_or(0);
     let (baseline, later) = (points.get(base).unwrap_or(first), &points[base..]);
     if base == 0 && baseline.at < bounds.warmup {
-        verdict.notes.push("the run ended before the warm-up did, so the baseline is its first sample".to_string());
+        verdict.notes.push("fewer than two samples at or after the warm-up, so the baseline is the first sample".to_string());
     }
     let mut measure = |what: &str, unit: &str, read: fn(&Sample) -> Option<u64>, limit: u64| match read(&baseline.sample) {
         None if !ProcessMeter::supported() => verdict.notes.push(format!("{what} was not measured: this system cannot be read")),
@@ -155,13 +156,10 @@ pub fn judge(points: &[Point], answered: u64, bounds: &Bounds) -> Verdict {
 
 /// Runs `config` and looks at `meter` at the start, every `interval` and at the end.
 pub fn soak(config: Config, bounds: &Bounds, interval: Duration, meter: &mut dyn Meter) -> std::io::Result<(Report, Vec<Point>, Verdict)> {
+    // A worker can finish its only request while the meter takes the first sample.
+    let mut points = vec![Point { at: Duration::ZERO, sample: meter.sample(), failed: 0 }];
     let running = start(config)?;
-    let mut points = Vec::new();
     loop {
-        points.push(Point { at: running.elapsed(), sample: meter.sample(), failed: running.failed() });
-        if running.is_finished() {
-            break;
-        }
         let until = Instant::now() + interval;
         while !running.is_finished() {
             let left = until.saturating_duration_since(Instant::now());
@@ -169,6 +167,12 @@ pub fn soak(config: Config, bounds: &Bounds, interval: Duration, meter: &mut dyn
                 break;
             }
             std::thread::sleep(left.min(Duration::from_millis(50)));
+        }
+        // Read the final failure count after seeing all workers finish.
+        let finished = running.is_finished();
+        points.push(Point { at: running.elapsed(), sample: meter.sample(), failed: running.failed() });
+        if finished {
+            break;
         }
     }
     let answered = running.answered();
