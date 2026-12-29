@@ -163,13 +163,21 @@ fn item_head(code: &str) -> Option<(String, String)> {
     let rest = code.strip_prefix("pub ")?;
     let mut words = rest.split_whitespace().peekable();
     let mut kind = words.next()?;
-    while matches!(kind, "async" | "unsafe" | "extern") || (kind == "const" && words.peek() == Some(&"fn")) {
+    // A `const` before one of these is a word of a function, as in `const unsafe fn`.
+    while matches!(kind, "async" | "unsafe" | "extern")
+        || (kind == "const" && matches!(words.peek(), Some(&("fn" | "async" | "unsafe" | "extern"))))
+    {
         kind = words.next()?;
     }
     if !KINDS.contains(&kind) {
         return None;
     }
-    let word = words.next()?;
+    let mut word = words.next()?;
+    if kind == "static" && word == "mut" {
+        word = words.next()?;
+    }
+    // `r#type` is the name `type`, written so that it is no keyword.
+    let word = word.strip_prefix("r#").unwrap_or(word);
     let name: String = word.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
     if name.is_empty() {
         return None;

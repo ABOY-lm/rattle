@@ -162,6 +162,23 @@ fn each_public_module_gets_a_page_linked_from_its_parent() {
 }
 
 #[test]
+fn the_name_of_an_item_is_none_of_the_words_before_it() {
+    let text = r##"pub const unsafe fn both() {}
+pub const extern "C" fn c() {}
+pub async unsafe fn waits() {}
+pub const FN: u8 = 1;
+pub static mut COUNT: u32 = 0;
+pub static PLAIN: u32 = 0;
+pub fn r#type() {}
+pub mod r#match;
+"##;
+    let module = source::parse(text);
+    let all = ["fn both", "fn c", "fn waits", "const FN", "static COUNT", "static PLAIN", "fn type", "mod match"];
+    assert_eq!(names(&module.items), all);
+    assert_eq!(module.items[4].signature, "pub static mut COUNT: u32");
+}
+
+#[test]
 fn a_missing_module_file_stops_the_run_before_any_page() {
     let dir = folder("broken").join("k");
     fs::create_dir_all(dir.join("src/both")).unwrap();
