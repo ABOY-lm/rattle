@@ -206,16 +206,24 @@ mod windows {
     }
 
     #[cfg(test)]
-    pub(super) fn is_free(at: usize) -> bool {
-        const MEM_FREE: u32 = 0x10000;
-        let mut pages = std::mem::MaybeUninit::<Pages>::uninit();
-        // SAFETY: `VirtualQuery` writes only to `pages`.
-        unsafe {
-            VirtualQuery(at as *const c_void, pages.as_mut_ptr(), size_of::<Pages>()) != 0 && {
-                let pages = pages.assume_init();
-                pages.state == MEM_FREE && pages.allocation.is_null()
-            }
-        }
+    thread_local! {
+        static RELEASED: std::cell::RefCell<Vec<(usize, i32)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_released() -> Vec<(usize, i32)> {
+        RELEASED.with(|log| std::mem::take(&mut *log.borrow_mut()))
+    }
+
+    /// Calls `VirtualFree(..., MEM_RELEASE)` and, under test builds, records the call on the current thread
+    /// so tests verify release without racing another thread via a post-free `VirtualQuery`.
+    unsafe fn release(at: *mut c_void) -> i32 {
+        // SAFETY: caller ensures `at` is the base of a reservation owned by the mapping being freed.
+        let ok = unsafe { VirtualFree(at, 0, RELEASE) };
+        #[cfg(test)]
+        RELEASED.with(|log| log.borrow_mut().push((at as usize, ok)));
+        ok
     }
 
     /// What was mapped in several steps is given back in as many: an allocation goes whole or not at all, and
@@ -247,7 +255,7 @@ mod windows {
                     if free
                         && !cur_alloc.is_null()
                         && pages.allocation != cur_alloc
-                        && VirtualFree(cur_alloc, 0, RELEASE) == 0
+                        && release(cur_alloc) == 0
                     {
                         return -1;
                     }
@@ -277,7 +285,7 @@ mod windows {
                     return -1;
                 }
             }
-            if free && !cur_alloc.is_null() && unsafe { VirtualFree(cur_alloc, 0, RELEASE) } == 0 {
+            if free && !cur_alloc.is_null() && unsafe { release(cur_alloc) } == 0 {
                 return -1;
             }
         }

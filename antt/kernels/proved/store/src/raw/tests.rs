@@ -276,6 +276,7 @@ fn windows_munmap_releases_a_reservation_split_by_decommit() {
     );
     // An interior address still must not release anything.
     // SAFETY: probes an interior address of the live reservation.
+    let _ = super::windows::take_released();
     assert_eq!(
         unsafe { super::windows::munmap(at + 65_536, 2 * 65_536) },
         -1
@@ -283,14 +284,18 @@ fn windows_munmap_releases_a_reservation_split_by_decommit() {
     // A range ending inside a split reservation must not release pages past `at + len`.
     // SAFETY: probes a prefix ending inside the live reservation.
     assert_eq!(unsafe { super::windows::munmap(at, 2 * 65_536) }, -1);
-    assert!(!super::windows::is_free(at));
+    assert!(super::windows::take_released().is_empty());
     // Releasing from the reservation base must release the whole split reservation.
     // SAFETY: releases the reservation allocated above.
     assert_eq!(unsafe { super::windows::munmap(at, len) }, 0);
-    assert!(super::windows::is_free(at));
+    let released = super::windows::take_released();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].0, at);
+    assert_ne!(released[0].1, 0);
     // Free memory (null AllocationBase) must be rejected.
     // SAFETY: probes the unmapped null region (never owned by any allocation).
     assert_eq!(unsafe { super::windows::munmap(0, 65_536) }, -1);
+    assert!(super::windows::take_released().is_empty());
 }
 
 #[cfg(all(windows, not(miri)))]
@@ -301,14 +306,18 @@ fn windows_munmap_releases_non_page_aligned_mapping() {
     // SAFETY: allocates a fresh mapping owned solely by this test.
     let at = unsafe { super::windows::mmap(0, len, 0, 0, 0, 0) };
     assert_ne!(at, usize::MAX);
+    let _ = super::windows::take_released();
     // Asking for only the first page of a two-page allocation must be rejected.
     // SAFETY: probes a strict page prefix of the live allocation.
     assert_eq!(unsafe { super::windows::munmap(at, page) }, -1);
-    assert!(!super::windows::is_free(at));
+    assert!(super::windows::take_released().is_empty());
     // Asking for the original unaligned length must release the rounded-up allocation.
     // SAFETY: releases the allocation created above.
     assert_eq!(unsafe { super::windows::munmap(at, len) }, 0);
-    assert!(super::windows::is_free(at));
+    let released = super::windows::take_released();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].0, at);
+    assert_ne!(released[0].1, 0);
 
     // On a three-page allocation, `page + 1` rounds to two pages and must still be rejected.
     let three = 3 * page;
@@ -317,8 +326,11 @@ fn windows_munmap_releases_non_page_aligned_mapping() {
     assert_ne!(at3, usize::MAX);
     // SAFETY: probes a range ending before the final page of the live allocation.
     assert_eq!(unsafe { super::windows::munmap(at3, len) }, -1);
-    assert!(!super::windows::is_free(at3));
+    assert!(super::windows::take_released().is_empty());
     // SAFETY: releases the allocation created above.
     assert_eq!(unsafe { super::windows::munmap(at3, three) }, 0);
-    assert!(super::windows::is_free(at3));
+    let released = super::windows::take_released();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].0, at3);
+    assert_ne!(released[0].1, 0);
 }
