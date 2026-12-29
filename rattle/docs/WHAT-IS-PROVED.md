@@ -6,7 +6,7 @@ In short: when `cargo rattle prove` prints `Proved`, your program's contracts ho
 
 For an executable that comes with a verdict, if everything under "What you have to trust" is right, then:
 
-- **No undefined behavior,** for any arguments and environment that the loader accepts (under 2 GiB) and any schedule of threads.
+- **No undefined behavior,** for any arguments and environment that the loader accepts (at most 6 MiB) and any schedule of threads.
 - **`main`'s contract holds:** `ensures`, "never panics" if the contract says so, and "ends" if `main` is `#[total]` and no thread is starved.
 - **The process does what the MIR could do.** Every fair run that is never killed makes the same system calls, with the same bytes and replies, in the same order, and ends the same way (exit code, panic, or running out of room) as some fair run of the MIR. A run that is killed, or unfair, keeps only safety: each state it reaches is explained by some run of the MIR.
 
