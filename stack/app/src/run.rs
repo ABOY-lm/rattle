@@ -9,7 +9,7 @@
 //! and disk image tools, and starting the programs `doctor` asks about.
 
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -327,7 +327,7 @@ pub fn package(ask: &Package) -> Result<Packaged, String> {
         put(resources.join(package::ICON), &package::icns(&png).map_err(|e| format!("{}: {e}", path.display()))?)?;
     }
     let inside = contents.join("MacOS").join(program);
-    fs::copy(ask.program, &inside).map_err(|e| shown(ask.program, e))?;
+    copy_file(ask.program, &inside).map_err(|e| shown(ask.program, e))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -465,6 +465,16 @@ impl Drop for Work {
     }
 }
 
+/// Copies what is in a file, and its permissions. On a Mac `fs::copy` would also take Finder's marks on the
+/// file, which `codesign` refuses, and a lock, with which the copy could not be deleted again.
+fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut target = File::create(to)?;
+    // Before the content, so that a private file isn't open to others while it's written.
+    target.set_permissions(source.metadata()?.permissions())?;
+    io::copy(&mut source, &mut target).map(|_| ())
+}
+
 /// Copies the files and folders of `from` into `to`, which is there. A link is
 /// refused: outside this machine it would point at nothing, or at the wrong file.
 fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
@@ -479,7 +489,7 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
         } else if kind.is_file() {
             // Finder's own notes about a folder.
             if entry.file_name() != ".DS_Store" {
-                fs::copy(&path, &target).map_err(|e| shown(&path, e))?;
+                copy_file(&path, &target).map_err(|e| shown(&path, e))?;
             }
         } else {
             return Err(format!("{}: only files and folders can go into an app", path.display()));
