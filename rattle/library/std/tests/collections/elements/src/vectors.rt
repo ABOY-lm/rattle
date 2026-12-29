@@ -97,6 +97,39 @@ fn pops_zero(items: &mut Vec<u8>) -> Option<u8>
     items.pop_if(|last: &mut u8| -> bool ensures { (result ≡ eqb last.old 0) × (last.new ≡ last.old) } { *last == 0 })
 }
 
+fn keeps_changed(first: u8, last: u8) -> (Option<u8>, Vec<u8>)
+    ensures { result ≡ (None, [ first, last / 2 ]) }
+{
+    let mut items = vec![first, last];
+    let removed = items.pop_if(|n: &mut u8| -> bool
+        ensures { (result ≡ false) × (n.new ≡ n.old / 2) }
+    {
+        *n /= 2;
+        false
+    });
+    (removed, items)
+}
+
+fn takes_changed(first: u8, last: u8) -> (Option<u8>, Vec<u8>)
+    ensures { result ≡ (Some (last / 2), [ first ]) }
+{
+    let mut items = vec![first, last];
+    let removed = items.pop_if(|n: &mut u8| -> bool
+        ensures { (result ≡ true) × (n.new ≡ n.old / 2) }
+    {
+        *n /= 2;
+        true
+    });
+    (removed, items)
+}
+
+fn no_last<F: FnOnce(&mut u8) -> bool + Unconditional + Drop>(test: F) -> Option<u8>
+    ensures { (result ≡ None) × F-Drop.dropped test }
+{
+    let mut items = Vec::<u8>::new();
+    items.pop_if(test)
+}
+
 #[partial]
 fn put_together() -> (Vec<u8>, Vec<u8>, Vec<u8>)
     ensures { result ≡ ([ 1, 2, 3 ], [ 1, 0, 2, 3 ], [ 4, 5, 4, 5 ]) }
