@@ -312,6 +312,26 @@ fn two_requests_share_one_connection_until_one_asks_to_close() {
 }
 
 #[test]
+fn a_pipeline_keeps_the_space_for_a_long_tail_and_gives_it_back_for_a_short_one() {
+    let short = b"GET /hi HTTP/1.1\r\nHost: a\r\n\r\n";
+    let long = b"GET /there HTTP/1.1\r\nHost: b\r\nAccept: text/plain\r\nUser-Agent: test\r\n\r\n";
+    let mut buffer = Vec::with_capacity(2 * short.len() + long.len());
+    buffer.extend_from_slice(short);
+    buffer.extend_from_slice(long);
+    buffer.extend_from_slice(short);
+    let capacity = buffer.capacity();
+    crate::discard_head(&mut buffer, short.len());
+    assert_eq!(buffer.capacity(), capacity);
+    assert!(buffer.starts_with(long));
+    crate::discard_head(&mut buffer, long.len());
+    assert_eq!(buffer.as_slice(), short);
+    assert!(buffer.capacity() < capacity);
+    crate::discard_head(&mut buffer, short.len());
+    assert!(buffer.is_empty());
+    assert_eq!(buffer.capacity(), 0);
+}
+
+#[test]
 fn pipelined_requests_are_answered_in_order() {
     let router = router(Arc::new(AtomicUsize::new(0)));
     let out = exchange(

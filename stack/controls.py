@@ -1098,7 +1098,7 @@ CONTROLS = [
      "                Err(e) if e.kind() == ErrorKind::Interrupted => continue,\n                read => read?,", "                read => read?,",
      ('a_read_that_a_signal_interrupts_is_made_again', 'signals_that_never_end_keep_no_connection_past_a_stop_or_its_deadline')),
     ("server", "server/src/lib.rs",
-     "        let n = match stream.read(&mut chunk) {\n            Err(e) if e.kind() == ErrorKind::Interrupted => continue,", "        let n = match stream.read(&mut chunk) {",
+     "        let n = match stream.read(chunk) {\n            Err(e) if e.kind() == ErrorKind::Interrupted => continue,", "        let n = match stream.read(chunk) {",
      ('a_read_that_a_signal_interrupts_is_made_again', 'signals_that_never_end_keep_no_connection_past_a_stop_or_its_deadline')),
     # WebSockets over HTTP/2 (RFC 8441): the handshake, the tunnel's bytes and windows, the places, a stop.
     ("server", 'server/src/h2.rt',
