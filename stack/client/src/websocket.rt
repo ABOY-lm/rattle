@@ -25,7 +25,7 @@
 //! needs (RFC 6455 section 10.3: a peer must not predict the next one).
 
 use http::response::Wire;
-use crate::response::{parse_head, Parsed};
+use crate::response::{parse_more, Parsed};
 use crate::url::Url;
 use crate::{connect as dial_tcp, connect_failure, failure, read_more, secure_config, unless_ended, Error, Explain, Options, Within};
 use std::collections::hash_map::RandomState;
@@ -147,8 +147,9 @@ fn handshake(
 ) -> Result<(Option<String>, Vec<u8>), Error> {
     stream.write_all(request).map_err(|e| stream.explain(e))?;
     let mut buf = Vec::new();
+    let mut seen = 0;
     let (head, used) = loop {
-        match parse_head(&buf, options)? {
+        match parse_more(&buf, options, &mut seen)? {
             Parsed::Done(head, used) => break (head, used),
             Parsed::Incomplete => {
                 if read_more(stream, &mut buf)? == 0 {
