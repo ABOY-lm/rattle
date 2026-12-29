@@ -179,12 +179,16 @@ impl self::Thing
     pub fn make() {}
 }
 
+impl r#type {
+    pub fn new() {}
+}
+
 impl Empty {}
 
 pub fn after() {}
 "#;
     let module = source::parse(text);
-    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn after"]);
+    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn type::new", "fn after"]);
     assert_eq!(module.items[0].doc, "Takes one.");
 }
 

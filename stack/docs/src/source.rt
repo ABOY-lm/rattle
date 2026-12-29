@@ -363,8 +363,8 @@ fn inherent_impl(code: &str) -> Option<String> {
         }
     }
     // Of a path such as `self::Thing`, the last name is the type's.
-    let path: String = rest[start?..].chars().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | ':')).collect();
-    path.split("::").filter(|name| !name.is_empty()).last().map(str::to_string)
+    let path: String = rest[start?..].chars().take_while(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '#')).collect();
+    path.split("::").filter(|name| !name.is_empty()).last().map(|name| name.strip_prefix("r#").unwrap_or(name).to_string())
 }
 
 /// One item being read: its head, its lines so far, and its bracket depth.
