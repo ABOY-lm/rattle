@@ -162,6 +162,7 @@ pub struct ColumnDef {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     All,
+    /// With its name in the answer, which is empty when nobody gave it one.
     Expr(Expr, String),
 }
 
@@ -558,9 +559,7 @@ impl Parser {
                 Ok(Statement::Insert { table, columns, rows })
             }
             "select" => {
-                let mut index = 0;
                 let picks = self.list(|p| {
-                    index += 1;
                     if p.eat("*") {
                         return Ok(Pick::All);
                     }
@@ -572,7 +571,7 @@ impl Parser {
                     } else if expr == Expr::Count(None) {
                         "count".into()
                     } else {
-                        format!("column{index}")
+                        String::new()
                     };
                     Ok(Pick::Expr(expr, label))
                 })?;
