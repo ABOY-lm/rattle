@@ -205,6 +205,19 @@ mod windows {
         at
     }
 
+    #[cfg(test)]
+    pub(super) fn is_free(at: usize) -> bool {
+        const MEM_FREE: u32 = 0x10000;
+        let mut pages = std::mem::MaybeUninit::<Pages>::uninit();
+        // SAFETY: `VirtualQuery` writes only to `pages`.
+        unsafe {
+            VirtualQuery(at as *const c_void, pages.as_mut_ptr(), size_of::<Pages>()) != 0 && {
+                let pages = pages.assume_init();
+                pages.state == MEM_FREE && pages.allocation.is_null()
+            }
+        }
+    }
+
     /// What was mapped in several steps is given back in as many: an allocation goes whole or not at all, and
     /// nothing goes unless `at` begins one. All of it is looked at first, since a heap keeps what is not given back.
     /// A single reservation split into committed and decommitted regions (for example after a failed recommit in
