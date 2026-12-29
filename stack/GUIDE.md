@@ -1202,7 +1202,11 @@ stack/rattle.sh PACKAGE guide
 
 It needs a C compiler, `cc`: the server's event loop calls `epoll`, so programs that stand on `server` are linked with libc.
 
-The guide's app builds and its tests pass, and so do `server` and the other crates below it. Seven of the crates in `stack/` do not build with Rattle yet: `ui-state`, the five `ui-` crates that stand on it (`ui-terminal`, `ui-web`, `ui-desktop`, `ui-server`, `ui-live`) and `lsp`. Some tests are listed in `rattle.sh` as not passing, each with its reason; most need a panic to be caught, which Rattle does not do, since a panic ends the process. **You need Preview 4 or later: the compiler of Preview 3 does not build `server`, so not this app either.** Nothing is proved by `rattle.sh`: every build is `--unproved`, so do not treat what runs as a theorem.
+The guide's app builds and its tests pass, and so do `server` and the other crates below it. **Use Preview 4 or later.** The compiler of Preview 3 cannot build `server` or the app.
+
+On Linux with Preview 4, every library in `stack/` except `lsp` builds. The tests of `ui-state` still fail to build. The five crates that depend on it can run their own tests. The script lists each known failure and its reason. Most need a panic to be caught, and a panic ends the process under Rattle.
+
+Every build in `rattle.sh` uses `--unproved`. A successful run gives no proof.
 
 ## 8. Make it your own
 
