@@ -128,9 +128,12 @@ pub fn quote_static(it: Static<'_>) -> Term
         ty,
         initial,
         writable,
+        link_section: _,
+        used,
     } = it;
 
-    let fields = Fields::cons("writable", quote_bool(writable), Fields::Empty);
+    let fields = Fields::cons("used", quote_bool(used), Fields::Empty);
+    let fields = Fields::cons("writable", quote_bool(writable), fields);
     let fields = Fields::cons("initial", quote_constant(initial), fields);
     let fields = Fields::cons("type", quote_ty(ty), fields);
     let fields = Fields::cons("terms", quote_terms(terms), fields);

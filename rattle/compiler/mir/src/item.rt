@@ -93,7 +93,7 @@ pub struct Static<'a> {
     pub ty: Ty,
     pub initial: Constant<'a>,
     pub writable: bool,
-    pub link_section: Option<Name>,
+    pub link_section: Option<List<'a, u8>>,
     pub used: bool,
 }
 

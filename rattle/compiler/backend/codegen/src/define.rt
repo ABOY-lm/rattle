@@ -309,7 +309,14 @@ fn define_static(
 {
     let (contents, slots) = x64_backend::compile_static(item, layouts)?;
     define_startup(declared, item, &slots, contents.pointers(), out)?;
-    define_with_section(declared, Symbol::Static(item.id), contents, item.link_section.clone(), out);
+    let section = match item.link_section.clone() {
+        Some(bytes) => match core::str::from_utf8(bytes.as_slice()) {
+            Ok(text) => Some(Name::new(text)),
+            Err(_) => None,
+        },
+        None => None,
+    };
+    define_with_section(declared, Symbol::Static(item.id), contents, section, out);
     Ok(())
 }
 
@@ -345,13 +352,16 @@ pub fn define(declared: &Declaration, symbol: Symbol, contents: Contents, out: &
     out.push(definition(declared, symbol, contents));
 }
 
+#[never_panics]
 pub fn define_with_section(
     declared: &Declaration,
     symbol: Symbol,
     contents: Contents,
     section: Option<Name>,
     out: &mut Vec<Definition>,
-) {
+)
+    ensures { Adds out.old out.new (HasPart (symbol, contents)) }
+{
     out.push(definition(declared, symbol, contents).with_section(section));
 }
 
