@@ -425,10 +425,9 @@ impl TlsStream {
     /// has to wait after it says `TimedOut`, with what it has read kept for the next call.
     fn read_until(&mut self, buf: &mut [u8], deadline: Option<Instant>) -> io::Result<usize> {
         loop {
-            let data = self.connection.read(buf.len());
-            if !data.is_empty() {
-                buf[..data.len()].copy_from_slice(&data);
-                return Ok(data.len());
+            let n = self.connection.read_into(buf);
+            if n != 0 {
+                return Ok(n);
             }
             if let Status::Failed(failed) = self.connection.status() {
                 return Err(self.failure(failed));

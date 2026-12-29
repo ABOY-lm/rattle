@@ -463,14 +463,13 @@ impl<S: Read + Write + Timeouts> Read for TlsStream<S> {
         }
         loop {
             // The data comes before a failure that is known already: it may have come in with the record that failed.
-            let data = self.conn.read(buf.len());
-            if !data.is_empty() {
-                buf[..data.len()].copy_from_slice(&data);
+            let n = self.conn.read_into(buf);
+            if n != 0 {
                 // What was waiting for room in the read queue can come in now. No error may leave this call any
-                // more, since `data` is out of the connection: so nothing is written here, where the socket may
+                // more, since the data is in the caller's buffer: so nothing is written here, where the socket may
                 // not take it, and a failure of the connection is what the next call says.
                 let _ = self.take_in();
-                return Ok(data.len());
+                return Ok(n);
             }
             if let Some(failed) = self.failed {
                 return Err(self.failure(failed));
