@@ -32,7 +32,7 @@ Paths are under `antt/WinCall/`. The files in `lean/WinCall/` have the same name
 | Call | `Returns` and `InProcess` |
 | Proofs | The theorems below |
 | Example | A call of `WriteFile`, with five arguments, from start to return. Only in AnTT |
-| Faults | Wrong calls and wrong functions that the statement refuses. Four of the six are only in AnTT |
+| Faults | Wrong calls and wrong functions that the statement refuses. Five of the nine are only in AnTT |
 
 ## What is proved
 
@@ -41,7 +41,8 @@ In AnTT:
 - **`word_kept`, `rbx_kept`**: after the call, a word of the caller's frame above the shadow space and the arguments reads as before, and so does `rbx`. The word must not lie in a buffer that the call writes, and must be left alone by others (`LeftAlone`): no other thread writes it, or has a store to it in its buffer.
 - **`fifth_argument`**: the fifth argument lies at `rsp + 32` at the call.
 - **`starts`, `returns`, `in_process`**: the example meets the statement, so the statement can be met.
-- **`refuses_changed_rdi`, `refuses_unaligned`, `refuses_misaligned`, `refuses_forgotten`, `refuses_stray_store`**: no call fits the statement if the function changes `rdi`, if `rsp` is off by 8, if the fifth argument is missing, or if the function stores a byte in the caller's frame.
+- **`refuses_changed_rdi`, `refuses_unaligned`, `refuses_misaligned`, `refuses_forgotten`, `refuses_unreadable`, `refuses_stray_store`**: no call fits the statement if the function changes `rdi`, if `rsp` is off by 8, if the fifth argument is missing, if the program can't read the buffer that the function is to read, or if the function stores a byte in the caller's frame.
+- **`refuses_made_thread`, `refuses_another_call`**: `WriteFile` can't have made a thread, and a call can't return with the reply of a later call of the same thread. `allows_child` says that a thread which the call makes may begin before the call returns.
 - **`meddled_starts`, `meddled_returns`, `meddled_count`**: if another thread writes over the count of `WriteFile` during the call, the statement still allows the call, and does not promise the count: the thread reads 0xFF where the reply says 2.
 
 The Lean files were built by hand with Lean 4.33.1. CI builds only `win-user` in `win-model`, so it does not notice if they break.

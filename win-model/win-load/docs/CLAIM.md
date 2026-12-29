@@ -1,6 +1,6 @@
 # What Windows must match
 
-The claim: take an `.exe` that `parse` accepts and whose DLLs are Windows' own, a run in which Windows' own file is what each name loads, and a run on x86-64 Windows in which its first thread reaches the entry point. Read `Process` from that run (below). Then every field of `Documented` holds, and every field of `Assumed` for the `room` that the user of the model names.
+The claim: take an `.exe` that `parse` accepts and whose DLLs are Windows' own, and one run of it on x86-64 Windows in which each name loads Windows' own file and the first thread reaches the entry point. Read `Process` from that run (below). Then every field of `Documented` holds, and every field of `Assumed` for the `room` that the user of the model names, if that much committed stack lies below `rsp` in this run. `room_committed` alone does not give that.
 
 The claim was compared with two starts on one machine (Testing), not proved. It is one-sided: the model also allows processes that Windows never makes. It does not say that Windows starts the program: a process that ends before the entry point is outside the claim.
 

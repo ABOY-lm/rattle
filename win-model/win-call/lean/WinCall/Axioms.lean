@@ -15,4 +15,5 @@ elab "#only_core_axioms " names:ident+ : command => do
         throwError "{name} uses the axiom {used}"
 
 #only_core_axioms WinCall.word_kept WinCall.rbx_kept WinCall.fifth_argument
-  WinCall.refuses_changed_rdi WinCall.refuses_unaligned
+  WinCall.refuses_changed_rdi WinCall.refuses_unaligned WinCall.refuses_made_thread
+  WinCall.refuses_another_call WinCall.allows_child

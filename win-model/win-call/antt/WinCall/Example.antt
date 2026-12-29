@@ -306,6 +306,7 @@ in_process = record {
   entered = _;
   between = [];
   reached = _;
+  elsewhere = tt;
   start = refl;
   others = refl;
   finish = refl;

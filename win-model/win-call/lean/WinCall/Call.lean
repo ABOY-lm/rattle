@@ -55,9 +55,19 @@ structure Returns (P : Program) (A : Assumed) (p : Profile) (rely : Rely) (t : N
   zeros : ∀ i, i < zerosGiven (row api).effect args reply →
     LeftAlone P rely t x.memory (reply.result + i) → seen P t y.memory (reply.result + i) = 0
 
-/-- The two events in a run of WinUser, with those of other threads between them. -/
+/-- The thread whose step an event is. For `begin` it is the new thread, not its parent. -/
+def actor : Event → Nat
+  | .start t _ _ | .finish t _ | .begin t _ | .leave t => t
+
+/-- None of these events is a step of thread `t`. -/
+def OfOthers (t : Nat) : List Event → Prop
+  | [] => True
+  | e :: rest => actor e ≠ t ∧ OfOthers t rest
+
+/-- The two events in a run of WinUser, with those of other threads between them. Without `OfOthers`
+the call could end in `between`, and `finish` be that of a later call of the thread. -/
 def InProcess (t : Nat) (api : Api) (args : List Arg) (reply : Reply) (s u : State) : Prop :=
-  ∃ entered between reached, step s (.start t api args) = .next entered ∧
+  ∃ entered between reached, OfOthers t between ∧ step s (.start t api args) = .next entered ∧
     run entered between = .next reached ∧ step reached (.finish t reply) = .next u
 
 end WinCall

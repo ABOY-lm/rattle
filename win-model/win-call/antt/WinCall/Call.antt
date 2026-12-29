@@ -22,6 +22,7 @@ from native.Bool use eqb
 from native.List use length
 from std.Bool use cond, true
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -81,12 +82,26 @@ pub record Returns (P : Program) (A : Assumed) (p : Profile) (rely : Rely) (t : 
       → LeftAlone P rely t x.memory (reply.result + i)
       → seen P t y.memory (reply.result + i) ≡ 0
 
+-- The thread whose step an event is. For `begin` it is the new thread, not its parent.
+abbrev pub actor : Event → ℕ
+actor (Event.start t _ _) = t
+actor (Event.finish t _) = t
+actor (Event.begin t _) = t
+actor (Event.leave t) = t
+
+-- None of these events is a step of thread `t`.
+abbrev pub OfOthers : (t : ℕ) → List Event → Type 0
+OfOthers _ [] = Unit
+OfOthers t (e ∷ rest) = (actor e ≢ t) × OfOthers t rest
+
 -- The two events in a run of WinUser, with those of other threads between them.
 pub record InProcess (t : ℕ) (api : Api) (args : List Arg) (reply : Reply) (s u : State)
     : Type 0 where
   pub entered : State
   pub between : List Event
   pub reached : State
+  -- Otherwise the call could end in `between`, and `finish` be that of a later call of the thread.
+  pub elsewhere : OfOthers t between
   pub start : step s (Event.start t api args) ≡ Outcome.next entered
   pub others : run entered between ≡ Outcome.next reached
   pub finish : step reached (Event.finish t reply) ≡ Outcome.next u

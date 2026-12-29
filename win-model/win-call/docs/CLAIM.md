@@ -19,11 +19,12 @@ It is not tested. The pages below were read in December 2026. "Assumed" means th
 | `x87` | The x87 control word has its standard value | [Calling convention][call] |
 | `low`, `stack`, below `rsp` | `Assumed.stackBytes` bytes below the return address are committed, and the function needs no more | **Assumed.** No page gives a number |
 | `lent`, `apart` | Buffers are the program's, are not null unless empty, lie outside what the call may use of the stack, and share no byte with one that is written | **Assumed**, as the reading of WinUser's buffers: it asks the program for more than the pages do |
+| `lent`, `readable` | A buffer that the function reads can be read by the program: it is committed, and its pages allow it | **Assumed**, with the rest of `lent` |
 | `alone` | No other thread writes to the call's part of the stack, or to a buffer that it reads | **Assumed**, as the reading of WinUser's buffers |
 | `at` | `rip` is what the slot holds | [PE format][pe]: a bound slot holds the function's address |
 | `named` | The slot is that of this function, and is filled before the program starts | **Assumed.** The PE format does not say when |
 
-## After the call (`After`, `Returns`)
+## After the call (`After`, `Returns`, `InProcess`)
 
 | Clause | Says | Source |
 |---|---|---|
@@ -39,6 +40,8 @@ It is not tested. The pages below were read in December 2026. "Assumed" means th
 | `outputs`, `behind` | The thread sees the reply's bytes in the buffers and behind the result, where others leave them alone | The function's page, as for WinUser's rows |
 | `zeros` | What `VirtualAlloc` gives holds zeros, where others leave it alone | [VirtualAlloc][alloc] |
 | `ordered`, `first` | For the functions that `Assumed.orders` names, the thread's earlier stores have reached memory at some moment of the call, and the thread that the call made takes its first step after it | **Assumed** for each function that a proof names. [Memory ordering][order] lists the wait functions and those that signal an object as barriers, but not `WaitOnAddress`, `WakeByAddressSingle`, `WakeByAddressAll`, `CreateThread`, `VirtualAlloc` or those on files |
+| `created` | Only `CreateThread` can have made the thread that begins with this call as its parent | WinUser's row: no other function starts a thread |
+| `elsewhere` | Between the two events the thread itself takes no step in WinUser, so `finish` is that of this call. A thread that the call makes may begin there | It is what a call means: the thread is in it until it returns |
 | `KeepsMode` | The segments, the system flags and the rights to pages are as before | **Assumed**, and not part of `Returns` |
 
 ## How it is to be read
