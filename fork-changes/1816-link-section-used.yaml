@@ -36,3 +36,4 @@ files:
   - {"path": "rattle/compiler/proving/quote/src/items.rt", "change": "edited", "why": "Destructure unused static metadata field in quote (#1816)"}
   - {"path": "rattle/compiler/proving/quote/tests/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
   - {"path": "rattle/compiler/lower/tests/statics/src/main.rt", "change": "edited", "why": "Update static test caller for link_section/used parameters (#1816)"}
+  - {"path": "rattle/compiler/lower/src/constants.rt", "change": "edited", "why": "Set used on constant statics (#1816)"}
