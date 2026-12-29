@@ -106,8 +106,8 @@ fn blank(line: &[char], mut open: Open) -> (Vec<char>, Open) {
             }
             Open::Code => {
                 let word = |k: usize| line[k].is_alphanumeric() || line[k] == '_';
-                // `r"`, `r#"` and `br"` open a raw string; `bar"` does not.
-                let ident_before = i > 0 && word(i - 1) && !(line[i - 1] == 'b' && (i < 2 || !word(i - 2)));
+                // `r"`, `r#"`, `br"` and `cr"` open a raw string; `bar"` does not.
+                let ident_before = i > 0 && word(i - 1) && !(matches!(line[i - 1], 'b' | 'c') && (i < 2 || !word(i - 2)));
                 if c == '/' && next == Some('/') {
                     break;
                 } else if c == '/' && next == Some('*') {
@@ -472,6 +472,8 @@ pub fn parse(text: &str) -> Module {
         let at = depth;
         let (mut code, after) = blank(&chars, open);
         open = after;
+        // A comment between the brackets of an attribute is not the item's.
+        let in_attribute = attribute > 0;
         if pending.is_none() {
             // An item may follow its attribute on the same line: its declaration starts after it.
             let end = blank_attributes(&mut code, &mut attribute);
@@ -486,7 +488,7 @@ pub fn parse(text: &str) -> Module {
             pending = step(&mut module, item, &chars, &code, &mut type_body);
         } else if starts_in_code && at == 0 && doc_text(trimmed, "//!").is_some() {
             module_doc.push(doc_text(trimmed, "//!").unwrap_or("").to_string());
-        } else if starts_in_code && doc_text(trimmed, "///").is_some() {
+        } else if starts_in_code && !in_attribute && doc_text(trimmed, "///").is_some() {
             doc.push(doc_text(trimmed, "///").unwrap_or("").to_string());
         } else if code_text.trim().is_empty() {
             // Attributes, blank lines and plain comments keep the doc above them.
