@@ -246,10 +246,19 @@ fn a_contract_is_no_part_of_the_signature() {
             requires* { n ≡ n }
             ensures { result ≡ n }
         { if n > 1 { n / 2 } else { 0 } }
+        #[unsafe(no_mangle)]
+        pub extern \"C\" fn named(n: u32) -> u32
+            ghost count: { ℕ }
+            requires small { n ≡ n }
+            requires* owned { n ≡ n }
+            ensures low { result ≡ n }
+            ensures high { result ≡ n }
+        { if n > 1 { n / 2 } else { 0 } }
         #[unsafe(no_mangle)] pub extern \"C\" fn after<'a>(n: &'a u32) -> &'a u32 where 'a: 'a { n }
         ",
     );
     has(&text, "uint32_t half(uint32_t n);");
+    has(&text, "uint32_t named(uint32_t n);");
     has(&text, "const uint32_t *after(const uint32_t *n);");
 }
 

@@ -455,9 +455,15 @@ impl<'a> Reader<'a> {
                 return;
             }
             let brace = self.is_sign(0, '{');
-            let starred = self.at > 0 && self.tokens[self.at - 1] == Token::Sign('*');
-            let before = self.at.checked_sub(if starred { 2 } else { 1 }).map(|at| &self.tokens[at]);
-            let clause = matches!(before, Some(Token::Word(word)) if CLAUSES.contains(&word.as_str()));
+            let starts_clause = |end: usize| {
+                let starred = end > 0 && self.tokens[end - 1] == Token::Sign('*');
+                let before = end.checked_sub(if starred { 2 } else { 1 }).map(|at| &self.tokens[at]);
+                matches!(before, Some(Token::Word(word)) if CLAUSES.contains(&word.as_str()))
+            };
+            // It may have a name, as in `ensures sorted { .. }` and `ghost count: { .. }`.
+            let end = if self.at > 0 && self.tokens[self.at - 1] == Token::Sign(':') { self.at - 1 } else { self.at };
+            let named = end > 0 && matches!(self.tokens[end - 1], Token::Word(_)) && starts_clause(end - 1);
+            let clause = starts_clause(self.at) || named;
             self.step();
             if brace && !clause {
                 return;
