@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Rattle Foundation contributors, 2026.
 
 //! Removing the elements that a function chooses.
 
@@ -79,14 +80,17 @@ impl<T, A: Allocator> Vec<T, A> {
     }
 
     /// `is_same` takes an element, and then the latest that was kept.
+    /// A match drops the former. Changes to the latter survive either answer.
     pub fn dedup_by<F>(&mut self, is_same: F)
     where
         T: Drop,
         F: FnMut(&mut T, &mut T) -> bool + Unconditional + Drop,
         ensures { length self.new ≤ length self.old }
+        ensures compares { specs.retaining.Dedups F-FnMut.post is_same self.old self.new }
     {
         replace_with(self, |elements: Vec<T, A>| -> Vec<T, A>
             ensures { length result ≤ length elements }
+            ensures compares { specs.retaining.Dedups F-FnMut.post is_same elements result }
         {
             deduped_by(elements, is_same)
         });
@@ -171,6 +175,7 @@ fn deduped_by<T: Drop, A: Allocator, F>(elements: Vec<T, A>, mut is_same: F) -> 
 where
     F: FnMut(&mut T, &mut T) -> bool + Unconditional + Drop,
     ensures { length result ≤ length elements }
+    ensures compares { specs.retaining.Dedups F-FnMut.post is_same elements result }
 {
     if elements.is_empty() {
         return elements;

@@ -54,7 +54,9 @@ Cloning any of the five hashes and compares nothing, so its proof needs each key
 
 `Vec::pop_if` lends the last element to its predicate. If the predicate returns `true`, `pop_if` removes and returns the value the predicate left there. Otherwise the value stays in the vector, including any change the predicate made. On an empty vector `pop_if` returns `None` without calling the predicate.
 
-`sort_by_cached_key` promises only a permutation. `dedup_by` and `dedup_by_key` promise only that a `Vec` doesn't grow. `into_flattened` says only when it panics. Some forms of `extract_if` have no contract, such as a `LinkedList`'s and the loose collections'. An `Ok` from a map's `try_reserve` doesn't promise room.
+`Vec::dedup_by` compares each new element with the last one kept, in that order. `Dedups` follows the state of the closure and the values it writes. A match discards the new element but keeps the change to the other one.
+
+`sort_by_cached_key` promises only a permutation. `dedup_by_key` promises only that a `Vec` doesn't grow. `into_flattened` says only when it panics. Some forms of `extract_if` have no contract, such as a `LinkedList`'s and the loose collections'. An `Ok` from a map's `try_reserve` doesn't promise room.
 
 Nothing limits the effects of some functions, such as `spawn`, `join` and `Box::pin`, so code [whose effects are limited](../../compiler/proving/statements/README.md#a-modules-limit) can't call them.
 
