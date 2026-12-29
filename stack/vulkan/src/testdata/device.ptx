@@ -12,26 +12,17 @@
     .param .u32 vector_add_param_3
 )
 {
-    .local .align 8 .b8 values[24];
     .reg .pred %p<1>;
     .reg .u32 %r<6>;
-    .reg .u64 %rd<23>;
+    .reg .u64 %rd<16>;
     .reg .f32 %f<3>;
 
     ld.param.u64 %rd0, [vector_add_param_0];
-    mov.u64 %rd1, values;
-    cvta.local.u64 %rd1, %rd1;
-    st.u64 [%rd1], %rd0;
-    ld.param.u64 %rd2, [vector_add_param_1];
-    mov.u64 %rd3, values;
-    cvta.local.u64 %rd3, %rd3;
-    add.u64 %rd4, %rd3, 8;
-    st.u64 [%rd4], %rd2;
-    ld.param.u64 %rd5, [vector_add_param_2];
-    mov.u64 %rd6, values;
-    cvta.local.u64 %rd6, %rd6;
-    add.u64 %rd7, %rd6, 16;
-    st.u64 [%rd7], %rd5;
+    mov.b64 %rd13, %rd0;
+    ld.param.u64 %rd1, [vector_add_param_1];
+    mov.b64 %rd14, %rd1;
+    ld.param.u64 %rd2, [vector_add_param_2];
+    mov.b64 %rd15, %rd2;
     ld.param.u32 %r0, [vector_add_param_3];
     mov.u32 %r1, %ctaid.x;
     mov.u32 %r2, %ntid.x;
@@ -40,28 +31,20 @@
     add.u32 %r5, %r3, %r4;
     setp.lt.u32 %p0, %r5, %r0;
     @!%p0 bra L1;
-    cvt.u64.u32 %rd8, %r5;
-    mov.u64 %rd10, values;
-    cvta.local.u64 %rd10, %rd10;
-    ld.u64 %rd9, [%rd10];
-    mul.lo.u64 %rd11, %rd8, 4;
-    add.u64 %rd12, %rd9, %rd11;
-    ld.f32 %f0, [%rd12];
-    mov.u64 %rd14, values;
-    cvta.local.u64 %rd14, %rd14;
-    add.u64 %rd15, %rd14, 8;
-    ld.u64 %rd13, [%rd15];
-    mul.lo.u64 %rd16, %rd8, 4;
-    add.u64 %rd17, %rd13, %rd16;
-    ld.f32 %f1, [%rd17];
+    cvt.u64.u32 %rd3, %r5;
+    mov.b64 %rd4, %rd13;
+    shl.b64 %rd5, %rd3, 2;
+    add.u64 %rd6, %rd4, %rd5;
+    ld.f32 %f0, [%rd6];
+    mov.b64 %rd7, %rd14;
+    shl.b64 %rd8, %rd3, 2;
+    add.u64 %rd9, %rd7, %rd8;
+    ld.f32 %f1, [%rd9];
     add.rn.f32 %f2, %f0, %f1;
-    mov.u64 %rd19, values;
-    cvta.local.u64 %rd19, %rd19;
-    add.u64 %rd20, %rd19, 16;
-    ld.u64 %rd18, [%rd20];
-    mul.lo.u64 %rd21, %rd8, 4;
-    add.u64 %rd22, %rd18, %rd21;
-    st.f32 [%rd22], %f2;
+    mov.b64 %rd10, %rd15;
+    shl.b64 %rd11, %rd3, 2;
+    add.u64 %rd12, %rd10, %rd11;
+    st.f32 [%rd12], %f2;
 L1:
     ret;
 }
@@ -73,22 +56,16 @@ L1:
     .param .u32 saxpy_param_3
 )
 {
-    .local .align 8 .b8 values[16];
     .reg .pred %p<3>;
     .reg .u32 %r<6>;
-    .reg .u64 %rd<22>;
+    .reg .u64 %rd<16>;
     .reg .f32 %f<5>;
 
     ld.param.f32 %f0, [saxpy_param_0];
     ld.param.u64 %rd0, [saxpy_param_1];
-    mov.u64 %rd1, values;
-    cvta.local.u64 %rd1, %rd1;
-    st.u64 [%rd1], %rd0;
-    ld.param.u64 %rd2, [saxpy_param_2];
-    mov.u64 %rd3, values;
-    cvta.local.u64 %rd3, %rd3;
-    add.u64 %rd4, %rd3, 8;
-    st.u64 [%rd4], %rd2;
+    mov.b64 %rd14, %rd0;
+    ld.param.u64 %rd1, [saxpy_param_2];
+    mov.b64 %rd15, %rd1;
     ld.param.u32 %r0, [saxpy_param_3];
     mov.u32 %r1, %ctaid.x;
     mov.u32 %r2, %ntid.x;
@@ -101,39 +78,31 @@ L1:
 L2:
     bra L1;
 L3:
-    cvt.u64.u32 %rd5, %r5;
-    mov.u64 %rd7, values;
-    cvta.local.u64 %rd7, %rd7;
-    ld.u64 %rd6, [%rd7];
-    mul.lo.u64 %rd8, %rd5, 4;
-    add.u64 %rd9, %rd6, %rd8;
-    ld.f32 %f1, [%rd9];
+    cvt.u64.u32 %rd2, %r5;
+    mov.b64 %rd3, %rd14;
+    shl.b64 %rd4, %rd2, 2;
+    add.u64 %rd5, %rd3, %rd4;
+    ld.f32 %f1, [%rd5];
     setp.lt.u32 %p1, %r5, %r0;
     @!%p1 bra L4;
     bra L5;
 L4:
     bra L1;
 L5:
-    cvt.u64.u32 %rd10, %r5;
-    mov.u64 %rd12, values;
-    cvta.local.u64 %rd12, %rd12;
-    add.u64 %rd13, %rd12, 8;
-    ld.u64 %rd11, [%rd13];
-    mul.lo.u64 %rd14, %rd10, 4;
-    add.u64 %rd15, %rd11, %rd14;
-    ld.f32 %f2, [%rd15];
+    cvt.u64.u32 %rd6, %r5;
+    mov.b64 %rd7, %rd15;
+    shl.b64 %rd8, %rd6, 2;
+    add.u64 %rd9, %rd7, %rd8;
+    ld.f32 %f2, [%rd9];
     mul.rn.f32 %f3, %f0, %f1;
     add.rn.f32 %f4, %f3, %f2;
     setp.lt.u32 %p2, %r5, %r0;
     @!%p2 bra L6;
-    cvt.u64.u32 %rd16, %r5;
-    mov.u64 %rd18, values;
-    cvta.local.u64 %rd18, %rd18;
-    add.u64 %rd19, %rd18, 8;
-    ld.u64 %rd17, [%rd19];
-    mul.lo.u64 %rd20, %rd16, 4;
-    add.u64 %rd21, %rd17, %rd20;
-    st.f32 [%rd21], %f4;
+    cvt.u64.u32 %rd10, %r5;
+    mov.b64 %rd11, %rd15;
+    shl.b64 %rd12, %rd10, 2;
+    add.u64 %rd13, %rd11, %rd12;
+    st.f32 [%rd13], %f4;
 L6:
 L1:
     ret;
