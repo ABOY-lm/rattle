@@ -3,7 +3,7 @@
 
 load("//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 load("//tests:defs.bzl", "theorem_test")
-load(":defs.bzl", "proves_test", "twin_test")
+load(":defs.bzl", "proves_test", "twin_refused_test", "twin_test")
 
 rattle_library(name = "below")
 
@@ -120,4 +120,115 @@ proves_test(
     name = "theorem_test",
     proves = BELOW + [":proved_library"],
     target = ":theorem",
+)
+
+# A twin that changes what the program is, or what a build checks, is refused at analysis.
+rattle_binary(
+    name = "proved_binary.refused_srcs",
+    proved = True,
+    srcs = ["src/main.rt"],
+    tags = ["manual"],
+    twin_of = "proved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_refused_srcs_test",
+    message = "needs the same `srcs`",
+    target = ":proved_binary.refused_srcs",
+)
+
+rattle_binary(
+    name = "proved_binary.refused_root",
+    proved = True,
+    root = "src/lib.rt",
+    tags = ["manual"],
+    twin_of = "proved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_refused_root_test",
+    message = "needs the same `root`",
+    target = ":proved_binary.refused_root",
+)
+
+rattle_binary(
+    name = "proved_binary.refused_proved",
+    proved = False,
+    tags = ["manual"],
+    twin_of = "proved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_refused_proved_test",
+    message = "needs the same `proved`",
+    target = ":proved_binary.refused_proved",
+)
+
+rattle_binary(
+    name = "proved_binary.refused_unproved",
+    proved = True,
+    unproved = ["main"],
+    tags = ["manual"],
+    twin_of = "proved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_refused_unproved_test",
+    message = "needs the same `unproved`",
+    target = ":proved_binary.refused_unproved",
+)
+
+rattle_binary(
+    name = "proved_binary.refused_proves_on_build",
+    proved = True,
+    proves_on_build = False,
+    tags = ["manual"],
+    twin_of = "proved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_refused_proves_on_build_test",
+    message = "needs the same `proves_on_build`",
+    target = ":proved_binary.refused_proves_on_build",
+)
+
+rattle_binary(
+    name = "unproved_binary.refused_fuel",
+    proved = False,
+    fuel = 5,
+    tags = ["manual"],
+    twin_of = "unproved_binary",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "unproved_binary_refused_fuel_test",
+    message = "its own `fuel` has no effect",
+    target = ":unproved_binary.refused_fuel",
+)
+
+rattle_binary(
+    name = "proved_binary_no_build_proofs",
+    proved = True,
+    proves_on_build = False,
+    tags = ["manual"],
+    deps = [":below"],
+)
+
+rattle_binary(
+    name = "proved_binary_no_build_proofs.refused_proves_on_build",
+    tags = ["manual"],
+    twin_of = "proved_binary_no_build_proofs",
+    deps = [":below"],
+)
+
+twin_refused_test(
+    name = "proved_binary_no_build_proofs_refused_proves_on_build_test",
+    message = "needs the same `proves_on_build`",
+    target = ":proved_binary_no_build_proofs.refused_proves_on_build",
 )

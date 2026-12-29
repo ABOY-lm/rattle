@@ -19,7 +19,8 @@ A crate is identified by its target's name alone, so two crates in one program c
 TODO(crate-ids): give each crate an id apart from its name.
 
 A program and its twins (`twin_of`) are one crate at several levels. They share its interface, MIR, bodies and theorem,
-which no level reaches. Each still has objects, a verdict and an executable of its own.
+which no level reaches. Each twin gets a verdict or a build of its own and an executable of its own; an unproved twin at
+the baseline or dev level links the first program's objects instead of building its own.
 """
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
@@ -270,6 +271,8 @@ def _binary_impl(ctx):
     first = ctx.attr.twin_of
     if first:
         _check_twin(ctx, first[ProgramInfo])
+        if not ctx.attr.proved and not ctx.attr.o3 and not ctx.attr.baseline and ctx.attr.fuel != _DEFAULT_FUEL:
+            fail("%s is a twin of %s without `o3` or `baseline`, so it links that program's dev objects, and its own `fuel` has no effect" % (ctx.label, ctx.attr.twin_of.label))
         crate, proof = first[CrateInfo], first[ProgramInfo].proof
     else:
         crate, proof = _compile(ctx), _prove(ctx, is_program = True) if ctx.attr.proved else None
@@ -378,7 +381,7 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
 }
 
 # No step up to the theorem writes anything else because of these.
-_OF_ONE_LEVEL = ["fuel", "large", "proof_megabytes", "proves_on_build", "threads"]
+_OF_ONE_LEVEL = ["fuel", "large", "proof_megabytes", "threads"]
 
 # The executable's default sizes in bytes. They are strings, since Bazel's integer attributes have 32 bits.
 _RUNTIME_CONFIG = {
@@ -520,7 +523,9 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     Any program's `axioms` may also have the logic's, like `Prim.Axiom.lem`, which that file lists too.
 
     With `twin_of`, it is that program at another level, as with `baseline` or `o3`. Its other attributes have to be the same.
-    It is compiled up to MIR and proved once for both, and each gets code and a verdict of its own.
+    It is compiled up to MIR and proved once for both. Each twin gets an executable of its own, and a verdict or a build of its
+    own; an unproved twin at the baseline or dev level links the first program's objects. A twin's tests are the first program's,
+    so it has no `test_deps` or `unproved_tests` of its own.
     """
     _export_files(name)
     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
@@ -531,6 +536,8 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
         if foreign_stack or foreign:
             fail("%s calls no foreign code, so it has no use for `foreign_stack` or foreign `axioms`" % name)
         if twin_of:
+            if test_deps or unproved_tests:
+                fail("%s is a twin, which takes %s's tests, so it has no use for `test_deps` or `unproved_tests`" % (name, twin_of))
             shared = {"keeps_tests": False, "twin_of": twin_of, "with_tests": twin_of + ".tests"}
             _binary(name = name, **(attributes | shared | config))
             return

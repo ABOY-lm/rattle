@@ -1,8 +1,9 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 
-"""A test of which proofs a build would run. It reads the action graph, and builds nothing."""
+"""Tests of the build rules: which proofs a build would run, which steps a twin runs, and which twins it refuses. They read the action graph, and build nothing."""
 
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("//bazel:proofs.bzl", "ProofInfo")
 load("//bazel:rules.bzl", "ProgramInfo")
 
@@ -91,3 +92,18 @@ _twin_test = rule(
 def twin_test(**kwargs):
     """Checks that `twin` runs only the compiler's steps in `steps`, and with `is_proved`, that it reads every theorem that `twin_of` does."""
     _twin_test(**dict(kwargs, size = "small"))
+
+def _twin_refused_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, ctx.attr.message)
+    return analysistest.end(env)
+
+_twin_refused_test = analysistest.make(
+    _twin_refused_impl,
+    expect_failure = True,
+    attrs = {"message": attr.string(mandatory = True)},
+)
+
+def twin_refused_test(name, target, message, **kwargs):
+    """Checks that `target` fails analysis with a message that contains `message`."""
+    _twin_refused_test(name = name, target_under_test = target, message = message, size = "small", **kwargs)

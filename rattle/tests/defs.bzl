@@ -125,7 +125,8 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
     NAME.baseline is the same program from the baseline generator, and it has a test too.
     A program with `o3` or `baseline` has no such twin.
     With `optimize_too`, NAME.o3 and NAME.o3_crates are built at O3, as one program and crate by crate.
-    These take NAME's MIR and theorem, unless they call foreign code, and each has code and a verdict of its own.
+    These are twins of NAME: they take NAME's MIR and theorem, unless NAME calls foreign code. Each gets an executable of its
+    own, and a verdict or a build of its own; an unproved NAME's .baseline twin links NAME's objects.
     A verdict, or a build at O3, fails if its first try does.
     With `loopback`, its tests need a network of their own, so they run only when named.
     So do those of a program that names a `processor`, which the machine may lack.
