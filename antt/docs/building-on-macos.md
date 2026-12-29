@@ -18,7 +18,7 @@ AnTT, the proof checker, builds and runs on Apple silicon Macs. The full Rattle 
    target/release/antt check lib
    ```
 
-   It should end with `85 module(s), 2178 declaration(s) admitted, 0 not`.
+   The last line should say `0 not`: nothing was refused. The line also counts the modules and declarations, which grow with the library.
 
 4. Try the primer's worked files:
 
