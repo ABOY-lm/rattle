@@ -452,6 +452,26 @@ fn an_https_url_without_roots_is_refused_even_when_a_plain_connection_is_idle() 
     assert_eq!(pool.len(), 1);
 }
 
+// On Windows the reset that the close sends drops the answer the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn an_answer_sent_before_the_body_was_read_still_counts_over_tls() {
+    let pki = Pki::new();
+    let roots = pki.roots();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let peer = std::thread::spawn(move || {
+        let mut secure = Secure::new(listener.accept().unwrap().0, &pki);
+        secure.handshake().unwrap();
+        read_head(&mut secure).unwrap();
+        secure.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
+        // Closes here, with most of the request unread: more than any socket buffers.
+    });
+    let request = Request::new("POST", &format!("https://{address}/")).unwrap().body(&vec![b'x'; 64 << 20]);
+    assert_eq!(crate::send(&request, &options_with(roots)).map(|r| r.status), Ok(413));
+    peer.join().unwrap();
+}
+
 #[test]
 fn a_connection_cut_without_close_notify_is_an_error_and_goes_nowhere() {
     let pki = Pki::new();

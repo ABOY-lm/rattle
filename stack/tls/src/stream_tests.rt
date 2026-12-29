@@ -18,7 +18,7 @@ mod tests {
     use crate::connection::harness::{self as server_harness, Scripted};
     use crate::connection::{EcdsaP256, Failed, Limits, ServerConfig, ServerConnection, Status as ServerStatus};
     use crate::error::AlertDescription;
-    use crate::stream::{ConnectError, Error, TlsStream, Timeouts};
+    use crate::stream::{unless_ended, ConnectError, Error, TlsStream, Timeouts};
 
     fn pinned() -> Box<dyn CertVerifier> {
         Box::new(Pinned { leaf: server_harness::chain()[0].clone(), key: server_harness::key().verifying_key() })
@@ -518,6 +518,109 @@ mod tests {
         assert!(records_good, "the server got a record twice");
         assert!(!closed);
         assert_eq!(got, b"first");
+    }
+
+    /// A socket whose connection the server has reset: armed, it takes no byte, and as on macOS no timeout either. What
+    /// came in before is still there to read.
+    struct Reset {
+        tcp: TcpStream,
+        armed: Arc<std::sync::atomic::AtomicBool>,
+        refuses: io::ErrorKind,
+        /// The writes that it refused.
+        refused: usize,
+    }
+
+    impl Reset {
+        fn check(&self, refusal: io::ErrorKind) -> io::Result<()> {
+            if self.armed.load(std::sync::atomic::Ordering::SeqCst) { Err(refusal.into()) } else { Ok(()) }
+        }
+    }
+
+    impl Read for Reset {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.tcp.read(buf)
+        }
+    }
+
+    impl Write for Reset {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.check(self.refuses).inspect_err(|_| self.refused += 1)?;
+            self.tcp.write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.tcp.flush()
+        }
+    }
+
+    impl crate::stream::Timeouts for Reset {
+        fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.check(io::ErrorKind::InvalidInput)?;
+            self.tcp.set_read_timeout(timeout)
+        }
+        fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.check(io::ErrorKind::InvalidInput)?;
+            self.tcp.set_write_timeout(timeout)
+        }
+    }
+
+    /// A stream that is connected and whose socket then takes no more; the server has sent `answer`, and a
+    /// `close_notify` if `clean`, before it closed.
+    fn reset_after(answer: &'static [u8], clean: bool, refuses: io::ErrorKind) -> TlsStream<Reset> {
+        let (address, server) = serve(move |mut peer| {
+            peer.handshake();
+            peer.write(answer);
+            if clean {
+                peer.conn.close();
+                peer.send().unwrap();
+            }
+        });
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let tcp = Reset { tcp: TcpStream::connect(address).unwrap(), armed: armed.clone(), refuses, refused: 0 };
+        let stream = TlsStream::connect_with(tcp, client_config(), Box::new(Scripted::new(90)), soon(20)).unwrap();
+        server.join().unwrap();
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        stream
+    }
+
+    #[test]
+    fn what_came_before_a_reset_is_read_although_the_socket_takes_no_more() {
+        for refuses in [io::ErrorKind::BrokenPipe, io::ErrorKind::ConnectionReset, io::ErrorKind::ConnectionAborted] {
+            let mut stream = reset_after(b"too large", true, refuses);
+            // The first write is the connection's; from then on every write says why nothing goes out.
+            assert_eq!(stream.write(b"the body").unwrap(), 8);
+            assert_eq!(stream.write(b"more").unwrap_err().kind(), refuses);
+            let mut got = Vec::new();
+            stream.read_to_end(&mut got).unwrap();
+            assert_eq!(got, b"too large");
+            assert_eq!(stream.write(b"more").unwrap_err().kind(), refuses);
+            assert_eq!(stream.close().unwrap_err().kind(), refuses);
+            assert_eq!(stream.get_ref().refused, 1, "the socket was asked again");
+        }
+    }
+
+    #[test]
+    fn a_reset_does_not_turn_a_cut_answer_into_a_whole_one() {
+        let mut stream = reset_after(b"half of", false, io::ErrorKind::BrokenPipe);
+        assert_eq!(stream.write(b"the body").unwrap(), 8);
+        let mut got = Vec::new();
+        assert_eq!(stream.read_to_end(&mut got).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(got, b"half of");
+        assert_eq!(stream.error(), Some(Error::Truncated));
+    }
+
+    #[test]
+    fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+        assert!(unless_ended(Err(io::ErrorKind::InvalidInput.into())).is_ok());
+        let other = unless_ended(Err(io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(other.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn a_write_that_fails_for_another_reason_is_still_the_error_of_the_read() {
+        let mut stream = reset_after(b"an answer", true, io::ErrorKind::PermissionDenied);
+        assert_eq!(stream.write(b"the body").unwrap(), 8);
+        assert_eq!(stream.read(&mut [0; 9]).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]
