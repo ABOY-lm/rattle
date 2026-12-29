@@ -309,11 +309,7 @@ fn define_static(
 {
     let (contents, slots) = x64_backend::compile_static(item, layouts)?;
     define_startup(declared, item, &slots, contents.pointers(), out)?;
-    // link_section is carried as bytes in MIR; decoding is deferred until it is set.
-    let section = match &item.link_section {
-        Some(_) | None => None,
-    };
-    define_with_section(declared, Symbol::Static(item.id), contents, section, out);
+    define_with_section(declared, Symbol::Static(item.id), contents, item.link_section.clone(), out);
     Ok(())
 }
 

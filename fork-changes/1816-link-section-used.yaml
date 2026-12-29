@@ -1,5 +1,6 @@
 # Part of #1816: groundwork for #[link_section] and #[used] on statics (metadata plumbing; attributes still refused).
 files:
+  - {"path": "rattle/compiler/base/src/name.rt", "change": "edited", "why": "Derive Clone/Pack for Name so it can be carried in packed MIR statics (#1816)"}
   - {"path": "rattle/compiler/mir/src/item.rt", "change": "edited", "why": "Carry link_section and used on MIR statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/statics.rt", "change": "edited", "why": "Plumb link_section and used when lowering statics (#1816)"}
   - {"path": "rattle/compiler/lower/src/entries.rt", "change": "edited", "why": "Plumb link_section and used through static lowering entry (#1816)"}

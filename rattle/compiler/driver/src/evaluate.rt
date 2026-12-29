@@ -85,7 +85,7 @@ pub enum Pending {
     Computed(Target, PackedFunction),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Target {
     pub id: ItemId,
     pub writable: bool,

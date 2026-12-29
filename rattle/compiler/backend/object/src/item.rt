@@ -172,7 +172,7 @@ impl Model for Definition {
     ghost Value = { spec.Definition };
 
     ghost Definition = {
-        λ declaration contents. record { declaration = declaration; contents = contents }
+        λ declaration contents section. record { declaration = declaration; contents = contents }
     };
 }
 
@@ -187,7 +187,10 @@ impl Definition {
         }
     }
 
-    pub fn with_section(mut self, section: Option<Name>) -> Self {
+    pub fn with_section(mut self, section: Option<Name>) -> Self
+        ensures { result.declaration ≡ self.old.declaration }
+        ensures { result.contents ≡ self.old.contents }
+    {
         self.section = section;
         self
     }
