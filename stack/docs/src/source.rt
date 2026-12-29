@@ -157,6 +157,36 @@ fn doc_text<'a>(trimmed: &'a str, marker: &str) -> Option<&'a str> {
     Some(rest.strip_prefix(' ').unwrap_or(rest))
 }
 
+/// Blanks the attributes at the start of `code`, a blanked line, and says
+/// where the last of them ends. `open` is how many brackets of an attribute
+/// the lines before have left open, and becomes what this one leaves.
+fn blank_attributes(code: &mut [char], open: &mut usize) -> usize {
+    let mut end = 0;
+    let mut i = 0;
+    while i < code.len() {
+        if *open == 0 {
+            if code[i].is_whitespace() {
+                i += 1;
+                continue;
+            }
+            if code[i] != '#' || code.get(i + 1) != Some(&'[') {
+                break;
+            }
+            code[i] = ' ';
+            i += 1;
+        }
+        match code[i] {
+            '[' => *open += 1,
+            ']' => *open -= 1,
+            _ => {}
+        }
+        code[i] = ' ';
+        i += 1;
+        end = i;
+    }
+    end
+}
+
 /// The kind and name of a public item on `code` (a blanked line, trimmed),
 /// or `None`. `pub(crate)` and the like are not public.
 fn item_head(code: &str) -> Option<(String, String)> {
@@ -429,6 +459,7 @@ fn members(body: &str, kind: &'static str) -> Vec<Member> {
 pub fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut open = Open::Code;
+    let mut attribute = 0;
     let mut depth: i32 = 0;
     let mut doc: Vec<String> = Vec::new();
     let mut module_doc: Vec<String> = Vec::new();
@@ -436,11 +467,16 @@ pub fn parse(text: &str) -> Module {
     let mut type_body: Option<TypeBody> = None;
     let mut impl_type: Option<String> = None;
     for raw in text.lines() {
-        let chars: Vec<char> = raw.chars().collect();
+        let mut chars: Vec<char> = raw.chars().collect();
         let starts_in_code = open == Open::Code;
         let at = depth;
-        let (code, after) = blank(&chars, open);
+        let (mut code, after) = blank(&chars, open);
         open = after;
+        if pending.is_none() {
+            // An item may follow its attribute on the same line: its declaration starts after it.
+            let end = blank_attributes(&mut code, &mut attribute);
+            chars[..end].fill(' ');
+        }
         let code_text: String = code.iter().collect();
         let trimmed = raw.trim();
 
@@ -452,7 +488,7 @@ pub fn parse(text: &str) -> Module {
             module_doc.push(doc_text(trimmed, "//!").unwrap_or("").to_string());
         } else if starts_in_code && doc_text(trimmed, "///").is_some() {
             doc.push(doc_text(trimmed, "///").unwrap_or("").to_string());
-        } else if trimmed.starts_with("#[") || code_text.trim().is_empty() {
+        } else if code_text.trim().is_empty() {
             // Attributes, blank lines and plain comments keep the doc above them.
         } else {
             let code_trim = code_text.trim();
