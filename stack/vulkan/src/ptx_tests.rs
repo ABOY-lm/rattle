@@ -160,7 +160,12 @@ fn folded_offsets_and_vector_loads_stores_translate_and_validate() {
     let words = translate(&module(body), "k").unwrap();
     assert_eq!(words[0], SPIRV_MAGIC);
     validate(&words, "offsets_and_vectors");
-    // Malformed vector widths (such as 256-bit v4.u64) are still refused.
-    let bad = "    .reg .u64 %rd<5>;\n\n    ld.v4.u64 {%rd1, %rd2, %rd3, %rd4}, [%rd0];\n    ret;\n";
-    assert!(translate(&module(bad), "k").is_err());
+    // Malformed vector widths (such as 256-bit v4.u64) and empty operand fields are refused.
+    for bad in [
+        "    .reg .u64 %rd<5>;\n\n    ld.v4.u64 {%rd1, %rd2, %rd3, %rd4}, [%rd0];\n    ret;\n",
+        "    .reg .u32 %r<2>;\n    .reg .u64 %rd<1>;\n\n    ld.v2.u32 {%r0,, %r1}, [%rd0];\n    ret;\n",
+        "    .reg .u32 %r<2>;\n    .reg .u64 %rd<1>;\n\n    ld.v2.u32 {%r0, %r1}, [%rd0],;\n    ret;\n",
+    ] {
+        assert!(translate(&module(bad), "k").is_err(), "expected refusal for:\n{bad}");
+    }
 }

@@ -168,7 +168,12 @@ fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
             None => (None, line),
         };
         let (op, args) = line.split_once(' ').unwrap_or((line, ""));
-        let args: Vec<String> = args.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+        let args = args.trim();
+        let args: Vec<String> = if args.is_empty() {
+            Vec::new()
+        } else {
+            args.split(',').map(|a| a.trim().to_string()).collect()
+        };
         if guard.is_some() && op != "bra" {
             return no(format!("a guarded `{op}`"));
         }
