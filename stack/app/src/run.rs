@@ -469,8 +469,12 @@ impl Drop for Work {
 /// file, which `codesign` refuses, and a lock, with which the copy could not be deleted again.
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     let mut source = File::open(from)?;
-    let mut target = File::create(to)?;
-    // Before the content, so that a private file isn't open to others while it's written.
+    // Nobody else can open it before it has its permissions, and it has them before the content.
+    let mut new = File::options();
+    new.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+    let mut target = new.open(to)?;
     target.set_permissions(source.metadata()?.permissions())?;
     io::copy(&mut source, &mut target).map(|_| ())
 }
