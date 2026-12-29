@@ -36,8 +36,9 @@
 //!   and are data however they read;
 //! - typing is strict: a value that does not fit its column, a NULL in a
 //!   NOT NULL column and a repeated primary key are refused; a primary key has
-//!   an ordered in-memory index for equality and range comparisons, and inserts,
-//!   updates, deletes and reopening keep it in step;
+//!   an ordered in-memory index for equality and range comparisons, and the
+//!   statements run through `engine::run` (and `Database::execute`) keep it in
+//!   step; changing `Table.rows` directly does not, and is not supported;
 //! - NULL is unknown: a comparison with it is unknown and WHERE keeps only
 //!   rows whose condition is true; overflow and division by zero are
 //!   errors, never a wrong number;

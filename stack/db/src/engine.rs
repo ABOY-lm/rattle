@@ -32,6 +32,13 @@ use crate::value::Value;
 pub const MAX_ROWS: usize = 10_000_000;
 
 /// One table.
+///
+/// `rows` and `columns` are public to read. The primary-key index beside them
+/// is kept consistent by [`run`] and by every statement reaching it through
+/// `Database::execute`: after INSERT, UPDATE, DELETE, a failed statement,
+/// rollback or reopening, both index maps name the rows' current positions.
+/// Changing `rows` or `columns` directly is not a supported mutation and
+/// leaves the index stale; `check` validates the rows and does not rebuild it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     pub columns: Vec<ColumnDef>,
@@ -814,6 +821,11 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
             let keep = match primary_key_match(table, filter, params) {
                 PkMatch::None => return Ok(Output::default()),
                 PkMatch::Rows(indices) => {
+                    // No candidate row can match: return before building the
+                    // keep vector and walking the table, as a point lookup did.
+                    if indices.is_empty() {
+                        return Ok(Output::default());
+                    }
                     let mut keep = vec![true; table.rows.len()];
                     for i in indices {
                         keep[i] = !keeps(filter, table, Scope::Row(&table.rows[i][..]), params)?;

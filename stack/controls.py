@@ -6702,7 +6702,7 @@ CONTROLS = [
     ("db", "db/src/engine.rs",
      "Op::Le => rows.extend(table.key_order.range(..=value.clone()).map(|(_, &at)| at)),",
      "Op::Le => rows.extend(table.key_order.range(..value.clone()).map(|(_, &at)| at)),",
-     "primary_key_range_lookups_match_the_scan_in_insertion_order"),
+     ("primary_key_range_lookups_match_the_scan_in_insertion_order", "random_operations_match_a_plain_model")),
     ("migrate", "migrate/src/run.rs",
      "if m.version <= before {", "if m.version < before {",
      ("a_list_that_is_not_strictly_increasing_is_refused", "a_version_of_zero_or_past_the_database_range_is_refused")),
