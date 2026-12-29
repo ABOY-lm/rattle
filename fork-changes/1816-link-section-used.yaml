@@ -37,3 +37,6 @@ files:
   - {"path": "rattle/compiler/proving/quote/tests/src/main.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
   - {"path": "rattle/compiler/lower/tests/statics/src/main.rt", "change": "edited", "why": "Update static test caller for link_section/used parameters (#1816)"}
   - {"path": "rattle/compiler/lower/src/constants.rt", "change": "edited", "why": "Set used on constant statics (#1816)"}
+  - {"path": "rattle/compiler/mir/specs/Internal/Grammar.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
+  - {"path": "rattle/compiler/lower/proofs/Answers/Statics.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
+  - {"path": "rattle/compiler/backend/build/theory/tests/lemmas/TwoCrates.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
