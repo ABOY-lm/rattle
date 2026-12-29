@@ -1479,8 +1479,15 @@ fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
     std::thread::sleep(Duration::from_millis(50)); // the reset comes back
     let Ok(Backend::Error(e)) = conn.wire.read_message(deadline) else { panic!("the reason is lost") };
     assert_eq!(e.sqlstate, "57P01");
-    // A write says that the connection is over, and not that a timeout was refused.
-    let Err(Error::Io(kind)) = conn.wire.write(b"Q", deadline) else { panic!("the connection is over") };
+    // A write says that the connection is over, and not that a timeout was refused. On a Mac it can take a few.
+    let kind = loop {
+        match conn.wire.write(b"Q", deadline) {
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+            Err(Error::Io(kind)) => break kind,
+            Err(other) => panic!("{other:?}"),
+        }
+    };
+    assert!(Instant::now() < deadline, "the connection is over");
     assert_ne!(kind, std::io::ErrorKind::InvalidInput);
 }
 

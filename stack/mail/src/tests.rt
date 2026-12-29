@@ -1054,8 +1054,15 @@ fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
     let mut reply = [0u8; 64];
     let n = transport.read(&mut reply, deadline).unwrap();
     assert_eq!(&reply[..n], b"421 idle for too long\r\n");
-    // A write says that the connection is over, and not that a timeout was refused.
-    let Err(SmtpError::Io(kind)) = transport.write_all(b"M", deadline) else { panic!("the connection is over") };
+    // A write says that the connection is over, and not that a timeout was refused. On a Mac it can take a few.
+    let kind = loop {
+        match transport.write_all(b"M", deadline) {
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+            Err(SmtpError::Io(kind)) => break kind,
+            Err(other) => panic!("{other:?}"),
+        }
+    };
+    assert!(Instant::now() < deadline, "the connection is over");
     assert_ne!(kind, std::io::ErrorKind::InvalidInput);
 }
 
