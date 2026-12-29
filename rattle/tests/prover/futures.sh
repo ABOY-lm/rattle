@@ -107,6 +107,20 @@ echo "${extension/METHOD/final fn}" > "$work/app.rt"
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
 
+# The pointer's Fn witness in a returned future has the impl and members of the call.
+cat > "$work/app.rt" << 'END'
+use core::future::Future;
+async fn take<F: Fn() + Drop>(f: F) { let _ = f; }
+async fn take_mut<F: FnMut(u8) -> u8 + Drop>(f: F) { let _ = f; }
+async fn take_once<F: FnOnce(u8, u8) + Drop>(f: F) { let _ = f; }
+pub fn shared(p: fn()) -> impl Future<Output = ()> { take(p) }
+pub fn unique(p: fn(u8) -> u8) -> impl Future<Output = ()> { take_mut(p) }
+pub fn once(p: fn(u8, u8)) -> impl Future<Output = ()> { take_once(p) }
+END
+proving_step contracts app "${source[@]}"
+proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
+proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
+
 echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"
 proving_step contracts app "${source[@]}"
