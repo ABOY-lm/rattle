@@ -55,6 +55,12 @@ export function connect(host, url, {retry = 1000} = {}) {
         if (edited && host.contains(edited) && !queue.some(queued => queued.type === "input" && queued.target === edited)) syncField(edited);
         edited = null;
         waiting = false;
+        if (frame.patches) {
+            // `apply` took a field out of `pending` if a patch made another field of it, as for another record
+            // of a list. The edit was for the old one, so it isn't sent.
+            const kept = queue.filter(({type, target}) => type !== "input" || pending.has(target));
+            queue.splice(0, queue.length, ...kept);
+        }
         next();
     }
 

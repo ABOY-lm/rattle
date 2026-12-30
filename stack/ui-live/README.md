@@ -33,7 +33,7 @@ let router = Router::new()
 | A page of another site cannot open the socket (`Origin` must match `Host`) | Its page cannot drive a session in a visitor's browser |
 | A dropped session is kept for `KEEP` (5 minutes), and at most `MAX_SESSIONS` are kept | Memory stays bounded |
 
-The events delivered are those `ui-web` delivers: click, input, submit and keydown. An input sends what `ui-web`'s would: a form field's checkbox its checked state, as `"true"` or `"false"`, and any other field its value. After an input's answer the field shows the server's view, so an edit the app refused is undone, unless a newer edit of the same field is still to be sent. A handled submit never leaves the page, because the server's answer comes too late to cancel it. The socket is plain `ws://` until the server has TLS: put a proxy that ends TLS in front of it.
+The events delivered are those `ui-web` delivers: click, input, submit and keydown. An input sends what `ui-web`'s would: a form field's checkbox its checked state, as `"true"` or `"false"`, and any other field its value. After an input's answer the field shows the server's view, so an edit the app refused is undone, unless a newer edit of the same field is still to be sent. That newer edit is dropped if the answer made another field of its field, with another name, id or handler, as for another record of a list. A handled submit never leaves the page, because the server's answer comes too late to cancel it. The socket is plain `ws://` until the server has TLS: put a proxy that ends TLS in front of it.
 
 ```sh
 stack/test.sh ui-live

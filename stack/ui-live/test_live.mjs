@@ -177,6 +177,27 @@ test("a newer queued input on the same field still defers restoring it", () => {
     stop();
 });
 
+test("a draft isn't sent if a patch made another field of its field", () => {
+    for (const rebound of [true, false]) {
+        reset();
+        const {host, field} = eventHost();
+        const stop = connect(host, url, {retry: 1000});
+        const socket = FakeSocket.instances[0];
+        socket.onmessage({data: JSON.stringify({seq: 0, patches: []})});  // the first frame
+        host.send({type: "input"});
+        host.send({type: "input"});  // waits for the answer, and so does the key
+        host.send({type: "keydown", key: "Enter"});
+        // What `apply` does with the draft of a field that is another record's now.
+        if (rebound) globalThis.__applied = {push: pending => pending.delete(field)};
+        const answer = {data: JSON.stringify({seq: 0, patches: [["attrs", [], {}]]})};
+        socket.onmessage(answer);
+        socket.onmessage(answer);
+        const kinds = socket.sent.slice(1).map(bytes => new DataView(bytes.buffer).getUint32(4, true));
+        assert.deepEqual(kinds, rebound ? [3] : [1, 3], "the kinds of the events sent after the first");
+        stop();
+    }
+});
+
 test("closing because the session moved stops reconnecting and cleans up", () => {
     reset();
     const {host: h} = eventHost();
