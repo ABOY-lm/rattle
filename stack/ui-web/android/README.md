@@ -16,9 +16,10 @@ the resulting APK.
   requests are refused.
 - The host uses no JavaScript interface, no `WebChromeClient`, no Android
   permissions (including no `INTERNET`), and no cleartext traffic.
-- Android back calls `WebView.goBack()` while the app has history and
-  exits at the root. The host keeps the Activity, WebView and Wasm state through
-  rotation.
+- Android Back follows the WebView's browser history, including Rattle's
+  History API routes, and exits the app at the root. Android 13 and later use
+  the system Back callback. The host keeps the Activity, WebView and Wasm state
+  through rotation.
 
 ## Build and signing
 

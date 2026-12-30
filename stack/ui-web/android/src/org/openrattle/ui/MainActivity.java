@@ -13,6 +13,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 
 import java.io.ByteArrayInputStream;
@@ -44,6 +46,7 @@ public final class MainActivity extends Activity {
     }
 
     private WebView webView;
+    private OnBackInvokedCallback backCallback;
 
     private static boolean isLocalOrigin(Uri uri) {
         return uri != null
@@ -143,6 +146,11 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         WebView.setWebContentsDebuggingEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback = this::handleSystemBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.WHITE);
@@ -176,6 +184,27 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (view != webView || !isAllowedNavigation(Uri.parse(url), "GET")) {
+                    return;
+                }
+                view.evaluateJavascript(
+                        "(function(){"
+                                + "if(window.__rattleAndroidHistoryDepth!==undefined)return;"
+                                + "let depth=0;const history=window.history;"
+                                + "const push=history.pushState.bind(history);"
+                                + "history.pushState=function(){"
+                                + "const result=push.apply(history,arguments);"
+                                + "depth++;window.__rattleAndroidHistoryDepth=depth;"
+                                + "return result;};"
+                                + "window.addEventListener('popstate',function(){"
+                                + "depth=Math.max(0,depth-1);"
+                                + "window.__rattleAndroidHistoryDepth=depth;});"
+                                + "window.__rattleAndroidHistoryDepth=depth;"
+                                + "})()", null);
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view,
                     WebResourceRequest request) {
@@ -212,15 +241,37 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+        goBackOrFinish();
+    }
+
+    private void handleSystemBack() {
+        goBackOrFinish();
+    }
+
+    private void goBackOrFinish() {
+        WebView current = webView;
+        if (current == null) {
+            finish();
+            return;
         }
+        current.evaluateJavascript("window.__rattleAndroidHistoryDepth > 0", hasHistory -> {
+            if (webView != current || isFinishing()) {
+                return;
+            }
+            if ("true".equals(hasHistory)) {
+                current.evaluateJavascript("window.history.back()", null);
+            } else {
+                finish();
+            }
+        });
     }
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            backCallback = null;
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();

@@ -78,8 +78,26 @@ public final class UiTest extends Instrumentation {
         waitLandscape(false, 15000);
         waitText("Count: 1", 15000);
         waitWebState("/apk-test-route", false, 10000);
+        check("true".equals(evalJavascript("window.__rattleAndroidHistoryDepth > 0")),
+                "WebView has browser history before Android Back");
         shell("input keyevent 4");
+        SystemClock.sleep(500);
+        final boolean[] attached = new boolean[1];
+        runOnMainSync(() -> attached[0] = webView.isAttachedToWindow());
+        Log.i(TAG, "after Android Back: finishing=" + activity.isFinishing()
+                + ", destroyed=" + activity.isDestroyed()
+                + ", attached=" + attached[0]);
+        check(!activity.isFinishing() && !activity.isDestroyed() && attached[0],
+                "Android Back closed the app instead of returning through WebView history");
         waitWebState(null, true, 10000);
+        check("0".equals(evalJavascript("window.__rattleAndroidHistoryDepth")),
+                "WebView history returned to its root depth");
+        shell("input keyevent 4");
+        long exitDeadline = System.currentTimeMillis() + 5000;
+        while (!activity.isFinishing() && System.currentTimeMillis() < exitDeadline) {
+            SystemClock.sleep(50);
+        }
+        check(activity.isFinishing(), "Android Back did not exit the app at its root");
         return "PASS smoke: app id, label, version, WebView, Resources, state, rotation and Back";
     }
 
@@ -245,7 +263,11 @@ public final class UiTest extends Instrumentation {
             }
         });
         if (!done.await(15, TimeUnit.SECONDS)) {
-            throw new AssertionError("evaluateJavascript timed out");
+            final boolean[] attached = new boolean[1];
+            runOnMainSync(() -> attached[0] = webView.isAttachedToWindow());
+            throw new AssertionError("evaluateJavascript timed out (finishing="
+                    + activity.isFinishing() + ", destroyed=" + activity.isDestroyed()
+                    + ", attached=" + attached[0] + ")");
         }
         if (failure[0] != null) {
             throw new AssertionError("evaluateJavascript failed", failure[0]);

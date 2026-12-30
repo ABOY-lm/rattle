@@ -190,7 +190,9 @@ class Emulator:
                                         env=env, cwd=self.work)
         self.log_thread = threading.Thread(target=self.capture_log, daemon=True)
         self.log_thread.start()
-        self.adb_run("wait-for-device", timeout=90)
+        # A cold Android 16 image can remain offline during its multi-minute first
+        # boot, especially under WSL. Give the emulator time to expose its ADB device.
+        self.adb_run("wait-for-device", timeout=360)
         deadline = time.time() + 180
         while time.time() < deadline:
             if self.process.poll() is not None:
