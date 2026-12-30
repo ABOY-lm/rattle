@@ -406,6 +406,20 @@ fn an_apps_settings_are_taken_whole_or_refused_with_the_key_at_fault() {
     assert!(package::valid_id(&at_limit));
     assert!(!package::valid_id(&format!("{at_limit}a")));
 
+    for good in ["1.4.2", "0", "1.0.9999"] {
+        assert!(package::valid_version(good), "{good:?} was refused");
+    }
+    for bad in ["1.2.3.4", "1.01", "1.0.10000"] {
+        assert!(!package::valid_version(bad), "{bad:?} was taken");
+    }
+
+    for good in ["Example <shop@example.com>", "Café Shop <team+app@example.org>"] {
+        assert!(package::valid_maintainer(good), "{good:?} was refused");
+    }
+    for bad in ["Example <@example.com>", "Example <shop@>", " Example <shop@example.com>"] {
+        assert!(!package::valid_maintainer(bad), "{bad:?} was taken");
+    }
+
     let config = package::config(SHOP).unwrap();
     assert_eq!((config.name.as_str(), config.id.as_str(), config.version.as_str()), ("Shop & <Co>", "com.example.shop", "1.4.2"));
     assert_eq!((config.icon, config.resources, config.macos, config.copyright), (None, None, None, None));
