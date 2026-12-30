@@ -1054,3 +1054,102 @@ theorem one_below_the_other (blocks threads : Nat) (hb : blocks ≤ 2 ^ 18) (ht 
 #print axioms block_sums
 
 end PTXModel.EmittedGroup.BlockSums
+
+namespace PTXModel.EmittedGroup
+
+open BlockSums (Launch sum sum_append sum_congr total)
+
+/-- The ABI arguments, geometry, code and allowed memory for a launch of the emitted `sum_u32`. -/
+def sumU32Launch (inp out : BitVec 64) (blocks threads length : Nat) : Launch :=
+  { inp, out, blocks, threads, length := some length }
+
+def LaunchDone (l : Launch) (c : World) : Prop :=
+  ∀ b i, b < l.blocks → i < l.threads → (c.threads b i).done = true
+
+private theorem sum_pad (n k : Nat) (h : n ≤ k) (f : Nat → UInt32) :
+    sum k (fun i => if i < n then f i else 0) = sum n f := by
+  induction k with
+  | zero =>
+    have hn : n = 0 := by omega
+    simp [hn, sum]
+  | succ k ih =>
+    by_cases hn : n = k + 1
+    · subst n
+      exact sum_congr _ _ _ fun i hi => if_pos hi
+    · rw [sum, if_neg (show ¬ k < n by omega), UInt32.add_zero]
+      exact ih (by omega)
+
+private theorem total_eq_slice (inp out : BitVec 64) (blocks threads length : Nat) (m : Nat → UInt32) (b : Nat) :
+    total (sumU32Launch inp out blocks threads length) m b =
+      sum (min threads (length - b * threads)) (fun i => m (inp.toNat + (b * threads + i) * 4)) := by
+  let take := min threads (length - b * threads)
+  have ht : take ≤ threads := Nat.min_le_left _ _
+  change sum threads (fun i => if b * threads + i < length then m (inp.toNat + (b * threads + i) * 4) else 0) =
+    sum take _
+  rw [← sum_pad take threads ht]
+  refine sum_congr _ _ _ fun i hi => ?_
+  have h : b * threads + i < length ↔ i < take := by
+    dsimp [take]
+    rw [Nat.lt_min]
+    omega
+  simp only [h]
+
+/-- Every finite prefix of every schedule for emitted `sum_u32` is safe and bounded. Each output of a completed
+launch is the wrapped sum of its actual slice. In particular, the sum of an empty slice is zero. -/
+theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
+    (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
+    (ready : l.Ready) (covers : length ≤ blocks * 2 ^ k)
+    (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
+    (∀ b i, b < blocks → i < 2 ^ k → (c.threads b i).CanGo → ∃ c', l.runGrid.Turn c b i c') ∧
+    ((∃ b i, b < blocks ∧ i < 2 ^ k ∧ (c.threads b i).done = false) → ∃ c', l.runGrid.Step c c') ∧
+    n ≤ blocks * (2 ^ k * (32 * 2 ^ k + 55)) ∧
+    (∀ x ∈ c.trace, ∀ y ∈ c.trace, ctaConflicts x y = false) ∧
+    (∀ a, (∀ b, b < blocks → a ≠ out.toNat + b * 4) → c.memory a = m a) ∧
+    (∀ i, i < length → c.memory (inp.toNat + i * 4) = m (inp.toNat + i * 4)) ∧
+    (LaunchDone l c → ∀ b, b < blocks →
+      c.memory (out.toNat + b * 4) =
+        sum (min (2 ^ k) (length - b * 2 ^ k)) (fun i => m (inp.toNat + (b * 2 ^ k + i) * 4))) := by
+  subst l
+  let l := sumU32Launch inp out blocks (2 ^ k) length
+  change l.runGrid.Steps n (World.start m) c at steps
+  have ready' : l.Ready := ready
+  obtain ⟨inv, _⟩ := BlockSums.steps_inv l m ready' k rfl n _ _ (BlockSums.inv_start l m) steps
+  obtain ⟨turn, progress, bound, races, post⟩ := BlockSums.reduction l m ready' k rfl n c steps
+  have frame : ∀ a, (∀ b, b < blocks → a ≠ out.toNat + b * 4) → c.memory a = m a :=
+    fun a h => inv.others a (fun b hb _ => h b hb)
+  refine ⟨turn, progress, by simpa [l, sumU32Launch, Launch.offset] using bound, races, frame, ?_, ?_⟩
+  · intro i hi
+    apply frame
+    intro b hb
+    have apart : inp.toNat + 4 * length ≤ out.toNat ∨ out.toNat + 4 * blocks ≤ inp.toNat := ready'.apart
+    omega
+  · intro done b hb
+    exact ((post done).1 b hb).trans (total_eq_slice _ _ _ _ _ _ _)
+
+/-- A schedule prefix of the emitted `sum_u32` can always be extended to a completed execution. -/
+theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
+    (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
+    (ready : l.Ready) (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
+    ∃ more final, l.runGrid.Steps (n + more) (World.start m) final ∧ LaunchDone l final := by
+  subst l
+  let l := sumU32Launch inp out blocks (2 ^ k) length
+  have ready' : l.Ready := ready
+  have extend (fuel : Nat) : ∀ n c, l.runGrid.Steps n (World.start m) c → BlockSums.left l c ≤ fuel →
+      ∃ more final, l.runGrid.Steps (n + more) (World.start m) final ∧ LaunchDone l final := by
+    induction fuel <;> intro n c prefix bound
+    all_goals by_cases done : LaunchDone l c
+    all_goals try exact ⟨0, c, prefix, done⟩
+    all_goals
+      have busy : ∃ b i, b < l.blocks ∧ i < l.threads ∧ (c.threads b i).done = false := by
+        simpa [LaunchDone, not_forall, not_imp] using done
+      obtain ⟨inv, _⟩ := BlockSums.steps_inv l m ready' k rfl n _ _ (BlockSums.inv_start l m) prefix
+      obtain ⟨b, i, hb, hi, waiting⟩ := busy
+      obtain ⟨next, step⟩ := BlockSums.can_step l m ready' c inv b i hb hi waiting
+      have less := (BlockSums.step_inv l m ready' k rfl c next inv step).2
+    · omega
+    · rename_i fuel ih
+      obtain ⟨more, final, path, completed⟩ := ih (n + 1) next (.more prefix step) (by omega)
+      exact ⟨more + 1, final, by simpa [Nat.add_assoc, Nat.add_comm 1 more] using path, completed⟩
+  exact extend _ n c steps (Nat.le_refl _)
+
+end PTXModel.EmittedGroup
