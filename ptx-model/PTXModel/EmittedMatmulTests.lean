@@ -66,6 +66,7 @@ private theorem small_fits (r c : BitVec 32) (hr : r.toNat ≤ 4) (hc : c.toNat 
   have grid32 : (5 : Nat) ≤ 2 ^ 32 := by decide
   refine ⟨grid32, grid32, ?_, ?_, leftFit, rightFit, outFit, ?_, rfl, rfl, rfl, ?_, ?_⟩
   · change 0 < r.toNat → 3 * c.toNat ≤ 2 ^ 32
+    intro _
     omega
   · change r.toNat * c.toNat ≤ 2 ^ 32
     omega

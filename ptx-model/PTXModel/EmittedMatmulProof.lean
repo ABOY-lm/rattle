@@ -242,7 +242,7 @@ theorem run_inv (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : F
     obtain ⟨c1, k1, hstep, inv1, mono, turn, keep⟩ := step_inv l m valid fits c k inv p.1 p.2
     obtain ⟨c2, k2, hrun, inv2, keep2, count⟩ := ih c1 k1 inv1
     refine ⟨c2, k2, ?_, inv2, fun g t h => keep2 g t (keep g t h), ?_⟩
-    · rw [show (p.1, p.2) = p from rfl] at hstep
+    · change step l valid c p = some c1 at hstep
       simp [run, hstep, hrun]
     intro g t grid
     rcases count g t grid with h | h
@@ -253,7 +253,7 @@ theorem run_inv (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : F
       · exact Or.inl (keep2 g t hd)
       · refine Or.inr ?_
         simp only [List.count_cons_self]
-        simp only at advance
+        change k g t + 1 ≤ k1 g t at advance
         omega
     · exact Or.inr (by rw [List.count_cons_of_ne eq]; exact Nat.le_trans (Nat.add_le_add_right (mono g t) _) h)
 
