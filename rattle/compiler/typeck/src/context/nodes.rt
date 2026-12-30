@@ -434,6 +434,8 @@ impl Context<'_> {
         &self.kept.constants
     }
 
+    /// Records an expression that is computed at compile time: a `const { .. }`, a constant's
+    /// value, or a borrow that may be promoted. These are settled later, after type checking.
     pub(crate) fn keep_constant(&mut self, expr: Expr)
         requires { HasExpr self.old expr }
         ensures { self.new ≡ self.old }
@@ -441,12 +443,16 @@ impl Context<'_> {
         self.kept.constants.push(expr);
     }
 
+    /// Calls that a method lookup made with a guessed type, so the solver must check later that
+    /// the guess still agrees with the method that was picked.
     pub(crate) fn contested_calls(&self) -> &[Expr]
         ensures { All (HasExpr self.now) result.now }
     {
         &self.kept.contested_calls
     }
 
+    /// Notes a call whose method was chosen while a type was still a guess, so `contested_calls`
+    /// can re-check it once types are settled.
     pub(crate) fn keep_contested_call(&mut self, expr: Expr)
         requires { HasExpr self.old expr }
         ensures { self.new ≡ self.old }
@@ -456,38 +462,50 @@ impl Context<'_> {
 
     // About the whole body
 
+    /// Records a `const { .. }` block's expression, so code can later tell whether a span lies
+    /// inside one and may promote borrows or make raw pointers there.
     pub(crate) fn note_const_block(&mut self, expr: Expr)
         ensures { self.new ≡ self.old }
     {
         self.tree.const_blocks.push(expr.0);
     }
 
+    /// The source spans of all `const { .. }` blocks in the body, in the order they were noted.
     pub(crate) fn const_block_spans(&self) -> Vec<Span> {
         let node_at = |index: &u32| self.tree.nodes.get(*index as usize);
         let blocks = self.tree.const_blocks.iter().filter_map(node_at);
         blocks.map(|node| node.2).collect()
     }
 
+    /// Whether the expression is a named constant or a `const { .. }` block's value, and so is
+    /// evaluated at compile time rather than at run time.
     pub(crate) fn is_constant(&self, expr: Expr) -> bool {
         self.tree.is_constant(expr)
     }
 
+    /// Records what a constant's body forwards when it does nothing but return an initializer,
+    /// which lets the constant take the impl's or bound's own value instead of being computed.
     pub(crate) fn set_forwarded(&mut self, initializer: Initializer)
         ensures { self.new ≡ self.old }
     {
         self.tree.forwarded = Some(initializer);
     }
 
+    /// Where the result is written, if this body returns `impl Trait`; `None` for any other body.
     pub(crate) fn hidden_span(&self) -> Option<Span> {
         Some(self.tree.hidden?.0)
     }
 
+    /// Each impl of a returned hidden type, with the real type's witness that it stands for.
+    /// A caller that needs a bound on the hidden type reads these instead of searching again.
     pub(crate) fn real_witnesses(&self) -> &[(ItemId, Ty)]
         ensures { All (λ it. HasTy self.now it.1) result.now }
     {
         &self.tree.real_witnesses
     }
 
+    /// Adds one impl of a returned hidden type and the witness it stands for. An impl is recorded
+    /// only the first time a route reaches it; later routes must agree with its associated types.
     pub(crate) fn add_real_witness(&mut self, owner: ItemId, witness: Ty)
         requires { HasTy self.old witness }
         ensures { self.new ≡ self.old }
