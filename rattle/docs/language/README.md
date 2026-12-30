@@ -64,8 +64,9 @@ The first fails when a statement has no test, when a test names a statement that
 | [`unsafe`](unsafe.md) | raw pointers, `unsafe fn` and `unsafe impl`, `static mut`, contracts of an `unsafe fn` |
 | [Iterators](iterators.md) | the trait, adapters, consumers, `collect`, sources |
 | [Macros](macros.md) | `macro_rules!`: the rules, repetitions, what a call becomes, hygiene, where a macro can be called, `derive` rules |
+| [Threads, locks and channels](threads.md) | `spawn`, `scope`, a panic in a thread, `Send` and `Sync`, `Mutex`, `RwLock`, `Condvar`, `mpsc`, atomics, `Arc`, thread locals |
 
-Still to write, in the order that people meet them: crates and packages, `async`, and threads.
+Still to write, in the order that people meet them: crates and packages, and `async`.
 
 ## Adding a statement
 
