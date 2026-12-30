@@ -6118,8 +6118,9 @@ mod raw {
 
     /// Accepts a connection on listening socket `number_1` and returns the new socket descriptor.
     ///
-    /// `buffer_2` receives the peer address and `buffer_3` is the address-length value, updated on return.
-    /// Pass null address buffers when the peer address is not needed.
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return. Both buffers must be non-null. Use
+    /// `accept4_no_address` when the peer address is not needed.
     #[system_call = "accept"]
     pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
@@ -6132,7 +6133,8 @@ mod raw {
 
     /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
     ///
-    /// `buffer_2` receives the peer address and `buffer_3` is the address-length value, updated on return.
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     #[system_call = "accept4"]
     pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32) -> isize;
 
@@ -6144,8 +6146,8 @@ mod raw {
 
     /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2`.
     ///
-    /// `number_3` is the receive flags. `buffer_4` receives the source address and `buffer_5` is the
-    /// address-length value, updated on return.
+    /// `number_3` is the receive flags. `buffer_4` must point to a 128-byte address buffer and `buffer_5`
+    /// to a four-byte length value initialized to 128; the length is updated on return.
     #[system_call = "recvfrom"]
     pub unsafe fn recvfrom(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, buffer_4: *mut u8, buffer_5: *mut u8) -> isize;
 
@@ -6158,19 +6160,21 @@ mod raw {
 
     /// Gets the local address of socket `number_1`.
     ///
-    /// `buffer_2` receives the address and `buffer_3` is the address-length value, updated on return.
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     #[system_call = "getsockname"]
     pub unsafe fn getsockname(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
     /// Gets the peer address of connected socket `number_1`.
     ///
-    /// `buffer_2` receives the address and `buffer_3` is the address-length value, updated on return.
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     #[system_call = "getpeername"]
     pub unsafe fn getpeername(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
     /// Returns the current wall-clock time in seconds since the Unix epoch.
     ///
-    /// If `buffer_1` is not null, the same time value is also stored there.
+    /// `buffer_1` must point to an 8-byte buffer where the time value is stored.
     #[system_call = "time"]
     pub unsafe fn time(buffer_1: *mut u8) -> isize;
 
