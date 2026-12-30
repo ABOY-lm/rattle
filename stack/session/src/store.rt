@@ -96,8 +96,15 @@ impl Sessions {
         if now <= self.first_expiry {
             return;
         }
-        self.by_id.retain(|_, entry| now <= entry.expires);
-        self.first_expiry = self.by_id.values().map(|entry| entry.expires).min().unwrap_or(u64::MAX);
+        let mut first = u64::MAX;
+        self.by_id.retain(|_, entry| {
+            if entry.expires < now {
+                return false;
+            }
+            first = first.min(entry.expires);
+            true
+        });
+        self.first_expiry = first;
     }
 }
 
