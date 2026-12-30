@@ -65,7 +65,7 @@ class Order(unittest.TestCase):
     def test_the_page_builds_imported_scripts_are_listed(self):
         """Every script the page build imports must be in both path lists."""
         build = (ROOT / ".github/scripts/build_site.sh").read_text(encoding="utf-8")
-        pending = set(re.findall(r"\.github/scripts/(\w+\.py)", build))
+        pending = set(re.findall(r"(?:\.github/scripts|\$here)/(\w+\.py)", build))
         required = set()
         while pending:
             name = pending.pop()
@@ -265,9 +265,13 @@ class Landing(unittest.TestCase):
         for name in re.findall(r"\.github/scripts/(\w+\.py)", LAND.read_text()):
             self.put(f".github/scripts/{name}", "")
         self.put("tools/maintainer/land-pr.sh", LAND.read_text())
-        for name in ("ci_ok.py", "why_red.py"):
+        for name in ("ci_ok.py", "why_red.py", "landing_guard.py"):
             shutil.copy2(MAINTAINER / name, self.work / "tools/maintainer" / name)
-        for name in ("keep_both.py", "review_hold.py", "red_runs.py"):
+        # The real box is tested in test_sandboxed.py and is macOS only. This one has no walls.
+        self.put("tools/maintainer/sandboxed.sh", '#!/bin/bash\nexec "$@"\n')
+        (self.work / "tools/maintainer/sandboxed.sh").chmod(0o755)
+        self.put(".github/CODEOWNERS", "* @o @openrattleorg/core-maintainers\n/tools/maintainer/ @o\n")
+        for name in ("keep_both.py", "review_hold.py", "red_runs.py", "trusted_base.py", "landing_proofs.py"):
             shutil.copy2(MAINTAINER.parents[1] / ".github/scripts" / name, self.work / ".github/scripts" / name)
         self.put("MAINTAINERS", "Core maintainers: @Ann @Bo\n")
         for name in ("FUNCTIONALITY-CHECKLIST.yaml", "REDTEST-CHECKLIST.yaml", "a"):
