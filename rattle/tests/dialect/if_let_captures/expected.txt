@@ -29,3 +29,20 @@ used beside it
   returned
   still here: f2
   drop f2
+if let, no match
+  returned
+  after
+  drop g2
+else, no match
+  missed
+  returned
+  after
+  drop h2
+while let, no match
+  returned
+  after
+  drop i2
+a move closure, no match
+  returned
+  after
+  drop j2

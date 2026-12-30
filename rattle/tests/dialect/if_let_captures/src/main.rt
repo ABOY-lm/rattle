@@ -28,6 +28,14 @@ fn pair(first: &'static str, second: &'static str) -> Pair {
     }
 }
 
+fn empty(second: &'static str) -> Pair {
+    Pair {
+        first: None,
+        second: Noisy(second),
+        count: 3,
+    }
+}
+
 /// Calls it and drops it, so what it captured by value is gone when this returns.
 fn call(name: &str, closure: impl FnOnce()) {
     println!("{name}");
@@ -89,5 +97,45 @@ fn main() {
         let beside = value.second;
         call("used beside it", closure);
         println!("  still here: {}", beside.0);
+    }
+    // What a pattern doesn't match is captured the same way, so the closure doesn't take the field beside it.
+    {
+        let value = empty("g2");
+        call("if let, no match", || {
+            if let Pair { first: Some(_first), .. } = value {
+                println!("  matched");
+            }
+        });
+        println!("  after");
+    }
+    {
+        let value = empty("h2");
+        call("else, no match", || {
+            if let Pair { first: Some(_first), .. } = value {
+                println!("  matched");
+            } else {
+                println!("  missed");
+            }
+        });
+        println!("  after");
+    }
+    {
+        let value = empty("i2");
+        call("while let, no match", || {
+            while let Pair { first: Some(_first), .. } = value {
+                println!("  matched");
+                break;
+            }
+        });
+        println!("  after");
+    }
+    {
+        let value = empty("j2");
+        call("a move closure, no match", move || {
+            if let Pair { first: Some(_first), .. } = value {
+                println!("  matched");
+            }
+        });
+        println!("  after");
     }
 }
