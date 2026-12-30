@@ -58,12 +58,13 @@ The first fails when a statement has no test, when a test names a statement that
 | [Traits and generics](traits-and-generics.md) | impls, defaults, bounds, `dyn`, `impl Trait`, contracts of a trait's methods |
 | [Closures](closures.md) | capture, `move`, the three traits, returning closures, contracts |
 | [Arrays, slices and `Vec`](slices-and-vectors.md) | indexing, ranges, `get`, the `Vec` methods, panics, bounds in a proof |
+| [Maps, sets, queues and heaps](collections.md) | what maps and sets share, the order of an iteration, the seed of a `HashMap`, ranges, `VecDeque`, `BinaryHeap`, `LinkedList` |
 | [Strings and text](strings.md) | `&str` and `String`, UTF-8, slicing, searching, parsing, formatting |
 | [Modules, paths and visibility](modules.md) | `mod`, files, `pub`, `use`, constants and statics |
 | [`unsafe`](unsafe.md) | raw pointers, `unsafe fn` and `unsafe impl`, `static mut`, contracts of an `unsafe fn` |
 | [Iterators](iterators.md) | the trait, adapters, consumers, `collect`, sources |
 
-Still to write, in the order that people meet them: crates and packages, collections other than `Vec`, `async`, threads, and macros.
+Still to write, in the order that people meet them: crates and packages, `async`, threads, and macros.
 
 ## Adding a statement
 
