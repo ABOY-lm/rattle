@@ -311,6 +311,14 @@ end
 theorem small_toNat (n : Nat) (h : n < 2 ^ 32) : (UInt32.ofNat n).toNat = n := by
   simp only [UInt32.toNat_ofNat']; omega
 
+private theorem small_add (a b : Nat) : UInt32.ofNat a + UInt32.ofNat b = UInt32.ofNat (a + b) := by
+  apply UInt32.toNat_inj.mp
+  simpa only [UInt32.toNat_add, UInt32.toNat_ofNat'] using (Nat.add_mod a b (2 ^ 32)).symm
+
+private theorem small_mul (a b : Nat) : UInt32.ofNat a * UInt32.ofNat b = UInt32.ofNat (a * b) := by
+  apply UInt32.toNat_inj.mp
+  simpa only [UInt32.toNat_mul, UInt32.toNat_ofNat'] using (Nat.mul_mod a b (2 ^ 32)).symm
+
 theorem small_div (n : Nat) (h : n < 2 ^ 32) : UInt32.ofNat n / UInt32.ofNat 2 = UInt32.ofNat (n / 2) := by
   apply UInt32.toNat_inj.mp
   rw [UInt32.toNat_div, small_toNat _ h, small_toNat _ (by omega), small_toNat _ (by omega)]
@@ -412,18 +420,17 @@ theorem goes_plain (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (plain : l
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.waitPc, Launch.exitPc, Launch.offset, *]
-  all_goals try simp [moves_iff, local_iff, Here, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
+    moves_iff, local_iff, Here, HerePlain, rank, set, small_add, small_mul, BitVec.ofNat_mul, BitVec.ofNat_add,
     Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
     | exact ⟨index, rfl, hi, rfl, Or.inl rfl⟩
     | exact ⟨index + half l q, by rw [BitVec.ofNat_add], half_add_lt l q index hhere.1, rfl, Or.inr (by omega)⟩
-    | solve
-      | simp [level, hhere.1]
-      | simp [level, Launch.seed, Launch.inputWords, *]
+    | (simp [level, hhere.1]; done)
+    | (simp [level, Launch.seed, Launch.inputWords, *]; done)
     | have := half_add_lt l q index hhere.1
-      rw [Nat.mod_eq_of_lt (by omega), BitVec.ofNat_add]
+      rw [Nat.mod_eq_of_lt (by omega : index + half l q < 2 ^ 32), BitVec.ofNat_add]
+      done
     | have := half_succ l q
       omega
     | omega
@@ -496,18 +503,17 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, sumU32Code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
-  all_goals try simp [moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.seed, hwords, *]
+    moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, small_add, small_mul, BitVec.ofNat_mul, BitVec.ofNat_add,
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
     | exact ⟨index, rfl, hi, rfl, Or.inl rfl⟩
     | exact ⟨index + half l q, by rw [BitVec.ofNat_add], half_add_lt l q index hhere.1, rfl, Or.inr (by omega)⟩
-    | solve
-      | simp [level, hhere.1]
-      | simp [level, Launch.seed, hwords, *]
+    | (simp [level, hhere.1]; done)
+    | (simp [level, Launch.seed, hwords, *]; done)
     | have := half_add_lt l q index hhere.1
-      rw [Nat.mod_eq_of_lt (by omega), BitVec.ofNat_add]
+      rw [Nat.mod_eq_of_lt (by omega : index + half l q < 2 ^ 32), BitVec.ofNat_add]
+      done
     | have := half_succ l q
       omega
     | omega
@@ -535,6 +541,9 @@ def Allowed (l : Launch) (e : CtaAccessEvent) : Prop :=
       (e.space = .shared ∧ e.kind = .read ∧ ∃ j, j < l.threads ∧ e.address.toNat = j * 4 ∧
         (j = i ∨ ∃ q, e.phase = q + 1 ∧ half l q ≤ j)))
 
+def OutputWrite (l : Launch) (b : Nat) (e : CtaAccessEvent) : Prop :=
+  e.space = .global ∧ e.kind = .write ∧ e.address.toNat = l.out.toNat + b * 4
+
 /-- What holds in every state of a launch. -/
 structure Inv (l : Launch) (m : Nat → UInt32) (c : World) : Prop where
   thread : ∀ b i, b < l.blocks → i < l.threads → Local l m b i (c.phases b) (c.threads b i)
@@ -542,7 +551,8 @@ structure Inv (l : Launch) (m : Nat → UInt32) (c : World) : Prop where
     c.shared b (i * 4) = some (level l m b (c.phases b) i)
   before : ∀ b i q, b < l.blocks → i < l.threads → c.phases b = q + 1 → wrote l (c.phases b) (c.threads b i) = false →
     c.shared b (i * 4) = some (level l m b q i)
-  stored : ∀ b, b < l.blocks → (c.threads b 0).pc = l.exitPc → c.memory (l.out.toNat + b * 4) = total l m b
+  stored : ∀ b, b < l.blocks → (c.threads b 0).pc = l.exitPc →
+    c.memory (l.out.toNat + b * 4) = total l m b ∧ ∃ e ∈ c.trace, OutputWrite l b e
   others : ∀ a, (∀ b, b < l.blocks → (c.threads b 0).pc = l.exitPc → a ≠ l.out.toNat + b * 4) → c.memory a = m a
   trace : ∀ e ∈ c.trace, Allowed l e
 
@@ -564,7 +574,8 @@ theorem Inv.moves {l : Launch} {m : Nat → UInt32} {c : World} (inv : Inv l m c
     (hi : i < l.threads) (t : Thread) (trace : List CtaAccessEvent) (good : Local l m b i (c.phases b) t)
     (same : wrote l (c.phases b) t = wrote l (c.phases b) (c.threads b i) ∨
       wrote l (c.phases b) t = true ∧ ∃ q, c.phases b = q + 1 ∧ half l q ≤ i)
-    (last : i = 0 → (t.pc = l.exitPc ↔ (c.threads b i).pc = l.exitPc)) (allowed : ∀ e ∈ trace, Allowed l e) :
+    (last : i = 0 → (t.pc = l.exitPc ↔ (c.threads b i).pc = l.exitPc))
+    (includes : ∀ e ∈ c.trace, e ∈ trace) (allowed : ∀ e ∈ trace, Allowed l e) :
     Inv l m { c with threads := put c.threads b i t, trace } := by
   have hlast : ∀ b', (put c.threads b i t b' 0).pc = l.exitPc ↔ (c.threads b' 0).pc = l.exitPc := by
     intro b'
@@ -579,7 +590,7 @@ theorem Inv.moves {l : Launch} {m : Nat → UInt32} {c : World} (inv : Inv l m c
   · intro b' i' hb' hi' hw
     by_cases h : b' = b ∧ i' = i
     · obtain ⟨rfl, rfl⟩ := h
-      simp only [put, and_self, if_true] at hw
+      simp only [put, eq_self, and_self, if_true] at hw
       rcases same with same | ⟨-, q, hq, hle⟩
       · exact inv.written b' i' hb hi (same ▸ hw)
       · show c.shared b' (i' * 4) = some (level l m b' (c.phases b') i')
@@ -589,14 +600,15 @@ theorem Inv.moves {l : Launch} {m : Nat → UInt32} {c : World} (inv : Inv l m c
   · intro b' i' q hb' hi' hq hw
     by_cases h : b' = b ∧ i' = i
     · obtain ⟨rfl, rfl⟩ := h
-      simp only [put, and_self, if_true] at hw
+      simp only [put, eq_self, and_self, if_true] at hw
       rcases same with same | ⟨yes, -⟩
       · exact inv.before b' i' q hb hi hq (same ▸ hw)
       · rw [yes] at hw; cases hw
     · simp only [put, h, if_false] at hw
       exact inv.before b' i' q hb' hi' hq hw
   · intro b' hb' h
-    exact inv.stored b' hb' ((hlast b').mp h)
+    obtain ⟨value, e, mem, write⟩ := inv.stored b' hb' ((hlast b').mp h)
+    exact ⟨value, e, includes e mem, write⟩
   · intro a h
     exact inv.others a fun b' hb' h' => h b' hb' ((hlast b').mpr h')
 
@@ -635,7 +647,7 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
   cases turn with
   | @next instr t at_ does =>
     obtain ⟨moves, last, same⟩ := hgoes.fine at_ does
-    exact ⟨inv.moves b i hb hi t c.trace moves.good same last inv.trace, rfl, t, rfl, moves.less⟩
+    exact ⟨inv.moves b i hb hi t c.trace moves.good same last (fun _ h => h) inv.trace, rfl, t, rfl, moves.less⟩
   | @loadGlobal instr addr f a at_ does leads =>
     obtain ⟨-, ⟨hread, haddr, moves, keeps⟩ | ⟨j, v, haddr, -⟩⟩ := hgoes.fine at_ does
     · subst haddr
@@ -648,7 +660,8 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
           omega
       rw [hvalue]
       refine ⟨inv.moves b i hb hi _ _ moves.good (Or.inl (keeps _).1)
-        (fun _ => ⟨fun h => absurd h (keeps _).2.1, fun h => absurd h (keeps 0).2.2⟩) (allow _ ?_),
+        (fun _ => ⟨fun h => absurd h (keeps _).2.1, fun h => absurd h (keeps 0).2.2⟩)
+        (fun _ h => List.mem_cons_of_mem _ h) (allow _ ?_),
         rfl, _, rfl, moves.less⟩
       refine ⟨rfl, rfl, b, i, hb, hi, rfl, rfl, Or.inl ⟨rfl, rfl, hread, ?_⟩⟩
       simp only [World.event, ha]
@@ -669,7 +682,8 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
       have hv : w = v := Option.some.inj (written.symm.trans hvalue)
       subst hv
       refine ⟨inv.moves b i hb hi _ _ moves.good (Or.inl keeps)
-        (fun _ => ⟨fun h => absurd h hpc', fun h => absurd h hpc⟩) (allow _ ?_), rfl, _, rfl, moves.less⟩
+        (fun _ => ⟨fun h => absurd h hpc', fun h => absurd h hpc⟩)
+        (fun _ h => List.mem_cons_of_mem _ h) (allow _ ?_), rfl, _, rfl, moves.less⟩
       refine ⟨rfl, rfl, b, i, hb, hi, rfl, rfl,
         Or.inr (Or.inr (Or.inr ⟨rfl, rfl, j, hj, small_toNat _ (by omega), ?_⟩))⟩
       rcases hwhich with ⟨h, -⟩ | ⟨q, hq, -, ⟨h, -⟩ | hle⟩
@@ -698,19 +712,21 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
     · intro b' i' q hb' hi' hq h1
       by_cases h : b' = b ∧ i' = 0
       · obtain ⟨rfl, rfl⟩ := h
-        simp only [put, and_self, if_true, hw'] at h1
+        simp only [put, eq_self, and_self, if_true, hw'] at h1
         cases h1
       · simp only [put, h, if_false] at h1
         exact inv.before b' i' q hb' hi' hq h1
     · intro b' hb' h1
       by_cases h : b' = b
-      · subst h
-        simp only [if_true, hv]
-        exact level_zero l m b' k _ hk hzero
+      · subst b'
+        refine ⟨?_, c.event b 0 .global (l.out.toNat + b * 4) .write, by simp, rfl, rfl, ?_⟩
+        · simp only [if_pos rfl, hv]
+          exact level_zero l m b k _ hk hzero
+        · exact small_toNat _ (by omega)
       · simp only [hpast b' h] at h1
         have hne : ¬ l.out.toNat + b' * 4 = l.out.toNat + b * 4 := by omega
-        simp only [hne, if_false]
-        exact inv.stored b' hb' h1
+        obtain ⟨value, e, mem, write⟩ := inv.stored b' hb' h1
+        exact ⟨by simpa only [hne, if_false] using value, e, List.mem_cons_of_mem _ mem, write⟩
     · intro a h
       have hne : ¬ a = l.out.toNat + b * 4 := h b hb (by simp only [hnow, hpc'])
       simp only [hne, if_false]
@@ -750,13 +766,14 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
     · intro b' i' q hb' hi' hq h1
       by_cases h : b' = b ∧ i' = i
       · obtain ⟨rfl, rfl⟩ := h
-        simp only [put, and_self, if_true, hw'] at h1
+        simp only [put, eq_self, and_self, if_true, hw'] at h1
         cases h1
       · simp only [hcell b' i' h]
         simp only [put, h, if_false] at h1
         exact inv.before b' i' q hb' hi' hq h1
     · intro b' hb' h1
-      exact inv.stored b' hb' ((hlast b').mp h1)
+      obtain ⟨value, e, mem, write⟩ := inv.stored b' hb' ((hlast b').mp h1)
+      exact ⟨value, e, List.mem_cons_of_mem _ mem, write⟩
     · intro a h
       exact inv.others a fun b' hb' h1 => h b' hb' ((hlast b').mpr h1)
     · exact ⟨rfl, rfl, b, i, hb, hi, rfl, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl, small_toNat _ (by omega), hhalf⟩))⟩
@@ -952,21 +969,21 @@ theorem no_race (l : Launch) (fits : l.Ready) (x y : CtaAccessEvent) (hx : Allow
   have houtLow := fits.outLow
   have hapart := fits.apart
   have sameBlock : x.cta = y.cta ↔ b = b' := by
-    rw [xc, yc, ← UInt32.toNat_inj, small_toNat _ (by omega), small_toNat _ (by omega)]
+    rw [xc, yc, ← UInt32.toNat_inj, small_toNat b (by omega), small_toNat b' (by omega)]
   have sameThread : x.threadIdx = y.threadIdx ↔ i = i' := by
-    rw [xt, yt, ← UInt32.toNat_inj, small_toNat _ (by omega), small_toNat _ (by omega)]
+    rw [xt, yt, ← UInt32.toNat_inj, small_toNat i (by omega), small_toNat i' (by omega)]
   rw [Bool.eq_false_iff]
   intro h
-  simp only [ctaConflicts, Bool.and_eq_true] at h
-  obtain ⟨⟨near, over⟩, kinds⟩ := h
+  simp only [ctaConflicts, Bool.and_eq_true, and_assoc] at h
+  obtain ⟨near, over, kinds⟩ := h
   simp only [CtaAccessEvent.overlaps, Bool.and_eq_true, decide_eq_true_eq, xw, yw] at over
   have near : (b = b' ∧ x.phase = y.phase ∧ x.space = y.space ∧ i ≠ i') ∨
       (b ≠ b' ∧ x.space = .global ∧ y.space = .global) := by
     simp only [ctaConcurrent, CtaAccessEvent.sameCta, xd, yd, beq_self_eq_true, Bool.true_and] at near
     by_cases hbb : b = b'
     · have := sameBlock.mpr hbb
-      simp [this] at near
-      exact Or.inl ⟨hbb, near.1.1, near.1.2, fun e => near.2 (sameThread.mpr e)⟩
+      simp [this, and_assoc] at near
+      exact Or.inl ⟨hbb, near.1, near.2.1, fun e => near.2.2 (sameThread.mpr e)⟩
     · have : ¬ x.cta = y.cta := fun e => hbb (sameBlock.mp e)
       simp [this] at near
       exact Or.inr ⟨hbb, near⟩
@@ -1021,7 +1038,7 @@ theorem reduction (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (
       cases h : l.length <;> simp [World.start, rank, Launch.waitPc, Launch.offset, h] <;> omega
     omega
   · exact fun x hx y hy => no_race l fits x y (inv.trace x hx) (inv.trace y hy)
-  · exact inv.stored b hb ((inv.thread b 0 hb hpos).done (hdone b 0 hb hpos))
+  · exact (inv.stored b hb ((inv.thread b 0 hb hpos).done (hdone b 0 hb hpos))).1
   · exact inv.others a fun b hb _ => ha b hb
 
 /-- The original kernel reads all the lanes of every block. -/
@@ -1090,7 +1107,6 @@ private theorem total_eq_slice (inp out : BitVec 64) (blocks threads length : Na
   refine sum_congr _ _ _ fun i hi => ?_
   have h : b * threads + i < length ↔ i < take := by
     dsimp [take]
-    rw [Nat.lt_min]
     omega
   simp only [h]
 
@@ -1107,7 +1123,7 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
     (∀ a, (∀ b, b < blocks → a ≠ out.toNat + b * 4) → c.memory a = m a) ∧
     (∀ i, i < length → c.memory (inp.toNat + i * 4) = m (inp.toNat + i * 4)) ∧
     (LaunchDone l c → ∀ b, b < blocks →
-      c.memory (out.toNat + b * 4) =
+      (∃ e ∈ c.trace, BlockSums.OutputWrite l b e) ∧ c.memory (out.toNat + b * 4) =
         sum (min (2 ^ k) (length - b * 2 ^ k)) (fun i => m (inp.toNat + (b * 2 ^ k + i) * 4))) := by
   subst l
   let l := sumU32Launch inp out blocks (2 ^ k) length
@@ -1124,32 +1140,40 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
     have apart : inp.toNat + 4 * length ≤ out.toNat ∨ out.toNat + 4 * blocks ≤ inp.toNat := ready'.apart
     omega
   · intro done b hb
-    exact ((post done).1 b hb).trans (total_eq_slice _ _ _ _ _ _ _)
+    have zero : 0 < l.threads := Nat.two_pow_pos k
+    have terminal := (inv.thread b 0 hb zero).done (done b 0 hb zero)
+    exact ⟨(inv.stored b hb terminal).2, ((post done).1 b hb).trans (total_eq_slice _ _ _ _ _ _ _)⟩
 
 /-- A schedule prefix of the emitted `sum_u32` can always be extended to a completed execution. -/
 theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
     (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
     (ready : l.Ready) (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
-    ∃ more final, l.runGrid.Steps (n + more) (World.start m) final ∧ LaunchDone l final := by
+    ∃ more final, l.runGrid.Steps more c final ∧ LaunchDone l final := by
   subst l
   let l := sumU32Launch inp out blocks (2 ^ k) length
   have ready' : l.Ready := ready
   have extend (fuel : Nat) : ∀ n c, l.runGrid.Steps n (World.start m) c → BlockSums.left l c ≤ fuel →
-      ∃ more final, l.runGrid.Steps (n + more) (World.start m) final ∧ LaunchDone l final := by
-    induction fuel <;> intro n c prefix bound
+      ∃ more final, l.runGrid.Steps more c final ∧ LaunchDone l final := by
+    induction fuel <;> intro n c path bound
     all_goals by_cases done : LaunchDone l c
-    all_goals try exact ⟨0, c, prefix, done⟩
+    all_goals try exact ⟨0, c, .none c, done⟩
     all_goals
       have busy : ∃ b i, b < l.blocks ∧ i < l.threads ∧ (c.threads b i).done = false := by
-        simpa [LaunchDone, not_forall, not_imp] using done
-      obtain ⟨inv, _⟩ := BlockSums.steps_inv l m ready' k rfl n _ _ (BlockSums.inv_start l m) prefix
+        apply Classical.byContradiction
+        intro noBusy
+        apply done
+        intro b i hb hi
+        cases hd : (c.threads b i).done with
+        | true => rfl
+        | false => exact (noBusy ⟨b, i, hb, hi, hd⟩).elim
+      obtain ⟨inv, _⟩ := BlockSums.steps_inv l m ready' k rfl n _ _ (BlockSums.inv_start l m) path
       obtain ⟨b, i, hb, hi, waiting⟩ := busy
       obtain ⟨next, step⟩ := BlockSums.can_step l m ready' c inv b i hb hi waiting
       have less := (BlockSums.step_inv l m ready' k rfl c next inv step).2
     · omega
     · rename_i fuel ih
-      obtain ⟨more, final, path, completed⟩ := ih (n + 1) next (.more prefix step) (by omega)
-      exact ⟨more + 1, final, by simpa [Nat.add_assoc, Nat.add_comm 1 more] using path, completed⟩
+      obtain ⟨more, final, extended, completed⟩ := ih (n + 1) next (.more path step) (by omega)
+      exact ⟨1 + more, final, Grid.Steps.append (.more (.none c) step) extended, completed⟩
   exact extend _ n c steps (Nat.le_refl _)
 
 /-! ## Repeated launches -/
