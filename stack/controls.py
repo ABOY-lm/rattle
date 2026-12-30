@@ -9529,7 +9529,7 @@ CONTROLS = [
     ("rpc", "rpc/src/transport.rt",
      "_ if secure => {}", "_ if secure && gone => {}",
      "a_cookie_set_in_one_call_is_read_in_the_next"),
-    ("rpc", "rpc/src/transport.rs",
+    ("rpc", "rpc/src/transport.rt",
      "if !path.starts_with('/') {", "if path.is_empty() {",
      "a_path_cannot_take_the_cookies_to_another_server"),
     ("rpc", "rpc/src/lib.rs",
