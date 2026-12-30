@@ -390,7 +390,12 @@ mod replaced {
 
     /// Runs `antt COMMAND` on `src`, and replaces the project file while it is open for the `nth` time. `None`: the command never had it open
     /// that often, in as many as `tries` runs. (A look at `/proc` can come too late for a read that was there.)
-    fn replaced_at(name: &str, root: &Path, nth: usize, tries: usize) -> Option<std::process::Output> {
+    fn replaced_at(
+        name: &str,
+        root: &Path,
+        nth: usize,
+        tries: usize,
+    ) -> Option<std::process::Output> {
         let file = root.join("antt-project.json");
         (0..tries).find_map(|_| {
             put(root, "src", &file);
