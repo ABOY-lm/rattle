@@ -15,8 +15,8 @@ Check them from this folder:
 antt check src
 ```
 
-The first run checks the part of Mathlib that they import, some 2,860 modules: 4 minutes and 4 GB of memory with 12 threads.
-Later runs take seconds.
+With nothing in the cache this also checks the part of Mathlib that they import, some 2,850 modules. With Preview 4's
+`antt` and 12 threads on x86-64 Linux, that took 127 s and 3.3 GB of memory (`--no-cache`), and a second run 4 s and 1 GB.
 
 **Axioms.** The proofs rest on `lem`, excluded middle, and on `eps`, the choice function of this library. Both come in
 through Mathlib; [`TRUST.md`](../TRUST.md) says what they mean.
