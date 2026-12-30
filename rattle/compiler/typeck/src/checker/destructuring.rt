@@ -122,7 +122,7 @@ impl<'src> Checker<'src> {
         done(self.cx.add(kind, self.cx.unit(), left.span))
     }
 
-    /// Assigns the checked leaf value to its target and continues with the remaining leaves.
+    /// Assigns the variable to the checked leaf target and continues with the remaining leaves.
     pub(super) fn after_leaf(
         &mut self,
         left: Assignments<'src>,
