@@ -54,21 +54,33 @@ impl Gpu {
 /// Each call returns the scalar after waiting for its launches, if any.
 pub struct Reductions<'g>(Module<'g>);
 
-/// Owns the intermediate buffers and waits before releasing them if a launch unwinds.
+/// Owns the intermediate buffers and waits before releasing them when a launch exits early.
 struct Passes<'g, T: Element> {
     gpu: &'g Gpu,
     buffers: Vec<(u32, Launch, Buffer<'g, T>)>,
     pending: bool,
 }
 
-impl<T: Element> Drop for Passes<'_, T> {
-    /// Waits on the unwind path and leaves device scratch allocated if the wait fails.
-    fn drop(&mut self) {
-        if self.pending && self.gpu.synchronize().is_err() {
+impl<T: Element> Passes<'_, T> {
+    /// Waits once for the launches and leaves device scratch allocated if the wait fails.
+    fn wait(&mut self) -> Result<(), Error> {
+        let waited = self.gpu.synchronize();
+        self.pending = false;
+        if waited.is_err() {
             // Buffer::drop frees only nonzero addresses. Leave these allocations in the context.
             for (_, _, buffer) in &mut self.buffers {
                 buffer.address = 0;
             }
+        }
+        waited
+    }
+}
+
+impl<T: Element> Drop for Passes<'_, T> {
+    /// Waits when a launch returns an error or unwinds.
+    fn drop(&mut self) {
+        if self.pending {
+            let _ = self.wait();
         }
     }
 }
@@ -96,20 +108,7 @@ impl Reductions<'_> {
     }
 
     /// Runs a kernel again and again until one element is left.
-    fn reduce<T: ReductionElement>(&self, input: &Buffer<'_, T>, operation: (&str, T)) -> Result<T, Error> {
-        self.reduce_with(input, operation, |module, kernel, launch, arguments| {
-            // SAFETY: each input has `count` elements and each distinct output has one per block. The power-of-two
-            // blocks have four shared bytes per thread. The largest padded launch has 2^32 threads, so its last
-            // index still fits. The reduction waits on the ordered work before releasing its scratch buffers.
-            unsafe { module.start(kernel, launch, arguments, std::ptr::null_mut()) }
-        })
-    }
-
-    /// Runs the passes using the given launcher and waits before reading the result.
-    pub(super) fn reduce_with<T: ReductionElement>(
-        &self, input: &Buffer<'_, T>, (kernel, identity): (&str, T),
-        mut start: impl FnMut(&Module<'_>, &str, &Launch, &[Arg]) -> Result<(), Error>,
-    ) -> Result<T, Error> {
+    fn reduce<T: ReductionElement>(&self, input: &Buffer<'_, T>, (kernel, identity): (&str, T)) -> Result<T, Error> {
         let gpu = self.0.gpu;
         if !std::ptr::eq(input.gpu.context, gpu.context) {
             return Err(Error::WrongContext);
@@ -132,23 +131,20 @@ impl Reductions<'_> {
         }
 
         let mut from = input;
-        let mut started = Ok(());
         passes.pending = true;
         for (count, launch, to) in &passes.buffers {
             let arguments = [from.arg(), to.arg(), Arg::U32(*count)];
-            started = start(&self.0, kernel, launch, &arguments);
-            if started.is_err() {
-                break;
-            }
+            // SAFETY: each input has `count` elements and each distinct output has one per block. The power-of-two
+            // blocks have four shared bytes per thread. The largest padded launch has 2^32 threads, so its last
+            // index still fits. The passes wait on the ordered work before releasing their scratch buffers.
+            unsafe { self.0.start(kernel, launch, &arguments, std::ptr::null_mut()) }?;
             from = to;
         }
-        let waited = gpu.synchronize();
-        passes.pending = false;
-        started?;
-        waited?;
+        passes.wait()?;
 
         let mut scalar = [identity];
-        from.read(&mut scalar)?;
+        let (_, _, last) = passes.buffers.last().expect("a nonempty reduction has at least one pass");
+        last.read(&mut scalar)?;
         Ok(scalar[0])
     }
 }
