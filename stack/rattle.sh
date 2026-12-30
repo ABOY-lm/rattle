@@ -176,9 +176,11 @@ for spec in "${CRATES[@]}"; do
   deps_of[$name]=$deps
 done
 
-# The interface options for a crate: the standard library's, and each direct dependency's from $2.
+# The source and interface options for a crate. Take its direct dependencies from $2.
 interfaces() {
   local name=$1 where=$2 dep
+  # The GPU library embeds the same PTX that ptx-model reads.
+  if [[ $name == gpu ]]; then printf '%s\n' --source-folder "gpu/${here%/*}"; fi
   for dep in core alloc std; do printf '%s\n' --interface "$std/$dep.rti" --codegen-interface "$std/$dep.rtc"; done
   for dep in ${deps_of[$name]//,/ }; do printf '%s\n' --interface "$where/$dep.rti" --codegen-interface "$where/$dep.rtc"; done
 }

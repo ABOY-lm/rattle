@@ -36,6 +36,18 @@ Use `blas.gemm_f16(&shape, &a_bits, &b_bits, &mut out)?` with two `Buffer<u16>` 
 
 Run `RATTLE_GPU_REQUIRE_BLAS=1 bash stack/test.sh gpu` to require both hardware matrix products. Without that setting, the other tests still run when CUDA or cuBLAS is unavailable.
 
+## Whole-buffer reductions
+
+Use `let reduce = gpu.reductions()?;` once, then call `reduce.sum(&input)?`, `reduce.min(&input)?` or
+`reduce.max(&input)?` on a `Buffer<u32>`, `Buffer<i32>` or `Buffer<f32>` in the same CUDA context. The call
+returns one host value after its launches finish. The built-in PTX targets `sm_70` or newer. Lengths over
+`u32::MAX` return `Error::TooLarge`. An empty buffer gives the operation's identity without launching.
+Integer sums wrap and give zero when empty. Empty integer extrema give the type's opposite bound, and
+empty float extrema give +∞ for minimum and −∞ for maximum. Float extrema propagate NaN and keep the
+left value at a tie in the reduction tree, including ties between +0.0 and −0.0. Float sum gives −0.0
+when empty. Its fixed tree gives repeatable results for the same input on the same device. A CPU sum
+in a different order can round differently. NaN payloads are unspecified.
+
 ## Two machines
 
 Start a worker on the second machine with its own copy of the host and PTX. This example uses SSH to forward a local port. Use trusted hosts and local users only. The protocol has no authentication or encryption of its own. The worker listens on loopback, accepts one request and exits.

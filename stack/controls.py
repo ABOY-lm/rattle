@@ -98,6 +98,46 @@ CONTROLS = [
      "self.gpu.finish_blas(GEMM_EX, code)",
      "status(GEMM_EX, code)?;\n        self.gpu.finish_blas(GEMM_EX, code)",
      "gemm_f16_checks_buffers_passes_cublas_arguments_and_waits"),
+    ("gpu", "gpu/src/reduction.rt",
+     "Launch::over(count, THREADS)",
+     "Launch::over(count, THREADS / 2)",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "launch.shared_bytes = THREADS * 4;",
+     "launch.shared_bytes = THREADS * 8;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "gpu.buffer::<T>(blocks as usize)?",
+     "gpu.buffer::<T>(blocks as usize + 1)?",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "count = blocks;",
+     "count = blocks - 1;",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "let arguments = [from.arg(), to.arg(), Arg::U32(*count)];",
+     "let arguments = [input.arg(), to.arg(), Arg::U32(*count)];",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) {",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) && !input.is_empty() {",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let mut count = u32::try_from(input.len()).map_err(|_| Error::TooLarge)?;",
+     "let mut count = input.len() as u32;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let waited = gpu.synchronize();\n        started?;",
+     "started?;\n        let waited = gpu.synchronize();",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "started?;\n        waited?;",
+     "waited?;\n        started?;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
     ("ui", "ui/src/diff.rt",
      "chain(new.children()).any", "chain(new.children()).all",
      "a_conditional_child_leaves_its_neighbors_alone"),
@@ -17501,6 +17541,7 @@ def output_of(command, env, most_memory=MOST_MEMORY, most_seconds=MOST_SECONDS):
 
 # What rattle.sh runs the tests with, from the root of the repository.
 HARNESS = os.path.join("rattle", "bazel", "harness")
+REDUCTIONS = os.path.join("ptx-model", "emitted", "reductions.ptx")
 
 
 def package_of(setting):
@@ -17644,6 +17685,10 @@ def main():
             shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
             # (rattle.sh takes the harness from beside stack/)
             shutil.copytree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
+            # The GPU library includes this file from the repository root.
+            ptx = os.path.join(tmp, str(job), REDUCTIONS)
+            os.makedirs(os.path.dirname(ptx), exist_ok=True)
+            shutil.copyfile(os.path.join(os.path.dirname(STACK), REDUCTIONS), ptx)
             copies.put(work)
         # The clean libraries, built once from the first copy.
         clean = os.path.join(tmp, "clean")
