@@ -181,14 +181,21 @@ private theorem inner_body {l : Launch} {m : Global} {valid : BitVec 64 → Bool
     simpa [inside] using ult_ofNat k l.inner (Nat.lt_trans inside l.inner.isLt)
   have ha := left_input (l := l) output.1 inside
   have hb := right_input (l := l) output.2 inside
-  have la := address l.a _ (Nat.lt_trans (packed_index_lt output.1 inside) fits.leftCount)
-  have ra := address l.b _ (Nat.lt_trans (packed_index_lt inside output.2) fits.rightCount)
-  change _ = leftCell l p.1 k at la
-  change _ = rightCell l (visitColumn l p q) k at ra
+  have la : l.a + (BitVec.ofNat 32 (p.1 * l.inner.toNat) + BitVec.ofNat 32 k).setWidth 64 * 4#64 =
+      leftCell l p.1 k := by
+    rw [← BitVec.ofNat_add]
+    exact address l.a _ (Nat.lt_trans (packed_index_lt output.1 inside) fits.leftCount)
+  have ra : l.b + (BitVec.ofNat 32 k * l.columns + BitVec.ofNat 32 (visitColumn l p q)).setWidth 64 * 4#64 =
+      rightCell l (visitColumn l p q) k := by
+    rw [mul_param, ← BitVec.ofNat_add]
+    exact address l.b _ (Nat.lt_trans (packed_index_lt inside output.2) fits.rightCount)
+  have inc : BitVec.ofNat 32 k + 1#32 = BitVec.ofNat 32 (k + 1) := by rw [BitVec.ofNat_add]
+  have extend : foldProducts (product l m p q) (k + 1) =
+      foldProducts (product l m p q) k + m (leftCell l p.1 k) * m (rightCell l (visitColumn l p q) k) :=
+    fold_next (product l m p q) positive
   rcases h with ⟨⟨pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out⟩, counter, acc⟩
-  simp [Segment, Checked, play, tick, Fine, action, code, exec, set, number, plus, AtInner, At, product,
-    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, counter, acc, guard, la, ra, ha, hb,
-    mul_param, ← BitVec.ofNat_add, fold_next _ positive]
+  simp [Segment, Checked, play, tick, Fine, action, code, exec, set, number, plus, AtInner, At,
+    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, counter, acc, guard, la, ra, ha, hb, inc, extend]
 
 private theorem finish_inner {l : Launch} {m : Global} {p : Point} {q : Nat} {s : Snapshot}
     (h : AtInner l m p q l.inner.toNat s) :
@@ -204,14 +211,16 @@ private theorem store_column {l : Launch} {m : Global} {valid : BitVec 64 → Bo
     {s : Snapshot} (fits : Fits l valid) (h : AtStore l m p q s) (inside : q < visitCount l p) :
     Segment l m p s 9 (At l p (q + 1) 12) := by
   have output : Output l p.1 (visitColumn l p q) := (visit_output_iff fits.positiveWidth).mp inside
-  have dst := address l.out _ (Nat.lt_trans (Matmul.outIndex_lt l.toLaunch output) fits.outCount)
-  change _ = outCell l p.1 (visitColumn l p q) at dst
-  have advanceColumn : BitVec.ofNat 32 (visitColumn l p q + l.threads) =
-      BitVec.ofNat 32 (visitColumn l p (q + 1)) := by simp only [visitColumn, column_next]
+  have dst : l.out + (BitVec.ofNat 32 p.1 * l.columns + BitVec.ofNat 32 (visitColumn l p q)).setWidth 64 * 4#64 =
+      outCell l p.1 (visitColumn l p q) := by
+    rw [mul_param, ← BitVec.ofNat_add]
+    exact address l.out _ (Nat.lt_trans (Matmul.outIndex_lt l.toLaunch output) fits.outCount)
+  have advanceColumn : BitVec.ofNat 32 (visitColumn l p q) + BitVec.ofNat 32 l.threads =
+      BitVec.ofNat 32 (visitColumn l p (q + 1)) := by
+    simp only [visitColumn, column_next, BitVec.ofNat_add]
   rcases h with ⟨⟨pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out⟩, acc⟩
   simp [Segment, Checked, play, tick, Fine, action, code, exec, set, number, plus, At,
-    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, acc, dst, inside,
-    mul_param, ← BitVec.ofNat_add, advanceColumn]
+    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, acc, dst, inside, advanceColumn]
 
 private theorem inner_loop {l : Launch} {m : Global} {valid : BitVec 64 → Bool} {p : Point} {q : Nat}
     (fits : Fits l valid) (output : Output l p.1 (visitColumn l p q))

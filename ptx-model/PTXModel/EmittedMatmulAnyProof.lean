@@ -221,7 +221,7 @@ private theorem run_inv (fits : Fits l valid) (solo : SoloTrace l code m)
       rw [count r grid]
       by_cases eq : p = r
       · subst r
-        simp [advance, grid, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+        simp [advance, grid, List.count_cons_self, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
       · simp [advance, Ne.symm eq, List.count_cons_of_ne eq]
 
 /-- Every finite schedule is race-free. A schedule with enough turns also completes every dot product. -/
