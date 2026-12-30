@@ -443,11 +443,14 @@ fn a_script_stays_escaped_where_a_parser_reads_its_text_as_markup() {
         assert_eq!(html, format!("<{around}><g><script>&lt;/{around}&gt;&lt;img&gt;</script></g></{around}>"));
     }
     // What comes after such an element is not in it, except after a `<frameset>`: a parser takes no script there.
-    let frames = Node::new("div").unwrap().child(Element::node(Node::new("frameset").unwrap())).unwrap();
-    let page = Node::new("html").unwrap().child(Element::node(frames)).unwrap();
-    let script = Element::node(Node::new("script").unwrap().child(Element::text("<html onclick>")).unwrap());
-    let html = render_to_string(&Element::node(page.child(script).unwrap()));
-    assert!(html.ends_with("<script>&lt;html onclick&gt;</script></html>"), "{html}");
+    for around in ["div", "svg"] {
+        let inner = Node::new("div").unwrap().child(Element::node(Node::new("frameset").unwrap())).unwrap();
+        let frames = Node::new(around).unwrap().child(Element::node(inner)).unwrap();
+        let page = Node::new("html").unwrap().child(Element::node(frames)).unwrap();
+        let script = Element::node(Node::new("script").unwrap().child(Element::text("<html onclick>")).unwrap());
+        let html = render_to_string(&Element::node(page.child(script).unwrap()));
+        assert!(html.ends_with("<script>&lt;html onclick&gt;</script></html>"), "{html}");
+    }
     let script = Element::node(Node::new("script").unwrap().child(Element::text("a && b")).unwrap());
     let div = Node::new("div").unwrap().with_children([Element::node(Node::new("svg").unwrap()), script]).unwrap();
     assert_eq!(render_to_string(&Element::node(div)), "<div><svg></svg><script>a && b</script></div>");

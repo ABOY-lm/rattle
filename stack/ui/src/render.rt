@@ -68,7 +68,7 @@ pub fn escape_attr(value: &str, out: &mut String) {
 
 pub fn render_to_string(element: &Element) -> String {
     let mut out = String::new();
-    render_into(element, &mut true, &mut out);
+    render_into(element, true, &mut false, &mut out);
     out
 }
 
@@ -77,16 +77,16 @@ pub fn render_to_string(element: &Element) -> String {
 const NO_SCRIPT: &[&str] =
     &["svg", "math", "title", "textarea", "style", "noscript", "iframe", "noembed", "noframes", "xmp", "frameset"];
 
-/// `scripts` says that no element of `NO_SCRIPT` is around this one, and that
-/// no `<frameset>` came before it: a parser takes no `<script>` after that.
-fn render_into(element: &Element, scripts: &mut bool, out: &mut String) {
+/// `scripts` says that no element of `NO_SCRIPT` is around this one, `frames`
+/// that a `<frameset>` came before it: a parser takes no `<script>` after that.
+fn render_into(element: &Element, scripts: bool, frames: &mut bool, out: &mut String) {
     match element {
         Element::Text(text) => escape_text(text, out),
-        Element::Node(node) => render_node(node, scripts, out),
+        Element::Node(node) => render_node(node, scripts, frames, out),
     }
 }
 
-fn render_node(node: &Node, scripts: &mut bool, out: &mut String) {
+fn render_node(node: &Node, scripts: bool, frames: &mut bool, out: &mut String) {
     out.push('<');
     out.push_str(node.tag());
     for (name, value) in node.attrs() {
@@ -100,8 +100,9 @@ fn render_node(node: &Node, scripts: &mut bool, out: &mut String) {
     if node.is_void() {
         return;
     }
-    let raw = *scripts && is_plain_script(node);
-    let around = NO_SCRIPT.contains(&node.tag()).then(|| std::mem::replace(scripts, false));
+    let raw = scripts && !*frames && is_plain_script(node);
+    let scripts = scripts && !NO_SCRIPT.contains(&node.tag());
+    *frames |= node.tag() == "frameset";
     let content = out.len();
     for child in node.children() {
         match child {
@@ -110,11 +111,8 @@ fn render_node(node: &Node, scripts: &mut bool, out: &mut String) {
             Element::Text(text) if node.tag() == "style" && !text.contains('<') => out.push_str(text),
             // A browser reads no escape in a script: `&amp;&amp;` is no `&&`.
             Element::Text(text) if raw => out.push_str(text),
-            _ => render_into(child, scripts, out),
+            _ => render_into(child, scripts, frames, out),
         }
-    }
-    if let Some(before) = around.filter(|_| node.tag() != "frameset") {
-        *scripts = before;
     }
     // A parser drops one line feed right after these start tags, so a
     // content that starts with one gets another, for the parser to drop
