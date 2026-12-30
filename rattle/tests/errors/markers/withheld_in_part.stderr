@@ -1,0 +1,7 @@
+error: a negative impl has to be for every instance of its type, with no bound but the type's own
+ --> withheld_in_part.rt:8:16
+  |
+8 | impl !Sync for Cell<u8> {}
+  |                ^^^^^^^^
+
+found 1 error
