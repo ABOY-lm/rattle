@@ -7,10 +7,12 @@ use gpu_core::GemmShape;
 
 mod matmul_reference;
 
+/// The bits of each cell in hexadecimal, separated by commas.
 fn words(cells: &[f32]) -> String {
     cells.iter().map(|cell| format!("{:08x}", cell.to_bits())).collect::<Vec<_>>().join(",")
 }
 
+/// Prints a line with the sizes, both matrices and their product as the bits of each cell.
 fn fixture(m: usize, n: usize, left: &[f32], right: &[f32]) {
     let shape = GemmShape::new(m, n, 3).unwrap();
     let [m, k] = shape.a().dimensions();

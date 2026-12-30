@@ -3,6 +3,7 @@
 
 #![dialect(Rust)]
 
+/// The matrix product in `f64`, straight from its definition.
 pub fn matmul(left: &[f32], right: &[f32], m: usize, n: usize, k: usize) -> Vec<f64> {
     let mut output = Vec::new();
     for row in left.chunks_exact(k).take(m) {
