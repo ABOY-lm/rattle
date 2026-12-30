@@ -67,6 +67,8 @@ fn beside_names() {
 
 #[allow(non_upper_case_globals)]
 const constant: Loud = Loud(9);
+#[allow(non_upper_case_globals)]
+const another: Loud = Loud(8);
 
 /// Each argument makes one temporary, also where its name is that of a constant and is there twice.
 fn constants() {
@@ -76,6 +78,7 @@ fn constants() {
     println!("{}", format_args!("{constant} {} {constant}", loud(2)));
     println!("{}", format_args!("{} {constant} {}", loud(3), loud(4)));
     println!("{}", format_args!("{constant} {} {}", loud(5), loud(6)));
+    println!("{}", format_args!("{constant} {another} {constant} {}", loud(7)));
 }
 
 fn with_options() {

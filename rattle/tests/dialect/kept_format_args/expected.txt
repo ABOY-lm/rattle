@@ -47,6 +47,11 @@ make 6
 drop 9
 drop 6
 drop 5
+make 7
+<9> <8> <9> <7>
+drop 8
+drop 9
+drop 7
 drop 9
 drop 1
    ab|+2  |0x00ff|0.67
