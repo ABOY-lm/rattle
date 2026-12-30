@@ -2,4 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 files:
+  - {"path": "rattle/tests/defs.bzl", "change": "edited", "why": "The interpreter test of a manual `program_test` is manual too"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Link each method lookup gotcha to its test, and say what a bound on `T::Target` does to lookup"}
   - {"path": "skills/antt/SKILL.md", "change": "edited", "why": "Clarify ap f omega guidance for unfolding abbrevs"}
