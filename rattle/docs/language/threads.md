@@ -47,9 +47,6 @@ The main thread never drops the values of its thread locals. Other threads do.
 r[scope.locals] differs
 When a `scope` ends, the thread locals of its threads have been dropped. Rust doesn't promise that.
 
-r[atomic.order] differs
-An order that the operation can't have is refused when the call names it: ``error: this orders a load, which can't release; use `Acquire` or `SeqCst` ``. In a variable, nothing checks it, and `load` with `Release` loads. Rust panics there.
-
 r[thread.missing] differs
 Some functions of Rust aren't there: `Arc::new_cyclic`, `Arc::pin`, `Arc::new_uninit`, `LazyLock::default`, an atomic's `from_ptr`, `update` and `compare_and_swap`, and others. The error is ``error: this type or trait has no member `new_cyclic` ``.
 
@@ -160,6 +157,9 @@ Threads can't share a `Receiver`, not even in an `Arc`, since it isn't `Sync`. I
 
 r[atomic.change]
 An atomic changes through a shared reference, so it can be a `static`. `fetch_add` gives the old value, and wraps around without a panic. `compare_exchange` gives what was there, as `Ok` if it was the value expected.
+
+r[atomic.order]
+An order that the operation can't have is refused when the call names it: ``error: this orders a load, which can't release; use `Acquire` or `SeqCst` ``. In a variable, it panics when the call runs.
 
 r[arc.count]
 Each `Arc::clone` is one more owner, and the last one drops the value. `try_unwrap` gives it to a lone owner. A `Weak` keeps nothing alive, and its `upgrade` gives an `Option`.
