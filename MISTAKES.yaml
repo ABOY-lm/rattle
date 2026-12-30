@@ -41,6 +41,8 @@ enforcement:
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
   a-path-guard-landed-inside-a-docstring:
   - test:.github/scripts/test_build_site.py::test_the_copy_that_deploy_site_makes_finds_its_own_modules
+  a-planted-bug-broke-one-more-test-now-and-then:
+  - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -64,8 +66,6 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-silent-panic-in-stds-own-file:
   - test:.github/scripts/test_unwinding_twins.py::test_a_twin_in_std_panics_so_that_it_can_be_caught
-  a-planted-bug-broke-one-more-test-now-and-then:
-  - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
   a-stop-was-not-seen-in-a-wait:
@@ -612,6 +612,10 @@ lessons:
     cause: 'A script put the lines that keep a script''s own folder on the path before the first line starting with "import" or "from", which in support_matrix.py was a line of its docstring; python3 -I then could not import its neighbours, the pages job and deploy-site.sh failed after #8644 landed, and the build_site test had not seen it because it stood stubs in for those scripts (31 Dec 2026)'
     prevention: A test copies the files deploy-site.sh copies and runs the real scripts with python3 -I; after an edit made by a script, read the diff
     guards: [.github/scripts/test_build_site.py in the repo checks job]
+  a-planted-bug-broke-one-more-test-now-and-then:
+    cause: 'The test of a run that is told to stop had two jobs. With the planted bug that ends only the shell of a group, the second job was now and then just starting its program when the signal came, so this test failed too (3 of 200 runs, 30 at once). A planted bug has to break exactly the tests that its row names, so it was reported as missed and the whole check had to run again. On a busy machine the program could also take longer to start than the 30 seconds that the test waited, and the test then read a file that was not there.'
+    prevention: 'A test that a planted bug can reach has one possible course: what depends on chance gets a test of its own that makes it happen every time. A wait for a program to start is long, and says what it waited for when it ends.'
+    guards: [.github/scripts/test_stack_controls.py, its planted bugs in ci_controls.py]
   a-proof-not-tried-was-called-failed:
     cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
     prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
@@ -644,10 +648,6 @@ lessons:
     cause: 'Two files of std that stand in for others in an unwinding build wrote a bare panic!, which inside std is core''s macro. That one ends the program without a message and can''t be caught, so a scope with a failed thread and a poisoned Once stopped the program instead of panicking.'
     prevention: 'In a NAME.unwind.rt of std write crate::panic!. A test reads those files and refuses the bare macros.'
     guards: [test]
-  a-planted-bug-broke-one-more-test-now-and-then:
-    cause: 'The test of a run that is told to stop had two jobs. With the planted bug that ends only the shell of a group, the second job was now and then just starting its program when the signal came, so this test failed too (3 of 200 runs, 30 at once). A planted bug has to break exactly the tests that its row names, so it was reported as missed and the whole check had to run again. On a busy machine the program could also take longer to start than the 30 seconds that the test waited, and the test then read a file that was not there.'
-    prevention: 'A test that a planted bug can reach has one possible course: what depends on chance gets a test of its own that makes it happen every time. A wait for a program to start is long, and says what it waited for when it ends.'
-    guards: [.github/scripts/test_stack_controls.py, its planted bugs in ci_controls.py]
   a-slow-page-held-every-landing:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
