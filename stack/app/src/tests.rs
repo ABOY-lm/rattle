@@ -234,10 +234,35 @@ fn only_the_src_and_href_that_name_an_asset_are_rewritten() {
 }
 
 #[test]
+fn each_picture_of_a_srcset_and_a_poster_is_rewritten() {
+    // Each `logo.png` below is one that a browser would load from `assets/`.
+    for html in [
+        "<img src=\"assets/img/logo.png\" srcset=\"assets/img/logo.png 1x, /assets/img/logo.png?v=2 2x\">",
+        "<source SRCSET='\n  ./assets/img/logo.png 640w,assets/img/logo.png\t1280w ,\n  assets/img/logo.png'>",
+        "<img srcset=\"assets/img/logo.png, assets/img/logo.png,, assets/img/logo.png 2x,\">",
+        "<source srcset=assets/img/logo.png><video poster=\"assets/img/logo.png\"></video><video poster=assets/img/logo.png>",
+        "<link rel=preload as=image imagesrcset=\"assets/img/logo.png 1x\" href=\"assets/img/logo.png\">",
+        "<img srcset=\"data:image/png;base64,AAAA 1x, assets/img/logo.png 2x\">",
+    ] {
+        assert_eq!(page::rewrite(html, hashes, None).unwrap(), html.replace("logo.png", "logo.333.png"));
+    }
+    // A comma with no blank after it is part of the URL, and other sites' files and other attributes stay.
+    for html in [
+        "<img srcset=\"data:image/svg+xml,assets/img/logo.png 1x\"><img srcset=\"https://example.com/w_2,assets/img/logo.png 2x\">",
+        "<img srcset=\"\"><img srcset=\" , \"><img srcset><video poster=\"\"></video>",
+        "<img data-srcset=\"assets/img/logo.png 2x\" alt=\"assets/img/logo.png 1x, assets/img/logo.png 2x\">",
+    ] {
+        assert_eq!(page::rewrite(html, hashes, None).unwrap(), html);
+    }
+}
+
+#[test]
 fn a_page_that_names_a_missing_asset_is_an_error() {
     let error = page::rewrite("<script src=\"assets/gone.js\"></script>", hashes, None).unwrap_err();
     assert!(error.contains("assets/gone.js"), "{error}");
     assert!(page::rewrite("<img src=/assets/gone.png>", hashes, None).is_err());
+    assert!(page::rewrite("<img srcset=\"assets/img/logo.png 1x, assets/gone.png 2x\">", hashes, None).is_err());
+    assert!(page::rewrite("<video poster=assets/gone.png>", hashes, None).is_err());
     assert!(page::rewrite("<a href=\"assets/\">folder</a>", hashes, None).is_ok());
 }
 

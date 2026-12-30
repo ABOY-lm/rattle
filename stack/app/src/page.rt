@@ -19,10 +19,10 @@ pub fn with_index(path: &str) -> Option<String> {
     path.ends_with('/').then(|| format!("{path}index.html"))
 }
 
-/// `html` with each `src` and `href` that names a file of `assets/` sent to
-/// its hashed name, which `hashed` gives (a name relative to `assets/` in,
-/// the hashed one out), and `import_map` (the text of a
-/// `<script type="importmap">`) put before the first script, if there is one.
+/// `html` with each `src`, `href`, `poster` and URL of a `srcset` that names a
+/// file of `assets/` sent to its hashed name, which `hashed` gives (a name
+/// relative to `assets/` in, the hashed one out), and `import_map` (the text of
+/// a `<script type="importmap">`) put before the first script, if there is one.
 /// An error names an asset the page wants and `hashed` does not know.
 pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: Option<&str>) -> Result<String, String> {
     let bytes = html.as_bytes();
@@ -105,8 +105,8 @@ fn tag_name_end(bytes: &[u8], from: usize) -> usize {
 }
 
 /// Walks the attributes of a tag from `at`, calling `found` with the bounds
-/// of the value of each `src` and `href`, quoted or not. Gives the place just
-/// after the tag's `>`.
+/// of the value of each `src` and `href`, quoted or not, and of each URL that
+/// `pictures` finds. Gives the place just after the tag's `>`.
 fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> Result<(), String>) -> Result<usize, String> {
     let bytes = html.as_bytes();
     loop {
@@ -142,6 +142,7 @@ fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> 
             if name == "src" || name == "href" {
                 found(value_start, value_end)?;
             }
+            pictures(html, &name, value_start, value_end, &mut found)?;
             at = (value_end + 1).min(html.len());
         } else {
             let value_start = at;
@@ -150,6 +151,46 @@ fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> 
             }
             if name == "src" || name == "href" {
                 found(value_start, at)?;
+            }
+            pictures(html, &name, value_start, at, &mut found)?;
+        }
+    }
+}
+
+/// Calls `found` with the bounds of each URL in a value that names pictures: a
+/// `poster`, or a `srcset` (`imagesrcset` on a preload). A `srcset` is split as
+/// a browser does it: a URL ends at a blank, and the commas at its end aren't
+/// part of it. A comma inside it is, as in `data:image/png;base64,AAAA`. The
+/// next comma after the blank ends its `2x` or `640w` (one in parentheses too,
+/// which no valid `srcset` has).
+fn pictures(html: &str, name: &str, start: usize, end: usize, found: &mut impl FnMut(usize, usize) -> Result<(), String>) -> Result<(), String> {
+    if name == "poster" {
+        return found(start, end);
+    }
+    if name != "srcset" && name != "imagesrcset" {
+        return Ok(());
+    }
+    let bytes = html.as_bytes();
+    let mut at = start;
+    loop {
+        while at < end && (bytes[at].is_ascii_whitespace() || bytes[at] == b',') {
+            at += 1;
+        }
+        if at == end {
+            return Ok(());
+        }
+        let url = at;
+        while at < end && !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let mut url_end = at;
+        while bytes[url_end - 1] == b',' {
+            url_end -= 1;
+        }
+        found(url, url_end)?;
+        if url_end == at {
+            while at < end && bytes[at] != b',' {
+                at += 1;
             }
         }
     }
