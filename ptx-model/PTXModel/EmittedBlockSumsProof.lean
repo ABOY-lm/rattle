@@ -712,8 +712,7 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
     · intro b' i' q hb' hi' hq h1
       by_cases h : b' = b ∧ i' = 0
       · obtain ⟨rfl, rfl⟩ := h
-        simp only [put, eq_self, and_self, if_true, hw'] at h1
-        cases h1
+        simp [put, hw'] at h1
       · simp only [put, h, if_false] at h1
         exact inv.before b' i' q hb' hi' hq h1
     · intro b' hb' h1
@@ -766,8 +765,7 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
     · intro b' i' q hb' hi' hq h1
       by_cases h : b' = b ∧ i' = i
       · obtain ⟨rfl, rfl⟩ := h
-        simp only [put, eq_self, and_self, if_true, hw'] at h1
-        cases h1
+        simp [put, hw'] at h1
       · simp only [hcell b' i' h]
         simp only [put, h, if_false] at h1
         exact inv.before b' i' q hb' hi' hq h1
@@ -803,31 +801,32 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
       (c.threads b' 0).pc = l.exitPc := by
     intro b'
     by_cases h : b' = b
-    · subst h; simp
+    · subst b'; simp
     · simp [h]
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, inv.trace⟩, ?_⟩
   · intro b' i hb' hi
     by_cases h : b' = b
-    · subst h
+    · subst b'
       obtain ⟨h1, h2, h3, h4⟩ := hwait i hi
-      have old := inv.thread b' i hb hi
-      simp only [if_true]
+      have old := inv.thread b i hb hi
+      simp only [if_pos rfl]
       refine ⟨old.block, old.index, old.inp, old.out, old.tid, old.base, old.length, Or.inl rfl, old.done, ?_⟩
       cases hl : l.length <;>
         simp [Here, HereCounted, HerePlain, Launch.waitPc, Launch.offset, Launch.tidPc, hl, h1, h3, h4]
     · simpa [h] using inv.thread b' i hb' hi
   · intro b' i hb' hi hw
     by_cases h : b' = b
-    · subst h
+    · subst b'
       cases hl : l.length <;> simp [wrote, Launch.waitPc, Launch.offset, hl, (hwait i hi).1] at hw
     · simp only [h, if_false] at hw ⊢
       exact inv.written b' i hb' hi hw
   · intro b' i q hb' hi hq hw
     by_cases h : b' = b
-    · subst h
-      simp only [if_true, Nat.add_right_cancel_iff] at hq
-      subst hq
-      exact inv.written b' i hb hi (hold i hi)
+    · subst b'
+      simp only [if_pos rfl] at hq
+      have same : q = c.phases b := by omega
+      subst q
+      exact inv.written b i hb hi (hold i hi)
     · simp only [h, if_false] at hw hq
       exact inv.before b' i q hb' hi hq hw
   · intro b' hb' h
@@ -836,7 +835,7 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
     exact inv.others a fun b' hb' h1 => h b' hb' ((hlast b').mpr h1)
   · intro i hi
     obtain ⟨h1, h2, -⟩ := hwait i hi
-    cases hl : l.length <;> simp [rank, Launch.waitPc, Launch.offset, hl, h1, h2, (all i hi).1]
+    cases hl : l.length <;> simp [rank, Launch.waitPc, Launch.offset, hl, h1, h2, (all i hi).1] <;> omega
 
 /-! ## The number of steps -/
 
