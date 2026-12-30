@@ -5,7 +5,9 @@
 //!
 //! Owns: escaping and `render_to_string`, plus `render_terminal`. Text inside
 //! `<style>` with no `<` is written raw, since CSS needs `>`; it still cannot
-//! open a tag. Never absorbs: tree building, diffing or any platform call.
+//! open a tag. Text inside `<script>` is written raw too, unless it could end
+//! the script or hide its end. Never absorbs: tree building, diffing or any
+//! platform call.
 //! The HTML property it keeps, tested in `tests.rt` and to become a contract:
 //! parsing the output gives back the same tree, so no text can open a tag
 //! (and a line break that starts a `pre`, `textarea` or `listing`, which a
@@ -13,8 +15,12 @@
 //! parser reads a raw CR, or CR LF, as one LF. The one character no HTML
 //! carries is U+0000: a parser drops it from text and reads it as U+FFFD
 //! in an attribute, so it is written as U+FFFD; an app that must show text
-//! exactly refuses it first (see `notes`). Raw `<style>` text keeps a CR
-//! as a line break, which CSS reads the same.
+//! exactly refuses it first (see `notes`). Raw text keeps a CR as a line
+//! break, which CSS and a script read the same, and a U+0000, which a parser
+//! reads as U+FFFD. A script or style that stays escaped comes back with its
+//! escapes, since a parser reads none there. The output of `render_to_string`
+//! is for a place where a `<script>` is read as one: not inside an `<svg>` or a
+//! `<noscript>` that is written around it by hand.
 //!
 //! `render_terminal` is a separate, smaller slice: it concatenates text
 //! nodes in tree order and ignores tags and attributes. It does not lay out
@@ -62,18 +68,25 @@ pub fn escape_attr(value: &str, out: &mut String) {
 
 pub fn render_to_string(element: &Element) -> String {
     let mut out = String::new();
-    render_into(element, &mut out);
+    render_into(element, &mut true, &mut out);
     out
 }
 
-fn render_into(element: &Element, out: &mut String) {
+/// Elements in which a script's text is markup to a parser, or can end the
+/// element around it.
+const NO_SCRIPT: &[&str] =
+    &["svg", "math", "title", "textarea", "style", "noscript", "iframe", "noembed", "noframes", "xmp", "frameset"];
+
+/// `scripts` says that no element of `NO_SCRIPT` is around this one, and that
+/// no `<frameset>` came before it: a parser takes no `<script>` after that.
+fn render_into(element: &Element, scripts: &mut bool, out: &mut String) {
     match element {
         Element::Text(text) => escape_text(text, out),
-        Element::Node(node) => render_node(node, out),
+        Element::Node(node) => render_node(node, scripts, out),
     }
 }
 
-fn render_node(node: &Node, out: &mut String) {
+fn render_node(node: &Node, scripts: &mut bool, out: &mut String) {
     out.push('<');
     out.push_str(node.tag());
     for (name, value) in node.attrs() {
@@ -87,14 +100,21 @@ fn render_node(node: &Node, out: &mut String) {
     if node.is_void() {
         return;
     }
+    let raw = *scripts && is_plain_script(node);
+    let around = NO_SCRIPT.contains(&node.tag()).then(|| std::mem::replace(scripts, false));
     let content = out.len();
     for child in node.children() {
         match child {
             // CSS needs `>` and `&` as written. Text with no `<` cannot
             // close the element, so it goes in raw; any other is escaped.
             Element::Text(text) if node.tag() == "style" && !text.contains('<') => out.push_str(text),
-            _ => render_into(child, out),
+            // A browser reads no escape in a script: `&amp;&amp;` is no `&&`.
+            Element::Text(text) if raw => out.push_str(text),
+            _ => render_into(child, scripts, out),
         }
+    }
+    if let Some(before) = around.filter(|_| node.tag() != "frameset") {
+        *scripts = before;
     }
     // A parser drops one line feed right after these start tags, so a
     // content that starts with one gets another, for the parser to drop
@@ -105,6 +125,24 @@ fn render_node(node: &Node, out: &mut String) {
     out.push_str("</");
     out.push_str(node.tag());
     out.push('>');
+}
+
+/// Whether `node` is a script whose text can go in as written: nothing in it
+/// ends the script early, or keeps the end tag from ending it as `<!--` can
+/// (HTML 4.12.1.3). Its texts are read as one, since two can make an end tag.
+fn is_plain_script(node: &Node) -> bool {
+    if node.tag() != "script" {
+        return false;
+    }
+    let mut script = String::new();
+    for child in node.children() {
+        match child {
+            Element::Text(text) => script.push_str(text),
+            Element::Node(_) => return false,
+        }
+    }
+    script.make_ascii_lowercase();
+    !script.contains("</script") && !script.contains("<!--")
 }
 
 /// `name`, a file's or folder's, as one line of a report can hold it: a
