@@ -1,15 +1,15 @@
 # P-256: the mathematics behind `stack/crypto`
 
-Proofs about the curve P-256 on top of this Mathlib. They show that the formulas for adding and doubling points in
-[`stack/crypto`](../../../stack/crypto/README.md) are the group law that Mathlib has for this curve (see
-[#676](https://github.com/rattle-foundation/rattle/issues/676)). Nothing in `stack/crypto` imports them.
+Proofs about the curve P-256 on top of this Mathlib. They show that the polynomials in
+[`Formulas.antt`](src/Formulas.antt), the complete formulas of Renes, Costello and Batina for a = -3, are the group law
+that Mathlib has for this curve. [`stack/crypto`](../../../stack/crypto/README.md) adds and doubles points by those
+formulas. That its code returns these polynomials is not proved here: it is step 1 of
+[#676](https://github.com/rattle-foundation/rattle/issues/676). Nothing in `stack/crypto` imports these proofs.
 
 The two theorems are `sum` and `double` in [`P256.antt`](src/P256.antt). `Stands b X Y Z P` says that (X : Y : Z) are
 homogeneous coordinates of the point `P`. If the arguments of the formulas stand for `P` and `Q`, what they return
 stands for `P + Q`, in the group of Mathlib's `WeierstrassCurve.Affine.Point`. That holds for all points, also for
 equal ones, opposite ones and the point at infinity.
-
-The polynomials are written out in `Formulas.antt`. That the code returns them is not proved here: it is step 1 of #676.
 
 | File | What it proves |
 |---|---|
@@ -28,7 +28,8 @@ antt check src
 
 With nothing in the cache this also checks the part of Mathlib that they import, some 2,860 modules. With Preview 4's
 `antt` and 12 threads on x86-64 Linux, that took 118 s and 3.4 GB of memory (`--no-cache`), and a second run 12 s and
-1 GB, with other work on the machine. `tools/run.sh library` checks them too, after the library.
+1 GB, with other work on the machine. `../tools/run.sh library - WORK` checks the library, its examples and these
+proofs, and writes to the folder `WORK`.
 
 **Axioms.** The proofs rest on `lem`, excluded middle, and on `eps`, the choice function of this library. Both come in
 through Mathlib; [`TRUST.md`](../TRUST.md) says what they mean.
