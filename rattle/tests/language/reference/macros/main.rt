@@ -115,6 +115,7 @@ fn next(n: &mut i32) -> i32 {
 
 // reference: macro.argument-twice
 macro_rules! square { ($value:expr) => { $value * $value }; }
+macro_rules! only_if { ($condition:expr, $value:expr) => { if $condition { $value } else { 0 } }; }
 
 macro_rules! square_once {
     ($value:expr) => {{
@@ -128,6 +129,8 @@ fn arguments() {
     println!("{}, then n is {}", square!(next(&mut n)), n);
     let mut n = 1;
     println!("{}, then n is {}", square_once!(next(&mut n)), n);
+    let mut n = 1;
+    println!("{}, then n is {}", only_if!(false, next(&mut n)), n);
 }
 
 // reference: macro.places

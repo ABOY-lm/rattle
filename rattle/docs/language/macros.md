@@ -119,7 +119,7 @@ r[macro.grouping]
 An `expr` argument stays one operand, and so does the result of a call: `double!(1 + 2)` is 6, and `add!(1, 2) * 10` is 30. Arguments taken as `tt` are only tokens, so `double_tokens!(1 + 2)` is `1 + 2 * 2`, which is 5.
 
 r[macro.argument-twice]
-An argument runs each time that the rule writes it. `square!(next(&mut n))` calls `next` twice. A `let` in the rule makes it once.
+An argument runs each time that the program comes to a place where the rule wrote it. `square!(next(&mut n))` calls `next` twice, and under an `if` whose condition is false an argument doesn't run at all. A `let` in the rule makes it once.
 
 ```rattle from=rattle/tests/language/reference/macros/main.rt
 macro_rules! square_once {
