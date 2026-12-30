@@ -6133,21 +6133,21 @@ mod raw {
 
     /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
     ///
-    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
-    /// initialized to 128; the length is updated on return.
+    /// `buffer_2` must point to a 128-byte address buffer that receives the peer address, and `buffer_3`
+    /// to a four-byte length value initialized to 128; the length is updated on return.
     #[system_call = "accept4"]
     pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32) -> isize;
 
     /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2` without returning a source address.
     ///
-    /// `number_3` is the receive flags. `number_4` is the address-length slot and must be zero.
+    /// `number_3` is the receive flags. `number_4` is the source-address pointer argument and must be zero.
     #[system_call = "recvfrom_no_address"]
     pub unsafe fn recvfrom_no_address(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, number_4: usize) -> isize;
 
     /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2`.
     ///
-    /// `number_3` is the receive flags. `buffer_4` must point to a 128-byte address buffer and `buffer_5`
-    /// to a four-byte length value initialized to 128; the length is updated on return.
+    /// `number_3` is the receive flags. `buffer_4` must point to a 128-byte address buffer that receives
+    /// the source address, and `buffer_5` to a four-byte length value initialized to 128; the length is updated on return.
     #[system_call = "recvfrom"]
     pub unsafe fn recvfrom(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, buffer_4: *mut u8, buffer_5: *mut u8) -> isize;
 

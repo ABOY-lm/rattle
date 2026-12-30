@@ -6230,42 +6230,81 @@ mod raw {
         unsafe { crate::os::windows::net::socket(number_1, number_2, number_3) }
     }
 
+    /// Creates two connected sockets and writes their file descriptors into `buffer_4`.
+    ///
+    /// `number_1` is the domain, `number_2` is the socket type, and `number_3` is the protocol.
+    /// `buffer_4` must point to storage for two socket descriptors.
     pub unsafe fn socketpair(number_1: u32, number_2: u32, number_3: u32, buffer_4: *mut u8) -> isize {
         unsafe { crate::os::windows::net::socketpair(number_1, number_2, number_3, buffer_4) }
     }
 
+    /// Accepts a connection on listening socket `number_1` and returns the new socket descriptor.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return. Both buffers must be non-null. Use
+    /// `accept4_no_address` when the peer address is not needed.
     pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
         unsafe { crate::os::windows::net::accept(number_1, buffer_2, buffer_3) }
     }
 
+    /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
+    ///
+    /// This variant does not return a peer address; `number_2` and `number_3` are the address and address-length
+    /// arguments and must be zero.
     pub unsafe fn accept4_no_address(number_1: u32, number_2: usize, number_3: usize, number_4: u32) -> isize {
         unsafe { crate::os::windows::net::accept4_no_address(number_1, number_2, number_3, number_4) }
     }
 
+    /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer that receives the peer address, and `buffer_3`
+    /// to a four-byte length value initialized to 128; the length is updated on return.
     pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32) -> isize {
         unsafe { crate::os::windows::net::accept4(number_1, buffer_2, buffer_3, number_4) }
     }
 
+    /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2` without returning a source address.
+    ///
+    /// `number_3` is the receive flags. `number_4` is the source-address pointer argument and must be zero.
     pub unsafe fn recvfrom_no_address(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, number_4: usize) -> isize {
         unsafe { crate::os::windows::net::recvfrom_no_address(number_1, buffer_2, buffer_2_size, number_3, number_4) }
     }
 
+    /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2`.
+    ///
+    /// `number_3` is the receive flags. `buffer_4` must point to a 128-byte address buffer that receives
+    /// the source address, and `buffer_5` to a four-byte length value initialized to 128; the length is updated on return.
     pub unsafe fn recvfrom(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, buffer_4: *mut u8, buffer_5: *mut u8) -> isize {
         unsafe { crate::os::windows::net::recvfrom(number_1, buffer_2, buffer_2_size, number_3, buffer_4, buffer_5) }
     }
 
+    /// Sends `bytes_2_size` bytes from `bytes_2` on socket `number_1`.
+    ///
+    /// `number_3` is the send flags. `bytes_4` points to an optional destination address of `number_5` bytes;
+    /// pass a null pointer and `0` when no destination address is used.
     pub unsafe fn sendto(number_1: u32, bytes_2: *const u8, bytes_2_size: usize, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize {
         unsafe { crate::os::windows::net::sendto(number_1, bytes_2, bytes_2_size, number_3, bytes_4, number_5) }
     }
 
+    /// Gets the local address of socket `number_1`.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     pub unsafe fn getsockname(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
         unsafe { crate::os::windows::net::getsockname(number_1, buffer_2, buffer_3) }
     }
 
+    /// Gets the peer address of connected socket `number_1`.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     pub unsafe fn getpeername(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
         unsafe { crate::os::windows::net::getpeername(number_1, buffer_2, buffer_3) }
     }
 
+    /// Returns the current wall-clock time in seconds since the Unix epoch.
+    ///
+    /// `buffer_1` must point to an 8-byte buffer where the time value is stored.
     pub unsafe fn time(buffer_1: *mut u8) -> isize {
         -38
     }
@@ -6350,42 +6389,55 @@ mod raw {
         -38
     }
 
+    /// Returns the process ID of the calling process.
     pub unsafe fn getpid() -> isize {
         unsafe { crate::os::windows::env::getpid() }
     }
 
+    /// Returns the thread ID of the calling thread.
     pub unsafe fn gettid() -> isize {
         -38
     }
 
+    /// Returns the process ID of the parent of the calling process.
     pub unsafe fn getppid() -> isize {
         -38
     }
 
+    /// Returns the process group ID of the calling process.
     pub unsafe fn getpgrp() -> isize {
         -38
     }
 
+    /// Returns the process group ID of process `number_1`, or of the calling process when `number_1` is 0.
     pub unsafe fn getpgid(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the session ID of process `number_1`, or of the calling process when `number_1` is 0.
     pub unsafe fn getsid(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the scheduling priority of the process, process group, or real user selected by `number_1` and `number_2`.
+    /// On success the kernel returns `20 - nice` (1 to 40), not the nice value itself; `number_2` of 0 means the caller for the selected kind.
     pub unsafe fn getpriority(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Returns the I/O scheduling class and priority of the target selected by `number_1` and `number_2`.
+    /// `number_2` of 0 means the calling thread, process, process group, or user for the selected kind.
     pub unsafe fn ioprio_get(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Reads the scheduling parameters of thread `number_1` into `buffer_2`.
+    /// `number_1` of 0 means the calling thread, and `buffer_2` must point to a `sched_param`.
     pub unsafe fn sched_getparam(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Returns the scheduling policy of thread `number_1`, or of the calling thread when `number_1` is 0.
     pub unsafe fn sched_getscheduler(number_1: u32) -> isize {
         -38
     }
@@ -6522,42 +6574,52 @@ mod raw {
         -38
     }
 
+    /// Sets the system host name to `number_2` bytes from `bytes_1`.
     pub unsafe fn sethostname(bytes_1: *const u8, number_2: u32) -> isize {
         -38
     }
 
+    /// Sets the system NIS domain name to `number_2` bytes from `bytes_1`.
     pub unsafe fn setdomainname(bytes_1: *const u8, number_2: u32) -> isize {
         -38
     }
 
+    /// Applies `number_3` semaphore operations from `bytes_2` to System V semaphore set `number_1`.
     pub unsafe fn semop(number_1: u32, bytes_2: *const u8, number_3: u32) -> isize {
         -38
     }
 
+    /// Applies `number_3` semaphore operations from `bytes_2` to System V semaphore set `number_1`, stopping when timeout `bytes_4` passes.
     pub unsafe fn semtimedop(number_1: u32, bytes_2: *const u8, number_3: u32, bytes_4: *const u8) -> isize {
         -38
     }
 
+    /// Returns the System V message queue identifier for key `number_1`, using `number_2` as the flags.
     pub unsafe fn msgget(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Sends a System V message to queue `number_1`. `message_2` points to 8 bytes of type followed by `number_3` bytes of text, and `message_2_text` points to that text.
     pub unsafe fn msgsnd(number_1: u32, message_2: *const u8, number_3: usize, number_4: u32, message_2_text: *mut u8) -> isize {
         -38
     }
 
+    /// Receives a System V message from queue `number_1` into `buffer_2` (8 bytes of type followed by up to `number_3` bytes of text). `buffer_2_text` points to that text.
     pub unsafe fn msgrcv(number_1: u32, buffer_2: *mut u8, number_3: usize, number_4: usize, number_5: u32, buffer_2_text: *mut u8) -> isize {
         -38
     }
 
+    /// Removes the POSIX message queue name given by `string_1`.
     pub unsafe fn mq_unlink(string_1: *const u8, string_1_size: usize) -> isize {
         -38
     }
 
+    /// Sends `number_3` bytes from `bytes_2` to POSIX message queue `number_1` with priority `number_4`; `bytes_5` is an absolute deadline, not a relative timeout.
     pub unsafe fn mq_timedsend(number_1: u32, bytes_2: *const u8, number_3: usize, number_4: u32, bytes_5: *const u8) -> isize {
         -38
     }
 
+    /// Receives up to `buffer_2_size` bytes from POSIX message queue `number_1` into `buffer_2`, writes the priority to `buffer_3` when it is not null; `bytes_4` is an absolute deadline, not a relative timeout.
     pub unsafe fn mq_timedreceive(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, buffer_3: *mut u8, bytes_4: *const u8) -> isize {
         -38
     }
