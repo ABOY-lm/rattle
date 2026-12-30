@@ -16,6 +16,7 @@ pub(super) type Set4d = unsafe extern "system" fn(Handle, c_int, c_int, c_int, c
 pub(super) type SetConvolution = unsafe extern "system" fn(
     Handle, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int,
 ) -> c_int;
+pub(super) type SetMathType = unsafe extern "system" fn(Handle, c_int) -> c_int;
 pub(super) type OutputDimensions = unsafe extern "system" fn(
     Handle, Handle, Handle, *mut c_int, *mut c_int, *mut c_int, *mut c_int,
 ) -> c_int;
@@ -31,6 +32,8 @@ const FLOAT: c_int = 0;
 const NCHW: c_int = 0;
 const CROSS_CORRELATION: c_int = 1;
 const IMPLICIT_GEMM: c_int = 0;
+// cuDNN's default lets newer GPUs calculate in TF32, which keeps only ten bits of each number's fraction.
+const FMA_MATH: c_int = 3;
 const TENSOR_LIMIT: usize = 1 << 31;
 const FORWARD: &str = "cudnnConvolutionForward";
 
@@ -100,6 +103,7 @@ struct Api {
     set_tensor: Set4d,
     set_filter: Set4d,
     set_convolution: SetConvolution,
+    set_math_type: SetMathType,
     output_dimensions: OutputDimensions,
     workspace_size: WorkspaceSize,
     forward: Forward,
@@ -133,6 +137,7 @@ impl Api {
             set_tensor: symbol!("cudnnSetTensor4dDescriptor", Set4d),
             set_filter: symbol!("cudnnSetFilter4dDescriptor", Set4d),
             set_convolution: symbol!("cudnnSetConvolution2dDescriptor", SetConvolution),
+            set_math_type: symbol!("cudnnSetConvolutionMathType", SetMathType),
             output_dimensions: symbol!("cudnnGetConvolution2dForwardOutputDim", OutputDimensions),
             workspace_size: symbol!("cudnnGetConvolutionForwardWorkspaceSize", WorkspaceSize),
             forward: symbol!(FORWARD, Forward),
@@ -208,6 +213,7 @@ impl Dnn<'_> {
                 status("cudnnSetConvolution2dDescriptor", (self.api.set_convolution)(
                     conv, ph, pw, sh, sw, dh, dw, CROSS_CORRELATION, FLOAT,
                 ))?;
+                status("cudnnSetConvolutionMathType", (self.api.set_math_type)(conv, FMA_MATH))?;
                 status("cudnnGetConvolution2dForwardOutputDim", (self.api.output_dimensions)(
                     conv, x, w, &mut n, &mut channels, &mut h, &mut width,
                 ))?;

@@ -38,7 +38,7 @@ Run `RATTLE_GPU_REQUIRE_BLAS=1 bash stack/test.sh gpu` to require both hardware 
 
 ## FP32 convolution on Linux
 
-`gpu.dnn()?` opens cuDNN 9 on demand. Use `dnn.convolve(&shape, &input, &filter, &mut output)?` with a checked `gpu_core::Conv2dShape` and exact-sized `Buffer<f32>` values on the same CUDA context. It performs a single-group cross-correlation with packed NCHW input and output and KCRS filters, overwrites the output, and waits for completion. The handle can serve repeated calls, and each call manages its own workspace. A missing library gives `Error::NoDnn`. A missing export gives `Error::DnnSymbol` with its name.
+`gpu.dnn()?` opens cuDNN 9 on demand. Use `dnn.convolve(&shape, &input, &filter, &mut output)?` with a checked `gpu_core::Conv2dShape` and exact-sized `Buffer<f32>` values on the same CUDA context. It performs a single-group cross-correlation with packed NCHW input and output and KCRS filters, in FP32 throughout (never TF32, which cuDNN's default allows on newer GPUs), overwrites the output, and waits for completion. The handle can serve repeated calls, and each call manages its own workspace. A missing library gives `Error::NoDnn`. A missing export gives `Error::DnnSymbol` with its name.
 
 Run `RATTLE_GPU_REQUIRE_DNN=1 bash stack/test.sh gpu` to require the hardware comparison against the host reference. The default run skips that comparison when CUDA has no device or when the cuDNN library is unavailable.
 

@@ -3,7 +3,7 @@
 
 #![dialect(Rust)]
 
-use crate::dnn::{Create, Destroy, Forward, OutputDimensions, Set4d, SetConvolution, WorkspaceSize};
+use crate::dnn::{Create, Destroy, Forward, OutputDimensions, Set4d, SetConvolution, SetMathType, WorkspaceSize};
 use crate::driver::{Address, Api, Handle, Library, Vendor};
 use crate::tests::{blas_stub_symbol, first};
 use crate::{Error, Gpu};
@@ -29,7 +29,7 @@ const FORWARD: &str = "cudnnConvolutionForward";
 const SETUP: &[&str] = &[
     ENTER, "create input", "set input", "cudnnCreateFilterDescriptor",
     "cudnnCreateConvolutionDescriptor", "cudnnSetFilter4dDescriptor",
-    "cudnnSetConvolution2dDescriptor", DIMENSIONS, "create output", "set output", WORKSPACE, ALLOC,
+    "cudnnSetConvolution2dDescriptor", "cudnnSetConvolutionMathType", DIMENSIONS, "create output", "set output", WORKSPACE, ALLOC,
 ];
 const DISPATCH: &[&str] = &[FORWARD, WAIT, FREE];
 const RELEASE: &[(&str, &str)] = &[
@@ -138,6 +138,11 @@ unsafe extern "system" fn set_conv(
         && [ph, pw, sh, sw, dh, dw, mode, dtype] == [1, 2, 2, 3, 2, 1, 1, 0])
 }
 
+/// Stands in for the choice of the kernels' arithmetic, which must rule out TF32.
+unsafe extern "system" fn set_math_type(conv: Handle, math: c_int) -> c_int {
+    record("cudnnSetConvolutionMathType", conv as usize == 4 && math == 3)
+}
+
 /// Stands in for the question about the output's dimensions.
 unsafe extern "system" fn dimensions(
     conv: Handle, x: Handle, w: Handle, n: *mut c_int, c: *mut c_int, h: *mut c_int, width: *mut c_int,
@@ -202,6 +207,7 @@ fn symbol(_: Handle, name: &str) -> Handle {
         "cudnnSetTensor4dDescriptor" => pointer!(Set4d, set_tensor),
         "cudnnSetFilter4dDescriptor" => pointer!(Set4d, set_filter),
         "cudnnSetConvolution2dDescriptor" => pointer!(SetConvolution, set_conv),
+        "cudnnSetConvolutionMathType" => pointer!(SetMathType, set_math_type),
         DIMENSIONS => pointer!(OutputDimensions, dimensions),
         WORKSPACE => pointer!(WorkspaceSize, workspace_size),
         FORWARD => pointer!(Forward, forward),
@@ -415,7 +421,8 @@ fn cudnn_matches_host_cross_correlation() {
         other => other.unwrap(),
     };
     let shape = shape();
-    let input: Vec<f32> = (0..shape.input().elements()).map(|i| (i % 11) as f32 - 5.0).collect();
+    // Each input is an integer times 1 + 2^-12, which FP32 holds exactly and TF32 rounds.
+    let input: Vec<f32> = (0..shape.input().elements()).map(|i| ((i % 11) as f32 - 5.0) * 1.000244140625).collect();
     let filter: Vec<f32> = (0..shape.filter().elements()).map(|i| (i % 7) as f32 - 2.0).collect();
     let expected = reference(&shape, &input, &filter);
     let input = gpu.buffer_from(&input).unwrap();
@@ -426,7 +433,7 @@ fn cudnn_matches_host_cross_correlation() {
     output.read(&mut actual).unwrap();
     assert_eq!(actual.len(), expected.len());
     for (&value, &wanted) in actual.iter().zip(&expected) {
-        // The integer inputs make every product and sum exactly representable in FP32.
+        // Integers times 1 + 2^-12 make every product and sum exactly representable in FP32.
         assert_eq!(f64::from(value), wanted);
     }
 }
