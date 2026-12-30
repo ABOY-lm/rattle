@@ -6190,7 +6190,7 @@ mod raw {
         -38
     }
 
-    /// Waits for up to `number_3` events on epoll instance `number_1`, writing 12-byte event records into `buffer_2` (which needs room for `number_3 * 12` bytes). `number_4` is the timeout in milliseconds, or `u32::MAX` (`-1` to the kernel) to wait forever.
+    /// Waits for up to `number_3` events on epoll instance `number_1`, writing 12-byte event records into `buffer_2` (which needs room for `number_3 * 12` bytes). `number_4` is the timeout in milliseconds; finite waits are at most `i32::MAX`, and values with the high bit set (including `u32::MAX`) wait indefinitely.
     pub unsafe fn epoll_wait(number_1: u32, buffer_2: *mut u8, number_3: u32, number_4: u32) -> isize {
         -38
     }
