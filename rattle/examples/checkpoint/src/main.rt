@@ -5,6 +5,7 @@
 //! It must send the same bytes at the same positions. No payload is stored here.
 use std::marker::Model;
 
+/// How many bytes of the stream have come, and how many may come.
 #[derive(Drop)]
 struct Checkpoint {
     seen: usize,
@@ -18,6 +19,7 @@ impl Model for Checkpoint {
 }
 
 impl Checkpoint {
+    /// Takes up a stream of which `seen` bytes came before. More than `limit` is refused.
     #[total]
     fn resume(seen: usize, limit: usize) -> Option<Self>
         ensures valid { seen ≤ limit → result ≡ Some (seen, limit) }
