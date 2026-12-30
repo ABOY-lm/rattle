@@ -198,7 +198,8 @@ For example, with `app.json` beside the project:
 
 The Android application ID must have lowercase package-name parts separated by
 dots; each part starts with a letter and contains lowercase letters, numbers or
-underscores. Android version-code fields must each be at most 999. The optional
+underscores. The full ID is limited to 155 characters. Android version-code fields
+must each be at most 999. The optional
 128, 256, 512 or 1024 pixel PNG icon becomes the launcher icon. Files under
 `resources` are included under `Resources/` in the APK and can be
 loaded from the app with paths such as `/Resources/data.json`.

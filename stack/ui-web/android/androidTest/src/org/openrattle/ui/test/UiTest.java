@@ -64,18 +64,19 @@ public final class UiTest extends Instrumentation {
         waitText("APK ready", 60000);
         checkResource();
         setStateAndHistory();
+        waitText("Count: 1", 10000);
         waitWebState("/apk-test-route", false, 10000);
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
                 "Activity and WebView attached before rotation");
         shell("wm user-rotation lock 1");
         waitLandscape(true, 15000);
-        waitText("APK ready", 15000);
+        waitText("Count: 1", 15000);
         waitWebState("/apk-test-route", false, 10000);
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
                 "Activity and WebView survived rotation");
         shell("wm user-rotation lock 0");
         waitLandscape(false, 15000);
-        waitText("APK ready", 15000);
+        waitText("Count: 1", 15000);
         waitWebState("/apk-test-route", false, 10000);
         shell("input keyevent 4");
         waitWebState(null, true, 10000);
@@ -131,7 +132,13 @@ public final class UiTest extends Instrumentation {
 
     private void setStateAndHistory() throws Exception {
         evalJavascript("window.__rattleTestRoot = location.pathname;"
-                + "window.__rattleTestState = 'before-rotation';"
+                + "window.__rattleTestState = 0;"
+                + "const counter = document.createElement('button');"
+                + "counter.textContent = 'Count: 0';"
+                + "counter.onclick = () => { window.__rattleTestState += 1; "
+                + "counter.textContent = 'Count: ' + window.__rattleTestState; };"
+                + "document.body.appendChild(counter);"
+                + "counter.click();"
                 + "const anchor = document.createElement('a');"
                 + "anchor.href = '/apk-test-route';"
                 + "anchor.textContent = 'APK test history';"
@@ -150,7 +157,7 @@ public final class UiTest extends Instrumentation {
                 if (decoded instanceof String) {
                     last = (String) decoded;
                     String[] state = last.split("\\|", -1);
-                    if (state.length == 3 && "before-rotation".equals(state[1])
+                    if (state.length == 3 && "1".equals(state[1])
                             && (expectRoot ? state[0].equals(state[2]) : expectedPath.equals(state[0]))) {
                         return;
                     }

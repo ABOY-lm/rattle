@@ -326,8 +326,9 @@ def android_manifest(app_name, app_id, has_icon=False):
     from xml.sax.saxutils import escape
 
     parts = app_id.split(".")
-    if (len(parts) < 2 or any(not re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)):
-        raise SystemExit("--apk needs an id with lowercase Android package-name parts")
+    if (len(app_id) > 155 or len(parts) < 2
+            or any(not re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)):
+        raise SystemExit("--apk needs an id with lowercase Android package-name parts, at most 155 characters")
     if (not app_name or app_name[0] in "@?"
             or any(ord(char) < 32 or ord(char) == 127 for char in app_name)):
         raise SystemExit("--apk needs a nonempty app name that does not start with @ or ? and has no control characters")
