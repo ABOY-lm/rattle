@@ -142,8 +142,6 @@ vec-impl-TryFrom-Vec-T-for-T-N-try_from-returns g it =
 
 pub vec-impl-PartialEq-for-Vec-T-A-eq : (g : _) → needs.vec-impl-PartialEq-for-Vec-T-A-eq-needs g
 vec-impl-PartialEq-for-Vec-T-A-eq g = record {
-  deref-ends = λ before. grind;
-  deref-2-ends = λ before. grind;
   eq-ends = λ before. grind;
   eq-allowed = λ before. grind;
   returns = λ before. grind;

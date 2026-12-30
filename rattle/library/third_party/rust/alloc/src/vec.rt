@@ -662,8 +662,6 @@ impl<T: PartialEq, A: Allocator> PartialEq for Vec<T, A> {
             (length self.now ≡ length other.now →
                 (i : ℕ) (x y : T) → get_elem? self.now i ≡ Some x → get_elem? other.now i ≡ Some y →
                 T-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y }))
-            × specs.vec.Always (A-Allocator.allocate-total_if this-call) (A-Allocator.deallocate-total_if this-call)
-                (A-Allocator.allocate_zeroed-total_if this-call) (A-Allocator.reallocate-total_if this-call)
         }
     {
         self.deref() == other.deref()
