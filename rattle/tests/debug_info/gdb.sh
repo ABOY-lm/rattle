@@ -63,6 +63,9 @@ callers() {
 
 call=$(grep -n 'counter.bump' app.rt | head -1 | cut -d: -f1)
 
+# What a person sees, for the log and for rattle/docs/DEBUGGING.md.
+session "break app::square" run bt finish finish "info line app.rt:$call" "break app.rt:$call"
+
 out=$(session "break app.rt:$square" run bt)
 expect "$out" "Breakpoint 1 at .*: file .*app.rt, line $square"
 expect "$out" "#0 .*app::square () at .*app.rt:$square$"

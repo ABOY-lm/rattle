@@ -20,7 +20,11 @@
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
-core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+if [[ -n ${RATTLE_STD:-} ]]; then
+    core=$(realpath -s "$RATTLE_STD")/core
+else
+    core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+fi
 here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
