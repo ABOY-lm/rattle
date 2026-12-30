@@ -82,6 +82,14 @@ def main(path):
     seen = program.until("\x1b\\[2J(?s:.*)1 left(?s:.*)\u2518".encode())
     # Two borders, each as wide as the terminal but for its corners.
     assert seen[seen.rindex(b"\x1b[2J"):].count("\u2500".encode()) == 2 * 28, seen
+    # Ctrl+Z suspends it and gives the terminal back; continuing draws again.
+    program.type(b"\x1a")
+    pid, status = os.waitpid(program.child.pid, os.WUNTRACED)
+    assert os.WIFSTOPPED(status), status
+    assert settings(program.theirs) == program.before, "the terminal's settings were not put back on suspend"
+    os.kill(program.child.pid, signal.SIGCONT)
+    time.sleep(0.1)
+    program.until(rb"1 left")
     program.type(b"\x03")
     program.until(rb"\x1b\[\?1049l")
     program.end(0)
