@@ -37,7 +37,7 @@ const ADD: &str = "
 ";
 
 /// The first GPU, unless this machine has no driver or no GPU.
-fn first() -> Option<Gpu> {
+pub(super) fn first() -> Option<Gpu> {
     match Gpu::new(0) {
         Ok(gpu) => Some(gpu),
         // `CUDA_ERROR_NO_DEVICE`.
