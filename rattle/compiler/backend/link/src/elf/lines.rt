@@ -267,6 +267,7 @@ fn put_frame_steps(out: &mut Vec<u8>, body: &[u8]) {
     }
 }
 
+/// Whether the end of a frame, the bytes of `EPILOGUE`, begins at `from`.
 fn is_epilogue(body: &[u8], from: usize) -> bool {
     match body.get(from..) {
         Some(rest) => rest.starts_with(&EPILOGUE),
