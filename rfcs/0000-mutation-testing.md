@@ -1,5 +1,5 @@
 - Start date: 2026-12-30
-- RFC PR: (fill in after opening)
+- RFC PR: #5954
 - Tracking issue: (none yet; open one when accepted)
 
 # Summary
@@ -10,8 +10,8 @@ Add a pure, zero-I/O Rattle leaf crate (`stack/mutants`, written in `.rt`) that 
 
 Open Rattle already enforces strong negative controls, but maintaining and running them by hand is hitting real limits:
 
-- **Scale and CI cost of hand-written controls.** [`stack/controls.py`](../stack/controls.py) holds 4,736 hand-written controls across 67 crates in 17,730 lines (`tls`: 510, `http3`: 495, `ui-primitives`: 372, `server`: 233, `x509`: 183, `ui-state`: 179, `crypto`: 174). In [`.github/workflows/antt.yml`](../.github/workflows/antt.yml), CI shards one runner per 300 controls (~16 runner jobs for a full `main-whole` run), with each part taking 9–17 minutes in December 2026 (`timeout-minutes: 35`, `max-parallel: 2`). Every control mutates one file in a copy of `stack/` and rebuilds the crate and its dependents; there is no 1-compile mutant schemata mode.
-- **Unproved surface and checklist gaps.** Almost all of `stack/` (1,126 `.rt`/`.rs` files) is currently unproved ([`stack/README.md`](../stack/README.md)), and the compiler front end is unproved ([`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md)). [`REDTEST-CHECKLIST.yaml`](../REDTEST-CHECKLIST.yaml) still marks mutation testing as `"not yet"` on `antt-landing-gate`, `antt-release-macos`, `rattle-bootstrap-weekly`, `windows-model-functions`, `repo-checks`, and `first-proof-tutorial`.
+- **Scale and CI cost of hand-written controls.** [`stack/controls.py`](../stack/controls.py) holds about 4,700 hand-written controls across 66 crates (over 17,600 lines; largest crates include `tls`, `http3`, `ui-primitives`, `server`, `x509`, `ui-state`, and `crypto`). In [`.github/workflows/antt.yml`](../.github/workflows/antt.yml), CI shards one runner per 300 controls (~16 runner jobs for a full `main-whole` run), with each part taking 9–17 minutes in December 2026 (`timeout-minutes: 35`, `max-parallel: 2`). Every control mutates one file in a copy of `stack/` and rebuilds the crate and its dependents; there is no 1-compile mutant schemata mode.
+- **Unproved surface and checklist gaps.** Almost all of `stack/` (over 1,100 `.rt`/`.rs` files) is currently unproved ([`stack/README.md`](../stack/README.md)), and the compiler front end is unproved ([`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md)). [`REDTEST-CHECKLIST.yaml`](../REDTEST-CHECKLIST.yaml) still marks mutation testing as `"not yet"` on `antt-landing-gate`, `antt-release-macos`, `rattle-bootstrap-weekly`, `windows-model-functions`, `repo-checks`, and `first-proof-tutorial`.
 - **Weak-contract detection for proved code.** [`stack/orm/proof_controls.py`](../stack/orm/proof_controls.py) plants 13 hand-written bugs in `orm/src/sql.rt` to ensure proofs reject them, guarding against the "misleading contracts" hole in [`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md). Extending this systematically to `crypto`, `http::head`, and future proved crates needs automated discovery rather than only hand-picked edits.
 - **Reuse of the existing test harness.** Open Rattle already isolates each `#[test]` in its own process via [`rattle/bazel/harness/protocol.rt`](../rattle/bazel/harness/protocol.rt) (`PASSED = 50`, `RETURNED_AN_ERROR = 51`, `NO_SUCH_TEST = 52`), documented in [`rattle/tests/runner/README.md`](../rattle/tests/runner/README.md). A mutation layer can sit directly on top of that protocol without building a second test framework.
 
@@ -68,19 +68,28 @@ Start with the lowest-noise families and expand only when measured unviable rate
 
 ## Rattle-specific kill classification
 
-Because Rattle defaults to `--panic abort` (status `132` per [`rfcs/2080-unwinding.md`](2080-unwinding.md)) and `--unproved` builds have no memory-safety guarantee ([`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md)), treating any non-zero exit status as "killed" overstates test strength. [`skills/redtest/SKILL.md`](../skills/redtest/SKILL.md) explicitly states that a crash, build error, or timeout is not a valid control.
+Because Rattle defaults to `--panic abort` (status `132` via `SIGILL`, per [`rattle/bazel/run_tests.sh`](../rattle/bazel/run_tests.sh) and [`rfcs/2080-unwinding.md`](2080-unwinding.md)) and `--unproved` builds have no memory-safety guarantee ([`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md)), classifying raw exit codes in isolation is wrong for two reasons:
 
-Using [`rattle/bazel/harness/protocol.rt`](../rattle/bazel/harness/protocol.rt), outcomes are classified separately:
+1. **Expectation matters (`#[should_panic]`).** In [`rattle/bazel/run_tests.sh`](../rattle/bazel/run_tests.sh), status `50` (`PASSED` in [`protocol.rt`](../rattle/bazel/harness/protocol.rt)) is a *pass* for a normal test but a *failure* (`"didn't panic"`) for a `#[should_panic]` test; status `132` with a matching message is a *pass* for `#[should_panic]`.
+2. **A failing `assert!` ends with `132`, never `51`.** `protocol.rt` exits `51` only when a test *returns* a failure (`Err` or non-zero `u8`). Most tests in `stack/` fail via `assert!`, which panics with `132` — and outside unconfined crates a failed assertion prints no message ([`rattle/tests/runner/README.md`](../rattle/tests/runner/README.md), Limits).
 
-| Observation | Status | Counts as killed? |
+Therefore, classification starts from the **runner's own verdict** (comparing against the unmodified baseline where every selected test passed), then records *how* it failed — mirroring `HOW_A_TEST_FAILS` (`{"panicked", "returned an error", "did not panic"}`) in [`stack/controls.py`](../stack/controls.py):
+
+| Runner observation (after baseline passed) | Failure kind / Status | Counts as killed? |
 |---|---|---|
 | Clean compile/build fails | `unviable` | No (tracked in `unviable_rate_bps`) |
-| Execution exceeds timeout | `timeout` | Tracked separately (never hidden as pass) |
-| Test harness reports `50` (`PASSED`) | `survived` | No |
-| Test harness reports `51` (`RETURNED_AN_ERROR`) | `killed` (assertion/error return) | Yes |
-| Abort/panic (`132` or panic hook message) | `killed_panic` (reported separately from `51`) | Configurable; strict mode requires assertion failure or named test match |
-| Signal crash (`SIGSEGV`/`SIGABRT`/`SIGILL`, etc.) in `--unproved` | `crashed` | No by default (prevents UB masks inflating score) |
-| Harness reports `52` (`NO_SUCH_TEST`) | `error` (fail-closed) | Run fails with error |
+| Test passes under `run_tests.sh` (`:50`, or `panics:132` matching expected message) | `survived` | No |
+| Test fails with `51` (`"returned an error"`) | `killed_error_return` | Yes |
+| `#[should_panic]` test exits `50` (`"didn't panic"`) | `killed_did_not_panic` | Yes |
+| `#[should_panic]` test exits `132` without matching expected message | `killed_panic` (`message_mismatch`) | Yes by default (tracked separately; see Unresolved questions) |
+| Normal test exits `132` (`"panicked"`, `SIGILL`) | `killed_panic` (`ambiguous_sigill` if no panic-hook/assertion evidence) | Yes in default mode (most `assert!` failures end with `132`); in opt-in strict mode, ambiguous `132` without panic evidence is reclassified as `crashed` |
+| Unwinding panic exits `101` (`--panic unwind`, [`rfcs/2080-unwinding.md`](2080-unwinding.md)) on a non-`should_panic` test | `killed_panic` (distinct exit code from `SIGILL`) | Yes |
+| Test exits `133` (`"ran out of room"`, `SIGTRAP` — stack or heap exhaustion) | `resource_exhausted` | No (no verdict, matching `stack/controls.py`) |
+| Test exits `124` (`"timed out"`) | `timeout` | No (tracked separately, never hidden as pass) |
+| Harness exits `52` (`NO_SUCH_TEST`) | `error` (fail-closed) | Run fails with error |
+| Any other signal/exit status (e.g. `SIGSEGV`, `SIGABRT`, unexpected code) | `crashed` | No by default (prevents UB traps inflating score) |
+
+Status `132` is ambiguous in `--unproved` builds because Rattle panics raise `SIGILL`: a named-test match alone does **not** prove the trap came from an assertion rather than an illegal instruction. Recording `ambiguous_sigill` separately (and reclassifying it as `crashed` in opt-in strict mode) keeps default scores accurate for `assert!`-based tests without hiding `--unproved` signal ambiguity. As [`skills/redtest/SKILL.md`](../skills/redtest/SKILL.md) notes, build errors, resource exhaustion, timeouts, and crashes are not valid controls.
 
 Runners must also fail closed on: missing target file, path escape or symlink escape, failing unmodified baseline, mutated source left dirty on exit, and stale build artifacts (verifying the target crate was actually rebuilt for the active mutant or schemata binary).
 
@@ -111,7 +120,7 @@ To stay within GitHub free runners ([`DECISIONS.yaml`](../DECISIONS.yaml)):
 - **No expansion of the trusted base for proving.** `stack/mutants` is an unproved, zero-I/O testing library in `stack/`. It adds no axioms, no compiler flags, no MIR instructions, no foreign calls, and no proof tactics.
 - **No false proofs possible.** Proof-oracle mutation runs on a temporary copy of a proved crate and requires the existing unmodified prover (Rattle + AnTT) to reject the mutant; it never edits trusted checker code or skips verification.
 - **Unproved schemata never ships.** Mutant schemata binaries are built solely in temporary test directories with `--unproved` and never linked into production artifacts or shipped crates (matching how `rattle_test` erases `#[test]` items).
-- **No weakened existing gates.** All 4,736 existing exact-mapping controls in [`stack/controls.py`](../stack/controls.py) remain intact unless a future PR shows equivalent or stronger coverage on measured data.
+- **No weakened existing gates.** All existing exact-mapping controls in [`stack/controls.py`](../stack/controls.py) remain intact unless a future PR shows equivalent or stronger coverage on measured data.
 - **Owned-path changes are explicit.** Implementation PRs touching [`stack/test.sh`](../stack/test.sh), [`stack/controls.py`](../stack/controls.py), or [`stack/rattle.sh`](../stack/rattle.sh) will carry a `## Soundness` section and wait for maintainer review per [`.github/CODEOWNERS`](../.github/CODEOWNERS).
 - **Child processes remain gated.** Because the leaf crate performs zero I/O and spawns no processes, it complies with [`HIGHER-MODEL-OPINION.yaml`](../HIGHER-MODEL-OPINION.yaml) (`2026-12-23-look-around`). Any future native CLI runner must wait for [`rfcs/1604-process-spawn.md`](1604-process-spawn.md).
 - **Threat model update:** none required for Phase 1–2 (test-only tool); if a future phase alters what CI treats as trusted proof evidence, update [`rattle/docs/THREAT_MODEL.md`](../rattle/docs/THREAT_MODEL.md) in that PR.
@@ -125,10 +134,10 @@ To stay within GitHub free runners ([`DECISIONS.yaml`](../DECISIONS.yaml)):
 
 # Alternatives
 
-1. **Do nothing (keep hand-written `stack/controls.py` only).** Exact-mapping controls remain high-precision, but file size (17,730 lines), CI runner usage (~16 shards × 9–17 min per full run), and blind spots between hand-picked lines continue to grow linearly with every new crate.
+1. **Do nothing (keep hand-written `stack/controls.py` only).** Exact-mapping controls remain high-precision, but file size (over 17,600 lines), CI runner usage (~16 shards × 9–17 min per full run), and blind spots between hand-picked lines continue to grow linearly with every new crate.
 2. **Write an external Python mutation harness.** Rejected because [`.github/scripts/source_language.py`](../.github/scripts/source_language.py) refuses new Python/shell scripts outside `KEPT`, and an external script cannot be reused as a Rattle library by other crates or tests.
 3. **Use an existing S-expression mutation tool directly.** Does not parse `.rt` or `.rs` syntax safely and cannot share code inside `stack/`.
-4. **Keep mutation logic inside `stack/port` ([#4406](https://github.com/openrattleorg/rattle/pull/4406)).** Mutation testing is useful across all 67+ crates and proof controls, not only for porting external libraries; coupling it to `stack/port` would force unrelated crates to depend on porting helpers.
+4. **Keep mutation logic inside `stack/port` ([#4406](https://github.com/openrattleorg/rattle/pull/4406)).** Mutation testing is useful across all 66+ crates and proof controls, not only for porting external libraries; coupling it to `stack/port` would force unrelated crates to depend on porting helpers.
 5. **Replace `stack/controls.py` wholesale.** Rejected: `controls.py` enforces 1-to-1 links between a specific regression and a specific named test, which generic "any test killed it" mutation scores do not guarantee.
 
 # Prior art
@@ -141,7 +150,8 @@ To stay within GitHub free runners ([`DECISIONS.yaml`](../DECISIONS.yaml)):
 # Unresolved questions
 
 - **Crate placement:** should the pure core live at `stack/mutants/` (reusable by `stack/port` and other crates, requiring `mutants` in `NAMING.yaml` and a line in `stack/test.sh`) or under `rattle/tools/mutants/`?
-- **Exact `killed_panic` default:** should status `132` (`--panic abort` per [`rfcs/2080-unwinding.md`](2080-unwinding.md)) count as `killed` by default for `#[should_panic]` / assertion panics, or only when the panic originates from an assertion macro (requiring better panic output outside unconfined crates)?
+- **Disambiguating status `132` (`SIGILL`) without panic messages:** outside unconfined crates, failed assertions print no message ([`rattle/tests/runner/README.md`](../rattle/tests/runner/README.md), Limits). Should `stack/mutants` rely on default-mode `run_tests.sh` verdicts (marking `132` with `ambiguous_sigill`) until panic output or unwinding (`101`) is more widely available, or introduce a separate signal/hook marker in the test harness?
+- **`#[should_panic(expected = "...")]` message-mismatch policy:** when a mutant changes the panic message of a `#[should_panic]` test (`"panicked without the expected message"`), should it count identically to `killed_panic` or be bucketed separately so message-text sensitivity doesn't mask missing logic assertions?
 - **Schemata switch mechanism:** environment variable read once per test process (matching `rattle_test`'s one-process-per-test model) vs an explicit test-harness argument/global hook?
 - **Equivalence suppression syntax:** should inline suppressions use `// mutants: ignore <family>: <reason>` (parallel to `// no-panic-ok: WHY`) or an external allowlist file reviewed in PRs?
 - **Relationship to `#4406` (`stack/port`):** should `#4406` drop/slim its `mutate.rt` once `stack/mutants` lands, or keep its minimal interface re-exporting from `stack/mutants`?
@@ -150,3 +160,4 @@ To stay within GitHub free runners ([`DECISIONS.yaml`](../DECISIONS.yaml)):
 # Revisions
 
 - 2026-12-30: first draft.
+- 2026-12-30: revised outcome classification after review on #5954 (CodeRabbit, `@qsaiwolf`, `@papaonlegs`): start from `run_tests.sh`'s verdict to honor `#[should_panic]` expectations, distinguish `51` (error return) from `132` (how failing `assert!` ends via `SIGILL`) with explicit `ambiguous_sigill` tracking and strict-mode reclassification (without treating a named-test match alone as proof of panic), add explicit rows for `101` (unwinding panic leaving `main`), `133` (`SIGTRAP` / out of room), and `124` (timeout), add `#[should_panic]` message-mismatch open question, update `stack/controls.py` and `stack/` counts to approximate figures verified against `main` (~4,700 controls, 66 crates, >17,600 lines, >1,100 `.rt`/`.rs` files), and fill in RFC PR `#5954`.
