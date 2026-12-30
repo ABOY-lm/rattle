@@ -332,6 +332,7 @@ fn random_operations_match_a_plain_model() {
 
 // ---- primary-key ranges use the ordered index, in table order ----
 
+/// Whether `id` satisfies the comparison `op` against `bound`.
 fn id_matches(id: i64, op: &str, bound: i64) -> bool {
     match op {
         "=" => id == bound,
@@ -343,6 +344,7 @@ fn id_matches(id: i64, op: &str, bound: i64) -> bool {
     }
 }
 
+/// The comparison `op` with its operands swapped, as SQL text.
 fn flipped(op: &str) -> &'static str {
     match op {
         "=" => "=",
@@ -422,6 +424,8 @@ fn text_primary_key_range_keeps_row_order() {
     assert!(run_with(&mut t, "SELECT n FROM word WHERE word < ?", &[int(1)]).unwrap_err().contains("can't take"));
 }
 
+/// Range-driven UPDATE and DELETE keep the ordered index in step: the later point
+/// lookups, range scans, ORDER BY and one refused statement all see the right rows.
 fn range_mutations_keep_the_index_true() {
     let mut t = Tables::new();
     run(&mut t, "CREATE TABLE u (id INTEGER PRIMARY KEY, v INTEGER)").unwrap();

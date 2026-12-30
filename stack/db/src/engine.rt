@@ -68,6 +68,7 @@ impl Table {
         self.columns.iter().position(|c| c.primary_key)
     }
 
+    /// The number of rows, hash-index keys and ordered-index keys (test helper).
     #[cfg(test)]
     pub(crate) fn index_sizes(&self) -> (usize, usize, usize) {
         (self.rows.len(), self.key_index.len(), self.key_order.len())
@@ -598,6 +599,7 @@ enum PkMatch {
     Rows(Vec<usize>),
 }
 
+/// The comparison with its sides swapped: `a < b` read as `b > a`.
 fn flip_comparison(op: Op) -> Op {
     match op {
         Op::Lt => Op::Gt,
@@ -609,6 +611,7 @@ fn flip_comparison(op: Op) -> Op {
     }
 }
 
+/// The row positions whose primary key is in the range `op value`, sorted by row position.
 fn primary_key_range(table: &Table, op: Op, value: &Value) -> Vec<usize> {
     let mut rows = Vec::new();
     match op {
