@@ -1,6 +1,6 @@
 # What "proved" means
 
-In short: when `cargo rattle prove` prints `Proved`, your program's contracts hold of its MIR (the compiler's intermediate code, the last step before machine code), and no run of that MIR has undefined behavior ([what a yes says](../../stack/cargo-rattle/README.md#prove-a-package)). A second theorem, proved once about the compiler and not by your `prove`, says that an executable built with a verdict does only what that MIR allows, on a model of x86-64 and Linux. This page goes from what you get, to what you have to trust, to the formal statement. Where a line number is named, a number may drift, so search for the name.
+In short: when a proved build of your program ends with a verdict, your program's contracts hold of its MIR (the compiler's intermediate code, the last step before machine code), and no run of that MIR has undefined behavior ([the threat model](THREAT_MODEL.md#what-a-verified-build-guarantees)). A second theorem, proved once about the compiler and not by your build, says that an executable built with a verdict does only what that MIR allows, on a model of x86-64 and Linux. This page goes from what you get, to what you have to trust, to the formal statement. Where a line number is named, a number may drift, so search for the name.
 
 ## What you get
 
@@ -10,11 +10,11 @@ For an executable that comes with a verdict, if everything under "What you have 
 - **`main`'s contract holds:** `ensures`, "never panics" if the contract says so, and "ends" if `main` is `#[total]` and no thread is starved.
 - **The process does what the MIR could do.** Every fair run that is never killed makes the same system calls, with the same bytes and replies, in the same order, and ends the same way (exit code, panic, or running out of room) as some fair run of the MIR. A run that is killed, or unfair, keeps only safety: each state it reaches is explained by some run of the MIR.
 
-The second theorem is [`IsCompiledFrom`](../compiler/backend/refinement/linux/specs/Executable.antt#L370). [`IsBuiltFrom`](../compiler/backend/codegen/specs/Program.antt#L78) joins the two. Your `prove` run checks only the first. The second was checked with the compiler's own source, so you trust that the `rattle` you run acts as its source does.
+The second theorem is [`IsCompiledFrom`](../compiler/backend/refinement/linux/specs/Executable.antt#L370). [`IsBuiltFrom`](../compiler/backend/codegen/specs/Program.antt#L78) joins the two. The build of your program checks only the first. The second was checked with the compiler's own source, so you trust that the `rattle` you run acts as its source does.
 
 ## What you have to trust
 
-- **The checker.** AnTT's kernel and elaborator are not themselves verified ([threat model](THREAT_MODEL.md#what-is-trusted), [AnTT overview](../../antt/docs/overview.md)). By default `prove` also takes the proofs of the logic and `std` from the package after a hash check. `--recheck` redoes them from their texts.
+- **The checker.** AnTT's kernel and elaborator are not themselves verified ([threat model](THREAT_MODEL.md#what-is-trusted), [AnTT overview](../../antt/docs/overview.md)). If you tell Bazel to take prechecked proofs, you also trust whatever produced them.
 - **The front end.** A wrong step from source to MIR gives a proof of another program ([details](THREAT_MODEL_DETAILS.md), lines 7 to 8).
 - **The compiler binary.** The backend's source has the theorem, and the `rattle` you run is built without a verdict ([lines 8 and 49](THREAT_MODEL_DETAILS.md)).
 - **The definitions.** MIR's semantics ([README](../logic/semantics/README.md)), the claims ([README](../logic/guarantees/README.md)) and the statement below are read, not proved.
@@ -92,20 +92,11 @@ pub record IsCompiledFrom (defaults : RuntimeConfig) (program : Program) (main :
 
 ## Check it yourself
 
-These two were run with the published Linux package of preview 2, on a new package from `cargo rattle new`:
+A proved build writes the verified executable to `NAME.verdict`, and the axioms that it rests on, if there are any, to `NAME.verdict.axioms` ([the reference](REFERENCE.md) has the build rules). Read that list, your `main`'s contract and the `specs/` that it names: they are what the verdict is about.
 
-```console
-$ cargo rattle prove --recheck      # checks the logic and std from their texts, then your crate
-$ cargo rattle status               # per function: proved, unproved, no-contract or foreign
-```
-
-`prove` took 11.8 seconds on four processor cores and printed `Proved` (5 steps); `prove --recheck` took 13 minutes 27 seconds and printed `Proved` after 77 steps (72 of them the logic and `std`). `status` listed the function with a contract as `unproved` before the proof run.
-
-To read the definition of `IsVerified` itself, print it from a checkout (not from the package, whose `prove/source` has no project files, so `antt print` there says `NoModule`):
+To read the definition of `IsVerified` itself, print it from a checkout:
 
 ```console
 $ cd rattle/logic/guarantees
 $ antt print --standalone src/Verified.antt IsVerified > IsVerified.core.antt
 ```
-
-Run from `rattle/logic/guarantees`, the second command wrote a core file of 1.8 MB in 2 seconds. The file does not check by itself yet: `antt check` rejects it with `UnboundName: no literals of nat are read here`, because `IsVerified` rests on the native extensions `nat`, `char` and `string`. The `antt-core` of preview 2, given `--allow-native-ext nat,char,string`, refused it with `DuplicateDefinition` of `Prim.Native.Nat.Ordering`. So nobody can yet recheck the statement from that print alone, and the page does not claim it. `IsCompiledFrom` is not in the proof kit's recipe, so printing it needs a checkout, with the mounts that `rattle/bootstrap/mounts/generate.sh` makes.
