@@ -47,6 +47,10 @@ pub trait Callback: Fn() {}
 async fn through<F: Callback>(f: F) { f() }
 pub fn indirect<T: Callback>(t: T) -> impl Sized { through(t) }
 
+// Two bounds with one witness between them need a law each.
+async fn pair<F: Fn(), G: Fn()>(f: F, g: G) { f(); g(); }
+pub fn twice<T: Callback>(t: &T) -> impl Sized { pair(t, t) }
+
 // Different order, one bound twice, and a call through a reference.
 async fn both<F: FnOnce(), G: FnMut(u8) + FnMut(u8)>(f: F, mut g: G) {
     f();
