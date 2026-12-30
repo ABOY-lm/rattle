@@ -157,7 +157,7 @@ fn take_terminal() -> io::Result<()> {
         if held.is_some() {
             return Err(io::Error::new(io::ErrorKind::ResourceBusy, "a session already uses the terminal"));
         }
-        *held = Some((thread::current().id(), saved.clone()));
+        *held = Some((thread::current().id(), saved));
     }
     // A read ends after a tenth of a second with nothing.
     let configured = (|| -> io::Result<()> {
@@ -168,9 +168,7 @@ fn take_terminal() -> io::Result<()> {
         Ok(())
     })();
     if let Err(err) = configured {
-        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = held.take();
-        let _ = stty(&[&saved]);
+        release(false);
         return Err(err);
     }
     Ok(())
@@ -180,8 +178,8 @@ fn take_terminal() -> io::Result<()> {
 /// when it goes on.
 fn suspend() -> io::Result<()> {
     release(false);
-    let pid = std::process::id().to_string();
-    let status = Command::new("kill").args(["-s", "TSTP", pid.as_str()]).status()?;
+    // The whole job stops, as when the terminal handles Ctrl+Z. This `sh` alone ignores it, so it can end.
+    let status = Command::new("sh").args(["-c", "trap '' TSTP; kill -s TSTP 0"]).status()?;
     if !status.success() {
         return Err(io::Error::other(format!("kill -s TSTP failed: {status}")));
     }
