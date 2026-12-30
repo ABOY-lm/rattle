@@ -26,7 +26,7 @@
 //!   is loopback or the caller set `allow_cleartext_auth`;
 //! - With `Options::tls`, only `EHLO` and `STARTTLS` ever go out in plain
 //!   text, whatever the server says (tested in `tests/secure.rt`);
-//! - Multiline replies are read correctly;
+//! - Every line of a multiline reply must have the same code (RFC 5321 section 4.2.1);
 //! - A reply is judged by its code, whatever its text: there may be none,
 //!   or bytes that are not UTF-8.
 
@@ -417,6 +417,7 @@ impl Client {
     /// kept only until it reaches `MOST_TEXT`.
     fn read_reply_lines(&mut self, mut each: impl FnMut(&str)) -> Result<u16, Error> {
         let mut said = String::new();
+        let mut reply_code = None;
         let code = loop {
             let line = self.read_line()?;
             let bytes = line.as_bytes();
@@ -431,9 +432,12 @@ impl Client {
             // there is one, is ASCII, so the code and the text start and
             // end on char boundaries.
             let code: u16 = line[..3].parse().map_err(|_| Error::Protocol("a reply code that is not a number"))?;
+            if *reply_code.get_or_insert(code) != code {
+                return Err(Error::Protocol("the reply code changed between lines"));
+            }
             let text = line.get(4..).unwrap_or("");
             each(text);
-            if !text.is_empty() && said.len() < MOST_TEXT {
+            if code >= 400 && !text.is_empty() && said.len() < MOST_TEXT {
                 if !said.is_empty() {
                     said.push(' ');
                 }
