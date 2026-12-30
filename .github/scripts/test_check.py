@@ -115,6 +115,14 @@ class SameAsCi(unittest.TestCase):
         for folder in folders:
             self.assertIn((".", ["python3", "-m", "unittest", "discover", "-s", folder]), Ci(["stack/test.sh"]).commands("stack"))
 
+    def test_stack_node_tests_run_here_and_in_ci(self):
+        command = ["node", "--test", "stack/*/test_*.mjs"]
+        for path in ("stack/ui-live/src/live.js", "stack/ui-live/test_live.mjs"):
+            with self.subTest(path=path):
+                steps = C.steps_for([path], "BASE", "UP")
+                self.assertIn(("stack", command), [(s.job, s.cmd) for s in steps])
+                self.assertIn((".", command), Ci([path]).commands("stack"))
+
     def test_every_command_of_the_build_job_runs_here(self):
         here = words(C.antt_steps([]))
         for cmd in ("cargo build --release -p antt -p antt-core", "antt_std_check.py", "first_proof.py"):
