@@ -3,6 +3,7 @@
 
 #[cfg(unix)]
 use std::fs;
+use std::io::{ErrorKind, Write};
 #[cfg(unix)]
 use std::path::PathBuf;
 
@@ -464,4 +465,37 @@ fn a_hundred_thousand_structs_that_point_to_each_other_are_written() {
     header.push_str("struct s100000 { int x; };\nvoid f(struct s0 *p);\n");
     let text = rattle(&header);
     assert!(text.contains("pub fn f(p: *mut s0);"), "{}", &text[..200]);
+}
+
+/// A reader that goes, or a disk that is full, once it has `left` more bytes. With `late` it only says so at the flush.
+struct Ends {
+    left: usize,
+    late: bool,
+    kind: ErrorKind,
+}
+
+impl Write for Ends {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let taken = bytes.len().min(self.left);
+        self.left -= taken;
+        if taken > 0 || self.late { Ok(if self.late { bytes.len() } else { taken }) } else { Err(self.kind.into()) }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.late { Err(self.kind.into()) } else { Ok(()) }
+    }
+}
+
+#[test]
+fn only_a_reader_that_has_gone_is_no_error() {
+    let mut out = Vec::new();
+    run::print("two\nlines\n", &mut out).unwrap();
+    assert_eq!(out, b"two\nlines\n");
+    for left in 0..10 {
+        for late in [false, true] {
+            assert_eq!(run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::BrokenPipe }), Ok(()), "gone after {left} bytes");
+            let full = run::print("two\nlines\n", &mut Ends { left, late, kind: ErrorKind::StorageFull }).unwrap_err();
+            assert!(full.starts_with("can't write to standard output: "), "full after {left} bytes: {full}");
+        }
+    }
 }
