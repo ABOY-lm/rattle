@@ -586,10 +586,13 @@ sys.stdout.write(ran.stderr)
 #[test]
 fn neon_live_prints_no_name_from_the_first_refusal() {
     use std::process::Command;
-    if !Command::new("python3").args(["-I", "-c", "import ssl; assert ssl.HAS_TLSv1_3"]).output().unwrap().status.success() {
+    // Only a `python3` that says so has no TLS 1.3. Any other failure is one of this test.
+    let probe = Command::new("python3").args(["-I", "-c", "import ssl; raise SystemExit(0 if ssl.HAS_TLSv1_3 else 77)"]).output().unwrap();
+    if probe.status.code() == Some(77) {
         eprintln!("skipped: this python3 has no TLS 1.3 (the one of macOS hasn't), and the server of this test speaks nothing else");
         return;
     }
+    assert!(probe.status.success(), "{}: {}", probe.status, String::from_utf8_lossy(&probe.stderr));
     let guide = std::path::Path::new(file!()).ancestors().nth(2).unwrap();
     let libraries = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
     let rlib = libraries.join("libpostgres.rlib");
