@@ -6,7 +6,7 @@ use std::fs;
 #[cfg(unix)]
 use std::path::PathBuf;
 
-use crate::lex;
+use crate::lex::{self, Token};
 use crate::parse;
 use crate::run;
 #[cfg(unix)]
@@ -54,6 +54,25 @@ fn options(folder: &PathBuf, header: &str, compiler: &[&str]) -> Options {
         allowlist: Vec::new(),
         compiler: compiler.iter().map(|word| word.to_string()).collect(),
     }
+}
+
+#[test]
+fn line_tokens_preserves_spelling_and_order() {
+    assert_eq!(
+        lex::line_tokens(" \tint count = 12;"),
+        vec![
+            Token::Word("int".to_string()),
+            Token::Word("count".to_string()),
+            Token::Sign("="),
+            Token::Number("12".to_string()),
+            Token::Sign(";"),
+        ],
+    );
+    // The hex exponent sign is part of the number even without spaces.
+    assert_eq!(
+        lex::line_tokens("0x1p-2<=.5"),
+        vec![Token::Number("0x1p-2".to_string()), Token::Sign("<="), Token::Number(".5".to_string())],
+    );
 }
 
 #[test]

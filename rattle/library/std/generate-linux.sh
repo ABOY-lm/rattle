@@ -542,7 +542,23 @@ done <<< "$calls"
 # replace FILE TEXT: keeps what is above the file's mention of this script.
 replace() {
   local head=$(sed '/generate-linux.sh wrote/q' "$1")
-  printf '%s\n' "$head$2" > "$1"
+  local body="$2"
+  if [ "$(basename "$1")" = "linux.rt" ]; then
+    body=$(python3 -c '
+import sys, re
+old = open(sys.argv[1]).read()
+new = sys.stdin.read()
+comments = {}
+for m in re.finditer(r"((?:    ///[^\n]*\n)+)    #\[system_call = \"([^\"]+)\"\]", old):
+    comments[m.group(2)] = m.group(1)
+def repl(m):
+    name = m.group(2)
+    c = comments.get(name)
+    return (m.group(1) or c or "") + f"    #[system_call = \"{name}\"]"
+sys.stdout.write(re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new))
+' "$1" <<< "$body")
+  fi
+  printf '%s\n' "$head$body" > "$1"
 }
 
 replace src/os/linux.rt "$wrappers
