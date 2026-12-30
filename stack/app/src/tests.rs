@@ -192,6 +192,11 @@ fn serve_answers_a_folder_with_its_index_and_leaves_the_rest_to_files() {
     let docs = get(&router, "/docs/");
     assert!(docs.starts_with("HTTP/1.1 200") && docs.ends_with(&format!("docs page{tag}")), "{docs}");
     assert!(get(&router, "/docs/index.html").ends_with(&format!("docs page{tag}")));
+    // A browser is sure to ask for a file again after an edit only if it is told to.
+    fs::write(dir.join("style.css"), "p {}").unwrap();
+    let sheet = get(&router, "/style.css");
+    assert!(sheet.starts_with("HTTP/1.1 200") && sheet.contains("\r\nCache-Control: no-cache\r\n") && sheet.contains("\r\nETag: "), "{sheet}");
+    assert!(top.contains("\r\nCache-Control: no-store\r\n") && !top.contains("no-cache"), "{top}");
     for missing in ["/empty/", "/docs", "/nothing.html", "/.secret", "/../index.html", "/%2e%2e/"] {
         let answer = get(&router, missing);
         assert!(answer.starts_with("HTTP/1.1 404") || answer.starts_with("HTTP/1.1 400"), "{missing}: {answer}");
@@ -453,6 +458,76 @@ fn the_reload_script_goes_before_the_last_body_end() {
     let tag = "<script src=\"/__app/reload.js\" data-seen=\"12ab\"></script>";
     assert_eq!(watch::inject("<body>a</body><!--</BODY>--></BODY>", "12ab"), format!("<body>a</body><!--</BODY>-->{tag}</BODY>"));
     assert_eq!(watch::inject("bare", "12ab"), format!("bare{tag}"));
+}
+
+/// As much of a browser as the reload script asks for: a page at `address`
+/// whose body is one text, with four style sheets. `tell` is the server's event.
+const BROWSER: &str = r#"
+const links = ["/assets/style.css?t=1", "/assets/my%20style.css", "/assets/100%.css", "/assets/%C3%A9t%C3%A9.css"].map((path) => ({ href: "http://127.0.0.1" + path }));
+const said = [];
+const heard = {};
+let text = "one";
+globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 };
+const body = (data) => ({ nodeType: 3, nodeName: "text", childNodes: [], data });
+globalThis.document = { currentScript: { dataset: { seen: "12ab" } }, body: body(text), querySelectorAll: () => links };
+globalThis.location = { pathname: address, reload: () => said.push("reload") };
+globalThis.fetch = async () => ({ text: async () => text });
+globalThis.DOMParser = class { parseFromString(data) { return { body: body(data) }; } };
+globalThis.EventSource = class { addEventListener(type, listener) { heard[type] = listener; } };
+const settle = () => new Promise((done) => setTimeout(done, 5));
+const tell = async (type, data) => {
+  const before = links.map((link) => link.href);
+  text = "two";
+  await heard[type]({ data });
+  links.forEach((link, i) => link.href !== before[i] && said.push("swap " + new URL(link.href).pathname));
+  if (document.body.data === "two") said.push("patch");
+  console.log(`${type} ${data}: ${said.splice(0).join(", ") || "nothing"}`);
+  document.body.data = "one";
+};
+"#;
+
+/// Runs the reload script in Node.
+fn told(address: &str, events: &[(&str, &str)]) -> String {
+    let dir = folder("told");
+    let mut program = format!("const address = {address:?};\n{BROWSER}{}(async () => {{\nawait settle();\n", watch::RELOAD_JS);
+    for (event, path) in events {
+        program.push_str(&format!("await tell({event:?}, {path:?});\n"));
+    }
+    program.push_str("})();\n");
+    fs::write(dir.join("told.js"), program).unwrap();
+    let run = std::process::Command::new("node").arg(dir.join("told.js")).output().expect("node runs (the stack tests need Node.js)");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    String::from_utf8(run.stdout).unwrap()
+}
+
+#[test]
+fn an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded() {
+    let events = [
+        ("style", "assets/style.css"),
+        ("style", "assets/my style.css"),
+        ("style", "assets/100%.css"),
+        // On the disk of a Mac an accent can be a character of its own; the address has `é` as one.
+        ("style", "assets/e\u{301}te\u{301}.css"),
+        // No link names it: another sheet may import it.
+        ("style", "assets/base.css"),
+        ("markup", "index.html"),
+        ("markup", "our team.html"),
+    ];
+    let shown = told("/our%20team.html", &events);
+    let want = [
+        "style assets/style.css: swap /assets/style.css",
+        "style assets/my style.css: swap /assets/my%20style.css",
+        "style assets/100%.css: swap /assets/100%.css",
+        "style assets/e\u{301}te\u{301}.css: swap /assets/%C3%A9t%C3%A9.css",
+        "style assets/base.css: reload",
+        "markup index.html: nothing",
+        "markup our team.html: patch",
+    ];
+    assert_eq!(shown.lines().collect::<Vec<_>>(), want);
+    for (address, file) in [("/%C3%A9quipe.html", "e\u{301}quipe.html"), ("/e%CC%81quipe.html", "\u{e9}quipe.html")] {
+        let shown = told(address, &[("markup", file), ("markup", "equipe.html")]);
+        assert_eq!(shown, format!("markup {file}: patch\nmarkup equipe.html: nothing\n"));
+    }
 }
 
 #[test]

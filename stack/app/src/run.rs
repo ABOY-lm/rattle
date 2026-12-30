@@ -70,6 +70,9 @@ pub fn router(dir: &Path) -> io::Result<Router<Handler>> {
             }
             None => files.respond(call.request),
         };
+        // A browser may keep a file that says nothing about it for a share of its age, also over a
+        // reload, so an edit of an old one would not show. With this it asks each time.
+        let response = response.header("Cache-Control", "no-cache").unwrap_or_else(|_| Response::new(500));
         with_reload(response, &mark)
     };
     let script = |_: &Call| {
