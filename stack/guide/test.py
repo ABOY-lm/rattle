@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""stack/GUIDE.md, checked against the real program.
+"""stack/GUIDE.md, checked against the real program: test.py OUT, where OUT is the STACK_OUT of a run of test.sh
+that built the guide. test.sh calls it at its end.
 
 1. Every code block marked `<!-- file: PATH -->` is a piece of that file, and
    together the blocks cover every line of the app's source (not its tests).
-2. The first page of the guide (`examples/hello.rs`) builds with the commands
-   of the guide and answers.
-3. The finished program, built the way part 8 says, runs the steps of part 3:
+2. The first page of the guide (`examples/hello.rt`) answers, when the run built it: it stands on http and server,
+   so test.sh asks for it only in a run that has both.
+3. The finished program runs the steps of part 3:
    the page, the API, the form, a sign-up, a login, a wrong password, a post
    from another site, a sign-out.
-4. With `PGHOST` set (and `PGUSER`, `PGPASSWORD`, `PGDATABASE`), it runs the
+4. An app of your own, made with the commands of part 7 in a copy of stack/, builds, passes its tests and runs the steps of part 3.
+5. With `PGHOST` set (and `PGUSER`, `PGPASSWORD`, `PGDATABASE`), it runs the
    steps of part 4 as well: data and accounts survive a restart, the table
    keeps the newest 100 notes, and a wrong password stops the program at the
    start. Without it, that part is skipped and says so. It adds one user and
    about 106 notes to the database it is given.
-5. With `PGSSLMODE=verify-full` and `PGSSLROOTCERT` as well (a server that
+6. With `PGSSLMODE=verify-full` and `PGSSLROOTCERT` as well (a server that
    does TLS, and the root of its certificate), part 4 runs over TLS, and the
    program refuses a root that is not the server's, a host name that the
-   certificate is not for, and the weaker modes. `stack/guide/test-tls.sh`
-   makes such a server in a container and runs this. With `GUIDE_OTHER_ROOT`
+   certificate is not for, and the weaker modes. With `GUIDE_OTHER_ROOT`
    (another root, PEM) and `GUIDE_SERVER_ENDS_IDLE` (set when the server ends
    idle sessions within 30 seconds, `idle_session_timeout`) it also checks
    that the app goes on after the server ended its idle session, as a hosted
    database does when it sleeps; that check waits 35 seconds.
-
-Run: python3 -B stack/guide/test.py
 """
 
 import http.client
@@ -44,8 +43,6 @@ import urllib.parse
 HERE = Path(__file__).resolve().parent
 STACK = HERE.parent
 GUIDE = STACK / "GUIDE.md"
-OPT = ["-C", "opt-level=3"]
-ENV = {**os.environ, "STACK_RUSTFLAGS": "-C opt-level=3"}
 
 
 def fail(message):
@@ -71,28 +68,18 @@ def check_text():
         check(at >= 0, f"a block of {path} is not in the file:\n{code[:200]}")
         first = source.count("\n", 0, at)
         covered.setdefault(path, set()).update(range(first, first + code.count("\n") + 1))
-    wanted = [str(p.relative_to(STACK.parent)).replace(os.sep, "/") for p in sorted((HERE / "src").glob("*.rs"))]
-    wanted = [p for p in wanted if not p.endswith("/tests.rs")] + ["stack/guide/examples/hello.rs"]
+    wanted = [str(p.relative_to(STACK.parent)).replace(os.sep, "/") for p in sorted((HERE / "src").glob("*.rt"))]
+    wanted = [p for p in wanted if not p.endswith("/tests.rt")] + ["stack/guide/examples/hello.rt"]
     for path in wanted:
         lines = (STACK.parent / path).read_text().split("\n")
         missing = [i + 1 for i, line in enumerate(lines) if line.strip() and i not in covered.get(path, set())]
         check(not missing, f"{path}: lines {missing[:10]} are not in GUIDE.md")
-    tests = (HERE / "src/tests.rs").read_text().count("#[test]")
-    check(f"the {tests} tests" in text and f"running {tests} tests" in text, f"GUIDE.md does not say there are {tests} tests")
+    tests = (HERE / "src/tests.rt").read_text().count("#[test]")
+    check(f"the {tests} tests" in text, f"GUIDE.md does not say there are {tests} tests")
     # every link to a file of the stack points at a file
     for target in re.findall(r"\]\(([^)#]+)\)", text):
         if "://" not in target:
             check((STACK / target).exists(), f"GUIDE.md links to {target}, which is not there")
-    # The root that the hosted way tells the reader to download: its fingerprint, as the guide, the README of
-    # `postgres` and `neon-live.sh` write it, is the one of the certificate in the tests (ISRG Root X2).
-    import base64
-    import hashlib
-    body = re.search(r'const ROOT: &str = "\\\n(.*?)";', (HERE / "src/tests.rs").read_text(), re.S).group(1)
-    der = base64.b64decode("".join(re.findall(r"^([A-Za-z0-9+/=]{20,})\\n\\$", body, re.M)))
-    fingerprint = hashlib.sha256(der).hexdigest()
-    for name, where in [("GUIDE.md", text), ("neon-live.sh", (HERE / "neon-live.sh").read_text())]:
-        check(fingerprint in where, f"{name} does not name the fingerprint of the root in the tests ({fingerprint})")
-    check("69729b8e" in (STACK / "postgres/README.md").read_text(), "the README of postgres does not name the root")
     print("ok: the guide's code is the code, all of it")
 
 
@@ -146,18 +133,12 @@ def cookie_of(headers):
     return headers["set-cookie"].split(";")[0]
 
 
-def build(out):
-    subprocess.run([STACK / "test.sh", "guide"], check=True, env={**ENV, "STACK_OUT": str(out)}, cwd=STACK)
-
-
-def hello(out, work):
-    """Part 1: the first page, built as the guide says."""
-    shutil.copy(HERE / "examples/hello.rs", work / "hello.rs")
-    subprocess.run(
-        ["rustc", "--edition", "2024", "-L", out, "--extern", f"http={out}/libhttp.rlib",
-         "--extern", f"server={out}/libserver.rlib", "hello.rs"],
-        check=True, cwd=work)
-    process = subprocess.Popen([work / "hello"], stderr=subprocess.DEVNULL)
+def hello(program):
+    """Part 1: the first page."""
+    if not program.is_file():
+        print("skipped: part 1 (this run did not build hello: it needs http and server)")
+        return
+    process = subprocess.Popen([program], stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
             try:
@@ -179,24 +160,30 @@ def hello(out, work):
     print("ok: part 1, hello")
 
 
-def own_build(out, work):
-    """Part 8: the app built in a folder of your own."""
-    mine = work / "myapp"
-    (mine / "out").mkdir(parents=True)
-    shutil.copytree(HERE / "src", mine / "src")
-    (mine / "src/tests.rs").unlink()
-    externs = []
-    for crate in ["ui", "http", "json", "server", "crypto", "session", "auth", "postgres"]:
-        externs += ["--extern", f"{crate}={out}/lib{crate}.rlib"]
-    base = ["rustc", "--edition", "2024", *OPT, "-L", out, *externs]
-    subprocess.run([*base, "--crate-type", "rlib", "--crate-name", "guide", "src/lib.rs", "-o", "out/libguide.rlib"], check=True, cwd=mine)
-    subprocess.run([*base, "--extern", "guide=out/libguide.rlib", "src/main.rs", "-o", "out/guide"], check=True, cwd=mine)
-    print("ok: part 8, the app built in a folder of your own")
-    return mine / "out/guide"
+def own_app(out, work):
+    """Part 7: the app under a name of your own, with the guide's own commands. The crates come from this run."""
+    commands = re.search(r"```sh\n(cp -r stack/guide stack/myapp\n.*?stack/test.sh myapp\n)", GUIDE.read_text(), re.S).group(1)
+    (work / "stack").mkdir()
+    for path in STACK.iterdir():
+        if path != HERE:  # (cp -r copies a link as a link)
+            (work / "stack" / path.name).symlink_to(path)
+    shutil.copytree(HERE, work / "stack/guide")
+    for name in ("test.sh", "rattle.sh", "reach.sh", "compiler.sh"):
+        (work / "stack" / name).unlink()
+        shutil.copy2(STACK / name, work / "stack" / name)
+    for name in ("rattle", ".github"):
+        (work / name).symlink_to(STACK.parent / name)
+    mine = work / "out"
+    env = {**os.environ, "STACK_OUT": str(mine), "STACK_REUSE": str(out), "STACK_DIRTY": "myapp"}
+    env.pop("STACK_PROGRAMS", None)
+    ran = subprocess.run(["bash", "-e"], input=commands, text=True, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    check(ran.returncode == 0, f"the commands of part 7 failed:\n{ran.stdout[-3000:]}")
+    print("ok: part 7, an app of your own")
+    return mine / "myapp"
 
 
-def memory(program):
-    """Part 3."""
+def memory(program, part):
+    """Part 3, which the app of part 7 has to pass as well."""
     env = {k: v for k, v in os.environ.items() if k not in ("PGHOST", "PGSSLMODE", "PGSSLROOTCERT")}
     app = Program([program], {**env, "GUIDE_PLAIN_HTTP": "1"}).wait()
     try:
@@ -226,7 +213,7 @@ def memory(program):
         check(len(re.findall(r"<li>", app.get("/")[2])) == 2, "a refused post changed the list")
     finally:
         app.stop()
-    print("ok: part 3, a page, an API, a form, a login")
+    print(f"ok: {part}, a page, an API, a form, a login")
 
 
 def postgres(program):
@@ -314,17 +301,18 @@ def idle(program):
 
 
 def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: stack/guide/test.py OUT (the STACK_OUT of a run of stack/test.sh that built the guide)")
+    out = Path(sys.argv[1]).resolve()
+    program = out / "guide"
     check_text()
+    hello(out / "asked/hello")
+    memory(program, "part 3")
+    postgres(program)
+    tls(program)
+    idle(program)
     with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        out = tmp / "out"
-        build(out)
-        hello(out, tmp)
-        program = own_build(out, tmp)
-        memory(program)
-        postgres(program)
-        tls(program)
-        idle(program)
+        memory(own_app(out, Path(tmp)), "part 7")
 
 
 if __name__ == "__main__":

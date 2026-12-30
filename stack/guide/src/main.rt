@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! Runs the guide app: `guide [ADDRESS]`, by default 0.0.0.0:8080 (the port
 //! can also come from `PORT`, as container platforms set it).
 //!

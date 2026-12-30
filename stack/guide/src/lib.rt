@@ -1,15 +1,16 @@
+#![dialect(Rust)]
+
 //! `guide`: the app that `stack/GUIDE.md` builds: a page, a JSON API, a
-//! form, a login with a session, and data in PostgreSQL. It is `notes`
-//! grown into a small real app. `ui` renders the pages, `json` reads and
-//! writes the API, `http` routes, `session` and `auth` log people in, and
-//! `postgres` keeps the data.
+//! form, a login with a session, and data in PostgreSQL. `ui` renders the
+//! pages, `json` reads and writes the API, `http` routes, `session` and
+//! `auth` log people in, and `postgres` keeps the data.
 //!
 //! Owns: the routes, the rules for a name, a password and a note, and how a
-//! login becomes a session. Never absorbs: the socket (`main.rs`), the
+//! login becomes a session. Never absorbs: the socket (`main.rt`), the
 //! clock and the random source (they come in through `Settings`), and the
 //! storage (`Store`, with `Memory` and `Database`).
 //!
-//! The properties it keeps, tested in `tests.rs`:
+//! The properties it keeps, tested in `tests.rt`:
 //!
 //! - A note shows on the page exactly as typed, escaped, so it can never add
 //!   markup or script. A note has 1 to `MAX_NOTE` characters and no U+0000
@@ -190,7 +191,7 @@ fn api_list(app: &App, _: &Call) -> Response {
     match app.store().notes() {
         Ok(notes) => {
             let items = notes.into_iter().map(Value::String).collect();
-            with_type(Response::new(200), "application/json", json::encode(&Value::Object(vec![("notes".into(), Value::Array(items))])))
+            with_type(Response::new(200), "application/json", json::encode(&Value::Object(vec![("notes".into(), Value::Array(items))].into())))
         }
         Err(why) => store_failed(why),
     }
@@ -211,7 +212,7 @@ fn api_add(app: &App, call: &Call) -> Response {
     let counted = store.add_note(&note).and_then(|()| store.notes());
     match counted {
         Ok(notes) => {
-            let count = Value::Object(vec![("count".into(), Value::Number(notes.len() as f64))]);
+            let count = Value::Object(vec![("count".into(), Value::Number(notes.len() as f64))].into());
             with_type(Response::new(201), "application/json", json::encode(&count))
         }
         Err(why) => store_failed(why),

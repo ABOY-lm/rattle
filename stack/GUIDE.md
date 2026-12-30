@@ -1,48 +1,34 @@
 # Build an app with the stack
 
-This guide takes you from an empty folder to a small web app that runs: a page, a JSON API, a form, a login with a session, and data in PostgreSQL. It needs about an hour, most of it reading. Everything is plain Rust with the standard library only, built by `rustc` (part 7 builds it with the Rattle compiler). There is no Cargo, no crates.io and no other dependency.
+This guide takes you from an empty file to a small web app that runs: a page, a JSON API, a form, a login with a session, and data in PostgreSQL. It needs about an hour, most of it reading. Everything is Rattle in its Rust dialect with the standard library only, built by the Rattle compiler. There is no Cargo, no crates.io and no other dependency.
 
 You need:
 
-- A Unix system (Linux or macOS): the commands of this guide are for its shell. On Windows, build and test the stack with `stack\test.ps1` (see the [stack README](README.md)); this guide has not been tried in WSL 2.
-- A `rustc` that knows edition 2024 (1.85 or newer), `git`, `curl` and Python 3. Check with `rustc --version`.
-- For part 4 only, Docker, or an account with a hosted PostgreSQL 14 or newer (part 4 shows both).
-- For part 7 only, a folder with the Rattle compiler and a C compiler (see the [stack README](README.md)).
+- Linux on x86-64: the compiler runs only there so far, and its programs too. On a Mac or an ARM machine, `stack/in-linux.sh COMMAND` runs one command of this guide in a container (it needs Docker). The commands are for `bash`.
+- `git`, `curl` and Python 3.
+- The Rattle compiler. The scripts fetch the one that CI uses, once, with `gh` (GitHub's command, signed in: `gh auth login`). If you have a folder with `rattle` and its built `std/`, name it in `STACK_RATTLE` and nothing is fetched.
+- For part 4 only, Docker, or a PostgreSQL server, 14 or newer, that you may use (part 4 shows both).
 
-A word on words. A **crate** is one unit of Rust code that compiles on its own. An **rlib** is a compiled crate that other crates link to. **The stack** is the crates in this folder. Each one has a README with the details; the last part of this guide lists them.
+**Nothing here is proved.** The stack is held to its tests, every build of it is `--unproved`, and nobody outside has reviewed its cryptography ([stack README](README.md)). Learn with it, and do not keep real people's data in it yet.
+
+A word on words. A **crate** is one unit of Rattle code that compiles on its own. **The stack** is the crates in this folder. Each one has a README with the details; the last part of this guide lists them.
 
 ## 1. Build the stack, and a first page
 
-Clone the repository, and build the crates that the app uses. The script builds them in order with `rustc` alone, runs their tests, and leaves the rlibs in `STACK_OUT`:
+Clone the repository, and name a folder for what you build:
 
 ```sh
-git clone https://github.com/rattle-foundation/rattle
+git clone https://github.com/openrattleorg/rattle
 cd rattle
-git checkout v0.1.0-preview.4    # the release that you installed: `ls ~/.rattle/versions`
-export REPO="$PWD" STACK_OUT="$PWD/out"
-STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh guide
+export STACK_OUT="$PWD/out"
 ```
 
-`-C opt-level=3` turns the optimizer on. The app hashes passwords with 600,000 rounds of PBKDF2, which is slow without it: about five seconds for one login, instead of under one.
+Now write the smallest app. `Router` maps a method and a path to a **handler**, a function from a request to a response. `serve` takes a socket and the router, and answers requests until the program ends. This is `stack/guide/examples/hello.rt`; write it as `hello.rt` in the folder that you are in:
 
-```text
-== guide
-
-running 25 tests
-.........................
-test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
-```
-
-Now make an empty folder anywhere, and write the smallest app in it. `Router` maps a method and a path to a **handler**, a function from a request to a response. `serve` takes a socket and the router, and answers requests until the program ends.
-
-```sh
-mkdir ~/myapp && cd ~/myapp
-```
-
-Write this as `hello.rs` in that folder:
-
-<!-- file: stack/guide/examples/hello.rs -->
+<!-- file: stack/guide/examples/hello.rt -->
 ```rust
+#![dialect(Rust)]
+
 // The smallest app: one route and one answer. `stack/GUIDE.md` builds it first.
 use http::response::Response;
 use http::router::Router;
@@ -57,13 +43,14 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-Compile it against the rlibs. `--extern NAME=FILE` says which compiled crate a `use` means:
+Build it. `test.sh` builds every crate of the stack, runs the tests of the ones you name, and builds the programs that `STACK_PROGRAMS` asks for on those crates: a name and a source file, with a tab between them (`\t` below). `hello` uses `http` and `server`. `guide` is the app of the next parts, so name it as well and it is ready when you get there:
 
 ```sh
-rustc --edition 2024 -L "$STACK_OUT" \
-  --extern http="$STACK_OUT/libhttp.rlib" --extern server="$STACK_OUT/libserver.rlib" hello.rs
-./hello
+STACK_PROGRAMS="$(printf 'hello\t%s' "$PWD/hello.rt")" stack/test.sh http server guide
+"$STACK_OUT/asked/hello"
 ```
+
+The table at the end of the build says how many tests of each crate passed and failed. The failures it knows are listed with their reasons at the top of `stack/rattle.sh`, most of them because a panic ends a Rattle program; one that is not listed is an error.
 
 In a second terminal:
 
@@ -86,7 +73,7 @@ That is a web server. The router answered `404` for a path it does not know and 
 
 ## 2. The app
 
-The app is the crate [`guide`](guide/README.md), in `stack/guide`. It is the [`notes`](notes/README.md) example grown up: notes that anyone can read and only a signed-in person can add.
+The app is the crate [`guide`](guide/README.md), in `stack/guide`. It keeps notes that anyone can read and only a signed-in person can add. ([`notes`](notes/README.md), the other example, gives each person notes of their own and keeps them in a file.)
 
 | Route | What it does |
 |---|---|
@@ -209,7 +196,7 @@ Stop the app with Ctrl-C. Everything it knew is gone: the data was in memory.
 
 ## 4. Keep the data in PostgreSQL
 
-The app keeps its data in PostgreSQL 14 or newer. Below are two ways to get a server, on your machine with Docker, and hosted without it. Read the one you want. Both give you the variables that `psql` reads, and from there on the steps are the same. A hosted database other than the one in the example works too, as long as it speaks TLS 1.3 and signs you in with SCRAM-SHA-256.
+The app keeps its data in PostgreSQL 14 or newer. Below are two ways: a server on your machine with Docker, and one you already have. Read the one you want. Both give you the variables that `psql` reads, and from there on the steps are the same.
 
 ### On your machine with Docker
 
@@ -240,34 +227,21 @@ guide: FATAL 28P01: password authentication failed for user "postgres"
 
 The first start takes a few seconds: `docker logs guide-pg` says `ready to accept connections` when the server can be reached. This connection has no TLS: the password proof and the data cross the network readable, so keep the database on the same machine or on a private network. When you are done: `docker rm -f guide-pg`.
 
-### Hosted, without Docker
+### A server you already have
 
-The example is Neon. On 23 December 2026, on a new project with PostgreSQL 18.7, the app signed up, kept a note over a restart and signed in again. Make a project in its console, press Connect, and read the user, the host and the database off the connection string `postgresql://USER:PASSWORD@HOST/DATABASE?...`. Take the host without `-pooler`: the pooler (PgBouncer in transaction mode) has no `LISTEN`, and drops what a session sets. The password stays out of every command. Leave out `channel_binding=require`: the app does no channel binding and refuses `PGCHANNELBINDING=require`.
+Any PostgreSQL 14 or newer works, on another machine or at a hosting company, as long as it speaks TLS 1.3 and signs you in with SCRAM-SHA-256. Give the direct address of the server: a pooler in front of it that changes connections between transactions drops what a session sets.
 
-The app has no roots of its own. Download the one that Neon's certificates end in, ISRG Root X2, and check its fingerprint in the same command:
-
-```sh
-curl -fsS -o isrg-root-x2.pem https://letsencrypt.org/certs/isrg-root-x2.pem && python3 -c 'import hashlib, ssl, sys; pem = open("isrg-root-x2.pem").read(); sys.exit(0 if hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest() == "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470" else "isrg-root-x2.pem is not ISRG Root X2")'
-```
-
-TLS is on with `PGSSLMODE=verify-full` and `PGSSLROOTCERT`. In bash or zsh, `read -rs` takes the password without showing it (paste it, press Enter):
+You need the certificate of the authority that signed the server's, as a PEM file: the app has no roots of its own. Take it from whoever runs the server, over a way you trust, since it decides whom the app believes. TLS is on with `PGSSLMODE=verify-full` and `PGSSLROOTCERT`. `read -rs` takes the password without showing it (paste it, press Enter):
 
 ```text
-$ export PGHOST=ep-cool-darkness-123456.us-east-2.aws.neon.tech PGUSER=neondb_owner PGDATABASE=neondb
+$ export PGHOST=db.example.com PGUSER=app PGDATABASE=guide
 $ read -rs PGPASSWORD && export PGPASSWORD
-$ export PGSSLMODE=verify-full PGSSLROOTCERT="$PWD/isrg-root-x2.pem"
+$ export PGSSLMODE=verify-full PGSSLROOTCERT="$PWD/root.pem"
 $ GUIDE_PLAIN_HTTP=1 "$STACK_OUT/guide" 127.0.0.1:8080
 guide: listening on http://127.0.0.1:8080
 ```
 
-A root that is not the server's stops the app at the start, before the password is sent:
-
-```text
-$ PGSSLROOTCERT=other-root.pem "$STACK_OUT/guide" 127.0.0.1:8080
-guide: TLS: the certificate has no path to a trusted root (alert UnknownCa sent)
-```
-
-`verify-full` is the only mode the app takes: `require` and `verify-ca` are refused, since they would encrypt without knowing who is at the other end. A free database sleeps after five idle minutes, and wakes at the next connection. `stack/guide/neon-live.sh` repeats the checks against your own project. When you are done, delete the project in the console.
+A root that is not the server's stops the app at the start, before the password is sent. `verify-full` is the only mode the app takes: `require` and `verify-ca` are refused, since they would encrypt without knowing who is at the other end. Leave out `channel_binding=require`, which some connection strings carry: the app does no channel binding and refuses `PGCHANNELBINDING=require`.
 
 ### Use it
 
@@ -278,7 +252,7 @@ $ curl 127.0.0.1:8080/api/notes
 {"notes":["kept in PostgreSQL"]}
 ```
 
-The account is kept too: signing in with the same name and password works again, and gives a new cookie. Look at the tables with `psql` (with Docker: `docker exec guide-pg psql -U postgres guide`) or in the SQL editor of your host:
+The account is kept too: signing in with the same name and password works again, and gives a new cookie. Look at the tables with `psql` (with Docker: `docker exec guide-pg psql -U postgres guide`):
 
 ```sql
 select id, text from notes;
@@ -305,11 +279,11 @@ The stack has TLS 1.3 ([`tls`](tls/README.md), used by [`https`](https/README.md
 
 Six small files. Read them in this order.
 
-### The data: `store.rs`
+### The data: `store.rt`
 
 The routes never mention PostgreSQL. They talk to a `Store`, a **trait** (a list of functions that a type can promise to have). `Memory` is one that keeps everything in a `Vec`. The tests and your first try use it.
 
-<!-- file: stack/guide/src/store.rs -->
+<!-- file: stack/guide/src/store.rt -->
 ```rust
 //! Where the app keeps its data. The routes talk to this trait only, so
 //! the same app runs on memory (tests, a first try) and on PostgreSQL.
@@ -365,11 +339,11 @@ impl Store for Memory {
 }
 ```
 
-### Reading a form: `form.rs`
+### Reading a form: `form.rt`
 
 A browser sends a form as `name=ann&text=hello+world%21`. A `+` is a space and `%21` is a byte written in hex. `percent_decode` from `http` does the second; the first is one `replace`. The function refuses a body that is not valid, and one with more than 20 fields.
 
-<!-- file: stack/guide/src/form.rs -->
+<!-- file: stack/guide/src/form.rt -->
 ```rust
 //! Reads the body of an HTML form: `application/x-www-form-urlencoded`
 //! (WHATWG URL Standard, section 5.1). Pure: bytes in, fields out.
@@ -407,11 +381,11 @@ pub fn get<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
 }
 ```
 
-### The pages: `pages.rs`
+### The pages: `pages.rt`
 
 A page is a tree of elements, which `ui` renders to text. Every text that you give it is escaped, so a note that says `<script>` shows as those characters and never runs. That is why the app never builds HTML from strings.
 
-<!-- file: stack/guide/src/pages.rs -->
+<!-- file: stack/guide/src/pages.rt -->
 ```rust
 //! The two pages, built as `ui` element trees and rendered on the server.
 //! Every text goes through `ui`, which escapes it, so a note or a name can
@@ -527,24 +501,25 @@ pub fn login(message: Option<&str>) -> String {
 }
 ```
 
-### The app: `lib.rs`
+### The app: `lib.rt`
 
-The top of the file says what the app promises. Each line is a test in `tests.rs`:
+The top of the file says what the app promises. Each line is a test in `tests.rt`:
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
+#![dialect(Rust)]
+
 //! `guide`: the app that `stack/GUIDE.md` builds: a page, a JSON API, a
-//! form, a login with a session, and data in PostgreSQL. It is `notes`
-//! grown into a small real app. `ui` renders the pages, `json` reads and
-//! writes the API, `http` routes, `session` and `auth` log people in, and
-//! `postgres` keeps the data.
+//! form, a login with a session, and data in PostgreSQL. `ui` renders the
+//! pages, `json` reads and writes the API, `http` routes, `session` and
+//! `auth` log people in, and `postgres` keeps the data.
 //!
 //! Owns: the routes, the rules for a name, a password and a note, and how a
-//! login becomes a session. Never absorbs: the socket (`main.rs`), the
+//! login becomes a session. Never absorbs: the socket (`main.rt`), the
 //! clock and the random source (they come in through `Settings`), and the
 //! storage (`Store`, with `Memory` and `Database`).
 //!
-//! The properties it keeps, tested in `tests.rs`:
+//! The properties it keeps, tested in `tests.rt`:
 //!
 //! - A note shows on the page exactly as typed, escaped, so it can never add
 //!   markup or script. A note has 1 to `MAX_NOTE` characters and no U+0000
@@ -573,7 +548,7 @@ The top of the file says what the app promises. Each line is a test in `tests.rs
 
 Then what it uses, and its limits:
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 pub mod database;
 pub mod form;
@@ -600,7 +575,7 @@ const MAX_ITERATIONS: u32 = 1_000_000;
 
 A `Settings` holds what the app takes from the outside world: the keys that sign cookies, the clock and the random source. They are arguments, not calls inside the code, so a test can set the time and the "random" bytes. `App` is one store behind a `Mutex` (one request at a time uses it), and these settings.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 /// What the app takes from outside: keys, the clock, the random source.
 pub struct Settings {
@@ -631,7 +606,7 @@ const LOGIN_FAILED: &str = "wrong name or password";
 
 `app` makes the router. Each route is a function from the app and the call to a response, and `route` wraps it in a handler that holds the app. The **decoy** is a hash of a password that nobody has. A login for a name that does not exist is checked against it, so that it takes the same time as a login for a name that does:
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 /// The app's routes over a store.
 pub fn app(store: Box<dyn Store>, settings: Settings) -> Result<Router<Handler>, String> {
@@ -659,7 +634,7 @@ fn route(router: Router<Handler>, method: &str, path: &str, app: &Arc<App>, run:
 
 A session is a cookie called `__Host-sid` (`sid` in the plain-HTTP try of part 3). Its value is the name of the user, a time and a signature that only this server can make. `start_session` makes the cookie. `user` reads it back and checks the signature and the age. A cookie that was changed, or is older than an hour, is no session. The `__Host-` prefix makes a browser keep the cookie only if it is `Secure` (sent over HTTPS only), has no `Domain` (this host only) and has `Path=/`. That is why the plain-HTTP try drops the prefix.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 impl App {
     fn store(&self) -> MutexGuard<'_, Box<dyn Store>> {
@@ -693,7 +668,7 @@ impl App {
 
 Small helpers for answers. The one to notice is `store_failed`: the reason goes to the log and the browser gets `something went wrong`, so a database error never shows its SQL or its host to a stranger.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 fn redirect(to: &str) -> Response {
     Response::new(303).header("Location", to).expect("a constant header")
@@ -725,7 +700,7 @@ fn login_page(status: u16, message: Option<&str>) -> Response {
 
 A browser sends a form from any site to any site, with your cookie. `SameSite=Lax` stops the cookie on most of those, and this check is a second layer: a POST whose `Origin` is not our own `Host` (or is `http://` when the app is `Secure`), or that the browser marks as from another site (`Sec-Fetch-Site`), is refused.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 /// A request that a browser sent for another site. Browsers say so in
 /// `Origin` (the page that sent it) and `Sec-Fetch-Site`. `curl` sends
@@ -750,7 +725,7 @@ fn cross_site(app: &App, call: &Call) -> bool {
 
 The page, the two ways to add a note, and the rule for a note. The API and the form share `check_note`, so they cannot disagree.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 fn home(app: &App, call: &Call) -> Response {
     let notes = match app.store().notes() {
@@ -764,7 +739,7 @@ fn api_list(app: &App, _: &Call) -> Response {
     match app.store().notes() {
         Ok(notes) => {
             let items = notes.into_iter().map(Value::String).collect();
-            with_type(Response::new(200), "application/json", json::encode(&Value::Object(vec![("notes".into(), Value::Array(items))])))
+            with_type(Response::new(200), "application/json", json::encode(&Value::Object(vec![("notes".into(), Value::Array(items))].into())))
         }
         Err(why) => store_failed(why),
     }
@@ -785,7 +760,7 @@ fn api_add(app: &App, call: &Call) -> Response {
     let counted = store.add_note(&note).and_then(|()| store.notes());
     match counted {
         Ok(notes) => {
-            let count = Value::Object(vec![("count".into(), Value::Number(notes.len() as f64))]);
+            let count = Value::Object(vec![("count".into(), Value::Number(notes.len() as f64))].into());
             with_type(Response::new(201), "application/json", json::encode(&count))
         }
         Err(why) => store_failed(why),
@@ -842,7 +817,7 @@ fn check_note(note: &str) -> Result<&str, &'static str> {
 
 A name is 3 to 32 letters, digits and `_`; a password is 8 to 200 bytes. Sign-up hashes the password with a salt (random bytes, so two people with the same password have different hashes) and stores the hash. Sign-in finds the hash, and checks the password against it. A wrong password, an unknown name and a name that cannot be a name all give the same answer.
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 fn valid_name(name: &str) -> bool {
     (3..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -919,7 +894,7 @@ fn log_in(app: &App, call: &Call) -> Response {
 }
 ```
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 fn log_out(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
@@ -930,19 +905,19 @@ fn log_out(app: &App, call: &Call) -> Response {
 }
 ```
 
-<!-- file: stack/guide/src/lib.rs -->
+<!-- file: stack/guide/src/lib.rt -->
 ```rust
 #[cfg(test)]
 mod tests;
 ```
 
-### PostgreSQL: `database.rs`
+### PostgreSQL: `database.rt`
 
 The same `Store`, on a `postgres::Connection`. Values go beside the SQL as `$1`, `$2`, never inside it, so no input can change what a statement does. Adding a note and trimming the table to the newest 100 happen in one transaction. If the connection breaks (the server restarted, a statement took too long, a hosted server ended an idle session), the next call opens a new one, and a connection that nobody has used for 30 seconds is closed and opened again, so that a request does not have to be the one that finds out.
 
 `config_from` reads the variables that `psql` does. TLS is on only for `PGSSLMODE=verify-full` with `PGSSLROOTCERT=FILE`: the certificate has to lead to a root in that file and be for `PGHOST`. Any other `PGSSLMODE` (an empty one too), a missing or unreadable file, and a file with no certificate in it are refused with a sentence that says what to change, so the app never connects with less checking than the variables ask for. So is `PGCHANNELBINDING=require`, which some connection strings carry: the client does no channel binding, and says so instead of ignoring the word. With neither variable the connection is plain, as in the first way of part 4.
 
-<!-- file: stack/guide/src/database.rs -->
+<!-- file: stack/guide/src/database.rt -->
 ```rust
 //! The store on PostgreSQL. Every value goes beside the SQL as a `$1`
 //! parameter, never into it.
@@ -1099,12 +1074,14 @@ pub fn config_from(
 }
 ```
 
-### Starting it: `main.rs`
+### Starting it: `main.rt`
 
 The program reads its address, makes a signing key from 32 random bytes (so a restart signs everybody out), picks the store from the variables (`config_from`) and serves.
 
-<!-- file: stack/guide/src/main.rs -->
+<!-- file: stack/guide/src/main.rt -->
 ```rust
+#![dialect(Rust)]
+
 //! Runs the guide app: `guide [ADDRESS]`, by default 0.0.0.0:8080 (the port
 //! can also come from `PORT`, as container platforms set it).
 //!
@@ -1159,14 +1136,13 @@ fn main() {
 ## 6. Test it
 
 ```sh
-stack/test.sh guide                  # the 25 tests, with rustc
+stack/test.sh guide                  # the 23 tests, and this guide against the real program
 python3 -B stack/controls.py guide   # plant one bug at a time; the named test must fail
-python3 -B stack/guide/test.py       # this guide, and the real program, end to end
 ```
 
 A test sends a real request through the real routes and `server::handle`, over an in-memory pipe. Here is one. It signs up, then checks that a wrong password and an unknown name get the same answer:
 
-<!-- file: stack/guide/src/tests.rs -->
+<!-- file: stack/guide/src/tests.rt -->
 ```rust
 #[test]
 fn a_wrong_password_and_an_unknown_name_get_the_same_answer() {
@@ -1190,46 +1166,25 @@ fn a_wrong_password_and_an_unknown_name_get_the_same_answer() {
 
 `controls.py` is how the stack checks its tests. For each guard it plants the bug a careless change could make (the limit one too high, the check removed) in a copy, and requires that the one named test fails. A test that passes with the bug planted does not test it.
 
-`guide/test.py` builds this guide's example and the finished program, runs every step of parts 1 and 3 against them, checks that every line of the files above is in this text and in the files, and, when `PGHOST` is set, runs the PostgreSQL steps as well. The `Database` store has no unit test: it needs a server, so this script is its test.
+`guide/test.py`, which `test.sh` runs at its end, checks that every line of the files above is in this text and in the files, runs the steps of parts 1 and 3 against the programs that were just built, builds an app of your own as part 7 says, and, when `PGHOST` is set, runs the PostgreSQL steps as well. The `Database` store has no unit test: it needs a server, so this script is its test, and CI has no server for it yet.
 
-## 7. Run it with Rattle
+## 7. Make it your own
 
-`rattle.sh` builds crates with Rattle in place of `rustc`, runs their tests, and builds the program. `PACKAGE` is a folder with `rattle` and its built `std/`:
-
-```sh
-stack/rattle.sh PACKAGE guide
-```
-
-It needs a C compiler, `cc`: the server's event loop calls `epoll`, so programs that stand on `server` are linked with libc.
-
-The guide's app builds and its tests pass, and so do `server` and the other crates below it. **Use Preview 4 or later.** The compiler of Preview 3 cannot build `server` or the app.
-
-On Linux with Preview 4, every library in `stack/` except `lsp` builds. The tests of `ui-state` still fail to build. The five crates that depend on it can run their own tests. The script lists each known failure and its reason. Most need a panic to be caught, and a panic ends the process under Rattle.
-
-Every build in `rattle.sh` uses `--unproved`. A successful run gives no proof.
-
-## 8. Make it your own
-
-Copy the source out of the repository and build it where you like. This is what `stack/test.sh` does for one crate, written out:
+An app of yours is a crate beside the others. Copy the guide's under a name of your own, here `myapp`, and give it a line in the list of `stack/test.sh`: its folder, its name and the crates it uses.
 
 ```sh
-mkdir -p ~/myapp/out && cd ~/myapp
-cp -r "$REPO/stack/guide/src" .
-EXTERNS=""
-for crate in ui http json server crypto session auth postgres; do
-  EXTERNS="$EXTERNS --extern $crate=$STACK_OUT/lib$crate.rlib"
-done
-rustc --edition 2024 -C opt-level=3 -L "$STACK_OUT" $EXTERNS \
-  --crate-type rlib --crate-name guide src/lib.rs -o out/libguide.rlib
-rustc --edition 2024 -C opt-level=3 -L "$STACK_OUT" $EXTERNS \
-  --extern guide=out/libguide.rlib src/main.rs -o out/guide
+cp -r stack/guide stack/myapp
+sed -i 's/guide::/myapp::/g' stack/myapp/src/main.rt
+sed -i 's|^  "guide:guide:\(.*\)"$|&\n  "myapp:myapp:\1"|' stack/test.sh
+stack/test.sh myapp
+"$STACK_OUT/myapp" 127.0.0.1:8080
 ```
 
-Then change it. The usual first changes are a new column (one line in `SCHEMA`, one in `Store`, one in `Memory`), a new page (one function in `pages.rs`, one route in `app`) and a new rule for a note (`check_note`, and a test).
+Then change it. The usual first changes are a new column (one line in `SCHEMA`, one in `Store`, one in `Memory`), a new page (one function in `pages.rt`, one route in `app`) and a new rule for a note (`check_note`, and a test).
 
-To add a crate to the stack itself, put it in `stack/NAME`, list it in `test.sh` after the crates it uses, give each claim in its doc a test, and give each guard a control in `controls.py`. The [stack README](README.md) has the rules.
+To give a crate to everybody, give each claim in its doc a test, and each guard a control in `controls.py`. The [stack README](README.md) has the rules.
 
-## 9. What is not here
+## 8. What is not here
 
 - **TLS.** Put a reverse proxy in front that ends TLS, and bind the app to `127.0.0.1`. The [`server`](server/README.md) README has the Caddy file. Then drop `GUIDE_PLAIN_HTTP`, so that the cookie is `Secure`.
 - **A limit on login tries.** A hash costs the server real time, so an attacker can use that. Rate-limit at the proxy.
@@ -1237,9 +1192,9 @@ To add a crate to the stack itself, put it in `stack/NAME`, list it in `test.sh`
 - **A key that survives a restart.** Each start makes a new key, so a restart signs everyone out.
 - **A pool of connections.** One connection, used by one request at a time.
 - **Migrations.** `CREATE TABLE IF NOT EXISTS` makes the tables once. A change to a table is yours to write.
-- **Windows.** The stack builds and passes its tests there, but the commands of this guide are for a Unix shell.
+- **Windows and macOS.** The Rattle compiler builds the stack for x86-64 Linux so far.
 
-## 10. Where to go next
+## 9. Where to go next
 
 | You want | Read |
 |---|---|

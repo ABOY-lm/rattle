@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 // The smallest app: one route and one answer. `stack/GUIDE.md` builds it first.
 use http::response::Response;
 use http::router::Router;
