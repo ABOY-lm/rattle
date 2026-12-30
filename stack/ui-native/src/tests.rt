@@ -121,7 +121,7 @@ fn only_known_block_tags_and_explicit_plain_boxes_are_accepted() {
 
 #[test]
 fn diagnostics_distinguish_declarations_tags_text_and_viewports() {
-    let root = node("div", "tag:span", vec![node("span", "", vec![]), Element::text("hello")]);
+    let root = node("div", "tag:span", vec![node("span", "padding-left:1px", vec![]), Element::text("hello")]);
     let error = layout(&page(&root)).unwrap_err();
     assert_eq!(error.diagnostics().iter().map(|d: &Diagnostic| d.kind).collect::<Vec<_>>(),
                vec![Kind::Declaration, Kind::Tag, Kind::Text]);

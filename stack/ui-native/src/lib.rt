@@ -442,6 +442,7 @@ impl Frame {
         let style = tree[index].style;
         let placement = parent.and_then(|p| p.placement);
         let child_height = parent.and_then(|p| p.height);
+        let adjoining_margin = parent.is_some_and(|p| p.adjoining_margin);
         let mut measure = || -> Option<(Rect, Rect, Option<Px>, [i64; 2], [i64; 2])> {
             if style.is_empty_inline() {
                 let rect = Rect { width: Px(0), height: Px(0), ..area };
@@ -512,7 +513,7 @@ impl Frame {
         };
         found.entries.push(Entry { parent, slot, children: Vec::new(), border, content, _paint: style.paint });
         Some(Self { index, id, next: 0, children_height: 0, height, height_bounds, block_inset,
-                    trailing_margin: 0, adjoining_margin: parent.is_some_and(|p| p.adjoining_margin),
+                    trailing_margin: 0, adjoining_margin,
                     collapse_children: placement.is_none() && !style.is_flex(), plan })
     }
 }
