@@ -194,8 +194,8 @@ where
 }
 
 impl Reader<'_, '_> {
-    /// Reads the whole function: declares locals, receives parameters, fills the lookup table.
-    /// if wanted, lowers the body, and stops a reachable end with `Unreachable`.
+    /// Reads the whole function: declares its locals, puts the arguments in their homes, fills the lookup
+    /// table if `wants_table` is set, and lowers the body. A reachable end gets `Unreachable`.
     /// Expects no open `targets` or `loops`, and `started` to be `None`.
     fn whole<level l>(&mut self, id: ItemId, reached: &mut Reached)
     where
@@ -241,7 +241,8 @@ impl Reader<'_, '_> {
         }
     }
 
-    /// Resets state, starts `slots`, and declares the function's parameters and locals.
+    /// Clears the lowerer and `homes`, starts `slots`, and declares parameters and locals.
+    /// Leaves `targets`, `loops` and `started` alone.
     fn declare_locals(&mut self)
         ensures declares { DeclaresLocals self.old self.new }
         ensures count { length self.new.l.arguments ≤ length self.new.homes }
@@ -291,7 +292,7 @@ impl Reader<'_, '_> {
         self.l.arguments.clear();
     }
 
-    /// Allocates a variable and adds a Home for each type 
+    /// Allocates a variable for each type in `types` and adds its `Home` to `homes`.
     fn declare(&mut self, types: List<'_, Ty>, has_lanes: bool)
         requires { IsBacked self.old.l × HomesExist self.old }
         ensures declares { Declares self.old self.new types }
@@ -325,8 +326,8 @@ impl Reader<'_, '_> {
         }
     }
 
-    #[inline(always)]
     /// Converts MIR type into a lowered `Type` using a shape for terms and a scalar type for others.
+    #[inline(always)]
     fn ty(&mut self, ty: Ty) -> Type
         ensures reads { ReadsType self.old self.new ty result }
         ensures has_shape { HasShape self.old self.new ty }
