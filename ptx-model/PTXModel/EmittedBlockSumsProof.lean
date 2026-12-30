@@ -1152,4 +1152,128 @@ theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat 
       exact ⟨more + 1, final, by simpa [Nat.add_assoc, Nat.add_comm 1 more] using path, completed⟩
   exact extend _ n c steps (Nat.le_refl _)
 
+/-! ## Repeated launches -/
+
+private theorem blocks_cover {threads : Nat} (pos : 0 < threads) (n : Nat) :
+    n ≤ reductionBlocks threads n * threads := by
+  have hmod := Nat.mod_lt (n + threads - 1) pos
+  have hdiv := Nat.mod_add_div (n + threads - 1) threads
+  have hmul := Nat.mul_le_mul_right threads (Nat.le_max_right 1 ((n + threads - 1) / threads))
+  rw [Nat.mul_comm threads ((n + threads - 1) / threads)] at hdiv
+  unfold reductionBlocks
+  omega
+
+private theorem blocks_shrink {threads n : Nat} (wide : 1 < threads) (again : reductionBlocks threads n ≠ 1) :
+    reductionBlocks threads n < n := by
+  let q := (n + threads - 1) / threads
+  have hq : reductionBlocks threads n = q ∧ 2 ≤ q := by
+    change max 1 q ≠ 1 at again
+    have h : 1 < q := by omega
+    exact ⟨Nat.max_eq_right (by omega), by omega⟩
+  have hdiv : (n + threads - 1) % threads + threads * q = n + threads - 1 := Nat.mod_add_div _ _
+  have hmul := Nat.mul_le_mul_right (q - 1) (show 2 ≤ threads by omega)
+  have hsplit : threads * q = threads + threads * (q - 1) := by
+    conv_lhs => rw [show q = 1 + (q - 1) by omega, Nat.mul_add, Nat.mul_one]
+  rw [hq.1]
+  omega
+
+/-- A pass receives the length and the input cells and gives back the output cells. The host launches
+even for an empty input, stops on a single output, and otherwise supplies all of a pass's outputs
+as the next input. Cells outside the given length are ignored. -/
+def sumU32Host (threads : Nat) (wide : 1 < threads) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
+    (n : Nat) (values : Nat → UInt32) : UInt32 :=
+  let blocks := reductionBlocks threads n
+  let next := pass n values
+  if h : blocks = 1 then next 0 else sumU32Host threads wide pass blocks next
+termination_by n
+decreasing_by exact blocks_shrink wide h
+
+/-- A pass is realized by a completed execution of the emitted kernel for these input cells. -/
+def SumU32Pass (inp out : BitVec 64) (threads : Nat) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
+    (n : Nat) (values : Nat → UInt32) : Prop :=
+  let l := sumU32Launch inp out (reductionBlocks threads n) threads n
+  l.Ready ∧ ∃ m c steps, (∀ i, i < n → m (inp.toNat + i * 4) = values i) ∧
+    l.runGrid.Steps steps (World.start m) c ∧ LaunchDone l c ∧
+    ∀ b, b < l.blocks → pass n values b = c.memory (out.toNat + b * 4)
+
+private theorem sum_blocks (threads blocks : Nat) (f : Nat → UInt32) :
+    sum blocks (fun b => sum threads (fun i => f (b * threads + i))) = sum (blocks * threads) f := by
+  induction blocks with
+  | zero => rfl
+  | succ b ih =>
+    rw [Nat.succ_mul, sum_append, sum, ih]
+    apply congrArg (fun tail => sum (b * threads) f + tail)
+    exact sum_congr _ _ _ fun i _ => by rw [Nat.add_comm i (b * threads)]
+
+private theorem sum_pass (inp out : BitVec 64) (k n : Nat) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
+    (values : Nat → UInt32) (run : SumU32Pass inp out (2 ^ k) pass n values) :
+    sum (reductionBlocks (2 ^ k) n) (pass n values) = sum n values := by
+  let threads := 2 ^ k
+  let blocks := reductionBlocks threads n
+  let l := sumU32Launch inp out blocks threads n
+  have covers : n ≤ blocks * threads := blocks_cover (Nat.two_pow_pos k) n
+  obtain ⟨ready, m, c, steps, input, path, done, result⟩ := run
+  have outputs := (BlockSums.reduction l m ready k rfl steps c path).2.2.2.2 done
+  calc
+    sum blocks (pass n values) =
+        sum blocks (fun b => sum threads (fun i => if b * threads + i < n then values (b * threads + i) else 0)) := by
+      refine sum_congr _ _ _ fun b hb => (result b hb).trans ((outputs.1 b hb).trans ?_)
+      refine sum_congr _ _ _ fun i _ => ?_
+      change (if b * threads + i < n then m (inp.toNat + (b * threads + i) * 4) else 0) = _
+      by_cases h : b * threads + i < n
+      · simp [h, input _ h]
+      · simp [h]
+    _ = sum (blocks * threads) (fun i => if i < n then values i else 0) := sum_blocks _ _ _
+    _ = sum n values := sum_pad _ _ covers _
+
+/-- Any choices of completed schedules for the passes give the same wrapped sum. -/
+theorem sum_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
+    (runs : ∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) :
+    sumU32Host (2 ^ k) wide pass length values = sum length values := by
+  have correct (n : Nat) : n ≤ length → ∀ v, sumU32Host (2 ^ k) wide pass n v = sum n v := by
+    induction n using Nat.strongRecOn
+    rename_i n ih
+    intro hn v
+    have pass_sum := sum_pass inp out k n pass v (runs n hn v)
+    rw [sumU32Host]
+    dsimp only
+    split
+    next one =>
+      simpa [one, sum] using pass_sum
+    next again =>
+      have smaller := blocks_shrink wide again
+      rw [ih _ smaller (by omega) (pass n v)]
+      exact pass_sum
+  exact correct length (Nat.le_refl _) values
+
+/-- Suitable buffers at each length suffice to realize the host by completed emitted launches. -/
+theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (ready : ∀ n, n ≤ length → (sumU32Launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n).Ready) :
+    ∃ pass, (∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) ∧
+      ∀ values, sumU32Host (2 ^ k) wide pass length values = sum length values := by
+  let initial (v : Nat → UInt32) : Nat → UInt32 := fun a => v ((a - inp.toNat) / 4)
+  have reaches (n : Nat) (hn : n ≤ length) (v : Nat → UInt32) :
+      let l := sumU32Launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n
+      ∃ c steps, l.runGrid.Steps steps (World.start (initial v)) c ∧ LaunchDone l c := by
+    obtain ⟨steps, c, path, done⟩ :=
+      sum_u32_finishes inp out _ k n (initial v) _ rfl (ready n hn) 0 _ (.none _)
+    exact ⟨c, steps, path, done⟩
+  let pass (n : Nat) (v : Nat → UInt32) (b : Nat) : UInt32 :=
+    if h : n ≤ length then (Classical.choose (reaches n h v)).memory (out.toNat + b * 4) else 0
+  have runs (n : Nat) (h : n ≤ length) (v : Nat → UInt32) : SumU32Pass inp out (2 ^ k) pass n v := by
+    obtain ⟨steps, path, done⟩ := Classical.choose_spec (reaches n h v)
+    refine ⟨ready n h, initial v, Classical.choose (reaches n h v), steps, ?_, path, done, ?_⟩
+    · intro i _
+      have cell : (inp.toNat + i * 4 - inp.toNat) / 4 = i := by omega
+      simp [initial, cell]
+    · intro b _
+      simp [pass, h]
+  exact ⟨pass, runs, fun v => sum_u32_host inp out k length wide pass v runs⟩
+
+#print axioms sum_u32
+#print axioms sum_u32_finishes
+#print axioms sum_u32_host
+#print axioms sum_u32_host_exists
+
 end PTXModel.EmittedGroup
