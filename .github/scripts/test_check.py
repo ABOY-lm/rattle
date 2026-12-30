@@ -117,6 +117,8 @@ class SameAsCi(unittest.TestCase):
 
     def test_stack_node_tests_run_here_and_in_ci(self):
         command = ["node", "--test", "stack/*/test_*.mjs"]
+        # With no file to run, node ends green.
+        self.assertTrue(list(ROOT.glob(command[-1])))
         for path in ("stack/ui-live/src/live.js", "stack/ui-live/test_live.mjs"):
             with self.subTest(path=path):
                 steps = C.steps_for([path], "BASE", "UP")
