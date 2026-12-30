@@ -157,6 +157,7 @@ impl Screen {
         println!("{what}");
     }
 
+    /// Moves the caret to the start using the editing keys supported by this platform.
     fn move_to_input_start(&mut self, position: usize) {
         if OS == "macos" {
             // Home scrolls the document on macOS. Move the input's caret with Left.

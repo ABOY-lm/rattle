@@ -173,6 +173,7 @@ fn show(event: &str, system: impl FnOnce(Window, Answer) -> Result<(), NotShown>
     }
 }
 
+/// Sends the request to the platform chooser and translates its refusal.
 fn system(window: Window, kind: panel::Kind<'_>, message: &str, extensions: &[String], answer: Answer) -> Result<(), NotShown> {
     panel::show(window.id(), &panel::Panel { kind, message, extensions }, answer).map_err(|error| match error {
         panel::NotShown::Unsupported => NotShown::Unsupported,
