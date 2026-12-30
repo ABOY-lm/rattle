@@ -802,6 +802,8 @@ fn a_streamed_response_of_known_length_has_that_length_and_no_chunks() {
 
 #[test]
 fn a_redirect_and_a_refusal_say_their_phrase_on_the_first_line() {
+    // A 101 has no `Content-Length`, not even a zero.
+    assert_eq!(Response::new(101).to_bytes(), b"HTTP/1.1 101 Switching Protocols\r\n\r\n");
     let phrases = [
         (302, "Found"),
         (303, "See Other"),
