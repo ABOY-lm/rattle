@@ -19,7 +19,7 @@ These describe Preview 4.
 r[thread.panic] differs
 A `panic!` in any thread runs the hook of `panic::set_hook` in that thread, and then ends the program with the status of a panic, 132 on Linux. No destructor runs, and neither `join` nor `catch_unwind` gets anything to handle. Other threads go on only while the hook runs. So what may go wrong in a worker should be a `Result` that its closure returns.
 
-If two threads panic at once, the second may cut the first one's hook short.
+If two threads panic at once, only the first runs the hook. The second prints the usual message, and may cut the hook short.
 
 r[thread.bad-index] differs
 A bad index doesn't run the hook, and text from `print!` that has no line end yet is lost. An overflow and the `unwrap` of a `None` skip the hook too.

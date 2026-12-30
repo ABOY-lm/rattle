@@ -9,7 +9,7 @@ use std::thread;
 
 struct Handle(*mut i32);
 
-unsafe impl Send for Handle {}
+unsafe impl Send for Handle {} // SAFETY: the pointer is only compared with null, never read or written through.
 
 fn main() {
     let mut n = 5;

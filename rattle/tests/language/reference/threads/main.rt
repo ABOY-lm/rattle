@@ -109,10 +109,13 @@ fn scopes() {
 struct Handle(*mut i32);
 
 // reference: send.unsafe
+// SAFETY: `sending` makes the only `Handle`. Its number outlives the scope of the thread that reads it, and nothing
+// writes it in that time.
 unsafe impl Send for Handle {}
 
 impl Handle {
     fn get(&self) -> i32 {
+        // SAFETY: as above, the pointer is to a live `i32`.
         unsafe { *self.0 }
     }
 }
