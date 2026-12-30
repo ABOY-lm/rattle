@@ -167,7 +167,11 @@ fn main() {
         return;
     }
     if origin == "--windows" || origin == "--wayland-windows" {
-        windows::run(origin == "--wayland-windows");
+        windows::run(origin == "--wayland-windows", false);
+        return;
+    }
+    if origin == "--wayland-replaced-window" {
+        windows::run(true, true);
         return;
     }
     let auto_quit = args.next().as_deref() == Some("--auto-quit");

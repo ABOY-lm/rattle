@@ -18,6 +18,7 @@ use crate::webview::{
 
 pub use crate::panel_types::*;
 
+/// Keeps the macOS panel and answer alive until the owning window dismisses it or the user answers.
 struct Open {
     number: usize,
     window: u64,

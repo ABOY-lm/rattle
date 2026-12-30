@@ -484,7 +484,10 @@ def wayland(work, env):
                              "child 1 ready Dark"], (stdout, stderr)
         assert sorted(lines[3:-1]) == ["child 1 dropped", "parent 1 dropped"], (stdout, stderr)
         assert lines[-1] == "windows returned", (stdout, stderr)
-    print("Wayland windows and pages started with separate appearances, refused a global shortcut, then quit")
+    with linux_app([work / "check_linux", "--wayland-replaced-window"], {**env, "GTK_THEME": "Adwaita"}) as process:
+        finished(process, ["parent 1 ready Light", "Wayland global shortcut unsupported", "parent 1 dropped",
+                           "child 1 ready Dark", "child 1 dropped", "windows returned"])
+    print("Wayland windows used separate appearances and refused global shortcuts. The last window made way for another.")
 
 
 @contextmanager
