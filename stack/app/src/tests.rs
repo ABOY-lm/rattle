@@ -441,7 +441,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 const SHOP: &str = r#"{"name": "Shop & <Co>", "id": "com.example.shop", "version": "1.4.2"}"#;
 
 #[test]
-fn android_settings_leave_application_id_validation_to_the_builder() {
+fn android_settings_leave_android_metadata_validation_to_the_builder() {
     let text = SHOP.replace("com.example.shop", "com.my_shop");
     let settings = package::config_android(&text).unwrap();
     assert_eq!(settings.id, "com.my_shop");
@@ -453,6 +453,18 @@ fn android_settings_leave_application_id_validation_to_the_builder() {
     let too_long_id = format!("a.{}", "a".repeat(154));
     let text = SHOP.replace("com.example.shop", &too_long_id);
     assert_eq!(package::config_android(&text).unwrap().id, too_long_id);
+
+    let text = SHOP.replace("Shop & <Co>", "Shop/Android");
+    assert_eq!(package::config_android(&text).unwrap().name, "Shop/Android");
+    assert!(package::config(&text).is_err());
+
+    let text = SHOP.replace("Shop & <Co>", "bad\\u0085name");
+    assert_eq!(package::config_android(&text).unwrap().name, "bad\u{0085}name");
+    assert!(package::config(&text).is_err());
+
+    let text = SHOP.replace("1.4.2", "01.4.2");
+    assert_eq!(package::config_android(&text).unwrap().version, "01.4.2");
+    assert!(package::config(&text).is_err());
 }
 
 #[test]

@@ -364,14 +364,18 @@ def self_test(build):
 
     valid = build.android_manifest("Rattle & APK Test", "org.example.my_app")
     assert 'package="org.example.my_app"' in valid
+    assert 'android:label="Shop/Android"' in build.android_manifest("Shop/Android", "org.example.shop")
     longest_id = "a." + "a" * 153
     assert f'package="{longest_id}"' in build.android_manifest("Rattle", longest_id)
     invalid_ids = ("shop", "com.1shop", "com.Example", "com.my-shop",
                    "com..shop", "com.shop.", "a." + "a" * 154)
     for app_id in invalid_ids:
         expect_refusal(build.android_manifest, "Rattle", app_id)
-    for name in ("@string/label", "?attr/label", "bad\x7fname"):
+    for name in ("@string/label", "?attr/label", "bad\x7fname", "bad\x85name"):
         expect_refusal(build.android_manifest, name, "org.example.test")
+    assert build.android_version_code("1.4.2") == 1_004_003
+    for version in ("", "1.2.3.4", "01.2", "1.2.1000"):
+        expect_refusal(build.android_version_code, version)
 
     for values in (("", "STORE", "KEY"), (None, "STORE", "KEY"),
                    ("alias", "", "KEY"), ("alias", "STORE", "")):

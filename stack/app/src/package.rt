@@ -71,12 +71,12 @@ pub fn config(text: &str) -> Result<Config, String> {
 }
 
 /// The settings in text, or why they can't be used for Android packaging.
-/// The APK builder owns Android ID validation; this checks the shared fields.
+/// The APK builder owns Android name, ID and version validation.
 pub fn config_android(text: &str) -> Result<Config, String> {
     config_with_id(text, true)
 }
 
-/// Parse shared settings and apply the identifier rule for one target platform.
+/// Parse shared settings and leave Android metadata validation to its builder.
 fn config_with_id(text: &str, android: bool) -> Result<Config, String> {
     let value: json::Value = json::from_str(text).map_err(|e| format!("not JSON: {e:?}"))?;
     let json::Value::Object(entries) = &value else {
@@ -109,16 +109,16 @@ fn config_with_id(text: &str, android: bool) -> Result<Config, String> {
         camera: given("camera"),
         microphone: given("microphone"),
     };
-    if !valid_app_name(&config.name) {
+    if !android && !valid_app_name(&config.name) {
         return Err(format!("name: {:?} can't be an app's name: no \"/\", \":\" or control character, no dot or space at either end, at most {MAX_NAME} characters", config.name));
     }
-    // The Android builder is the one owner for Android application ID syntax.
+    // The Android builder is the one owner for Android metadata rules.
     if !android && !valid_id(&config.id) {
         let form = "letters, digits and hyphens in at least two parts";
         return Err(format!("id: {:?} is not a valid identifier: {form}", config.id));
     }
     for (key, version) in [("version", Some(&config.version)), ("macos", config.macos.as_ref())] {
-        if version.is_some_and(|v| !valid_version(v)) {
+        if (!android || key == "macos") && version.is_some_and(|v| !valid_version(v)) {
             return Err(format!("{key}: {:?} is not one to three numbers with dots between", version.map_or("", |v| v)));
         }
     }

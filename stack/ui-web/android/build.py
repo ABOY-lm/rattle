@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -209,7 +210,11 @@ def contains_path(blob, needle):
 
 
 def check_local_paths(apk, prefixes):
-    """Refuse an APK that contains a complete path from this machine."""
+    """Refuse machine paths in the final APK, after all tools and inputs ran.
+
+    The ui-web checks inspect Wasm alone. This boundary also covers the
+    manifest, resources, Java output, signatures and SDK-generated entries.
+    """
     with zipfile.ZipFile(apk) as archive:
         blobs = [archive.read(name) for name in archive.namelist()]
     blobs.append(Path(apk).read_bytes())
@@ -321,7 +326,7 @@ def android_version_code(version):
 
 
 def android_manifest(app_name, app_id, has_icon=False):
-    """Apply app metadata to the WebView host manifest."""
+    """Validate Android metadata and apply it to the WebView host manifest."""
     import re
     from xml.sax.saxutils import escape
 
@@ -330,7 +335,7 @@ def android_manifest(app_name, app_id, has_icon=False):
             or any(not re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)):
         raise SystemExit("--apk needs an id with lowercase Android package-name parts, at most 155 characters")
     if (not app_name or app_name[0] in "@?"
-            or any(ord(char) < 32 or ord(char) == 127 for char in app_name)):
+            or any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in app_name)):
         raise SystemExit("--apk needs a nonempty app name that does not start with @ or ? and has no control characters")
     manifest = (HERE / "AndroidManifest.xml").read_text(encoding="utf-8")
     package_anchor = 'package="org.openrattle.ui"'
@@ -383,7 +388,14 @@ def publish_apk(built, destination):
     partial = Path(name)
     try:
         shutil.copyfile(built, partial)
-        os.replace(partial, destination)
+        for attempt in range(8):
+            try:
+                os.replace(partial, destination)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 7:
+                    raise
+                time.sleep(0.025 * (attempt + 1))
     except OSError as error:
         raise SystemExit(f"could not write {destination}: {error}") from error
     finally:
