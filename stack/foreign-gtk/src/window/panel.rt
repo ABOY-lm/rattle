@@ -15,6 +15,7 @@ const SAVE: c_int = 1;
 const FOLDER: c_int = 2;
 const ACCEPT: c_int = -3;
 
+/// Owns the GTK chooser reference and destroys the chooser when it is dropped.
 struct Dialog(Object);
 
 impl Drop for Dialog {
@@ -25,6 +26,7 @@ impl Drop for Dialog {
     }
 }
 
+/// Keeps a chooser and its one-shot answer attached to the window that asked.
 struct Open {
     window: u64,
     dialog: Dialog,
@@ -33,6 +35,7 @@ struct Open {
     answer: Answer,
 }
 
+/// Tracks the pending chooser and those waiting for native teardown.
 #[derive(Default)]
 pub(super) struct Panels {
     pending: Option<Open>,
@@ -52,6 +55,7 @@ pub fn show(window: u64, panel: &Panel<'_>, answer: Answer) -> Result<(), NotSho
     Ok(())
 }
 
+/// Configures a native chooser without showing it while the page is being answered.
 fn make(run: &Running, parent: Ptr, panel: &Panel<'_>) -> Dialog {
     let api = run.api;
     let action = match panel.kind {
@@ -112,16 +116,19 @@ pub fn dismiss(window: u64) {
     }
 }
 
+/// Drops the pending chooser for this window before GTK destroys its parent.
 pub(super) fn dismiss_now(run: &Running, window: u64) {
     let open = run.panels.borrow_mut().pending.take_if(|open| open.window == window);
     callback(run, (), || drop(open));
 }
 
+/// Releases all choosers and pending answers when the run ends.
 pub(super) fn clear(run: &Running) {
     let panels = std::mem::take(&mut *run.panels.borrow_mut());
     callback(run, (), || drop(panels));
 }
 
+/// Destroys retired choosers and starts the next pending request after page work.
 pub(super) fn dispatch(run: &Running) {
     let dismissed = std::mem::take(&mut run.panels.borrow_mut().dismissed);
     drop(dismissed);
@@ -142,12 +149,14 @@ pub(super) fn dispatch(run: &Running) {
     }
 }
 
+/// GTK calls this when the user accepts or dismisses the chooser.
 unsafe extern "C" fn answered(dialog: Ptr, response: c_int, _: Ptr) {
     if let Some(run) = active() {
         finish(&run, dialog, response);
     }
 }
 
+/// Takes the pending answer once and delivers the selected paths or a cancellation.
 fn finish(run: &Running, dialog: Ptr, response: c_int) {
     let open = run.panels.borrow_mut().pending.take_if(|open| open.dialog.0.ptr == dialog);
     if let Some(open) = open {
@@ -161,12 +170,14 @@ fn finish(run: &Running, dialog: Ptr, response: c_int) {
     }
 }
 
+/// Matches the GLib list node that holds a filename returned by GTK.
 #[repr(C)]
 struct List {
     data: Ptr,
     next: *const List,
 }
 
+/// Copies the selected paths and frees the list GTK transferred.
 fn filenames(api: &Api, dialog: Ptr) -> Vec<String> {
     // SAFETY: the caller retains the live chooser. GTK transfers the list and all filename allocations.
     let files = unsafe { (api.chooser_filenames)(dialog) };
