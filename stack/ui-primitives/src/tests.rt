@@ -4,6 +4,7 @@
 mod accordion;
 mod alert_dialog;
 mod avatar;
+mod avatar_group;
 mod badge;
 mod breadcrumb;
 mod calendar;

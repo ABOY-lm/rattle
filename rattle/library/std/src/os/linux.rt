@@ -6219,33 +6219,46 @@ mod raw {
     #[system_call = "getgroups"]
     pub unsafe fn getgroups(number_1: u32, buffer_2: *mut u8) -> isize;
 
+    /// Returns the process ID of the calling process.
     #[system_call = "getpid"]
     pub unsafe fn getpid() -> isize;
 
+    /// Returns the thread ID of the calling thread.
     #[system_call = "gettid"]
     pub unsafe fn gettid() -> isize;
 
+    /// Returns the process ID of the parent of the calling process.
     #[system_call = "getppid"]
     pub unsafe fn getppid() -> isize;
 
+    /// Returns the process group ID of the calling process.
     #[system_call = "getpgrp"]
     pub unsafe fn getpgrp() -> isize;
 
+    /// Returns the process group ID of process `number_1`, or of the calling process when `number_1` is 0.
     #[system_call = "getpgid"]
     pub unsafe fn getpgid(number_1: u32) -> isize;
 
+    /// Returns the session ID of process `number_1`, or of the calling process when `number_1` is 0.
     #[system_call = "getsid"]
     pub unsafe fn getsid(number_1: u32) -> isize;
 
+    /// Returns the scheduling priority of the process, process group, or real user selected by `number_1` and `number_2`.
+    /// On success the kernel returns `20 - nice` (1 to 40), not the nice value itself; `number_2` of 0 means the caller for the selected kind.
     #[system_call = "getpriority"]
     pub unsafe fn getpriority(number_1: u32, number_2: u32) -> isize;
 
+    /// Returns the I/O scheduling class and priority of the target selected by `number_1` and `number_2`.
+    /// `number_2` of 0 means the calling thread, process, process group, or user for the selected kind.
     #[system_call = "ioprio_get"]
     pub unsafe fn ioprio_get(number_1: u32, number_2: u32) -> isize;
 
+    /// Reads the scheduling parameters of thread `number_1` into `buffer_2`.
+    /// `number_1` of 0 means the calling thread, and `buffer_2` must point to a `sched_param`.
     #[system_call = "sched_getparam"]
     pub unsafe fn sched_getparam(number_1: u32, buffer_2: *mut u8) -> isize;
 
+    /// Returns the scheduling policy of thread `number_1`, or of the calling thread when `number_1` is 0.
     #[system_call = "sched_getscheduler"]
     pub unsafe fn sched_getscheduler(number_1: u32) -> isize;
 
