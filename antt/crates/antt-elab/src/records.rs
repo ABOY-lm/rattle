@@ -1089,7 +1089,10 @@ mod tests {
         };
         listed(2).expect("a pack that states a name twice");
         let refused = listed(1000).expect_err("far longer than the pack");
-        assert!(refused.starts_with("its listing has more than"), "{refused}");
+        assert!(
+            refused.starts_with("its listing has more than"),
+            "{refused}"
+        );
     }
 
     #[test]

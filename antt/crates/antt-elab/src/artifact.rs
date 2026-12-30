@@ -2845,7 +2845,9 @@ impl Header {
             .map(|r| r.name.len() + r.owner.map_or(0, str::len));
         let most = crate::records::most_written_out(file.len());
         if copied
-            .try_fold(0usize, |all, it| all.checked_add(it).filter(|all| *all <= most))
+            .try_fold(0usize, |all, it| {
+                all.checked_add(it).filter(|all| *all <= most)
+            })
             .is_none()
         {
             return Err(format!(
@@ -7781,7 +7783,10 @@ mod json_tests {
         };
         object(2).expect("a file that states a name twice");
         let refused = object(200).expect_err("far more than the file");
-        assert!(refused.contains("the names that its lists refer to"), "{refused}");
+        assert!(
+            refused.contains("the names that its lists refer to"),
+            "{refused}"
+        );
     }
 
     /// THE WHOLE OBJECT, of a file that has every kind of line, each with something to say: what each key gives is pinned here, key by key.
