@@ -61,13 +61,12 @@ The first fails when a statement has no test, when a test names a statement that
 | [Maps, sets, queues and heaps](collections.md) | what maps and sets share, the order of an iteration, the seed of a `HashMap`, ranges, `VecDeque`, `BinaryHeap`, `LinkedList` |
 | [Strings and text](strings.md) | `&str` and `String`, UTF-8, slicing, searching, parsing, formatting |
 | [Modules, paths and visibility](modules.md) | `mod`, files, `pub`, `use`, constants and statics |
+| [Crates](crates.md) | paths to a crate, what it keeps private, what it passes on, which crate may write an impl, named impls |
 | [`unsafe`](unsafe.md) | raw pointers, `unsafe fn` and `unsafe impl`, `static mut`, contracts of an `unsafe fn` |
 | [Iterators](iterators.md) | the trait, adapters, consumers, `collect`, sources |
 | [Macros](macros.md) | `macro_rules!`: the rules, repetitions, what a call becomes, hygiene, where a macro can be called, `derive` rules |
 | [Threads, locks and channels](threads.md) | `spawn`, `scope`, a panic in a thread, `Send` and `Sync`, `Mutex`, `RwLock`, `Condvar`, `mpsc`, atomics, `Arc`, thread locals |
 | [`async` and futures](async.md) | when a future runs and is dropped, `async` blocks and closures, traits, `Send`, pinning, writing a future and an executor |
-
-Still to write: crates and packages.
 
 ## Adding a statement
 
