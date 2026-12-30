@@ -10,6 +10,7 @@ use ui_desktop::native::call;
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 
+/// Hosts the three file chooser buttons and reports each result to the driver.
 struct Files;
 
 impl App for Files {
@@ -53,6 +54,7 @@ impl App for Files {
     }
 }
 
+/// Opens the fixture window used to drive the native GTK choosers.
 pub(crate) fn run() {
     let config = Config::new("Linux panels loading").size(360.0, 210.0).head(r#"
       <style>

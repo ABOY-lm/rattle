@@ -11,6 +11,7 @@ pub struct Panel<'a> {
     pub extensions: &'a [String],
 }
 
+/// Selects whether the user picks existing files or folders, or names a file to save.
 pub enum Kind<'a> {
     /// Files that are there, or folders instead.
     Open { folders: bool, many: bool },
@@ -18,6 +19,7 @@ pub enum Kind<'a> {
     Save { name: &'a str },
 }
 
+/// Explains why the native backend could not schedule a chooser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotShown {
     /// There is no native file panel backend on this system, including for an open Windows window.
