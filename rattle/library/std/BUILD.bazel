@@ -32,10 +32,10 @@ program_test(
     interpret = False,
     proofs = ["//bazel/harness:proofs/Lib.antt"],
     srcs = [
-        "src/backtrace/line_tests.rt",
+        "src/backtrace/main.rt",
         "src/backtrace/lines.rt",
     ],
-    root = "src/backtrace/line_tests.rt",
+    root = "src/backtrace/main.rt",
     specs = [],
     deps = [":std"],
 )
