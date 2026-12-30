@@ -350,7 +350,7 @@ impl Server {
 
     fn found(&mut self, asked: &Value) -> Option<Vec<Found>> {
         let (path, offset) = self.place(asked)?;
-        let found = lookup::with_calls(&mut self.workspace, &path, offset, Some(&mut self.check));
+        let found = lookup::with_calls(&mut self.workspace, &path, offset, &mut self.check.methods());
         (!found.is_empty()).then_some(found)
     }
 
@@ -371,7 +371,7 @@ impl Server {
         let (path, offset) = self.place(asked)?;
         let with_declaration = asked.get("context").and_then(|c| c.get("includeDeclaration")) != Some(&Value::Bool(false));
         let mut places = Vec::new();
-        for one in uses::references(&mut self.workspace, &path, offset) {
+        for one in uses::references(&mut self.workspace, &path, offset, &mut self.check.methods()) {
             if with_declaration || !one.is_declaration {
                 places.push(self.location(&one.path, &one.at)?);
             }

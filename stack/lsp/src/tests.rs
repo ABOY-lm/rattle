@@ -325,7 +325,7 @@ fn used(files: &[(&str, &str)]) -> Vec<String> {
             let source = workspace.source(path).unwrap();
             source.lines.place(&source.text, at).0 + 1
         };
-        let uses = references(workspace, path, offset);
+        let uses = references(workspace, path, offset, &mut crate::check::Methods::default());
         let shown = uses.iter().map(|u| {
             let name = u.path.strip_prefix(&workspace.root).unwrap().display().to_string();
             format!("{name}:{}{}", line(workspace, &u.path, u.at.start), if u.is_declaration { "!" } else { "" })
@@ -1118,6 +1118,20 @@ fn errors_come_from_the_text_in_the_editor_and_go_with_it() {
     assert_eq!(fs::read_to_string(editor.folder.0.join("src/lib.rt")).unwrap(), "fine");
 }
 
+/// Start positions returned by Find References, in the editor's UTF-16 units.
+#[cfg(unix)]
+fn reference_starts(editor: &mut Editor, uri: &str, line: usize, column: usize, include: bool) -> Vec<(usize, usize)> {
+    let position = format!(r#"{{"line":{line},"character":{column}}}"#);
+    let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{position},"context":{{"includeDeclaration":{include}}}}}"#);
+    let answer = json::decode(&editor.ask("textDocument/references", &params)).unwrap();
+    let Value::Array(found) = answer.get("result").unwrap() else { panic!("{answer:?}") };
+    found.iter().map(|f| {
+        let start = f.get("range").unwrap().get("start").unwrap();
+        let read = |key| start.get(key).unwrap().as_f64().unwrap() as usize;
+        (read("line"), read("character"))
+    }).collect()
+}
+
 #[cfg(unix)]
 #[test]
 fn the_compiler_distinguishes_methods_with_the_same_name() {
@@ -1162,15 +1176,45 @@ fn the_compiler_distinguishes_methods_with_the_same_name() {
     assert_eq!(ask(&mut editor, calls, "x.len"), [0]);
     assert_eq!(ask(&mut editor, calls, "y.len"), [1]);
     assert_eq!(ask(&mut editor, calls, "x.len(); }"), [0, 1]);
+    // Both searches keep the last call, whose records disagree.
+    let column = |at| text[text.find(calls).unwrap()..at + 2].encode_utf16().count();
+    let (first, second, unknown) = (column(x), column(y), column(last));
+    assert_eq!(reference_starts(&mut editor, &uri, 2, first, true), [(0, left), (2, first), (2, unknown)]);
+    assert_eq!(reference_starts(&mut editor, &uri, 1, b.find("len").unwrap(), false), [(2, second), (2, unknown)]);
     // The second call now ends exactly where the first one did.
     let shifted = calls.replacen("x.len(); ", "", 1);
     editor.change("src/lib.rt", &text.replace(calls, &shifted));
+    assert_eq!(reference_starts(&mut editor, &uri, 2, first, true).len(), 4);
     assert_eq!(ask(&mut editor, &shifted, "y.len"), [0, 1]);
     editor.change("src/lib.rt", &text.replace("x: &A", "x: &B"));
     assert_eq!(ask(&mut editor, calls, "x.len"), [0, 1]);
     // A failed check may have left its output behind.
     assert!(editor.check()[0].contains("checked"));
     assert_eq!(ask(&mut editor, calls, "x.len"), [0, 1]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unresolved_call_keeps_references_beyond_the_definition_limit() {
+    let mut text = String::new();
+    for i in 0..=crate::lookup::MAX_FOUND {
+        text.push_str(&format!("impl T{i} {{ fn len(&self) {{}} }}\n"));
+    }
+    let name = text.rfind("len").unwrap();
+    let calls = "fn f() { x.len(); y.len(); }";
+    let call = text.len() + calls.find("x.len").unwrap();
+    text.push_str(calls);
+    // Only x.len() is checked. Its declaration is beyond the usual result limit.
+    let script = format!("printf 'method\\tsrc/lib.rt\\t{call}\\t{}\\tsrc/lib.rt\\t{name}\\t{}\\n' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'", call + 7, name + 3);
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    editor.open("src/lib.rt", &text);
+    assert!(editor.check()[0].contains("checked"));
+    let line = crate::lookup::MAX_FOUND + 1;
+    let x = calls.find("len").unwrap();
+    let y = calls.rfind("len").unwrap();
+    assert_eq!(reference_starts(&mut editor, &uri, line, y, false), [(line, x), (line, y)]);
 }
 
 #[cfg(unix)]
@@ -1194,6 +1238,7 @@ fn method_offsets_exclude_a_leading_byte_order_mark_in_either_file() {
         assert_eq!(answer.matches("start").count(), 1, "{answer}");
         let start = target.encode_utf16().count() + name;
         assert!(answer.contains(&format!(r#""start":{{"line":0,"character":{start}}}"#)), "{answer}");
+        assert_eq!(reference_starts(&mut editor, &uri, 0, column, true), [(0, column - 1), (0, start)]);
     }
 }
 
@@ -1251,10 +1296,17 @@ fn a_change_on_disk_invalidates_method_answers() {
     assert_eq!(second.matches("start").count(), 1);
     assert!(second.contains(r#""line":2"#));
 
+    // A search from A's declaration must also notice a change on disk.
+    let name = source.lines().nth(1).unwrap().find("len").unwrap();
+    assert!(reference_starts(&mut editor, &uri, 1, name, false).is_empty());
+    fs::write(&model, "pub type Picked = A;\n\n").unwrap();
+    assert_eq!(reference_starts(&mut editor, &uri, 1, name, false), [(3, column)]);
+    assert!(editor.check()[0].contains("checked"));
+
     // The change can also arrive between starting the check and using its result.
     editor.tell("textDocument/didSave", "src/lib.rt", "}");
     let early = editor.server.tick(editor.now + PAUSE);
-    fs::write(model, "pub type Picked = A;\n").unwrap();
+    fs::write(model, "pub type Picked = B;\n").unwrap();
     if early.is_empty() {
         assert!(editor.check()[0].contains("checked"));
     }
