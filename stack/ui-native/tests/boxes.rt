@@ -207,6 +207,49 @@ fn main() {
             show(root, &[("page", &[]), ("small", &[0]), ("child", &[0, 0]), ("code", &[1]), ("strong", &[2]), ("custom", &[3])],
                 "main > *{display:block} code,strong{height:1em} small > div{font-size:1em;font-size:24px;height:1em} layout-box{height:1rem}", 400);
         }
+        Some("defaults-headings") => {
+            let mut children = vec![node("p", "paragraph", "font-size:20px;height:5px", vec![])];
+            for tag in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+                children.push(node(tag, tag, "height:1em", vec![]));
+            }
+            children.push(node("section", "section", "font-size:20px;padding:2px", vec![
+                node("article", "article", "padding:2px", vec![node("h1", "section-heading", "height:1em", vec![])]),
+            ]));
+            let root = node("main", "page", "padding:2px;width:140px", children);
+            show(root, &[("page", &[]), ("paragraph", &[0]), ("h1", &[1]), ("h2", &[2]),
+                ("h3", &[3]), ("h4", &[4]), ("h5", &[5]), ("h6", &[6]),
+                ("section", &[7]), ("article", &[7, 0]), ("section-heading", &[7, 0, 0])], "", 400);
+        }
+        Some("defaults-lists") => {
+            let inner = node("ol", "nested", "", vec![node("li", "nested-item", "height:8px", vec![])]);
+            let item = node("li", "outer-item", "", vec![node("div", "list-wrapper", "", vec![inner])]);
+            let root = node("main", "page", "font-size:20px;padding:2px;width:140px", vec![
+                node("ul", "outer", "", vec![item]),
+                node("menu", "menu", "", vec![node("li", "menu-item", "height:7px", vec![])]),
+            ]);
+            show(root, &[("page", &[]), ("outer", &[0]), ("outer-item", &[0, 0]),
+                ("list-wrapper", &[0, 0, 0]), ("nested", &[0, 0, 0, 0]), ("nested-item", &[0, 0, 0, 0, 0]),
+                ("menu", &[1]), ("menu-item", &[1, 0])], "ul,ol,menu{list-style:none}", 400);
+        }
+        Some("defaults-rule") => {
+            let root = node("main", "page", "font-size:20px;padding:2px;width:100px", vec![
+                node("hr", "centered", "width:60px", vec![]), node("hr", "auto", "", vec![]),
+            ]);
+            show(root, &[("page", &[]), ("centered", &[0]), ("auto", &[1])], "", 400);
+        }
+        Some("defaults-sheet") => {
+            let hidden = Element::node(Node::new("p").unwrap().attr("hidden", "").unwrap());
+            let revealed = Element::node(Node::new("div").unwrap().attr("id", "revealed").unwrap()
+                .attr("hidden", "").unwrap());
+            let root = node("main", "page", "padding:2px", vec![
+                hidden, node("h1", "heading", "height:1em", vec![]),
+                node("hr", "rule", "width:20px;height:5px", vec![]), revealed,
+                node("span", "span", "", vec![]), node("label", "label", "", vec![]),
+            ]);
+            let css = "h1{font-size:10px;margin:3px 5px} hr{margin:0;border:none;border-width:2px;border-style:solid} #revealed{display:block;height:4px}";
+            show(root, &[("page", &[]), ("heading", &[1]), ("rule", &[2]), ("revealed", &[3]),
+                ("span", &[4]), ("label", &[5])], css, 400);
+        }
         Some("media-precision") => {
             let css = "main {height:10px} @media (min-width:400.015625px){main{height:30px}} @media (max-width:399.984375px){main{width:150px}}";
             show(node("main", "page", "", vec![]), &[("page", &[])], css, 400);
