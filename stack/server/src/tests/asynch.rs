@@ -589,7 +589,7 @@ fn a_101_hands_the_socket_over_and_a_switch_that_cannot_be_served_is_refused() {
     let server = up(switching(), config(LONG));
     let mut stream = connect(server.address);
     stream.write_all(b"GET /up HTTP/1.1\r\nHost: h\r\n\r\nearly ").unwrap();
-    assert_eq!(read_head(&mut stream), "HTTP/1.1 101 \r\nUpgrade: upper\r\n\r\n");
+    assert_eq!(read_head(&mut stream), "HTTP/1.1 101 Switching Protocols\r\nUpgrade: upper\r\n\r\n");
     let mut early = [0u8; 6];
     stream.read_exact(&mut early).unwrap();
     assert_eq!(&early, b"EARLY ");
