@@ -1,0 +1,5 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "skills/antt/SKILL.md", "change": "edited", "why": "Clarify ap f omega guidance for unfolding abbrevs"}
