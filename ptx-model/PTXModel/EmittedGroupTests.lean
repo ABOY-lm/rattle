@@ -3,6 +3,7 @@
 module
 
 import PTXModel.EmittedBlockSums
+meta import PTXModel.EmittedBlockSums
 
 import PTXModel.EmittedGroup
 meta import PTXModel.EmittedGroup

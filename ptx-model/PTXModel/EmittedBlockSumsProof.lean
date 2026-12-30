@@ -61,9 +61,12 @@ structure Launch.Ready (l : Launch) : Prop where
 
 theorem Launch.Fits.ready {l : Launch} (fits : l.Fits) : ({ l with length := none } : Launch).Ready := by
   have h := fits.inpLow
-  refine ⟨fits.inpAligned, fits.outAligned, fits.inpLow, fits.outLow, fits.apart, by omega, fun hb => ?_⟩
-  have := Nat.le_mul_of_pos_left l.threads hb
-  omega
+  refine ⟨fits.inpAligned, fits.outAligned, fits.inpLow, fits.outLow, fits.apart, ?_, fun hb => ?_⟩
+  · show l.blocks * l.threads ≤ 2 ^ 32
+    omega
+  · have := Nat.le_mul_of_pos_left l.threads (show 0 < l.blocks from hb)
+    show 4 * l.threads ≤ 2 ^ 32
+    omega
 
 def Launch.seed (l : Launch) (m : Nat → UInt32) (x : Nat) : UInt32 :=
   if x < l.inputWords then m (l.inp.toNat + x * 4) else 0
@@ -422,7 +425,8 @@ theorem goes_plain (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (plain : l
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    moves_iff, local_iff, Here, HerePlain, rank, set, small_add, small_mul, BitVec.ofNat_mul, BitVec.ofNat_add,
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, *]
+  all_goals try simp [moves_iff, local_iff, Here, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
     Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
@@ -505,7 +509,8 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, sumU32Code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, small_add, small_mul, BitVec.ofNat_mul, BitVec.ofNat_add,
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
+  all_goals try simp [moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
     Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
@@ -519,6 +524,9 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
     | have := half_succ l q
       omega
     | omega
+    | simpa only [UInt32.ofNat_add, UInt32.ofNat_mul] using hcompare
+    | simp [level, Launch.seed, hwords, Nat.not_lt.mpr hhere.2]
+    | (simp only [level, Launch.seed, hwords]; rw [if_neg (Nat.not_lt.mpr hhere.2)])
 
 theorem goes (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (b i phase : Nat)
     (hb : b < l.blocks) (hi : i < l.threads) (t : Thread) (h : Local l m b i phase t)
@@ -814,7 +822,8 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
       simp only [if_pos rfl]
       refine ⟨old.block, old.index, old.inp, old.out, old.tid, old.base, old.length, Or.inl rfl, old.done, ?_⟩
       cases hl : l.length <;>
-        simp [Here, HereCounted, HerePlain, Launch.waitPc, Launch.offset, Launch.tidPc, hl, h1, h3, h4]
+        simp [Launch.tidPc, hl] at h3 <;>
+        simp [Here, HereCounted, HerePlain, Launch.waitPc, Launch.offset, hl, h1, h3, h4]
     · simpa [h] using inv.thread b' i hb' hi
   · intro b' i hb' hi hw
     by_cases h : b' = b
@@ -825,8 +834,7 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
   · intro b' i q hb' hi hq hw
     by_cases h : b' = b
     · subst b'
-      simp only [if_pos rfl] at hq
-      have same : q = c.phases b := by omega
+      have same : q = c.phases b := (by simpa using hq : c.phases b = q).symm
       subst q
       exact inv.written b i hb hi (hold i hi)
     · simp only [h, if_false] at hw hq
@@ -1172,7 +1180,7 @@ theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat 
       obtain ⟨next, step⟩ := BlockSums.can_step l m ready' c inv b i hb hi waiting
       have less := (BlockSums.step_inv l m ready' k rfl c next inv step).2
     · omega
-    · rename_i fuel ih
+    · rename_i fuel ih _
       obtain ⟨more, final, extended, completed⟩ := ih (n + 1) next (.more path step) (by omega)
       exact ⟨1 + more, final, Grid.Steps.append (.more (.none c) step) extended, completed⟩
   exact extend _ n c steps (Nat.le_refl _)
@@ -1198,7 +1206,8 @@ private theorem blocks_shrink {threads n : Nat} (wide : 1 < threads) (again : re
   have hdiv : (n + threads - 1) % threads + threads * q = n + threads - 1 := Nat.mod_add_div _ _
   have hmul := Nat.mul_le_mul_right (q - 1) (show 2 ≤ threads by omega)
   have hsplit : threads * q = threads + threads * (q - 1) := by
-    conv_lhs => rw [show q = 1 + (q - 1) by omega, Nat.mul_add, Nat.mul_one]
+    obtain ⟨p, hp⟩ : ∃ p, q = p + 1 := ⟨q - 1, by omega⟩
+    rw [hp, Nat.mul_add, Nat.mul_one, Nat.add_sub_cancel, Nat.add_comm]
   rw [hq.1]
   omega
 
@@ -1224,9 +1233,9 @@ def SumU32Pass (inp out : BitVec 64) (threads : Nat) (pass : Nat → (Nat → UI
 private theorem sum_blocks (threads blocks : Nat) (f : Nat → UInt32) :
     sum blocks (fun b => sum threads (fun i => f (b * threads + i))) = sum (blocks * threads) f := by
   induction blocks with
-  | zero => rfl
+  | zero => simp [sum]
   | succ b ih =>
-    rw [Nat.succ_mul, sum_append, sum, ih]
+    rw [Nat.succ_mul, sum_append (b * threads) threads f, sum, ih]
     apply congrArg (fun tail => sum (b * threads) f + tail)
     exact sum_congr _ _ _ fun i _ => by rw [Nat.add_comm i (b * threads)]
 
@@ -1248,7 +1257,8 @@ private theorem sum_pass (inp out : BitVec 64) (k n : Nat) (pass : Nat → (Nat 
       by_cases h : b * threads + i < n
       · simp [h, input _ h]
       · simp [h]
-    _ = sum (blocks * threads) (fun i => if i < n then values i else 0) := sum_blocks _ _ _
+    _ = sum (blocks * threads) (fun i => if i < n then values i else 0) :=
+      sum_blocks threads blocks (fun i => if i < n then values i else 0)
     _ = sum n values := sum_pad _ _ covers _
 
 /-- Any choices of completed schedules for the passes give the same wrapped sum. -/
@@ -1262,7 +1272,6 @@ theorem sum_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
     intro hn v
     have pass_sum := sum_pass inp out k n pass v (runs n hn v)
     rw [sumU32Host]
-    dsimp only
     split
     next one =>
       simpa [one, sum] using pass_sum
