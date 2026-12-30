@@ -746,6 +746,23 @@ fn author_declarations_replace_defaults_by_property() {
 }
 
 #[test]
+fn border_widths_snap_and_inherit_the_computed_width() {
+    for (css, border) in [
+        ("border:.125px solid", 1),
+        ("border:.0001em solid", 1),
+        ("border:2.5px solid", 2),
+        ("border-width:inherit;border-style:solid", 0),
+        ("border-width:initial;border-style:solid", 3),
+    ] {
+        let root = node("div", css, vec![]);
+        let boxes = layout(&page(&root)).unwrap();
+        let outer = boxes.find(&[]).unwrap();
+        assert_eq!(boxes.border_box(outer), rect(0, 0, 100, 2 * border), "{css}");
+        assert_eq!(boxes.content_box(outer), rect(border, border, 100 - 2 * border, 0), "{css}");
+    }
+}
+
+#[test]
 fn markers_require_metrics_in_block_flow_and_flex() {
     for css in ["", "display:flex", "display:flex;flex-direction:column"] {
         let root = node("ul", css, vec![

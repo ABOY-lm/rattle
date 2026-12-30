@@ -340,7 +340,7 @@ fn border_width(text: &str) -> Option<Length> {
         "thin" => Some(Length::Pixels(Px::whole(1))),
         "medium" => Some(Length::Pixels(Px::whole(3))),
         "thick" => Some(Length::Pixels(Px::whole(5))),
-        _ => match Length::parse(text, false)? {
+        _ => match Length::parse(text, true)? {
             Length::Percent(_) => None,
             width => Some(width),
         }
@@ -377,7 +377,7 @@ pub(super) struct Style<'a> {
     pub(super) width: Option<Length>,
     pub(super) height: Option<Length>,
     pub(super) padding: [Length; 4],
-    pub(super) margin: [Option<Length>; 4],
+    margin: [Option<Length>; 4],
     border_width: Length,
     border_visible: bool,
     marker: bool,
@@ -481,6 +481,7 @@ impl<'a> Style<'a> {
                        flex_item: bool, refused: &mut Refused) -> Option<Self> {
         let base = Self::default();
         let mut inherited = parent.unwrap_or(Self { display: Display::Block, ..base });
+        if parent.is_none() { inherited.border_width = Length::default(); }
         let tag = node.node.tag();
         let monospace = inherited.monospace || tag == "code";
         let changes_family = monospace && !inherited.monospace;
@@ -658,9 +659,14 @@ impl<'a> Style<'a> {
         for side in &mut self.padding { *side = side.computed(self.font_size, BASE_FONT)?; }
         for side in self.margin.iter_mut().flatten() { *side = side.computed(self.font_size, BASE_FONT)?; }
         self.border_width = if self.border_visible {
-            let units = self.border_width.computed(self.font_size, BASE_FONT)?.used(Px::default())?.units();
-            let pixels = if units == 0 { 0 } else { (units / 64).max(1) };
-            Length::Pixels(Px::whole(pixels))
+            let raw = match self.border_width {
+                Length::Pixels(px) => Binary32::units(px),
+                Length::Em(factor) => self.font_size?.units.scaled(factor),
+                Length::Rem(factor) => Binary32::units(BASE_FONT).scaled(factor),
+                Length::Percent(_) => return None,
+            };
+            let minimum = i32::from(raw.significand != 0);
+            Length::Pixels(Px::whole((raw.pixels()?.units() / 64).max(minimum)))
         } else { Length::default() };
         Some(())
     }
