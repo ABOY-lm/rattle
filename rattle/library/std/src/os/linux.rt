@@ -6065,7 +6065,7 @@ mod raw {
     #[system_call = "inotify_init1"]
     pub unsafe fn inotify_init1(number_1: u32) -> isize;
 
-    /// Adds a watch for event mask `number_3` on the path `string_2` (length `string_2_size`) to inotify instance `number_1`, and returns the watch descriptor.
+    /// Adds a watch for event mask `number_3` on the zero-terminated path `string_2` (length `string_2_size`, including the zero byte) to inotify instance `number_1`, and returns the watch descriptor.
     #[system_call = "inotify_add_watch"]
     pub unsafe fn inotify_add_watch(number_1: u32, string_2: *const u8, number_3: u32, string_2_size: usize) -> isize;
 
@@ -6081,7 +6081,7 @@ mod raw {
     #[system_call = "timerfd_gettime"]
     pub unsafe fn timerfd_gettime(number_1: u32, buffer_2: *mut u8) -> isize;
 
-    /// Waits for up to `number_3` events on epoll instance `number_1`, writing 12-byte event records into `buffer_2`. `number_4` is the timeout in milliseconds, or `-1` to wait forever.
+    /// Waits for up to `number_3` events on epoll instance `number_1`, writing 12-byte event records into `buffer_2` (which needs room for `number_3 * 12` bytes). `number_4` is the timeout in milliseconds, or `u32::MAX` (`-1` to the kernel) to wait forever.
     #[system_call = "epoll_wait"]
     pub unsafe fn epoll_wait(number_1: u32, buffer_2: *mut u8, number_3: u32, number_4: u32) -> isize;
 
