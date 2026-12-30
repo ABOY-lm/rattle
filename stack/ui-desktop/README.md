@@ -133,19 +133,19 @@ answer comes later, as an event with the name you give, on the app's root elemen
 | | What |
 |---|---|
 | `OpenFile::new(event)` | One file; `many()` for several, `folders()` for a folder instead |
-| `SaveFile::new(event, name)` | A place for a file, with a name to begin with. macOS asks before a name that is taken |
-| `message`, `extensions` | A line at the top; the endings a name may have |
+| `SaveFile::new(event, name)` | A place for a file, with a name to begin with. macOS and GTK ask before accepting a name that is taken |
+| `message`, `extensions` | A line at the top and file-name endings for the panel |
 | `dialog::paths(&event)` | What the user chose, empty if they cancelled |
-| `Ok(Err(NotShown))` | `NoWindow`, `AlreadyOpen` (one panel at a time in all windows) or `BadEvent`; then no event comes |
+| `Ok(Err(NotShown))` | `NoWindow`, `AlreadyOpen` (one panel at a time in all windows), `BadEvent`, or `Unsupported` where there are no native file panels, including Windows. No event is sent |
 | `dialog::answer_with(user)` | For your tests: `user` gives the paths and no panel is shown |
 
 Nothing is opened, read or written: the app does that with the path. The answer goes to the window
-whose app asked. A panel closes without an answer when that window's page starts again or the window closes. Under
-`visible(false)`, where nobody could answer, it is made, transparent, and cancelled at once.
+whose app asked. A panel closes without an answer when that window's page starts again or the window closes.
+A panel made for a `visible(false)` window is cancelled without appearing.
 
 | What is there | What is not |
 |---|---|
-| The panels for files | A first folder, files and folders in one panel, a file input in the page |
+| The panels for files | A first folder, files and folders in one panel, a file input in the page on macOS |
 | The Dock label; how the camera and the microphone stand, and asking for them | Taking a picture or a sound, location, Bluetooth, notifications |
 | macOS | iOS and Android, Windows and Linux: every permission is `Unsupported` |
 | A plugin's `NEEDS`, checked when it is called | Copying `NEEDS` into `app.json` by itself: you write the reason there |
@@ -331,7 +331,7 @@ files in `%LOCALAPPDATA%\PROGRAM NAME\WebView2`.
 |---|---|
 | Menus and the tray icon | Nothing is shown |
 | Shortcuts that work in every program | Refused with `Failed` |
-| `picture`, `Offscreen`, panels for files, permissions | An error or `Unsupported`, as on Linux |
+| `picture`, `Offscreen`, panels for files, permissions | An error or `Unsupported` |
 
 Windows chooses where a window opens; without a title bar that is the top left of the main screen. With `position` it
 moves from there at once, which can be seen. `alert` shows WebView2's own dialog, and a file input is left to WebView2
@@ -383,11 +383,15 @@ to the window manager. On Wayland, the compositor chooses placement and the posi
 effect. An explicit `Window::set_color_scheme` sets the document's CSS `color-scheme` and the app's reported
 appearance, including after reload. CSS `prefers-color-scheme` media queries read WebKitGTK's system preference.
 
+Open, save and folder panels use the GTK native file chooser and answer asynchronously. A window's
+panel is dismissed when that window closes or its app reloads. GTK filters the file list and adds the first
+extension to a save suggestion that lacks an allowed one, but returns the name the user accepts after its
+overwrite check. A selection with a path outside Unicode is reported as canceled.
+
 These desktop features are still pending on Linux:
 
 - Global shortcut registration returns `Unsupported`.
-- Native open and save panels, camera and microphone permissions, `picture` and `offscreen::open` report
-  `Unsupported`.
+- Camera and microphone permissions, `picture` and `offscreen::open` report `Unsupported`.
 - Menu bars, popup menus, the tray and the Dock badge have no Linux implementation.
 
 To test real input and close under X11, install `xvfb xauth xdotool openbox x11-utils dbus-daemon` on Ubuntu or Debian.

@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -213,8 +214,12 @@ void *dlopen(const char *name, int flags) {
 
 
 def build_linux(work):
-    built = programs.build(work / "built", ["foreign", "foreign-gtk", "ui", "ui-state", "ui-desktop"],
-                           {"counter": HERE / "examples/counter.rt", "check_linux": HERE / "examples/check_linux.rt"})
+    examples = {
+        "counter": HERE / "examples/counter.rt",
+        "check_linux": HERE / "examples/check_linux.rt",
+        "dialog": HERE / "examples/dialog.rt",
+    }
+    built = programs.build(work / "built", ["foreign", "foreign-gtk", "ui", "ui-state", "ui-desktop"], examples)
     for name, program in built.items():
         shutil.copy(program, work / name)
     subprocess.run(["cc", "-x", "c", "-shared", "-fPIC", "-o", work / "hide-webkit.so", "-", "-ldl"],
@@ -226,7 +231,17 @@ def xdo(*words, env=None):
 
 
 def x11_window(title):
-    return xdo("search", "--sync", "--onlyvisible", "--name", "^" + title + "$").splitlines()[0]
+    # A closing native popup can disappear during XQueryTree. Repeat the lookup until the owner is named.
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + re.escape(title) + "$"],
+                                capture_output=True, text=True, timeout=TIMEOUT)
+        if result.returncode == 0 and result.stdout:
+            return result.stdout.splitlines()[0]
+        if result.returncode not in (0, 1):
+            result.check_returncode()
+        time.sleep(0.05)
+    raise AssertionError(f"no visible window titled {title!r}: {result.stderr.strip()}")
 
 
 def x11_click(wid, x, y):
@@ -485,6 +500,28 @@ def script_alert(work, env):
     print("app quit while a WebKit script alert covered the page")
 
 
+def native_panels(work, env):
+    dialogs(work, env)
+    with openbox(), linux_app([work / "check_linux", "--panels"], env) as process:
+        owner = x11_window("Linux panels ready")
+        for title, y in (("Open review file", 22), ("Save review file", 57), ("Choose review folder", 92)):
+            xdo("windowactivate", "--sync", owner)
+            x11_click(owner, 60, y)
+            chooser = x11_window(title)
+            xdo("windowactivate", "--sync", chooser)
+            xdo("key", "Escape")
+            assert x11_window(f"Canceled {title}") == owner
+        x11_click(owner, 60, 57)
+        chooser = x11_window("Save review file")
+        xdo("windowactivate", "--sync", chooser)
+        xdo("key", "Return")
+        assert x11_window("Linux panels saved") == owner
+        xdo("windowactivate", "--sync", owner)
+        xdo("key", "Alt+F4")
+        finished(process, ["picked canceled", "saved canceled", "folder canceled", "saved report.csv.txt", "panel run returned"])
+    print("GTK native file panels reported Escape and accepted the save suggestion with its allowed ending")
+
+
 def startup_errors(work, env):
     without_library = {**env, "LD_PRELOAD": str(work / "hide-webkit.so")}
     without_display = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -532,6 +569,7 @@ def linux():
             x11(work, env)
             script_alert(work, env)
             windows(work, env)
+            native_panels(work, env)
             startup_errors(work, env)
 
 

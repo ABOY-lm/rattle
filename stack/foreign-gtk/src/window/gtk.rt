@@ -141,6 +141,20 @@ api! {
     policy_ignore: c"webkit_policy_decision_ignore" (Ptr) -> ();
     launch_uri: c"g_app_info_launch_default_for_uri_async" (*const c_char, Ptr, Ptr, Option<AsyncReady>, Ptr) -> ();
 
+    chooser_new: c"gtk_file_chooser_native_new" (*const c_char, Ptr, c_int, *const c_char, *const c_char) -> Ptr;
+    chooser_multiple: c"gtk_file_chooser_set_select_multiple" (Ptr, c_int) -> ();
+    chooser_confirm: c"gtk_file_chooser_set_do_overwrite_confirmation" (Ptr, c_int) -> ();
+    chooser_name: c"gtk_file_chooser_set_current_name" (Ptr, *const c_char) -> ();
+    chooser_filenames: c"gtk_file_chooser_get_filenames" (Ptr) -> Ptr;
+    chooser_filter: c"gtk_file_chooser_add_filter" (Ptr, Ptr) -> ();
+    filter_new: c"gtk_file_filter_new" () -> Ptr;
+    filter_pattern: c"gtk_file_filter_add_pattern" (Ptr, *const c_char) -> ();
+    dialog_modal: c"gtk_native_dialog_set_modal" (Ptr, c_int) -> ();
+    dialog_show: c"gtk_native_dialog_show" (Ptr) -> ();
+    dialog_destroy: c"gtk_native_dialog_destroy" (Ptr) -> ();
+    list_free: c"g_slist_free_full" (Ptr, Destroy) -> ();
+    free: c"g_free" (Ptr) -> ();
+
     unref: c"g_object_unref" (Ptr) -> ();
     connect: c"g_signal_connect_data" (Ptr, *const c_char, Callback, Ptr, Option<ClosureNotify>, c_int) -> c_ulong;
     idle_add: c"g_idle_add_full" (c_int, Source, Ptr, Option<Destroy>) -> c_uint;

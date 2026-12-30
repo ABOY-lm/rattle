@@ -9,10 +9,11 @@ use ui_state::runtime::{App, Outbox};
 
 mod check_linux {
     pub(super) mod alert;
+    pub(super) mod panels;
     pub(super) mod windows;
     use super::node;
 }
-use check_linux::{alert, windows};
+use check_linux::{alert, panels, windows};
 
 struct Check;
 
@@ -139,6 +140,10 @@ addEventListener("DOMContentLoaded", () => {
 fn main() {
     let mut args = std::env::args().skip(1);
     let origin = args.next().unwrap_or_default();
+    if origin == "--panels" {
+        panels::run();
+        return;
+    }
     if origin == "--alert" {
         alert::run();
         return;

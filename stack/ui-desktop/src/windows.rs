@@ -91,7 +91,6 @@ impl Drop for Current {
 
 impl Window {
     /// The number the system's calls know it by.
-    #[cfg(target_os = "macos")]
     pub(crate) fn id(self) -> u64 {
         self.0
     }
