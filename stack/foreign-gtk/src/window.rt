@@ -201,6 +201,11 @@ fn side(value: f64) -> c_int {
     value.max(1.0).min(MAX_SIDE as f64) as c_int
 }
 
+/// A finite place on the screen, no further from the origin than the program promises.
+fn place(value: f64) -> c_int {
+    value.clamp(-(MAX_SIDE as f64), MAX_SIDE as f64) as c_int
+}
+
 fn minimum(value: f64) -> c_int {
     if value > 0.0 { side(value) } else { -1 }
 }
@@ -359,10 +364,13 @@ impl Running {
     }
 
     fn appearance(&self, shown: Shown, dark: Option<bool>) {
+        // A change also stores the value, for a page that loads now and has yet to read it.
         let (startup, change) = match dark {
-            Some(true) => (Some(c"globalThis.__appAppearance = 'dark'"), c"globalThis.__appSetColorScheme?.('dark')"),
-            Some(false) => (Some(c"globalThis.__appAppearance = 'light'"), c"globalThis.__appSetColorScheme?.('light')"),
-            None => (None, c"globalThis.__appSetColorScheme?.(null)"),
+            Some(true) => (Some(c"globalThis.__appAppearance = 'dark'"),
+                c"globalThis.__appAppearance = 'dark'; globalThis.__appSetColorScheme?.('dark')"),
+            Some(false) => (Some(c"globalThis.__appAppearance = 'light'"),
+                c"globalThis.__appAppearance = 'light'; globalThis.__appSetColorScheme?.('light')"),
+            None => (None, c"globalThis.__appAppearance = null; globalThis.__appSetColorScheme?.(null)"),
         };
         let api = self.api;
         // SAFETY: the live view owns its content manager. These are the only user scripts added to this
@@ -392,7 +400,7 @@ impl Running {
                 Act::Size(width, height) => (api.window_resize)(window, side(*width), side(*height)),
                 Act::Position(x, y) if self.x11 && x.is_finite() && y.is_finite() => {
                     let (left, top) = primary_origin(api);
-                    (api.window_move)(window, (*x as c_int).saturating_add(left), (*y as c_int).saturating_add(top));
+                    (api.window_move)(window, place(*x).saturating_add(left), place(*y).saturating_add(top));
                 }
                 Act::Zoom(zoom) => (api.zoom)(view, *zoom),
                 Act::OnTop(on) => (api.window_on_top)(window, *on as c_int),

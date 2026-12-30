@@ -519,6 +519,11 @@ def linux():
     with tempfile.TemporaryDirectory(prefix="desktop-linux-") as directory:
         work = Path(directory)
         build_linux(work)
+        if args.wayland or args.primary_origin is not None:
+            # The user's own GTK settings could ask for a dark theme. `opener` gives the other tests a folder.
+            config = work / "config"
+            config.mkdir()
+            env["XDG_CONFIG_HOME"] = str(config)
         if args.wayland:
             wayland(work, env)
         elif args.primary_origin is not None:
