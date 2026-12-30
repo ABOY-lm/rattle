@@ -3,6 +3,7 @@
 
 """Build the same Windows program twice, with and without edits to its inputs."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,10 +39,10 @@ class ProgramBuild(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         if os.name == "nt":
-            (self.root / "tool.py").write_text(TOOL_SCRIPT, encoding="utf-8")
+            (self.root / "tool_script").write_text(TOOL_SCRIPT, encoding="utf-8")
             self.compiler = "compiler.cmd"
             self.linker = "linker.cmd"
-            wrapper = f'@"{sys.executable}" -B "%~dp0tool.py" %*\r\n'
+            wrapper = f'@"{sys.executable}" -B "%~dp0tool_script" %*\r\n'
             for name in (self.compiler, self.linker):
                 (self.root / name).write_text(wrapper, encoding="utf-8")
         else:
@@ -83,10 +84,9 @@ class ProgramBuild(unittest.TestCase):
 
     def test_the_tools_and_flags_are_inputs(self):
         first = self.build()
-        tool_file = self.root / ("tool.py" if os.name == "nt" else self.compiler)
+        tool_file = self.root / self.compiler
         if os.name == "nt":
             # Windows hashes the .cmd wrapper itself; modify compiler.cmd content.
-            tool_file = self.root / self.compiler
             tool_file.write_text(tool_file.read_text(encoding="utf-8") + "rem changed\r\n", encoding="utf-8")
         else:
             tool_file.write_text(tool_file.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
@@ -94,9 +94,7 @@ class ProgramBuild(unittest.TestCase):
         self.assertEqual(self.build(), first)
         alt_compiler = "compiler_alt.cmd" if os.name == "nt" else "compiler_alt"
         alt_path = self.root / alt_compiler
-        alt_path.write_bytes((self.root / self.compiler).read_bytes())
-        if os.name != "nt":
-            alt_path.chmod(0o755)
+        shutil.copy2(self.root / self.compiler, alt_path)
         self.assertEqual(self.build(compiler=alt_compiler), first)
         linker_file = self.root / self.linker
         if os.name == "nt":
