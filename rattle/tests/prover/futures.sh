@@ -156,6 +156,11 @@ pub trait Writer: Family {}
 pub async fn keep<T: Reader + Writer>(x: T) { let _ = x; }
 END
 cat > "$work/caller.rs" << 'END'
+// Here Writer is the first route.
+pub async fn use_keep<T: dep::Writer + dep::Reader>(x: T) {
+    dep::keep(x).await
+}
+
 pub fn f() {
     let _made = dep::read(1);
     let _made_closure = dep::read_closure(2);
