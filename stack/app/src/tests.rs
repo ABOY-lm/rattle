@@ -387,6 +387,19 @@ fn package_builder_options_keep_dash_prefixed_values_attached() {
 }
 
 #[test]
+fn android_builder_output_is_safe_when_its_name_starts_with_a_dash() {
+    let mut command = std::process::Command::new("python");
+    run::append_builder_output(&mut command, Path::new("-dist"));
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        vec![
+            std::ffi::OsStr::new("--"),
+            std::ffi::OsStr::new("-dist"),
+        ],
+    );
+}
+
+#[test]
 fn a_package_command_names_one_program() {
     let plain = Command::Package { program: "shop".into(), config: "app.json".into(), out: "dist".into(), sign: None, dmg: false };
     assert_eq!(parsed("package shop"), Ok(plain));

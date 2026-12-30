@@ -435,14 +435,11 @@ def self_test(build):
         with tempfile.TemporaryDirectory(prefix="rattle batch ") as temporary:
             root = Path(temporary)
             batch = root / "capture args.cmd"
-            keystore = root / "release key.p12"
-            captured = root / "argv.txt"
-            batch.write_text(
-                f'@echo off\r\necho %~1> "{captured}"\r\n'
-                f'echo %~2>> "{captured}"\r\n',
-                encoding="ascii")
-            build.run([batch, "--ks", keystore])
-            assert captured.read_text(encoding="ascii").splitlines() == [
+            keystore = Path("release key.p12")
+            batch.write_text("@echo off\r\necho %~1\r\necho %~2\r\n", encoding="ascii")
+            result = build.run(
+                [batch, "--ks", keystore], cwd=root, capture_output=True)
+            assert result.stdout.decode("ascii").splitlines() == [
                 "--ks", str(keystore)]
 
     print("Android APK helper self-tests passed")

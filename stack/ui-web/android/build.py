@@ -123,6 +123,14 @@ def make_keystore(path, keytool, alias=DEBUG_ALIAS, store_password=DEBUG_PASSWOR
          "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
 
 
+def prepare_keystore(work, keystore, keystore_type):
+    """Return the requested signing key, creating a local debug key when needed."""
+    key = Path(keystore).expanduser().resolve() if keystore else Path(work) / "debug.keystore"
+    if not key.exists():
+        make_keystore(key, jdk_tool("keytool"), keystore_type=keystore_type)
+    return key
+
+
 def signing_values(keystore, key_alias, ks_pass_env, key_pass_env, keystore_type):
     """Return apksigner inputs without putting release passwords in argv."""
     if keystore_type not in ("JKS", "PKCS12"):
@@ -211,9 +219,15 @@ def check_local_paths(apk, prefixes):
             raise SystemExit(f"{apk} includes the local path {prefix}")
 
 
-def stage_assets(assets, ui_web_build):
+def stage_assets(assets, ui_web_build=None, program=None):
+    """Stage the Wasm program and the shared WebView runtime files."""
     assets.mkdir(parents=True, exist_ok=True)
-    ui_web_build.build(STACK / "ui-web" / "examples" / "app.rt", assets / "app.wasm")
+    if program is None:
+        if ui_web_build is None:
+            raise SystemExit("sample Android staging needs the ui-web builder")
+        ui_web_build.build(STACK / "ui-web" / "examples" / "app.rt", assets / "app.wasm")
+    else:
+        shutil.copyfile(program, assets / "app.wasm")
     shutil.copyfile(STACK / "ui-web" / "src" / "ui.js", assets / "ui.js")
     shutil.copyfile(STACK / "ui-state" / "browser" / "history.js", assets / "history.js")
     shutil.copyfile(HERE / "app.html", assets / "index.html")
@@ -281,9 +295,7 @@ def build(output, keystore=None, key_alias=None, ks_pass_env=None,
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-") as temporary:
         work = Path(temporary)
-        key = Path(keystore).expanduser().resolve() if keystore else work / "debug.keystore"
-        if not key.exists():
-            make_keystore(key, jdk_tool("keytool"), keystore_type=keystore_type)
+        key = prepare_keystore(work, keystore, keystore_type)
         assets = work / "assets"
         spec = importlib.util.spec_from_file_location(
             "rattle_ui_web_build", STACK / "ui-web" / "build.py")
@@ -424,18 +436,14 @@ def build_program(output, program, app_name, app_id, version, icon=None, resourc
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-") as temporary:
         work = Path(temporary)
-        key = key_path or work / "debug.keystore"
-        if not key.exists():
-            make_keystore(key, jdk_tool("keytool"), keystore_type=keystore_type)
+        key = prepare_keystore(work, keystore, keystore_type)
         assets = work / "assets"
-        assets.mkdir()
-        shutil.copyfile(program, assets / "app.wasm")
-        shutil.copyfile(STACK / "ui-web" / "src" / "ui.js", assets / "ui.js")
-        shutil.copyfile(STACK / "ui-state" / "browser" / "history.js", assets / "history.js")
+        stage_assets(assets, program=program)
         from html import escape as escape_html
-        page = (HERE / "app.html").read_text(encoding="utf-8")
+        index = assets / "index.html"
+        page = index.read_text(encoding="utf-8")
         page = page.replace("<title>Rattle</title>", f"<title>{escape_html(app_name)}</title>", 1)
-        (assets / "index.html").write_text(page, encoding="utf-8")
+        index.write_text(page, encoding="utf-8")
         if resources is not None:
             copy_resources(resources, assets / "Resources", output)
 

@@ -396,6 +396,11 @@ pub(crate) fn option_with_value(option: &str, value: &OsStr) -> std::ffi::OsStri
     argument
 }
 
+/// End named Python options before passing the positional output directory.
+pub(crate) fn append_builder_output(command: &mut std::process::Command, output: &Path) {
+    command.arg("--").arg(output);
+}
+
 /// Makes a signed Android APK from a browser-target WebAssembly program.
 /// The builder lives in this checkout because it uses this tree's WebView host.
 pub fn apk(
@@ -431,7 +436,6 @@ pub fn apk(
     };
     let mut command = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
     command.arg(&builder)
-        .arg(out)
         .arg(option_with_value("--program", program.as_os_str()))
         .arg(option_with_value("--app-name", OsStr::new(&settings.name)))
         .arg(option_with_value("--app-id", OsStr::new(&settings.id)))
@@ -458,6 +462,7 @@ pub fn apk(
     if let Some(name) = key_pass_env {
         command.arg(option_with_value("--key-pass-env", OsStr::new(name)));
     }
+    append_builder_output(&mut command, out);
     let done = command.output().map_err(|e| format!("python: {e}"))?;
     if !done.status.success() {
         let said = if done.stderr.is_empty() { &done.stdout } else { &done.stderr };
