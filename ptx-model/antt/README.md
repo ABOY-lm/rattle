@@ -160,6 +160,22 @@ the stored expression against a supplied snapshot of memory.
 `ElementwiseVectorAdd.vector-add-accepted` computes the certificate for the
 saved vector-add listing, with 45 active turns and 23 inactive turns.
 
+`trace-shape` gives the reads, stores and turn counts of the two replays.
+`ElementwiseLaunch` connects the guard and addresses to the existing
+one-dimensional grid arithmetic and runs the decoded code with a supplied ABI.
+
+`vector_add_again` is a hand-written PTX fixture for the accompanying Rattle
+source. It stores `(a[i] + b[i]) + a[i]` with 22 active turns and 12 inactive
+turns. The emitter inserts `mov.f32` for that source, which is outside this
+AnTT subset. Lean's listing guards compare decoded instructions, parameter
+types and private frame size with the two saved AnTT listings.
+
+From `emitted/`, run `antt check --no-cache src/ElementwiseExamples.antt`
+for the second listing, an equivalent recomputation of the store index, and
+the seven refused listings. The examples reject a lane-only store index,
+a reversed guard, repeated or pre-guard stores, an uninitialized register,
+a backward branch and a write to a slot used as input.
+
 ## Native computation and semantic limits
 
 The project enables the `nat` native extension. Arithmetic in the `refl`

@@ -15,6 +15,7 @@ MODEL = Path(__file__).resolve().parents[1]
 CODE = Path("antt/emitted/src/EmittedVectorAdd.antt")
 REPLAY = "src/EmittedVectorAddProof/Solo.antt"
 EXAMPLES = "src/EmittedVectorAddExamples.antt"
+ELEMENTWISE_EXAMPLES = "src/ElementwiseExamples.antt"
 LEAN_CHECK = "PTXModel/EmittedVectorAddAnTT.lean"
 LISTING_REFUSAL = "anttCode anttSource"
 
@@ -99,7 +100,7 @@ def main():
             "emitted-vector-add-finishes",
         ),
     ]
-    for module in (REPLAY, EXAMPLES, "src/EmittedVectorAddProof.antt"):
+    for module in (REPLAY, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
         checked(module, [*ant_check, module], MODEL / "antt/emitted")
 
     lean = ["lean", LEAN_CHECK]
@@ -148,6 +149,12 @@ def main():
             path.write_bytes(original)
 
         if not options.antt_only:
+            replace_once(copied / "emitted/vector_add_again.ptx",
+                         "add.rn.f32 %f3, %f2, %f0;", "add.rn.f32 %f3, %f2, %f1;")
+            checked("second saved PTX operand only", lean, copied,
+                    refusal="anttCode againAnTTSource", env=env)
+            replace_once(copied / "emitted/vector_add_again.ptx",
+                         "add.rn.f32 %f3, %f2, %f1;", "add.rn.f32 %f3, %f2, %f0;")
             replace_once(copied / "emitted/vector_add.ptx", "add.u32 %r5, %r3, %r4;", "add.u32 %r5, %r1, %r4;")
             checked("saved PTX opcode only", lean, copied,
                     refusal='decide (read ptxSource "vector_add" = some code)', env=env)

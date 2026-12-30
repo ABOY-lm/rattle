@@ -1,0 +1,87 @@
+-- Copyright 2026 Open Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from PTXEmitted.ElementwiseCheck use Certificate, check
+use PTXEmitted.ElementwiseSecond as Second
+from PTXEmitted.ElementwiseState.Expr use input, sum
+from PTXEmitted.ElementwiseStep use Abi
+from PTXEmitted.ElementwiseVectorAdd use vector-abi
+from PTXEmitted.Emitted use Instr
+from PTXEmitted.Emitted.Instr use addF32, braUnless, cvtU64U32, movSpecial, ret, setpLt32, stF32
+from PTXEmitted.Emitted.Special use ctaid
+from PTXEmitted.EmittedVectorAdd use emitted-code
+from native.Bool use ltb
+from native.List use drop, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use bind, none, pbind, some
+from std.Path use refl, ◌≡◌
+
+abbrev second-abi : Abi
+second-abi = record {
+  pointer = λ slot. ltb slot 3;
+  length-slot = 3;
+  private-bytes = Second.values-bytes;
+}
+
+abbrev second-result : Certificate
+second-result = record {
+  inputs = [ 0, 1 ];
+  output = record { pc = 20; slot = 2; expr = sum (sum (input 0) (input 1)) (input 0) };
+  active-turns = 22;
+  inactive-turns = 12;
+}
+
+pub vector-add-again-accepted : check second-abi Second.emitted-code ≡ some second-result
+unfolding bind pbind
+vector-add-again-accepted = refl
+
+-- Recompute the wide index just before calculating the store address.
+-- The insertion moves the return up by one instruction.
+abbrev recompute-store-index : Instr → List Instr
+recompute-store-index insn =
+    take 41 (set emitted-code 21 (braUnless 0 45)) ++ [ insn ] ++ drop 41 emitted-code
+
+abbrev recomputed-result : Certificate
+recomputed-result = record {
+  inputs = [ 0, 1 ];
+  output = record { pc = 44; slot = 2; expr = sum (input 0) (input 1) };
+  active-turns = 46;
+  inactive-turns = 23;
+}
+
+pub recomputed-index-accepted :
+    check vector-abi (recompute-store-index (cvtU64U32 8 5)) ≡ some recomputed-result
+unfolding bind pbind
+recomputed-index-accepted = refl
+
+pub store-uses-lane-only : check vector-abi (recompute-store-index (cvtU64U32 8 4)) ≡ none
+unfolding bind pbind
+store-uses-lane-only = refl
+
+pub reversed-guard : check vector-abi (set emitted-code 20 (setpLt32 0 0 5)) ≡ none
+unfolding bind pbind
+reversed-guard = refl
+
+pub repeated-write :
+    check vector-abi (take 44 (set emitted-code 21 (braUnless 0 45)) ++ [ stF32 22 2, ret ]) ≡ none
+unfolding bind pbind
+repeated-write = refl
+
+pub uninitialized-source : check vector-abi (set emitted-code 36 (addF32 2 0 2)) ≡ none
+unfolding bind pbind
+uninitialized-source = refl
+
+pub backward-jump : check vector-abi (set emitted-code 21 (braUnless 0 20)) ≡ none
+unfolding bind pbind
+backward-jump = refl
+
+-- Move the only guard past the store. Its operand stays initialized.
+pub store-before-guard :
+    check vector-abi (take 44 (set emitted-code 21 (movSpecial 1 ctaid)) ++ [ braUnless 0 45, ret ])
+    ≡ none
+unfolding bind pbind
+store-before-guard = refl
+
+pub input-is-output : check vector-abi (set emitted-code 43 (stF32 12 2)) ≡ none
+unfolding bind pbind
+input-is-output = refl
