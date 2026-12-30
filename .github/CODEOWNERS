@@ -115,7 +115,6 @@
 /.github/scripts/build_site.sh @noler-projects
 /.github/scripts/fork_table.py @noler-projects
 /.github/scripts/support_matrix.py @noler-projects
-/.github/scripts/table_svg.py  @noler-projects
 /.github/scripts/functionality_checklist.py @noler-projects
 /.github/scripts/subjects.py   @noler-projects
 /.github/scripts/indexnow.py   @noler-projects
