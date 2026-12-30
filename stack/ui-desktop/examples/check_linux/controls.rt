@@ -10,8 +10,10 @@ use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 use ui_state::shortcuts::Shortcut;
 
+/// Exercises window manager commands and native calls for the X11 report.
 struct Controls;
 
+/// Lets the fixture check the typed refusal from a camera-dependent native call.
 struct Camera;
 impl Plugin for Camera {
     type Answer = ();
@@ -59,6 +61,7 @@ impl App for Controls {
     }
 }
 
+/// Opens the X11 window the driver uses to check window controls.
 pub(crate) fn run() {
     let config = Config::new("Linux controls loading").size(380.0, 220.0).head(r#"
       <script>
