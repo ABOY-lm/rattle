@@ -20,7 +20,7 @@ pub(crate) fn read(text: &str) -> Result<Document, Refused> {
         context_depth: 0,
     };
     reader.document()?;
-    Ok(Document::new(reader.root.into_entries()))
+    Ok(Document::new(reader.root.into_entries(), KEYS_BEFORE_INDEX))
 }
 
 /// A refusal at byte `at` of `bytes`: the 1-based line and column.
