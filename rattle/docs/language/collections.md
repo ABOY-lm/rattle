@@ -57,7 +57,7 @@ Two maps are equal when they have the same keys with equal values. The order in 
 r[hash.seed] differs
 In Rust each `HashMap` has a random seed, so two maps with the same keys usually iterate in different orders, and so does one program from run to run. In Rattle the seed is fixed: two maps that are filled the same way iterate the same way. Whoever knows the seed can choose keys that make the map slow.
 
-A small map even looks as if it kept the order in which its entries went in. In Preview 4 it does so up to 16 entries, if none was removed. That is no promise, and a larger map doesn't.
+A small map even looks as if it kept the order in which its entries went in. In Preview 4 it does so while its capacity is at most 16, if no entry was removed. That is no promise, and a larger map doesn't, nor does one from `with_capacity(17)`.
 
 r[hash.random] differs
 `std::hash::RandomState` has a random seed. Use it for keys that come from somebody else, such as the names in a request. It is the default in Rust, and has to be named here. `HashMap::default()` and `collect` make such a map. `new` and `from` don't: ``error: expected `HashMap<u32, u32, RandomState>`, found `HashMap<u32, u32, FoldState>` ``.
