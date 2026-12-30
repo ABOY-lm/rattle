@@ -223,6 +223,44 @@ void *dlopen(const char *name, int flags) {
 """
 
 
+# This fixture uses the exact runtime libraries, so it can run without GTK development headers.
+MOCK_MEDIA_DEVICES = """
+#include <assert.h>
+#include <stddef.h>
+
+typedef struct GValue GValue;
+typedef int (*EmissionHook)(void *, unsigned, const GValue *, void *);
+
+extern unsigned long webkit_web_view_get_type(void);
+extern void *webkit_web_view_get_settings(void *view);
+extern void webkit_settings_set_enable_mock_capture_devices(void *settings, int enabled);
+extern void *g_type_class_ref(unsigned long type);
+extern void g_type_class_unref(void *type_class);
+extern unsigned g_signal_lookup(const char *name, unsigned long type);
+extern unsigned long g_signal_add_emission_hook(unsigned signal, unsigned detail, EmissionHook hook,
+                                                void *data, void (*destroy)(void *));
+extern void *g_value_get_object(const GValue *value);
+
+static int loaded(void *hint, unsigned count, const GValue *arguments, void *data) {
+    (void)hint;
+    (void)data;
+    assert(count == 2);
+    void *view = g_value_get_object(arguments);
+    webkit_settings_set_enable_mock_capture_devices(webkit_web_view_get_settings(view), 1);
+    return 1;
+}
+
+__attribute__((constructor)) static void install(void) {
+    unsigned long view = webkit_web_view_get_type();
+    void *type_class = g_type_class_ref(view);
+    unsigned signal = g_signal_lookup("load-changed", view);
+    assert(signal != 0);
+    assert(g_signal_add_emission_hook(signal, 0, loaded, NULL, NULL) != 0);
+    g_type_class_unref(type_class);
+}
+"""
+
+
 def build_linux(work):
     examples = {
         "counter": HERE / "examples/counter.rt",
@@ -300,8 +338,8 @@ def linux_app(args, env):
                     print(stdout + stderr, end="")
 
 
-def finished(process, expected):
-    stdout, stderr = process.communicate(timeout=TIMEOUT)
+def finished(process, expected, timeout=TIMEOUT):
+    stdout, stderr = process.communicate(timeout=timeout)
     assert process.returncode == 0 and stdout.splitlines() == expected, (process.returncode, stdout, stderr)
 
 
@@ -710,6 +748,32 @@ def global_shortcuts(work, env):
     print("X11 global shortcuts, Caps Lock, conflict, programmatic press, unregister and release on quit")
 
 
+def media_capture(work, env, cases=("camera", "microphone", "both", "refuse", "no-answer", "no-handler", "close", "quit")):
+    library = work / "mock-media.so"
+    subprocess.run(["cc", "-x", "c", "-shared", "-fPIC", "-o", library, "-",
+                    "-l:libwebkit2gtk-4.1.so.0", "-l:libgobject-2.0.so.0"],
+                   input=MOCK_MEDIA_DEVICES, text=True, check=True)
+    with openbox():
+        for case in cases:
+            camera = "false" if case in ("microphone", "refuse") else "true"
+            microphone = "true" if case in ("microphone", "both", "refuse", "no-handler") else "false"
+            verdict = "allowed" if case in ("camera", "microphone", "both") else "refused"
+            with linux_app([work / "check_linux", "--media", case, library], env) as process:
+                owner = x11_window("Linux media ready")
+                activate_window(owner)
+                xdo("key", "g")
+                if case in ("close", "quit", "timeout"):
+                    assert x11_window("Linux media pending") == owner
+                if case in ("close", "quit"):
+                    xdo("key", "q")
+                    verdict = "closed with request pending" if case == "close" else "quit with request pending"
+                expected = [] if case == "no-handler" else [f"asked camera={camera} microphone={microphone}"]
+                expected.extend([f"media {verdict}", "media run returned"])
+                # The expiry case waits for the backend's 30-second permission deadline.
+                finished(process, expected, timeout=TIMEOUT + 10 if case == "timeout" else TIMEOUT)
+    print("GTK mock capture passed", ", ".join(cases))
+
+
 def startup_errors(work, env):
     without_library = {**env, "LD_PRELOAD": str(work / "hide-webkit.so")}
     without_display = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -739,10 +803,10 @@ def feature_report(work, env):
         ]),
         (window_controls, [
             "Keep above", "Enter and leave fullscreen", "Minimize", "Page zoom", "App-requested window close",
-            ("Camera access", "refused"), ("Microphone access", "refused"),
             ("Dock badge", "not on this system"),
         ]),
         (global_shortcuts, ["Global shortcuts"]),
+        (media_capture, ["Camera access", "Microphone access"]),
         (native_panels, [
             "Open file panel", "Save file panel", "Choose folder panel", "Cancel the native chooser",
             "Accept the corrected save suggestion", "Deliver panel paths from the stand-in", "Release a hidden owner's chooser",
@@ -788,6 +852,9 @@ def linux():
     mode.add_argument("--wayland", action="store_true")
     mode.add_argument("--report", action="store_true", help="write the X11 feature table")
     mode.add_argument("--shortcuts", action="store_true", help="run the X11 global shortcut fixture")
+    mode.add_argument("--media", nargs="?", const="all",
+                      choices=("all", "camera", "microphone", "both", "refuse", "no-answer", "no-handler",
+                               "timeout", "close", "quit"), help="run the X11 mock capture fixture or one case")
     mode.add_argument("--counter", type=Path)
     mode.add_argument("--primary-origin", type=int, nargs=2, metavar=("X", "Y"))
     args = parser.parse_args()
@@ -809,7 +876,7 @@ def linux():
     with tempfile.TemporaryDirectory(prefix="desktop-linux-") as directory:
         work = Path(directory)
         build_linux(work)
-        if args.wayland or args.primary_origin is not None or args.shortcuts:
+        if args.wayland or args.primary_origin is not None or args.shortcuts or args.media:
             # Standalone modes skip opener(), which supplies an isolated config for the suites.
             config = work / "config"
             config.mkdir()
@@ -821,6 +888,11 @@ def linux():
             feature_report(work, env)
         elif args.shortcuts:
             global_shortcuts(work, env)
+        elif args.media:
+            if args.media == "all":
+                media_capture(work, env)
+            else:
+                media_capture(work, env, (args.media,))
         elif args.primary_origin is not None:
             windows(work, env, args.primary_origin)
         else:
@@ -829,6 +901,7 @@ def linux():
             windows(work, env)
             window_controls(work, env)
             global_shortcuts(work, env)
+            media_capture(work, env)
             native_panels(work, env)
             native_menus(work, env)
             pictures(work, env)
