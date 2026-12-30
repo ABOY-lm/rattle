@@ -389,7 +389,7 @@ fn package_builder_options_keep_dash_prefixed_values_attached() {
 #[test]
 fn android_builder_output_is_safe_when_its_name_starts_with_a_dash() {
     let mut command = std::process::Command::new("python");
-    run::append_builder_output(&mut command, Path::new("-dist"));
+    run::append_builder_output(&mut command, std::path::Path::new("-dist"));
     assert_eq!(
         command.get_args().collect::<Vec<_>>(),
         vec![

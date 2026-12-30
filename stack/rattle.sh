@@ -105,7 +105,6 @@ KNOWN_TEST_FAILS=(
   "app::tests::a_packaged_app_has_the_program_its_icon_and_its_files|it starts a process, which Rattle's std does not do yet"
   "app::tests::bash_completes_commands_options_folders_and_shells|it starts a process, which Rattle's std does not do yet"
   "app::tests::deb::dpkg_reads_the_package_and_its_program_runs|it starts a process, which Rattle's std does not do yet"
-  "app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet"
   "docs::tests::a_search_finds_names_the_best_match_first|it starts a process, which Rattle's std does not do yet"
   "bindgen::tests::the_c_compiler_agrees_with_every_layout_and_constant|it starts a process, which Rattle's std does not do yet"
   "bindgen::tests::an_array_without_a_length_has_its_place_and_its_element_checked|it starts a process, which Rattle's std does not do yet"
@@ -119,6 +118,11 @@ KNOWN_TEST_FAILS=(
   "serverless::tests::edge::the_node_function_starts_the_program_and_never_lets_a_failed_event_go_on|it starts a process, which Rattle's std does not do yet"
   "ui_state::tests::selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change|a component that two functions render has two ids under Rattle, one for each (#1165)"
 )
+# This test returns successfully when rpm is absent, and needs this exception
+# only where it can start rpm and Rattle's std cannot start the process.
+if [ -e /usr/bin/rpm ]; then
+  KNOWN_TEST_FAILS+=("app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet")
+fi
 # ---------------------------------------------------------------------------------------------------------
 
 # folder:crate_name:dependencies (comma separated crate names), in build order: the list of test.sh
