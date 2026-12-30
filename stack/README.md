@@ -7,6 +7,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | Crate | What it is | Uses | Tracking |
 |---|---|---|---|
 | [`ui`](ui/README.md) | Element tree, HTML rendering, diff and patch, SVG, the document head set from components, class lists, inline styles and scoped style sheets ([#254](https://github.com/openrattleorg/rattle/issues/254)), CSS modules with per-module class names ([#324](https://github.com/openrattleorg/rattle/issues/324)), fonts and favicon in the head ([#325](https://github.com/openrattleorg/rattle/issues/325)), utility classes with no Node ([#326](https://github.com/openrattleorg/rattle/issues/326)) (the core of a UI library) | | [#56](https://github.com/openrattleorg/rattle/issues/56) |
+| [`ui-native`](ui-native/README.md) | Browserless block layout for an element tree, with fixed-point boxes and diagnostics | `ui` | [#344](https://github.com/openrattleorg/rattle/issues/344) |
 | [`ui-state`](ui-state/README.md) | Signals and the app runtime: messages in, patches out; global signals; typed routes, nested layouts, links, history, scroll restore and redirects | `ui` | [#56](https://github.com/openrattleorg/rattle/issues/56) |
 | [`ui-primitives`](ui-primitives/README.md) | Accessible dialog, alert dialog, popover, hover card, menu, context menu, tabs, accordion, slider, switch, tooltip, select, combobox, number field, date picker, colour picker, toggle group, toolbar, navigation menu, sidebar, data table, tree view, virtual list, scroll area, resizable panels, carousel, toast, progress, loading, avatar, badge, breadcrumb and pagination, with keyboard use and screen-reader roles, unstyled | `ui`, `datetime` | [#327](https://github.com/openrattleorg/rattle/issues/327) |
 | [`ui-charts`](ui-charts/README.md) | Line, bar and pie charts as SVG from plain data, told apart without colours, with a table for a screen reader | `ui` | [#1459](https://github.com/openrattleorg/rattle/issues/1459) |
@@ -76,7 +77,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`orm`](orm/README.md) | An ORM: tables as structs, and typed queries like those of Rust's Diesel instead of SQL strings, for `db`, `postgres` or a database you add yourself. The code that writes the SQL is proved | `postgres`, `db` | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`cargo-rattle`](cargo-rattle/README.md) | The package manager's command half: `pack`, `add`, `lock`, `vendor`, `publish`, `search`, `update`, `test`, `bench`, `install` and more, with [a guide](cargo-rattle/GUIDE.md) (a Python script for now; tests in `tests/`) | | [#513](https://github.com/openrattleorg/rattle/pull/513) |
 
-`cloud` is build files, not a Rust crate, so `test.sh` doesn't list it. [`playground`](playground/README.md) is the Try it page: a few programs with their recorded results.
+`cloud` is build files, not a Rust crate, so `test.sh` doesn't list it. [`playground`](playground/README.md) is the Try it page: a few programs with their recorded results. [`rattledb`](rattledb/README.md) is the design of our own database, with no code yet.
 
 ## Rules for a crate here
 
