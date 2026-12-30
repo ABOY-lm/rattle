@@ -302,6 +302,7 @@ fn left_out_function(theorem: &Theorem, id: ItemId) -> Option<&Defined> {
     headers.find(|it| it.id() == id && it.name().as_str() == "function")
 }
 
+/// The typing rule for the header of a declaration that a closure brings: of its type, or of an impl for it.
 #[never_panics]
 fn closure_header_sort(declaration: Declaration<'_>) -> Option<&'static str> {
     match declaration {
