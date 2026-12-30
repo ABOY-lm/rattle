@@ -4,7 +4,9 @@
 
 #![total]
 
-fn same<T: PartialEq>(left: &Box<T>, right: &Box<T>) -> bool
+use std::alloc::Allocator;
+
+fn same<T: PartialEq, A: Allocator>(left: &Box<T, A>, right: &Box<T, A>) -> bool
     total_if { T-PartialEq.eq-total_if this-call left right }
 {
     *left == *right
