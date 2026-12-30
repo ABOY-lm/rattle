@@ -187,7 +187,7 @@ def special : String → Option Special
   | _ => none
 
 /-- An unsigned 32-bit immediate in the emitter's decimal spelling. -/
-private def immediate32 (word : String) : Option Nat := do
+def immediate32 (word : String) : Option Nat := do
   let n ← word.toNat?
   if n < 2 ^ 32 && word == toString n then some n else none
 
