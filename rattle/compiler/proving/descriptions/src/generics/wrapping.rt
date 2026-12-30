@@ -198,8 +198,10 @@ impl<'a> Generics<'a> {
                 };
             }
 
+            // A fixed bound is passed its type. Its family was bound on the first route.
             if let Binder::ByLifetimes(count) = binder
                 && is_of_future(self.item)
+                && !self.passed_over.contains(&self.binders.len())
             {
                 let (outer_ty, outer_body) = ignoring_type(&name, count, ty, body);
                 ty = outer_ty;
