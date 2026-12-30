@@ -1,6 +1,6 @@
 - Start date: 2026-12-30
 - RFC PR: #5954
-- Tracking issue: (none yet; open one when accepted)
+- Tracking issue: (none; #5954 is the place)
 
 # Summary
 
@@ -156,6 +156,20 @@ To stay within GitHub free runners ([`DECISIONS.yaml`](../DECISIONS.yaml)):
 - **Equivalence suppression syntax:** should inline suppressions use `// mutants: ignore <family>: <reason>` (parallel to `// no-panic-ok: WHY`) or an external allowlist file reviewed in PRs?
 - **Relationship to `#4406` (`stack/port`):** should `#4406` drop/slim its `mutate.rt` once `stack/mutants` lands, or keep its minimal interface re-exporting from `stack/mutants`?
 - **CI integration policy:** should Phase 2 run only on `workflow_dispatch`/nightly until runner-time savings are proven on real `stack/` crates, keeping PR checks unchanged in the meantime?
+
+# What was decided when this was accepted
+
+The numbers follow the questions above. A later pull request may change an answer with a measurement that speaks against it.
+
+1. **Placement:** `stack/mutants`, with `mutants` in `NAMING.yaml`.
+2. **Status `132`:** the default mode, with the runner's verdict and `ambiguous_sigill` counted apart. No new signal in the test harness.
+3. **`#[should_panic(expected = ...)]`:** another message counts as killed, in a bucket of its own. That `stack/rattle.sh` reads the message as `run_tests.sh` does is a pull request of its own, before any score is compared across the two runners.
+4. **Schemata switch:** Phase 2 decides it with its measurement. Phase 1 has no schemata.
+5. **Suppressions:** inline, `// mutants: ignore FAMILY: REASON`, and an empty reason is an error.
+6. **`stack/port` (#4406):** it leaves its `mutate.rt` out and uses `stack/mutants` when that is there, so there is never a second mutation core.
+7. **CI:** nothing on pull requests until Phase 2 has shown that a run gets shorter. Until then only by hand or at night, within the free runners, and no control of `stack/controls.py` is removed for it.
+
+Phase 1 is wanted now. Phase 2 starts when Phase 1 has been used on at least two crates and its report found a line that no test guarded.
 
 # Revisions
 
