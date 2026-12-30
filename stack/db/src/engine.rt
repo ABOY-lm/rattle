@@ -758,6 +758,20 @@ fn column_names(table: &Table, picks: &[Pick]) -> Vec<String> {
     columns
 }
 
+/// Refuses a list of columns, given by their numbers in `table`, that has one of them twice. The numbers are all below
+/// the width of the table, so one flag each finds the repeat in one walk, where looking back over the list takes its
+/// square.
+fn named_once(targets: impl Iterator<Item = usize>, table: &Table) -> Result<(), String> {
+    let mut named = vec![false; table.columns.len()];
+    for target in targets {
+        if named[target] {
+            return Err("a column is named twice".into());
+        }
+        named[target] = true;
+    }
+    Ok(())
+}
+
 /// Runs one statement that is not BEGIN, COMMIT or ROLLBACK (those belong
 /// to the caller, who owns the copies).
 pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Result<Output, String> {
@@ -790,9 +804,7 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                 Some(names) => names.iter().map(|n| table.column(n)).collect::<Result<_, _>>()?,
                 None => (0..table.columns.len()).collect(),
             };
-            if targets.iter().collect::<BTreeSet<_>>().len() != targets.len() {
-                return Err("a column is named twice".into());
-            }
+            named_once(targets.iter().copied(), table)?;
             if table.rows.len() + rows.len() > MAX_ROWS {
                 return Err(format!("a table holds {MAX_ROWS} rows at most"));
             }
@@ -816,6 +828,7 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
         Statement::Update { table: name, set, filter } => {
             let table = tables.get(name).ok_or_else(|| format!("no table {name}"))?;
             let targets: Vec<(usize, &Expr)> = set.iter().map(|(n, e)| Ok((table.column(n)?, e))).collect::<Result<_, String>>()?;
+            named_once(targets.iter().map(|(target, _)| *target), table)?;
             // A key lookup or a scan may find no row on which to evaluate SET.
             for (_, expr) in &targets {
                 aggregate::check_columns(expr, &table.columns)?;
