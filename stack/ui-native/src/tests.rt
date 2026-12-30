@@ -630,12 +630,194 @@ fn explicit_auto_clears_earlier_sizes_and_units_ignore_case() {
 }
 
 #[test]
-fn hidden_modes_and_display_overrides_are_diagnosed() {
-    let root = Element::node(Node::new("div").unwrap().attr("hidden", "until-found").unwrap());
-    assert_eq!(layout(&page(&root)).unwrap_err().diagnostics()[0].kind, Kind::Attribute);
-    let root = Element::node(Node::new("div").unwrap().attr("hidden", "").unwrap()
-        .attr("style", "display:block").unwrap());
-    assert_eq!(layout(&page(&root)).unwrap_err().diagnostics()[0].kind, Kind::Declaration);
+fn hidden_until_found_is_diagnosed() {
+    let root = Element::node(Node::new("div").unwrap().attr("hidden", "UnTiL-FoUnD").unwrap());
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].kind, Kind::Attribute);
+    assert_eq!(error.diagnostics()[0].name, "hidden");
+}
+
+#[test]
+fn hidden_display_is_below_author_declarations() {
+    let concealed = Element::node(Node::new("p").unwrap().attr("hidden", "false").unwrap()
+        .child(Element::text("concealed")).unwrap());
+    assert_eq!(layout(&page(&concealed)).unwrap().len(), 0);
+
+    let revealed = Element::node(Node::new("div").unwrap().attr("hidden", "").unwrap());
+    let sheet = Sheet::parse("div {display:block;height:5px}").unwrap();
+    let boxes = layout(&page(&revealed).sheet(&sheet)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 5));
+
+    let inline = Element::node(Node::new("div").unwrap().attr("hidden", "").unwrap()
+        .attr("style", "display:block;height:7px").unwrap());
+    let boxes = layout(&page(&inline)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 7));
+}
+
+#[test]
+fn heading_defaults_use_their_own_font_sizes() {
+    for (tag, y, height) in [
+        ("h1", 1372, 2048), ("h2", 1274, 1536), ("h3", 1198, 1198),
+        ("h4", 1361, 1024), ("h5", 1419, 849), ("h6", 1598, 686),
+    ] {
+        let root = node(tag, "height:1em", vec![]);
+        let boxes = layout(&page(&root)).unwrap();
+        let bounds = boxes.border_box(boxes.find(&[]).unwrap());
+        assert_eq!(bounds, Rect { y: Px::from_units(y), height: Px::from_units(height),
+                                 ..rect(0, 0, 100, 0) }, "{tag}");
+    }
+}
+
+#[test]
+fn section_and_article_keep_the_heading_rank() {
+    for tag in ["section", "article"] {
+        let root = node(tag, "font-size:20px;padding:2px", vec![
+            node("h1", "height:1em", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        let heading = boxes.find(&[0]).unwrap();
+        assert_eq!(boxes.border_box(heading), Rect { y: Px::from_units(1843), ..rect(2, 0, 96, 40) }, "{tag}");
+    }
+}
+
+#[test]
+fn paragraph_margins_use_the_element_font_and_collapse_between_siblings() {
+    let root = node("main", "padding:2px", vec![
+        node("p", "font-size:10px;height:5px", vec![]),
+        node("p", "font-size:20px;height:7px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(2, 12, 96, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(2, 37, 96, 7));
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 66));
+}
+
+#[test]
+fn list_defaults_indent_and_remove_nested_block_margins() {
+    for tag in ["ul", "ol", "menu"] {
+        let root = node("main", "width:140px;padding:2px", vec![
+            node(tag, "font-size:20px;list-style:none", vec![
+                node("li", "", vec![node("div", "", vec![
+                    node("ol", "list-style-type:none", vec![node("li", "height:7px", vec![])]),
+                ])]),
+            ]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        let outer = boxes.find(&[0]).unwrap();
+        let inner = boxes.find(&[0, 0, 0, 0]).unwrap();
+        assert_eq!(boxes.border_box(outer), rect(2, 22, 140, 7), "{tag}");
+        assert_eq!(boxes.content_box(outer), rect(42, 22, 100, 7), "{tag}");
+        assert_eq!(boxes.content_box(inner), rect(82, 22, 60, 7), "{tag}");
+        assert_eq!(boxes.border_box(boxes.find(&[0, 0, 0, 0, 0]).unwrap()), rect(82, 22, 60, 7), "{tag}");
+        assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 144, 51), "{tag}");
+    }
+}
+
+#[test]
+fn horizontal_rule_defaults_use_em_margins_pixel_borders_and_auto_centers() {
+    let rule = node("hr", "width:60px", vec![]);
+    let root = node("main", "font-size:20px;width:100px;padding:2px", vec![rule]);
+    let boxes = layout(&page(&root)).unwrap();
+    let rule = boxes.find(&[0]).unwrap();
+    assert_eq!(boxes.border_box(rule), rect(21, 12, 62, 2));
+    assert_eq!(boxes.content_box(rule), rect(22, 13, 60, 0));
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 104, 26));
+}
+
+#[test]
+fn author_declarations_replace_defaults_by_property() {
+    let bordered = Element::node(Node::new("hr").unwrap().attr("data-bordered", "").unwrap()
+        .attr("style", "width:20px;height:5px").unwrap());
+    let root = node("main", "padding:2px", vec![
+        node("h1", "height:1em", vec![]),
+        bordered,
+        node("hr", "width:20px;height:5px", vec![]),
+        node("ul", "", vec![node("li", "height:7px", vec![])]),
+    ]);
+    let sheet = Sheet::parse("h1{font-size:10px;margin:3px 5px;margin-bottom:6px}
+        hr{margin:0;border:none} hr[data-bordered]{border-style:solid;border-width:2px}
+        ul{margin:0;padding-left:initial} li{display:block}").unwrap();
+    let boxes = layout(&page(&root).sheet(&sheet)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(7, 5, 86, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(2, 21, 24, 9));
+    assert_eq!(boxes.content_box(boxes.find(&[1]).unwrap()), rect(4, 23, 20, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(2, 30, 20, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[3, 0]).unwrap()), rect(2, 35, 96, 7));
+}
+
+#[test]
+fn markers_require_metrics_in_block_flow_and_flex() {
+    for css in ["", "display:flex", "display:flex;flex-direction:column"] {
+        let root = node("ul", css, vec![
+            node("li", "height:5px", vec![node("div", "height:2px", vec![])]),
+        ]);
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].kind, Kind::Font);
+        assert_eq!(error.diagnostics()[0].name, "list-marker");
+        assert_eq!(error.diagnostics()[0].at, At::Node(vec![0]));
+    }
+}
+
+#[test]
+fn empty_inline_boxes_are_zero_and_other_inline_lines_are_diagnosed() {
+    let root = node("main", "", vec![
+        node("div", "height:10px", vec![]), node("span", "height:12px", vec![]), node("label", "", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    for slot in [1, 2] {
+        assert_eq!(boxes.border_box(boxes.find(&[slot]).unwrap()), rect(0, 10, 0, 0));
+    }
+    let text = node("label", "", vec![Element::text("label")]);
+    let padded = node("span", "padding-left:1px", vec![]);
+    for root in [text, padded] {
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].name, "inline-line");
+    }
+}
+
+#[test]
+fn unsupported_default_margin_placement_is_diagnosed() {
+    for root in [
+        node("main", "", vec![node("p", "height:5px", vec![])]),
+        node("main", "padding-top:2px", vec![node("p", "height:5px", vec![])]),
+        node("main", "padding:2px", vec![
+            node("div", "", vec![]), node("p", "height:5px", vec![]),
+        ]),
+    ] {
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].name, "margin-collapse");
+    }
+    let root = node("main", "padding:2px", vec![
+        node("p", "height:5px", vec![]), node("div", "height:7px", vec![]), node("div", "", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(2, 46, 96, 0));
+
+    let root = node("main", "display:flex", vec![node("p", "height:5px", vec![])]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].name, "flex-margin");
+}
+
+#[test]
+fn default_em_with_unknown_size_has_its_own_diagnostic() {
+    let root = node("small", "display:block", vec![node("p", "height:5px", vec![])]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].kind, Kind::Font);
+    assert_eq!(error.diagnostics()[0].name, "default-em");
+    assert_eq!(error.diagnostics()[0].at, At::Node(vec![0]));
+}
+
+#[test]
+fn markup_that_html_would_close_is_diagnosed() {
+    for (root, path) in [
+        (node("p", "", vec![node("hr", "", vec![])]), vec![]),
+        (node("h2", "", vec![node("h3", "", vec![])]), vec![0]),
+        (node("li", "list-style:none", vec![node("li", "", vec![])]), vec![0]),
+    ] {
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].kind, Kind::Tag);
+        assert_eq!(error.diagnostics()[0].at, At::Node(path));
+    }
 }
 
 /// Checks that flex rows grow from the basis and stretch only auto cross sizes.
