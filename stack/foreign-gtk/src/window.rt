@@ -39,6 +39,7 @@ struct Running {
     panic: Cell<Option<Panic>>,
 }
 
+/// A live window with its web view, and what it has told the program so far.
 #[derive(Clone, Copy)]
 struct Shown {
     number: u64,
@@ -169,6 +170,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether GTK shows its windows through X11, where a window can be placed.
 fn is_x11(api: &Api) -> bool {
     // SAFETY: GTK is initialized. GDK's default display is a borrowed GTypeInstance.
     unsafe {
@@ -197,6 +199,7 @@ fn primary_origin(api: &Api) -> (c_int, c_int) {
     }
 }
 
+/// A side in whole pixels, at least 1 and at most what GTK takes.
 fn side(value: f64) -> c_int {
     value.max(1.0).min(MAX_SIDE as f64) as c_int
 }
@@ -206,10 +209,12 @@ fn place(value: f64) -> c_int {
     value.clamp(-(MAX_SIDE as f64), MAX_SIDE as f64) as c_int
 }
 
+/// A least side for GTK, where -1 means none.
 fn minimum(value: f64) -> c_int {
     if value > 0.0 { side(value) } else { -1 }
 }
 
+/// The GLib source that waits to look for the program's work, if there is one.
 fn source() -> MutexGuard<'static, Option<c_uint>> {
     SOURCE.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -250,18 +255,22 @@ impl Running {
         wake();
     }
 
+    /// The window with this number, unless it is closed.
     fn shown(&self, number: u64) -> Option<Shown> {
         self.windows.borrow().iter().find(|shown| shown.number == number).copied()
     }
 
+    /// The program's number for the window with this web view.
     fn number_for_view(&self, view: Ptr) -> Option<u64> {
         self.windows.borrow().iter().find(|shown| shown.view == view).map(|shown| shown.number)
     }
 
+    /// The program's number for this window.
     fn number_for_window(&self, window: Ptr) -> Option<u64> {
         self.windows.borrow().iter().find(|shown| shown.window == window).map(|shown| shown.number)
     }
 
+    /// Reports an event to the program, then looks for what it asks in return.
     fn tell(&self, number: u64, what: Happened) {
         callback(self, (), || self.program.borrow_mut().happened(number, what));
         wake();
@@ -305,6 +314,7 @@ impl Running {
         }
     }
 
+    /// Runs JavaScript in a page without waiting for its result.
     fn script(&self, view: Ptr, code: &CStr) {
         // SAFETY: view is a live child of a listed window. WebKit copies the NUL-terminated code
         // and the optional cancellable, origin, world and completion callback are NULL.
@@ -367,6 +377,7 @@ impl Running {
         }
     }
 
+    /// Tells a page which color scheme the program chose, or that the system's counts again.
     fn appearance(&self, shown: Shown, dark: Option<bool>) {
         // A change also stores the value, for a page that loads now and has yet to read it.
         let (startup, change) = match dark {
@@ -394,6 +405,7 @@ impl Running {
         }
     }
 
+    /// Carries out what the program asks of one window.
     fn change(&self, shown: Shown, action: &Act) {
         let api = self.api;
         let (window, view) = (shown.window, shown.view);
@@ -459,6 +471,7 @@ unsafe extern "C" fn closed(window: Ptr, _: Ptr) {
     }
 }
 
+/// GTK's signal that a web view has a new size.
 unsafe extern "C" fn resized(view: Ptr, _: Ptr, _: Ptr) {
     let Some(run) = active() else { return };
     if run.stopping.get() {
@@ -476,6 +489,7 @@ unsafe extern "C" fn resized(view: Ptr, _: Ptr, _: Ptr) {
     }
 }
 
+/// GTK's signal that a window has a new place or size.
 unsafe extern "C" fn moved(window: Ptr, _: Ptr, _: Ptr) -> c_int {
     let Some(run) = active() else { return 0 };
     if run.stopping.get() {
@@ -497,6 +511,7 @@ unsafe extern "C" fn moved(window: Ptr, _: Ptr, _: Ptr) -> c_int {
     0
 }
 
+/// GTK's signal that a window got or lost the focus.
 unsafe extern "C" fn focus_changed(window: Ptr, _: Ptr, _: Ptr) {
     let Some(run) = active() else { return };
     if !run.stopping.get() {

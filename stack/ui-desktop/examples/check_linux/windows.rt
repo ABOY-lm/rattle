@@ -10,8 +10,10 @@ use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 use ui_state::window::ColorScheme;
 
+/// The page that both windows show.
 struct Check;
 
+/// What one window's page knows and has seen.
 struct State {
     role: &'static str,
     load: u32,
@@ -32,6 +34,7 @@ impl Drop for State {
     }
 }
 
+/// A page's state before its first event.
 fn state(role: &'static str, load: u32, opener: Option<Window>, wayland: bool) -> State {
     State {
         role, load, opener, wayland, replaced: false, work: None, wants_geometry: false, resized: false, moved: false,
@@ -39,6 +42,7 @@ fn state(role: &'static str, load: u32, opener: Option<Window>, wayland: bool) -
     }
 }
 
+/// Opens the second window, which may close together with its parent.
 fn child(parent: Window, wayland: bool, closes_with_parent: bool) {
     let config = Config::new("Linux child loading").size(320.0, 220.0).min_size(240.0, 160.0)
         .position(510.0, 70.0).child(closes_with_parent).head(HEAD).asset("/role", "text/plain", b"child");
@@ -208,6 +212,7 @@ addEventListener("DOMContentLoaded", async () => {
 </script>
 "##;
 
+/// Runs the check of several windows until the program ends.
 pub(crate) fn run(wayland: bool, replaced: bool) {
     let config = Config::new("Linux parent loading").size(340.0, 240.0).head(HEAD)
         .asset("/role", "text/plain", b"parent");
