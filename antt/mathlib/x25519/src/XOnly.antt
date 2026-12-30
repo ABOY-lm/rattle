@@ -1,8 +1,9 @@
 -- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- Doubling and adding with the x-coordinate alone, over any field, on the curve Y² = X³ + dAX² + d²X. With x = X / d
--- and y = Y / d² that is dy² = x³ + Ax² + x: the Montgomery curve for d = 1, and its twist where d isn't a square.
+-- Doubling and adding with the x-coordinate alone, on the curve Y² = X³ + dAX² + d²X, over a field where d ≠ 0, 2 ≠ 0
+-- and x² + Axz + z² is 0 only if z is. With x = X / d and y = Y / d² that is dy² = x³ + Ax² + x: the Montgomery curve
+-- for d = 1, and its twist where d isn't a square.
 -- `Shows x z P` says that x / z is that coordinate of P, or that z is 0 and P is the point at infinity.
 from mathlib.Algebra.Arithmetic.NatCast use #◌
 from mathlib.Algebra.Field.Defs use Field

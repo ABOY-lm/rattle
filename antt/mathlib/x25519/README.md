@@ -20,7 +20,7 @@ those of `stack/crypto/x25519/specs`, which `rfc7748/src` links to.
 | File | What it proves |
 |---|---|
 | [`Field.antt`](src/Field.antt) | 2²⁵⁵ - 19 is a prime, by the Lucas test of [`p256`](../p256/README.md); 2 and 486662² - 4 are no squares modulo it |
-| [`XOnly.antt`](src/XOnly.antt) | doubling, and adding two points of known difference, with x-coordinates alone, over any field, on the curve and its twists |
+| [`XOnly.antt`](src/XOnly.antt) | doubling, and adding two points of known difference, with x-coordinates alone, on the curve and its twists, over a field where 2 ≠ 0, d ≠ 0 and x² + Axz + z² is 0 only if z is |
 | [`Numbers.antt`](src/Numbers.antt) | one turn of the ladder in RFC 7748 computes those polynomials |
 | [`Ladder.antt`](src/Ladder.antt) | the whole ladder, by induction on the bits of the number |
 | [`Scalar.antt`](src/Scalar.antt) | `decodeScalar25519` gives a number below 2²⁵⁵, so the ladder sees all its bits |
