@@ -79,10 +79,7 @@ impl<'a> LineIndex<'a> {
     /// (line, UTF-16 column) of a byte offset (clamped into the text; an offset inside a
     /// multi-byte character counts as that character's start).
     pub fn position(&self, offset: usize) -> (u32, u32) {
-        let mut offset = offset.min(self.text.len());
-        while !self.text.is_char_boundary(offset) {
-            offset -= 1;
-        }
+        let offset = self.text.floor_char_boundary(offset);
         let line = self.line_of(offset);
         let (start, end) = self.line_span(line);
         let offset = offset.min(end);
@@ -109,7 +106,7 @@ impl<'a> LineIndex<'a> {
     }
 
     pub fn range_json(&self, start: usize, end: usize) -> Value {
-        json!({"start": self.position_json(start), "end": self.position_json(end)})
+        json!({"start": self.position_json(start), "end": self.position_json(end.max(start))})
     }
 
     /// The byte offset of a protocol position (clamped to the line's end).
@@ -140,9 +137,20 @@ impl<'a> LineIndex<'a> {
         end
     }
 
+    /// Edits must round-trip exactly. Clamping a bad range or rounding a split
+    /// surrogate pair could replace text other than what the editor specified.
+    pub(crate) fn edit_offset(&self, pos: &Value) -> Option<usize> {
+        let line = u32::try_from(pos["line"].as_u64()?).ok()?;
+        let character = u32::try_from(pos["character"].as_u64()?).ok()?;
+        let at = self.offset(line, character);
+        (self.position(at) == (line, character)).then_some(at)
+    }
+
     /// The byte range of line `line`, without its newline.
     pub fn line_span(&self, line: usize) -> (usize, usize) {
-        let start = self.starts[line];
+        let Some(&start) = self.starts.get(line) else {
+            return (self.text.len(), self.text.len());
+        };
         let mut end = self.starts.get(line + 1).map_or(self.text.len(), |&e| e);
         let b = self.text.as_bytes();
         if end > start && b[end - 1] == b'\n' {
