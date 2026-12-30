@@ -22,7 +22,7 @@ let found = db.execute("SELECT name FROM item WHERE id = ?", &[Value::Int(1)])?;
 | `aggregate` | The aggregates `sum`, `avg`, `min` and `max` over a group's values (added in `i128`, so row order does not matter), `count(*)` over its rows, `count(expr)` over the rows where it is not NULL, and which columns a grouped query may name |
 | `file` | The file's bytes: a header, the tables and an FNV-1a sum. A file cut short, damaged or crafted is refused whole |
 | `store` | `Database`: opens a file, runs statements with `?` parameters (exactly as many as the statement has), commits by writing a new file, flushing it and renaming it over the old one |
-| `db FILE SQL` | A command that runs one statement and prints the rows, split by tabs |
+| `db FILE SQL` | A command that runs one statement and prints the rows, split by tabs (`print`). A reader that has gone, as in `db FILE SQL \| head -1`, is no error |
 
 The database looks up a single equality between columns of the same type by value. It checks other `ON` conditions pair by pair. For a large inner join you can move extra conditions to `WHERE` to keep the lookup. With a left join that can change the result. For example, `LEFT JOIN sale ON item.id = sale.item_id AND sale.total > 4` keeps items with no sale over 4 and fills the sale columns with NULL. Moving `sale.total > 4` to `WHERE` removes those items.
 

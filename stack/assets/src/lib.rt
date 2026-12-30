@@ -47,6 +47,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use image::Format;
@@ -145,6 +146,16 @@ impl Manifest {
     /// Every name and its hashed path, in order of the names.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.names.iter().map(|(name, hashed)| (name.as_str(), hashed.as_str()))
+    }
+
+    /// Writes one line for each file: its name and its hashed path. A reader
+    /// that has gone, such as `head` when it has its lines, has what it
+    /// wanted: that is no error.
+    pub fn print(&self, out: &mut impl Write) -> io::Result<()> {
+        match self.iter().try_for_each(|(name, hashed)| writeln!(out, "{name} {hashed}")).and_then(|()| out.flush()) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            written => written,
+        }
     }
 
     pub fn len(&self) -> usize {
