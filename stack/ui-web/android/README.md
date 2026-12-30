@@ -50,13 +50,16 @@ system image. The default image is
 `--system-image`, `--memory-mb` and `--cores` to select the
 image and cap emulator resources.
 
-The test creates a tiny valid Wasm fixture that implements the `ui-web` host
+The test creates a tiny valid Wasm fixture that implements the ui-web host
 ABI, then packages it with a throwaway release key, app metadata, an icon and a
 resource. It installs the APK, checks its application ID, version and label,
-opens the WebView, fetches `/Resources/probe.txt`, and rotates the device.
-The fixture isolates APK packaging and host behavior from Rattle's not-yet-
-available browser compiler. The test keystore, APKs and private AVD live in a
-temporary directory outside the repository.
+opens the WebView, fetches the probe resource, changes page state, rotates the
+device twice, and sends Android Back to verify the history entry returns to
+the initial route with the same state. The fixture isolates APK packaging and
+host behavior from the browser compiler, which Rattle does not have yet. The test keystore, APKs and
+private AVD live in a temporary directory outside the repository.
+
+Run `python3 -B stack/ui-web/test_android.py --self-test` without an emulator to check the packaging helpers.
 
 ## Checks and CI
 

@@ -13,13 +13,16 @@ import importlib.util
 import os
 from pathlib import Path
 import socket
-import struct
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import zlib
+from concurrent.futures import ThreadPoolExecutor
+import zipfile
+
+from test_islands import number, odd, wasm_section
 
 HERE = Path(__file__).resolve().parent
 ANDROID = HERE / "android"
@@ -232,7 +235,7 @@ class Emulator:
             return
         try:
             while True:
-                chunk = self.process.stdout.read(8192)
+                chunk = self.process.stdout.read1(8192)
                 if not chunk:
                     break
                 with self.log_lock:
@@ -289,16 +292,6 @@ def instrument(emulator, mode, app_id):
     return output
 
 
-def uleb(value):
-    out = bytearray()
-    while True:
-        byte = value & 0x7F
-        value >>= 7
-        out.append(byte | (0x80 if value else 0))
-        if not value:
-            return bytes(out)
-
-
 def sleb(value):
     out = bytearray()
     while True:
@@ -310,41 +303,37 @@ def sleb(value):
             return bytes(out)
 
 
-def wasm_section(section, payload):
-    return bytes([section]) + uleb(len(payload)) + payload
-
-
 def wasm_name(value):
     encoded = value.encode("utf-8")
-    return uleb(len(encoded)) + encoded
+    return number(len(encoded)) + encoded
 
 
 # The browser compiler is not available; this valid no-op module exercises the host ABI.
 def wasm_test_program():
     frame = b'["p",{"id":"apk-test"},["APK ready"]]'
-    types = (uleb(4) + bytes((0x60, 0, 1, 0x7F))
+    types = (number(4) + bytes((0x60, 0, 1, 0x7F))
              + bytes((0x60, 1, 0x7F, 1, 0x7F))
              + bytes((0x60, 0, 1, 0x7F))
              + bytes((0x60, 0, 0)))
-    functions = uleb(4) + bytes((0, 1, 2, 3))
-    memory = uleb(1) + bytes((0, 1))
-    exports = uleb(5)
+    functions = number(4) + bytes((0, 1, 2, 3))
+    memory = number(1) + bytes((0, 1))
+    exports = number(5)
     for name, kind, index in (
         ("memory", 2, 0), ("ui_start", 0, 0), ("ui_bytes", 0, 1),
         ("ui_event", 0, 2), ("ui_stop", 0, 3),
     ):
-        exports += wasm_name(name) + bytes([kind]) + uleb(index)
+        exports += wasm_name(name) + bytes([kind]) + number(index)
 
     def body(instructions):
-        content = uleb(0) + instructions + bytes([0x0B])
-        return uleb(len(content)) + content
+        content = number(0) + instructions + bytes([0x0B])
+        return number(len(content)) + content
 
-    code = (uleb(4) + body(bytes([0x41]) + sleb(len(frame)))
+    code = (number(4) + body(bytes([0x41]) + sleb(len(frame)))
             + body(bytes([0x41]) + sleb(1024))
             + body(bytes([0x41, 0]))
             + body(b""))
-    data = (uleb(1) + bytes([0]) + bytes([0x41]) + sleb(1024) + bytes([0x0B])
-            + uleb(len(frame)) + frame)
+    data = (number(1) + bytes([0]) + bytes([0x41]) + sleb(1024) + bytes([0x0B])
+            + number(len(frame)) + frame)
     return (bytes([0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
             + wasm_section(1, types) + wasm_section(3, functions)
             + wasm_section(5, memory) + wasm_section(7, exports)
@@ -352,17 +341,81 @@ def wasm_test_program():
 
 
 def test_icon():
-    def chunk(name, data):
-        body = name + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    spec = importlib.util.spec_from_file_location(
+        "rattle_app_package", HERE.parent / "app" / "package.py")
+    package = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(package)
+    return package.png(128)
 
-    width = height = 128
-    row = bytes([0]) + bytes((48, 112, 176, 255)) * width
-    pixels = zlib.compress(row * height)
-    signature = bytes([137, 80, 78, 71, 13, 10, 26, 10])
-    return (signature
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+
+def expect_refusal(action, *args):
+    try:
+        action(*args)
+    except SystemExit:
+        return
+    raise AssertionError(f"{action.__name__} accepted {args!r}")
+
+
+def self_test(build):
+    magic = bytes([0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+    assert wasm_test_program().startswith(magic)
+    assert odd().startswith(magic)
+    assert len(test_icon()) > 24
+
+    valid = build.android_manifest("Rattle & APK Test", "org.example.my_app")
+    assert 'package="org.example.my_app"' in valid
+    for name in ("@string/label", "?attr/label", "bad\x7fname"):
+        expect_refusal(build.android_manifest, name, "org.example.test")
+
+    for values in (("", "STORE", "KEY"), (None, "STORE", "KEY"),
+                   ("alias", "", "KEY"), ("alias", "STORE", "")):
+        expect_refusal(build.signing_values, "release.p12", *values, "PKCS12")
+    assert build.signing_values(None, None, None, None, "PKCS12")[0] == build.DEBUG_ALIAS
+
+    with tempfile.TemporaryDirectory(prefix="rattle-android-self-test-") as temporary:
+        root = Path(temporary)
+        for index, name in enumerate((".DS_Store", "probe" + chr(127) + ".txt")):
+            source = root / f"source-{index}"
+            source.mkdir()
+            (source / name).write_text("bad", encoding="utf-8")
+            expect_refusal(build.copy_resources, source, root / "assets", root / "out")
+
+        source = root / "resources"
+        source.mkdir()
+        (source / "probe.txt").write_text("ok", encoding="utf-8")
+        build.copy_resources(source, root / "assets", root / "out")
+        assert (root / "assets" / "probe.txt").read_text(encoding="utf-8") == "ok"
+
+        archive = root / "paths.apk"
+        with zipfile.ZipFile(archive, "w") as apk:
+            apk.writestr("assets/index.html", "./app.wasm ./ui.js")
+        build.check_local_paths(archive, (Path("/app"), Path("/ui")))
+        with zipfile.ZipFile(archive, "w") as apk:
+            apk.writestr("assets/index.html", "/app/Resources/probe.txt")
+        expect_refusal(build.check_local_paths, archive, (Path("/app"),))
+
+        first = root / "first.apk"
+        second = root / "second.apk"
+        first.write_bytes(b"A" * 200000)
+        second.write_bytes(b"B" * 200000)
+        destination = root / "published.apk"
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            list(workers.map(lambda artifact: build.publish_apk(artifact, destination), (first, second)))
+        assert destination.read_bytes() in (first.read_bytes(), second.read_bytes())
+        assert not list(root.glob(".published.apk.*.partial"))
+
+    slash = chr(92)
+    windows_program = "C:" + slash + "Program Files" + slash + "Android SDK" + slash + "build-tools" + slash + "apksigner.bat"
+    windows_keystore = "C:" + slash + "Users" + slash + "Jane Doe" + slash + "release key.p12"
+    command = build.batch_command(
+        [windows_program, "--ks", windows_keystore],
+        "C:" + slash + "Windows" + slash + "System32" + slash + "cmd.exe")
+    assert command[1:4] == ["/d", "/s", "/c"]
+    assert command[4].startswith('"') and command[4].endswith('"')
+    assert f'"{windows_program}"' in command[4]
+    assert f'"{windows_keystore}"' in command[4]
+    print("Android APK helper self-tests passed")
+
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -377,17 +430,27 @@ def main(argv):
                         help="emulator RAM cap in MiB (default: 2048)")
     parser.add_argument("--cores", type=int, default=2,
                         help="emulator CPU core cap (default: 2)")
+    parser.add_argument("--self-test", action="store_true",
+                        help="run APK packaging helper tests without an emulator")
     args = parser.parse_args(argv)
+    build = load_build()
+    if args.self_test:
+        self_test(build)
+        return
     existing_avd = args.avd
     if not existing_avd and not args.private_avd:
         avd_home = Path(os.environ.get("ANDROID_AVD_HOME", Path.home() / ".android" / "avd"))
         if (avd_home / "rattle-ui-1466.ini").is_file():
             existing_avd = "rattle-ui-1466"
-    build = load_build()
     sdk = build.sdk_root()
     adb = build.sdk_tool(sdk / "platform-tools", "adb")
     emulator = build.sdk_tool(sdk / "emulator", "emulator")
-    avdmanager = build.sdk_tool(sdk / "cmdline-tools" / "latest" / "bin", "avdmanager")
+    try:
+        avdmanager = build.sdk_tool(sdk / "cmdline-tools" / "latest" / "bin", "avdmanager")
+    except SystemExit:
+        avdmanager = shutil.which("avdmanager")
+    if not avdmanager:
+        raise SystemExit("missing Android tool: avdmanager")
     for tool in (adb, emulator, avdmanager):
         if not tool or not Path(tool).is_file():
             raise SystemExit(f"missing Android tool: {tool}")

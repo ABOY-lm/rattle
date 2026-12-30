@@ -401,7 +401,7 @@ pub fn apk(
 ) -> Result<PathBuf, String> {
     let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
     let text = fs::read_to_string(config).map_err(|e| shown(config, e))?;
-    let settings = package::config(&text).map_err(|e| format!("{}: {e}", config.display()))?;
+    let settings = package::config_android(&text).map_err(|e| format!("{}: {e}", config.display()))?;
     if !fs::metadata(program).map_err(|e| shown(program, e))?.is_file() {
         return Err(format!("{}: not a program", program.display()));
     }
@@ -413,19 +413,18 @@ pub fn apk(
         }
         script
     } else {
-        let current = std::env::current_dir().ok().and_then(|dir| android_builder_from(&dir));
-        let executable = std::env::current_exe().ok()
+        std::env::current_exe().ok()
             .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
-            .and_then(|dir| android_builder_from(&dir));
-        current.or(executable).ok_or(
-            "cannot find stack/ui-web/android/build.py; run from an Open Rattle checkout or set RATTLE_STACK_ROOT",
-        )?
+            .and_then(|dir| android_builder_from(&dir))
+            .ok_or(
+                "cannot find stack/ui-web/android/build.py above the app executable; set RATTLE_STACK_ROOT",
+            )?
     };
     let mut command = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
     command.arg(&builder)
         .arg(out)
         .arg("--program").arg(program)
-        .arg("--app-name").arg(&settings.name)
+        .arg(format!("--app-name={}", settings.name))
         .arg("--app-id").arg(&settings.id)
         .arg("--version").arg(&settings.version);
     let beside_config = config.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));

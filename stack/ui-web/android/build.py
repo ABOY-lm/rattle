@@ -76,12 +76,19 @@ def environment(base=None):
     return env
 
 
+def batch_command(command, comspec=None):
+    command = [str(part) for part in command]
+    shell = comspec or os.environ.get("COMSPEC", "cmd.exe")
+    inner = subprocess.list2cmdline(command)
+    return [shell, "/d", "/s", "/c", f'"{inner}"']
+
+
 def run(command, **kwargs):
     env = environment(kwargs.pop("env", None))
     check = kwargs.pop("check", True)
     command = [str(part) for part in command]
     if os.name == "nt" and Path(command[0]).suffix.lower() in (".bat", ".cmd"):
-        command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", *command]
+        command = batch_command(command)
     return subprocess.run(command, check=check, env=env, **kwargs)
 
 
@@ -109,11 +116,12 @@ def signing_values(keystore, key_alias, ks_pass_env, key_pass_env, keystore_type
     """Return apksigner inputs without putting release passwords in argv."""
     if keystore_type not in ("JKS", "PKCS12"):
         raise SystemExit("--keystore-type must be JKS or PKCS12")
-    requested = any((key_alias, ks_pass_env, key_pass_env))
+    requested = any(value is not None for value in (key_alias, ks_pass_env, key_pass_env))
     if requested and not keystore:
         raise SystemExit("release signing options need --keystore")
-    if requested and not all((key_alias, ks_pass_env, key_pass_env)):
-        raise SystemExit("release signing needs --key-alias, --ks-pass-env and --key-pass-env")
+    if requested and not all(value is not None and value != ""
+                             for value in (key_alias, ks_pass_env, key_pass_env)):
+        raise SystemExit("release signing needs nonempty --key-alias, --ks-pass-env and --key-pass-env")
 
     def environment_password(name, option):
         if not name.isascii() or not name.isidentifier():
@@ -159,14 +167,36 @@ def assemble(base, dex, output):
             apk.writestr(info, data, compress_type=kind, compresslevel=9)
 
 
+def _path_component_byte(byte):
+    return (byte >= 128 or 48 <= byte <= 57 or 65 <= byte <= 90
+            or 97 <= byte <= 122 or byte in b"._-~+@:%")
+
+
+def contains_path(blob, needle):
+    start = 0
+    while True:
+        start = blob.find(needle, start)
+        if start < 0:
+            return False
+        end = start + len(needle)
+        before = start == 0 or (
+            blob[start - 1] not in (ord("/"), 92)
+            and not _path_component_byte(blob[start - 1]))
+        after = (end == len(blob) or blob[end] in (ord("/"), 92)
+                 or not _path_component_byte(blob[end]))
+        if before and after:
+            return True
+        start += 1
+
+
 def check_local_paths(apk, prefixes):
-    """Refuse an APK that contains a path from this machine."""
+    """Refuse an APK that contains a complete path from this machine."""
     with zipfile.ZipFile(apk) as archive:
         blobs = [archive.read(name) for name in archive.namelist()]
     blobs.append(Path(apk).read_bytes())
     for prefix in prefixes:
         needle = os.fsencode(str(prefix))
-        if any(needle in blob for blob in blobs):
+        if any(contains_path(blob, needle) for blob in blobs):
             raise SystemExit(f"{apk} includes the local path {prefix}")
 
 
@@ -183,70 +213,82 @@ def stage_assets(kind, assets, ui_web_build):
     shutil.copyfile(HERE / "app.html", assets / "index.html")
 
 
-def build(output, keystore=None, app="app", key_alias=None, ks_pass_env=None,
-          key_pass_env=None, keystore_type="PKCS12"):
-    """Write a signed app.apk to OUTPUT and return its path."""
-    alias, ks_password, key_password = signing_values(
-        keystore, key_alias, ks_pass_env, key_pass_env, keystore_type)
-    if keystore and (key_alias or ks_pass_env or key_pass_env):
-        key_path = Path(keystore).expanduser()
-        if not key_path.is_file():
-            raise SystemExit(f"release keystore does not exist: {key_path}")
-    output = Path(output).resolve()
-    output.mkdir(parents=True, exist_ok=True)
+def android_tools():
     sdk = sdk_root()
     build_tools = sdk / "build-tools" / BUILD_TOOLS
     android_jar = sdk / "platforms" / PLATFORM / "android.jar"
     tools = {name: sdk_tool(build_tools, name)
              for name in ("aapt2", "d8", "zipalign", "apksigner")}
-    for path in (android_jar, *(Path(tool) for tool in tools.values())):
-        if not path.is_file():
+    for candidate in (android_jar, *(Path(tool) for tool in tools.values())):
+        if not candidate.is_file():
             raise SystemExit(
-                f"missing {path}; install SDK platform {PLATFORM} and build-tools {BUILD_TOOLS}")
-    javac = jdk_tool("javac")
-    keytool = jdk_tool("keytool")
+                f"missing {candidate}; install SDK platform {PLATFORM} and build-tools {BUILD_TOOLS}")
+    return sdk, android_jar, tools, jdk_tool("javac")
+
+
+def build_host_apk(work, assets, manifest, code, version, key, alias, keystore_type,
+                   ks_password, key_password, sdk, android_jar, tools, javac,
+                   resource_archive=None, local_paths=()):
+    """Compile, link, align and sign the Android host around prepared assets."""
+    classes = work / "classes"
+    classes.mkdir()
+    sources = sorted(str(source) for source in (HERE / "src").rglob("*.java"))
+    run([javac, "-source", "8", "-target", "8", "-Xlint:-options",
+         "-classpath", str(android_jar), "-d", str(classes), *sources])
+    dex = work / "dex"
+    dex.mkdir()
+    run([tools["d8"], "--min-api", str(MIN_SDK), "--lib", str(android_jar),
+         "--output", str(dex),
+         *sorted(str(source) for source in classes.rglob("*.class"))])
+    base = work / "base.apk"
+    link = [tools["aapt2"], "link", "-o", str(base),
+            "--manifest", str(manifest), "-I", str(android_jar), "-A", str(assets),
+            "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
+            "--version-code", str(code), "--version-name", version,
+            "--no-compile-sdk-metadata"]
+    if resource_archive is not None:
+        link.extend(["-R", str(resource_archive)])
+    run(link)
+    unsigned = work / "unsigned.apk"
+    assemble(base, dex / "classes.dex", unsigned)
+    aligned = work / "aligned.apk"
+    run([tools["zipalign"], "-f", "4", str(unsigned), str(aligned)])
+    built = work / "app.apk"
+    sign_apk(tools["apksigner"], key, aligned, built, alias, keystore_type,
+             ks_password, key_password)
+    check_local_paths(built, (STACK, sdk, key, work, *local_paths))
+    return built
+
+
+def build(output, keystore=None, app="app", key_alias=None, ks_pass_env=None,
+          key_pass_env=None, keystore_type="PKCS12"):
+    """Write a signed app.apk to OUTPUT and return its path."""
+    alias, ks_password, key_password = signing_values(
+        keystore, key_alias, ks_pass_env, key_pass_env, keystore_type)
+    if keystore and any(value is not None for value in (key_alias, ks_pass_env, key_pass_env)):
+        key_path = Path(keystore).expanduser()
+        if not key_path.is_file():
+            raise SystemExit(f"release keystore does not exist: {key_path}")
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    sdk, android_jar, tools, javac = android_tools()
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-") as temporary:
         work = Path(temporary)
         key = Path(keystore).expanduser().resolve() if keystore else work / "debug.keystore"
         if not key.exists():
-            make_keystore(key, keytool, keystore_type=keystore_type)
+            make_keystore(key, jdk_tool("keytool"), keystore_type=keystore_type)
         assets = work / "assets"
         spec = importlib.util.spec_from_file_location(
             "rattle_ui_web_build", STACK / "ui-web" / "build.py")
         ui_web_build = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ui_web_build)
         stage_assets(app, assets, ui_web_build)
-
-        classes = work / "classes"
-        classes.mkdir()
-        sources = sorted(str(path) for path in (HERE / "src").rglob("*.java"))
-        run([javac, "-source", "8", "-target", "8", "-Xlint:-options",
-             "-classpath", str(android_jar), "-d", str(classes), *sources])
-        dex = work / "dex"
-        dex.mkdir()
-        run([tools["d8"], "--min-api", str(MIN_SDK), "--lib", str(android_jar),
-             "--output", str(dex),
-             *sorted(str(path) for path in classes.rglob("*.class"))])
-        base = work / "base.apk"
-        run([tools["aapt2"], "link", "-o", str(base),
-             "--manifest", str(HERE / "AndroidManifest.xml"),
-             "-I", str(android_jar), "-A", str(assets),
-             "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
-             "--version-code", str(VERSION_CODE), "--version-name", VERSION_NAME,
-             "--no-compile-sdk-metadata"])
-        unsigned = work / "unsigned.apk"
-        assemble(base, dex / "classes.dex", unsigned)
-        aligned = work / "aligned.apk"
-        run([tools["zipalign"], "-f", "4", str(unsigned), str(aligned)])
-        built = work / "app.apk"
-        sign_apk(tools["apksigner"], key, aligned, built, alias, keystore_type,
-                 ks_password, key_password)
-        check_local_paths(built, (STACK, sdk, key, output, work))
-        result = output / "app.apk"
-        shutil.copyfile(built, result)
-    return result
-
+        built = build_host_apk(
+            work, assets, HERE / "AndroidManifest.xml", VERSION_CODE, VERSION_NAME,
+            key, alias, keystore_type, ks_password, key_password,
+            sdk, android_jar, tools, javac, local_paths=(output,))
+        return publish_apk(built, output / "app.apk")
 
 
 def android_version_code(version):
@@ -268,8 +310,9 @@ def android_manifest(app_name, app_id, has_icon=False):
     parts = app_id.split(".")
     if (len(parts) < 2 or any(not re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)):
         raise SystemExit("--apk needs an id with lowercase Android package-name parts")
-    if not app_name or any(ord(char) < 32 for char in app_name):
-        raise SystemExit("--apk needs a nonempty app name without control characters")
+    if (not app_name or app_name[0] in "@?"
+            or any(ord(char) < 32 or ord(char) == 127 for char in app_name)):
+        raise SystemExit("--apk needs a nonempty app name that does not start with @ or ? and has no control characters")
     manifest = (HERE / "AndroidManifest.xml").read_text(encoding="utf-8")
     package_anchor = 'package="org.openrattle.ui"'
     label_anchor = 'android:label="Rattle"'
@@ -285,7 +328,7 @@ def android_manifest(app_name, app_id, has_icon=False):
 
 
 def copy_resources(source, destination, output):
-    """Copy regular app resources and refuse links or a recursive output folder."""
+    """Copy regular resources, refusing unsafe names and recursive output."""
     source = Path(source).resolve()
     output = Path(output).resolve()
     if not source.is_dir():
@@ -298,7 +341,8 @@ def copy_resources(source, destination, output):
             raise SystemExit(f"resource is a link: {path}")
         relative = path.relative_to(source)
         for part in relative.parts:
-            if part in ("", ".", "..") or any(ord(char) < 32 for char in part) or any(char in part for char in "\\?#%"):
+            if (part.startswith(".") or any(ord(char) < 32 or ord(char) == 127 for char in part)
+                    or any(char in part for char in (chr(92), "?", "#", "%"))):
                 raise SystemExit(f"resource path cannot be served safely by Android: {relative}")
         target = destination / relative
         if path.is_dir():
@@ -311,19 +355,23 @@ def copy_resources(source, destination, output):
 
 
 def publish_apk(built, destination):
-    """Replace a previous artifact only after the signed APK is complete."""
+    """Replace an earlier APK atomically from a unique temporary file."""
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_name(destination.name + ".partial")
+    descriptor, name = tempfile.mkstemp(
+        prefix=f".{destination.name}.", suffix=".partial", dir=destination.parent)
+    os.close(descriptor)
+    partial = Path(name)
     try:
         shutil.copyfile(built, partial)
         os.replace(partial, destination)
     except OSError as error:
+        raise SystemExit(f"could not write {destination}: {error}") from error
+    finally:
         try:
             partial.unlink()
-        except OSError:
+        except FileNotFoundError:
             pass
-        raise SystemExit(f"could not write {destination}: {error}") from error
     return destination
 
 
@@ -353,6 +401,7 @@ def build_program(output, program, app_name, app_id, version, icon=None, resourc
         if width != height or width not in (128, 256, 512, 1024):
             raise SystemExit(
                 f"{icon_path}: {width} by {height} pixels; an icon is square, of 128, 256, 512 or 1024")
+
     resources = Path(resources).resolve() if resources is not None else None
     output = Path(output).resolve()
     destination = output / f"{app_id}-{version}.apk"
@@ -361,27 +410,17 @@ def build_program(output, program, app_name, app_id, version, icon=None, resourc
     alias, ks_password, key_password = signing_values(
         keystore, key_alias, ks_pass_env, key_pass_env, keystore_type)
     key_path = Path(keystore).expanduser().resolve() if keystore else None
-    if key_path is not None and (key_alias or ks_pass_env or key_pass_env) and not key_path.is_file():
+    release_requested = any(value is not None for value in (key_alias, ks_pass_env, key_pass_env))
+    if release_requested and key_path is not None and not key_path.is_file():
         raise SystemExit(f"release keystore does not exist: {key_path}")
-
-    sdk = sdk_root()
-    build_tools = sdk / "build-tools" / BUILD_TOOLS
-    android_jar = sdk / "platforms" / PLATFORM / "android.jar"
-    tools = {name: sdk_tool(build_tools, name)
-             for name in ("aapt2", "d8", "zipalign", "apksigner")}
-    for path in (android_jar, *(Path(tool) for tool in tools.values())):
-        if not path.is_file():
-            raise SystemExit(
-                f"missing {path}; install SDK platform {PLATFORM} and build-tools {BUILD_TOOLS}")
-    javac = jdk_tool("javac")
-    keytool = jdk_tool("keytool")
+    sdk, android_jar, tools, javac = android_tools()
     output.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-") as temporary:
         work = Path(temporary)
         key = key_path or work / "debug.keystore"
         if not key.exists():
-            make_keystore(key, keytool, keystore_type=keystore_type)
+            make_keystore(key, jdk_tool("keytool"), keystore_type=keystore_type)
         assets = work / "assets"
         assets.mkdir()
         shutil.copyfile(program, assets / "app.wasm")
@@ -404,35 +443,12 @@ def build_program(output, program, app_name, app_id, version, icon=None, resourc
             resource_archive = work / "resources.zip"
             run([tools["aapt2"], "compile", "--dir", str(work / "res"),
                  "-o", str(resource_archive)])
-
-        classes = work / "classes"
-        classes.mkdir()
-        sources = sorted(str(path) for path in (HERE / "src").rglob("*.java"))
-        run([javac, "-source", "8", "-target", "8", "-Xlint:-options",
-             "-classpath", str(android_jar), "-d", str(classes), *sources])
-        dex = work / "dex"
-        dex.mkdir()
-        run([tools["d8"], "--min-api", str(MIN_SDK), "--lib", str(android_jar),
-             "--output", str(dex),
-             *sorted(str(path) for path in classes.rglob("*.class"))])
-        base = work / "base.apk"
-        link = [tools["aapt2"], "link", "-o", str(base),
-                "--manifest", str(manifest), "-I", str(android_jar), "-A", str(assets),
-                "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
-                "--version-code", str(code), "--version-name", version,
-                "--no-compile-sdk-metadata"]
-        if resource_archive is not None:
-            link.extend(["-R", str(resource_archive)])
-        run(link)
-        unsigned = work / "unsigned.apk"
-        assemble(base, dex / "classes.dex", unsigned)
-        aligned = work / "aligned.apk"
-        run([tools["zipalign"], "-f", "4", str(unsigned), str(aligned)])
-        built = work / "app.apk"
-        sign_apk(tools["apksigner"], key, aligned, built, alias, keystore_type,
-                 ks_password, key_password)
-        check_local_paths(built, (STACK, sdk, key, output, work))
+        built = build_host_apk(
+            work, assets, manifest, code, version, key, alias, keystore_type,
+            ks_password, key_password, sdk, android_jar, tools, javac,
+            resource_archive, local_paths=(output,))
         return publish_apk(built, destination)
+
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)

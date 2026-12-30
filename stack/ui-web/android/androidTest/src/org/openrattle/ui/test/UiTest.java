@@ -63,17 +63,23 @@ public final class UiTest extends Instrumentation {
         startApp();
         waitText("APK ready", 60000);
         checkResource();
+        setStateAndHistory();
+        waitWebState("/apk-test-route", false, 10000);
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
                 "Activity and WebView attached before rotation");
         shell("wm user-rotation lock 1");
         waitLandscape(true, 15000);
         waitText("APK ready", 15000);
+        waitWebState("/apk-test-route", false, 10000);
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
                 "Activity and WebView survived rotation");
         shell("wm user-rotation lock 0");
         waitLandscape(false, 15000);
         waitText("APK ready", 15000);
-        return "PASS smoke: app id, label, version, WebView, Resources and rotation";
+        waitWebState("/apk-test-route", false, 10000);
+        shell("input keyevent 4");
+        waitWebState(null, true, 10000);
+        return "PASS smoke: app id, label, version, WebView, Resources, state, rotation and Back";
     }
 
     private void startApp() throws Exception {
@@ -123,6 +129,38 @@ public final class UiTest extends Instrumentation {
         return found[0];
     }
 
+    private void setStateAndHistory() throws Exception {
+        evalJavascript("window.__rattleTestRoot = location.pathname;"
+                + "window.__rattleTestState = 'before-rotation';"
+                + "const anchor = document.createElement('a');"
+                + "anchor.href = '/apk-test-route';"
+                + "anchor.textContent = 'APK test history';"
+                + "document.body.appendChild(anchor);"
+                + "anchor.click(); true");
+    }
+
+    private void waitWebState(String expectedPath, boolean expectRoot, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        String last = null;
+        while (System.currentTimeMillis() < deadline) {
+            String raw = evalJavascript(
+                    "location.pathname + '|' + window.__rattleTestState + '|' + window.__rattleTestRoot");
+            if (raw != null && !"null".equals(raw)) {
+                Object decoded = new JSONTokener(raw).nextValue();
+                if (decoded instanceof String) {
+                    last = (String) decoded;
+                    String[] state = last.split("\\|", -1);
+                    if (state.length == 3 && "before-rotation".equals(state[1])
+                            && (expectRoot ? state[0].equals(state[2]) : expectedPath.equals(state[0]))) {
+                        return;
+                    }
+                }
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("WebView state did not survive; last=" + last);
+    }
+
     private void checkResource() throws Exception {
         evalJavascript("window.__rattleResourceResult = null;"
                 + "fetch('/Resources/probe.txt').then(r => r.text())"
@@ -131,7 +169,7 @@ public final class UiTest extends Instrumentation {
         long deadline = System.currentTimeMillis() + 10000;
         String last = null;
         while (System.currentTimeMillis() < deadline) {
-            String raw = evalJavascript("JSON.stringify(window.__rattleResourceResult)");
+            String raw = evalJavascript("window.__rattleResourceResult");
             if (raw != null && !"null".equals(raw)) {
                 Object decoded = new JSONTokener(raw).nextValue();
                 if (decoded instanceof String) {
@@ -153,7 +191,7 @@ public final class UiTest extends Instrumentation {
         long deadline = System.currentTimeMillis() + timeoutMs;
         String last = null;
         while (System.currentTimeMillis() < deadline) {
-            String raw = evalJavascript("JSON.stringify(document.body.innerText)");
+            String raw = evalJavascript("document.body.innerText");
             if (raw != null && !"null".equals(raw)) {
                 Object decoded = new JSONTokener(raw).nextValue();
                 if (decoded instanceof String) {

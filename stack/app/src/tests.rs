@@ -416,6 +416,18 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 const SHOP: &str = r#"{"name": "Shop & <Co>", "id": "com.example.shop", "version": "1.4.2"}"#;
 
 #[test]
+fn android_settings_accept_android_ids_without_changing_macos_ids() {
+    let text = SHOP.replace("com.example.shop", "com.my_shop");
+    let settings = package::config_android(&text).unwrap();
+    assert_eq!(settings.id, "com.my_shop");
+    assert!(package::config(&text).is_err());
+    for id in ["shop", "com.1shop", "com.Example", "com.my-shop", "com..shop", "com.shop."] {
+        let text = SHOP.replace("com.example.shop", id);
+        assert!(package::config_android(&text).is_err(), "{id:?} was accepted");
+    }
+}
+
+#[test]
 fn the_android_builder_is_found_above_the_working_directory() {
     let root = folder("android-builder");
     let script = root.join("stack/ui-web/android/build.py");
