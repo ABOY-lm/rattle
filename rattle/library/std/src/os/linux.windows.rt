@@ -6390,82 +6390,134 @@ mod raw {
         -38
     }
 
+    /// Reads scheduling attributes for process `number_1` into `buffer_2`.
+    /// `number_3` is the buffer size in bytes and `number_4` must be 0; pass a null `buffer_2` only with `number_3` of 0.
     pub unsafe fn sched_getattr(number_1: u32, buffer_2: *mut u8, number_3: u32, number_4: u32) -> isize {
         -38
     }
 
+    /// Reads the CPU affinity mask for process `number_1` into `buffer_3`.
+    /// `number_2` is the size of `buffer_3` in bytes and must match the buffer.
     pub unsafe fn sched_getaffinity(number_1: u32, number_2: u32, buffer_3: *mut u8) -> isize {
         unsafe { crate::os::windows::env::sched_getaffinity(number_1, number_2, buffer_3) }
     }
 
+    /// Reads the round-robin time quantum for process `number_1` into `buffer_2`.
+    /// `buffer_2` must point to a 16-byte `timespec`.
     pub unsafe fn sched_rr_get_interval(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Returns the maximum priority value for the scheduling policy `number_1`.
     pub unsafe fn sched_get_priority_max(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the minimum priority value for the scheduling policy `number_1`.
     pub unsafe fn sched_get_priority_min(number_1: u32) -> isize {
         -38
     }
 
+    /// Compares two open file descriptors with `kcmp`: `number_4` in process `number_1` and `number_5` in process `number_2`.
+    /// `number_3` must be `KCMP_FILE` (0); the caller needs permission to compare the two processes.
     pub unsafe fn kcmp_file(number_1: u32, number_2: u32, number_3: u32, number_4: u32, number_5: u32) -> isize {
         -38
     }
 
+    /// Reads up to `number_3` bytes of kernel log messages since the last clear (syslog action 3, `SYSLOG_ACTION_READ_ALL`) into `buffer_2`.
+    /// `number_1` must be 3 and `buffer_2` must have room for `number_3` bytes; the read is non-consuming and needs permission.
     pub unsafe fn syslog_read_all(number_1: u32, buffer_2: *mut u8, number_3: u32) -> isize {
         -38
     }
 
+    /// Returns the size of the kernel log ring buffer (syslog action 10, `SYSLOG_ACTION_SIZE_BUFFER`).
+    /// `number_1` must be 10; the caller needs permission for this action.
     pub unsafe fn syslog_size_buffer(number_1: u32) -> isize {
         -38
     }
 
+    /// Reads disk quota information for user `number_3` on the block device named by `string_2` (length `string_2_size`) into `buffer_4`.
+    /// `number_1` is the quota command, `string_2` must be the block device containing the filesystem (not a mount point), and `buffer_4` must point to a 72-byte quota structure.
     pub unsafe fn quotactl_get_user(number_1: u32, string_2: *const u8, number_3: u32, buffer_4: *mut u8, string_2_size: usize) -> isize {
         -38
     }
 
+    /// Reads disk quota information for user `number_3` on the filesystem identified by file descriptor `number_1` into `buffer_4`.
+    /// `number_2` is the quota command and `buffer_4` must point to a 72-byte quota structure.
     pub unsafe fn quotactl_fd_get_user(number_1: u32, number_2: u32, number_3: u32, buffer_4: *mut u8) -> isize {
         -38
     }
 
+    /// Enforces a Landlock ruleset on the calling thread.
+    ///
+    /// `number_1` is the ruleset file descriptor and `number_2` is flags (only bits 0-2 may be set).
     pub unsafe fn landlock_restrict_self(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Sets the calling thread's capability sets.
+    ///
+    /// `bytes_1` points to the capability header and `bytes_2` points to the capability data.
     pub unsafe fn capset(bytes_1: *const u8, bytes_2: *const u8) -> isize {
         -38
     }
 
+    /// Adds a Landlock path-beneath rule to a ruleset.
+    ///
+    /// `number_1` is the ruleset file descriptor, `number_2` is the rule type, `bytes_3`
+    /// points to the path-beneath attribute, and `number_4` is flags.
     pub unsafe fn landlock_add_rule_path_beneath(number_1: u32, number_2: u32, bytes_3: *const u8, number_4: u32) -> isize {
         -38
     }
 
+    /// Adds a Landlock network-port rule to a ruleset.
+    ///
+    /// `number_1` is the ruleset file descriptor, `number_2` is the rule type, `bytes_3`
+    /// points to the network-port attribute, and `number_4` is flags.
     pub unsafe fn landlock_add_rule_net_port(number_1: u32, number_2: u32, bytes_3: *const u8, number_4: u32) -> isize {
         -38
     }
 
+    /// Creates a new session and makes the calling process its session and process-group leader.
     pub unsafe fn setsid() -> isize {
         -38
     }
 
+    /// Sets the scheduling priority of a process, process group, or user.
+    ///
+    /// `number_1` selects the target kind (`PRIO_PROCESS`, `PRIO_PGRP`, or `PRIO_USER`),
+    /// `number_2` is the target id (0 means the caller), and `number_3` is the new nice value.
     pub unsafe fn setpriority(number_1: u32, number_2: u32, number_3: u32) -> isize {
         -38
     }
 
+    /// Sets the time of a clock.
+    ///
+    /// `number_1` is the clock id and `bytes_2` points to a `timespec` with the new time.
     pub unsafe fn clock_settime(number_1: u32, bytes_2: *const u8) -> isize {
         -38
     }
 
+    /// Sets the system clock and, optionally, the timezone.
+    ///
+    /// `bytes_1` points to a `timeval` with the new time, or is null to leave the time unchanged.
+    /// `bytes_2` points to a `timezone` and should be null.
     pub unsafe fn settimeofday(bytes_1: *const u8, bytes_2: *const u8) -> isize {
         -38
     }
 
+    /// Reads and optionally adjusts the kernel clock.
+    ///
+    /// `buffer_1` points to a `timex` structure that supplies the requested settings and
+    /// receives the current clock state.
     pub unsafe fn adjtimex(buffer_1: *mut u8) -> isize {
         -38
     }
 
+    /// Reads and optionally adjusts a named clock.
+    ///
+    /// `number_1` is the clock id and `buffer_2` points to a `timex` structure that supplies
+    /// the requested settings and receives the current clock state.
     pub unsafe fn clock_adjtime(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }

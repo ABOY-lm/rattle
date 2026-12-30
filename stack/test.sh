@@ -18,6 +18,7 @@ CRATES=(
   "foreign:foreign:"
   "foreign-gtk:foreign_gtk:foreign"
   "ui:ui:"
+  "ui-native:ui_native:ui"
   "ui-state:ui_state:ui"
   "datetime:datetime:"
   "ui-primitives:ui_primitives:ui,datetime"
