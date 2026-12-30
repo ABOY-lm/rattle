@@ -468,6 +468,22 @@ fn a_handle_dropped_between_two_publishes_is_not_sent_the_second() {
 }
 
 #[test]
+fn a_duplicate_join_in_a_full_room_keeps_the_drop_notice() {
+    let hub = Hub::new(Limits::new(2, 1, 1, 100));
+    let sub = hub.join("a").unwrap();
+    sub.join("b").unwrap();
+    hub.publish("a", text("one")).unwrap();
+    hub.publish("a", text("two")).unwrap();
+    assert!(sub.is_dropped());
+    sub.join("b").unwrap(); // Already in b, even though it's full.
+    assert!(sub.is_dropped());
+    assert_eq!(hub.subscribers_in("b"), 1);
+    assert_eq!(sub.take(), Some(text("one")));
+    sub.join("a").unwrap();
+    assert!(!sub.is_dropped());
+}
+
+#[test]
 fn a_subscriber_and_its_rooms_agree_after_every_join_drop_and_leave() {
     const ROOMS: [&str; 5] = ["a", "b", "c", "d", "e"];
     let hub = Hub::new(Limits::new(5, 8, 2, 100));

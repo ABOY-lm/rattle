@@ -246,10 +246,8 @@ impl Subscriber {
     /// so a dropped subscriber can rejoin.
     pub fn join(&self, room: &str) -> Result<(), Error> {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(subscribers) = inner.rooms.get(room) {
-            if subscribers.iter().any(|sub| Arc::ptr_eq(sub, &self.queue)) {
-                return Ok(());
-            }
+        if inner.joined.get(&place(&self.queue)).is_some_and(|rooms| rooms.contains(room)) {
+            return Ok(());
         }
         check_join(&inner, room)?;
         add_to_room(&mut inner, room, &self.queue);
