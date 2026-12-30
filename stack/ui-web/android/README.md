@@ -26,8 +26,8 @@ Requirements: Python 3; a JDK with `javac` and `keytool`; Android
 SDK platform `android-36`; and build-tools `36.0.0`. Set
 `ANDROID_HOME` to the SDK root.
 
-From an Open Rattle checkout, package a browser-target program with its adjacent
-`app.json`:
+From an Open Rattle checkout, package a browser-target program using
+`app.json` in the current working directory (or pass its path with `--config`):
 
 `app package target/shop.wasm --apk`
 

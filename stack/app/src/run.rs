@@ -387,6 +387,15 @@ pub fn msi(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String>
     installer(program, config, out, |settings, name, bytes, icon, resources| msi::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
 }
 
+/// Keep a value in the same argv item as its option. Python argparse otherwise
+/// treats values beginning with a dash as another option.
+pub(crate) fn option_with_value(option: &str, value: &OsStr) -> std::ffi::OsString {
+    let mut argument = std::ffi::OsString::from(option);
+    argument.push("=");
+    argument.push(value);
+    argument
+}
+
 /// Makes a signed Android APK from a browser-target WebAssembly program.
 /// The builder lives in this checkout because it uses this tree's WebView host.
 pub fn apk(
@@ -423,29 +432,31 @@ pub fn apk(
     let mut command = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
     command.arg(&builder)
         .arg(out)
-        .arg("--program").arg(program)
-        .arg(format!("--app-name={}", settings.name))
-        .arg("--app-id").arg(&settings.id)
-        .arg("--version").arg(&settings.version);
+        .arg(option_with_value("--program", program.as_os_str()))
+        .arg(option_with_value("--app-name", OsStr::new(&settings.name)))
+        .arg(option_with_value("--app-id", OsStr::new(&settings.id)))
+        .arg(option_with_value("--version", OsStr::new(&settings.version)));
     let beside_config = config.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
     if let Some(icon) = settings.icon.as_deref() {
-        command.arg("--icon").arg(beside_config.join(icon));
+        let path = beside_config.join(icon);
+        command.arg(option_with_value("--icon", path.as_os_str()));
     }
     if let Some(resources) = settings.resources.as_deref() {
-        command.arg("--resources").arg(beside_config.join(resources));
+        let path = beside_config.join(resources);
+        command.arg(option_with_value("--resources", path.as_os_str()));
     }
     if let Some(path) = keystore {
-        command.arg("--keystore").arg(path)
-            .arg("--keystore-type").arg(keystore_type);
+        command.arg(option_with_value("--keystore", path.as_os_str()))
+            .arg(option_with_value("--keystore-type", OsStr::new(keystore_type)));
     }
     if let Some(alias) = key_alias {
-        command.arg("--key-alias").arg(alias);
+        command.arg(option_with_value("--key-alias", OsStr::new(alias)));
     }
     if let Some(name) = ks_pass_env {
-        command.arg("--ks-pass-env").arg(name);
+        command.arg(option_with_value("--ks-pass-env", OsStr::new(name)));
     }
     if let Some(name) = key_pass_env {
-        command.arg("--key-pass-env").arg(name);
+        command.arg(option_with_value("--key-pass-env", OsStr::new(name)));
     }
     let done = command.output().map_err(|e| format!("python: {e}"))?;
     if !done.status.success() {

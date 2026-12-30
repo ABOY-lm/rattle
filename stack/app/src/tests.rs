@@ -375,6 +375,18 @@ fn an_edit_before_the_page_asks_for_changes_reloads_it() {
 }
 
 #[test]
+fn package_builder_options_keep_dash_prefixed_values_attached() {
+    assert_eq!(
+        run::option_with_value("--key-alias", std::ffi::OsStr::new("-shop")),
+        std::ffi::OsString::from("--key-alias=-shop"),
+    );
+    assert_eq!(
+        run::option_with_value("--keystore", std::ffi::OsStr::new("-release.p12")),
+        std::ffi::OsString::from("--keystore=-release.p12"),
+    );
+}
+
+#[test]
 fn a_package_command_names_one_program() {
     let plain = Command::Package { program: "shop".into(), config: "app.json".into(), out: "dist".into(), sign: None, dmg: false };
     assert_eq!(parsed("package shop"), Ok(plain));

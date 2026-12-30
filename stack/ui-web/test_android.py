@@ -387,33 +387,64 @@ def self_test(build):
         assert (root / "assets" / "probe.txt").read_text(encoding="utf-8") == "ok"
 
         archive = root / "paths.apk"
+        short_app = Path("C:/app") if os.name == "nt" else Path("/app")
+        short_ui = Path("C:/ui") if os.name == "nt" else Path("/ui")
         with zipfile.ZipFile(archive, "w") as apk:
             apk.writestr("assets/index.html", "./app.wasm ./ui.js")
-        build.check_local_paths(archive, (Path("/app"), Path("/ui")))
+        build.check_local_paths(archive, (short_app, short_ui))
         with zipfile.ZipFile(archive, "w") as apk:
-            apk.writestr("assets/index.html", "/app/Resources/probe.txt")
-        expect_refusal(build.check_local_paths, archive, (Path("/app"),))
+            apk.writestr("assets/index.html", str(short_app) + "/Resources/probe.txt")
+        expect_refusal(build.check_local_paths, archive, (short_app,))
 
         first = root / "first.apk"
         second = root / "second.apk"
         first.write_bytes(b"A" * 200000)
         second.write_bytes(b"B" * 200000)
         destination = root / "published.apk"
-        with ThreadPoolExecutor(max_workers=2) as workers:
-            list(workers.map(lambda artifact: build.publish_apk(artifact, destination), (first, second)))
+        copy_barrier = threading.Barrier(2)
+        original_copyfile = build.shutil.copyfile
+
+        def copy_then_wait(source, target):
+            copied = original_copyfile(source, target)
+            if Path(source) in (first, second):
+                copy_barrier.wait(timeout=10)
+            return copied
+
+        build.shutil.copyfile = copy_then_wait
+        try:
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                published = list(workers.map(
+                    lambda artifact: build.publish_apk(artifact, destination), (first, second)))
+        finally:
+            build.shutil.copyfile = original_copyfile
+        assert published == [destination, destination]
         assert destination.read_bytes() in (first.read_bytes(), second.read_bytes())
         assert not list(root.glob(".published.apk.*.partial"))
 
     slash = chr(92)
     windows_program = "C:" + slash + "Program Files" + slash + "Android SDK" + slash + "build-tools" + slash + "apksigner.bat"
     windows_keystore = "C:" + slash + "Users" + slash + "Jane Doe" + slash + "release key.p12"
-    command = build.batch_command(
-        [windows_program, "--ks", windows_keystore],
-        "C:" + slash + "Windows" + slash + "System32" + slash + "cmd.exe")
-    assert command[1:4] == ["/d", "/s", "/c"]
-    assert command[4].startswith('"') and command[4].endswith('"')
-    assert f'"{windows_program}"' in command[4]
-    assert f'"{windows_keystore}"' in command[4]
+    windows_shell = "C:" + slash + "Program Files" + slash + "Windows" + slash + "System32" + slash + "cmd.exe"
+    command = build.batch_command([windows_program, "--ks", windows_keystore], windows_shell)
+    assert isinstance(command, str)
+    assert command.startswith(f'"{windows_shell}" /d /s /c ""{windows_program}"')
+    assert command.endswith(f'"{windows_keystore}""')
+    assert chr(92) + chr(34) not in command
+
+    if os.name == "nt":
+        with tempfile.TemporaryDirectory(prefix="rattle batch ") as temporary:
+            root = Path(temporary)
+            batch = root / "capture args.cmd"
+            keystore = root / "release key.p12"
+            captured = root / "argv.txt"
+            batch.write_text(
+                f'@echo off\r\necho %~1> "{captured}"\r\n'
+                f'echo %~2>> "{captured}"\r\n',
+                encoding="ascii")
+            build.run([batch, "--ks", keystore])
+            assert captured.read_text(encoding="ascii").splitlines() == [
+                "--ks", str(keystore)]
+
     print("Android APK helper self-tests passed")
 
 

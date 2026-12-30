@@ -54,14 +54,26 @@ def sdk_root():
         f"Set ANDROID_HOME to an SDK with platform {PLATFORM} and build-tools {BUILD_TOOLS}")
 
 
+def tool_suffixes():
+    """Return executable suffixes in the order used by Windows SDK and JDK tools."""
+    return (".exe", ".bat", ".cmd", "") if os.name == "nt" else ("",)
+
+
+def tool_in_directory(directory, name):
+    """Find a named executable in one tool directory."""
+    for suffix in tool_suffixes():
+        candidate = Path(directory) / (name + suffix)
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def jdk_tool(name):
     home = os.environ.get("JAVA_HOME")
     if home:
-        suffixes = (".exe", "") if os.name == "nt" else ("",)
-        for suffix in suffixes:
-            candidate = Path(home) / "bin" / (name + suffix)
-            if candidate.is_file():
-                return str(candidate)
+        found = tool_in_directory(Path(home) / "bin", name)
+        if found:
+            return found
     found = shutil.which(name) or shutil.which(name + ".exe")
     if not found:
         raise SystemExit(f"{name} not found; install a JDK")
@@ -77,10 +89,11 @@ def environment(base=None):
 
 
 def batch_command(command, comspec=None):
+    """Build a raw cmd.exe command line without re-escaping it in subprocess."""
     command = [str(part) for part in command]
     shell = comspec or os.environ.get("COMSPEC", "cmd.exe")
     inner = subprocess.list2cmdline(command)
-    return [shell, "/d", "/s", "/c", f'"{inner}"']
+    return f'{subprocess.list2cmdline([shell])} /d /s /c "{inner}"'
 
 
 def run(command, **kwargs):
@@ -94,11 +107,9 @@ def run(command, **kwargs):
 
 def sdk_tool(directory, name):
     """Find an Android SDK tool on Unix or Windows."""
-    suffixes = (".exe", ".bat", ".cmd", "") if os.name == "nt" else ("",)
-    for suffix in suffixes:
-        candidate = Path(directory) / (name + suffix)
-        if candidate.is_file():
-            return str(candidate)
+    found = tool_in_directory(directory, name)
+    if found:
+        return found
     raise SystemExit(f"missing Android SDK tool: {Path(directory) / name}")
 
 
@@ -200,12 +211,7 @@ def check_local_paths(apk, prefixes):
             raise SystemExit(f"{apk} includes the local path {prefix}")
 
 
-def stage_assets(kind, assets, ui_web_build):
-    if kind == "counter":
-        ui_web_build.counter(assets)
-        return
-    if kind != "app":
-        raise SystemExit(f"unknown app kind: {kind}")
+def stage_assets(assets, ui_web_build):
     assets.mkdir(parents=True, exist_ok=True)
     ui_web_build.build(STACK / "ui-web" / "examples" / "app.rt", assets / "app.wasm")
     shutil.copyfile(STACK / "ui-web" / "src" / "ui.js", assets / "ui.js")
@@ -260,7 +266,7 @@ def build_host_apk(work, assets, manifest, code, version, key, alias, keystore_t
     return built
 
 
-def build(output, keystore=None, app="app", key_alias=None, ks_pass_env=None,
+def build(output, keystore=None, key_alias=None, ks_pass_env=None,
           key_pass_env=None, keystore_type="PKCS12"):
     """Write a signed app.apk to OUTPUT and return its path."""
     alias, ks_password, key_password = signing_values(
@@ -283,7 +289,7 @@ def build(output, keystore=None, app="app", key_alias=None, ks_pass_env=None,
             "rattle_ui_web_build", STACK / "ui-web" / "build.py")
         ui_web_build = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ui_web_build)
-        stage_assets(app, assets, ui_web_build)
+        stage_assets(assets, ui_web_build)
         built = build_host_apk(
             work, assets, HERE / "AndroidManifest.xml", VERSION_CODE, VERSION_NAME,
             key, alias, keystore_type, ks_password, key_password,
@@ -437,9 +443,10 @@ def build_program(output, program, app_name, app_id, version, icon=None, resourc
         manifest.write_text(manifest_text, encoding="utf-8")
         resource_archive = None
         if icon is not None:
-            resource_dir = work / "res" / "mipmap-mdpi"
-            resource_dir.mkdir(parents=True)
-            shutil.copyfile(icon, resource_dir / "ic_launcher.png")
+            for density in ("mdpi", "xxxhdpi"):
+                resource_dir = work / "res" / f"mipmap-{density}"
+                resource_dir.mkdir(parents=True)
+                shutil.copyfile(icon, resource_dir / "ic_launcher.png")
             resource_archive = work / "resources.zip"
             run([tools["aapt2"], "compile", "--dir", str(work / "res"),
                  "-o", str(resource_archive)])
@@ -466,16 +473,12 @@ def main(argv):
     parser.add_argument("--key-alias", help="release key alias inside --keystore")
     parser.add_argument("--ks-pass-env", help="environment variable containing the keystore password")
     parser.add_argument("--key-pass-env", help="environment variable containing the key password")
-    parser.add_argument("--app", choices=("app", "counter"), default="app",
-                        help="ordinary UI app to package (default: routed counter app)")
     args = parser.parse_args(argv)
     if args.output is None:
         parser.error("an output folder is required")
     if args.program is not None:
         if args.app_name is None or args.app_id is None or args.version is None:
             parser.error("--program needs --app-name, --app-id and --version")
-        if args.app != "app":
-            parser.error("--app is for the sample build, not --program")
         print(build_program(args.output, args.program, args.app_name, args.app_id, args.version,
                             icon=args.icon, resources=args.resources, keystore=args.keystore,
                             key_alias=args.key_alias, ks_pass_env=args.ks_pass_env,
@@ -483,7 +486,7 @@ def main(argv):
     else:
         if args.app_name is not None or args.app_id is not None or args.version is not None or args.icon is not None or args.resources is not None:
             parser.error("metadata options need --program")
-        print(build(args.output, keystore=args.keystore, app=args.app,
+        print(build(args.output, keystore=args.keystore,
                     key_alias=args.key_alias, ks_pass_env=args.ks_pass_env,
                     key_pass_env=args.key_pass_env, keystore_type=args.keystore_type))
 

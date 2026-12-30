@@ -39,7 +39,6 @@ public final class MainActivity extends Activity {
     static {
         ASSETS.put("/", new String[]{"index.html", "text/html", "utf-8"});
         ASSETS.put("/ui.js", new String[]{"ui.js", "text/javascript", "utf-8"});
-        ASSETS.put("/counter.wasm", new String[]{"counter.wasm", "application/wasm", null});
         ASSETS.put("/history.js", new String[]{"history.js", "text/javascript", "utf-8"});
         ASSETS.put("/app.wasm", new String[]{"app.wasm", "application/wasm", null});
     }
