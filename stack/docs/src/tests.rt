@@ -135,6 +135,10 @@ fn every_word_from_the_source_is_escaped() {
     let text = page::render("k", &[], &module, &Links::default());
     assert!(text.contains("&lt;img onerror=x&gt;") && text.contains("pub fn f&lt;T: Into&lt;u8&gt;&gt;(x: T)"), "{text}");
     assert!(!text.contains("<img") && !text.contains("<T"), "{text}");
+
+    assert_eq!(page::escape("Café guide"), "Café guide");
+    assert_eq!(page::escape(""), "");
+    assert_eq!(page::escape("A & B: \"x < y > z's\""), "A &amp; B: &quot;x &lt; y &gt; z&#39;s&quot;");
 }
 
 #[test]
@@ -450,6 +454,19 @@ fn a_circular_reexport_does_not_loop() {
     // Shown, but no link (it is a circle).
     assert!(a.contains("pub use crate::b::Thing;"), "{a}");
     assert!(a.contains("<code>use</code> Thing</h3>"), "{a}");
+}
+
+#[test]
+fn member_anchors_name_the_kind_and_owning_type() {
+    let module = source::parse(
+        "pub struct Width { pub value: u8 }\npub struct Height { pub value: u8 }\npub enum Flag { Set }",
+    );
+    let width = &module.items[0];
+    let height = &module.items[1];
+    let flag = &module.items[2];
+    assert_eq!(page::member_anchor(width, &width.members[0]), "field.Width.value");
+    assert_eq!(page::member_anchor(height, &height.members[0]), "field.Height.value");
+    assert_eq!(page::member_anchor(flag, &flag.members[0]), "variant.Flag.Set");
 }
 
 #[test]
