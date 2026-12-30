@@ -124,7 +124,7 @@ impl Value {
             Value::SimpleString(s) => Some(s),
             Value::BulkString(Some(bytes)) => std::str::from_utf8(bytes).ok(),
             // The format is 3 bytes and a ':', such as `txt:`.
-            Value::VerbatimString(bytes) => std::str::from_utf8(bytes.get(4..)?).ok(),
+            Value::VerbatimString(bytes) => std::str::from_utf8(bytes.get(3..)?.strip_prefix(b":")?).ok(),
             _ => None,
         }
     }

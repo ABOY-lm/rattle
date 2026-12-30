@@ -192,6 +192,9 @@ fn the_text_of_a_verbatim_string_has_no_format() {
     assert_eq!(edges.iter().map(Value::as_str).collect::<Vec<_>>(), [Some(""), None]);
     // One that a caller made, shorter than its format, is no string and no panic.
     assert_eq!(Value::VerbatimString(b"txt".to_vec()).as_str(), None);
+    assert_eq!(Value::VerbatimString(b"txtXdata".to_vec()).as_str(), None);
+    // Only the first `:` is not text, and the end of the text stays.
+    assert_eq!(Value::VerbatimString(b"txt:db0:keys=1\r\n".to_vec()).as_str(), Some("db0:keys=1\r\n"));
 }
 
 #[test]
