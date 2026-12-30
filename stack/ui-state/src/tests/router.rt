@@ -77,6 +77,9 @@ fn a_page_is_found_with_a_slash_after_its_path() {
     assert_eq!(found.url(), "/search?q=rust#top");
     // An escaped slash is a part of the name.
     assert_eq!(Location::<Page>::parse("/tags/a%2F"), Location::Page(Page::Tag("a/".into())));
+    let tag = Location::<Page>::parse("/tags/a%2F/");
+    assert_eq!(tag, Location::Page(Page::Tag("a/".into())));
+    assert_eq!(tag.url(), "/tags/a%2F");
     assert_eq!(Location::<Page>::parse("/"), Location::Page(Page::Home));
     for path in ["//", "/blog/7//", "/blog//7/"] {
         assert_eq!(Location::<Page>::parse(path), Location::NotFound(path.into()));
