@@ -9,6 +9,9 @@ meta import PTXModel.Emitted
 
 namespace PTXModel.Emitted.MatmulAny
 
+def source : String :=
+  include_str "../emitted/matmul_any.ptx"
+
 def code : List Instr :=
   [ .ldParam64 0 0, .ldParam64 1 1, .ldParam64 2 2, .ldParam32 0 3, .ldParam32 1 4, .ldParam32 2 5,
     .movSpecial 3 .ctaid, .setpLt32 0 3 0, .braUnless 0 58,
@@ -29,11 +32,13 @@ def code : List Instr :=
     .mulLo32 12 3 2, .add32 13 12 5, .cvtU64U32 15 13, .mulLo64Imm 16 15 4, .add64 17 2 16,
     .stF32 17 0, .add32 14 5 4, .mov32 5 14, .bra 12, .ret ]
 
-theorem emitted_code : read (include_str "../emitted/matmul_any.ptx") "matmul_any" = some code := by
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 4000000 in
+theorem emitted_code : read source "matmul_any" = some code := by
   decide
 
-#guard valuesSize (include_str "../emitted/matmul_any.ptx") "matmul_any" = some 0
-#guard parameterTypes (include_str "../emitted/matmul_any.ptx") "matmul_any" =
+#guard valuesSize source "matmul_any" = some 0
+#guard parameterTypes source "matmul_any" =
   ["u64", "u64", "u64", "u32", "u32", "u32"]
 
 end PTXModel.Emitted.MatmulAny

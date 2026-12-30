@@ -113,6 +113,6 @@ theorem inner_exit {product : Nat → Float32} {inner k : Nat} {sum : Float32}
     k = inner ∧ sum = foldProducts product inner := by
   have hk := h.2.1
   have eq : k = inner := by omega
-  exact ⟨eq, eq ▸ h.2.2⟩
+  exact ⟨eq, by rw [← eq]; exact h.2.2⟩
 
 end PTXModel.Emitted.MatmulAny
