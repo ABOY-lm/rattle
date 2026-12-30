@@ -469,8 +469,8 @@ wrap() {
   esac
 
   declarations+="
-${doc:+$doc
-}
+${doc:+
+$doc}
     #[system_call = \"$call\"]
     pub unsafe fn $call($(joined ', ' "${operands[@]}" "${last_operands[@]}")) -> isize;"
   wrappers+="
@@ -528,14 +528,14 @@ replace() {
 import sys, re
 old = open(sys.argv[1]).read()
 new = sys.stdin.read()
-raw_comments = {}
+comments = {}
 for m in re.finditer(r"((?:    ///[^\n]*\n)+)    #\[system_call = \"([^\"]+)\"\]", old):
-    raw_comments[m.group(2)] = m.group(1)
-def repl_raw(m):
-    name = m.group(1)
-    c = raw_comments.get(name)
-    return (c + m.group(0)) if c else m.group(0)
-new = re.sub(r"    #\[system_call = \"([^\"]+)\"\]", repl_raw, new)
+    comments[m.group(2)] = m.group(1)
+def repl(m):
+    name = m.group(2)
+    c = comments.get(name)
+    return (m.group(1) or c or "") + f"    #[system_call = \"{name}\"]"
+new = re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new)
 wrap_comments = {}
 for m in re.finditer(r"((?:///[^\n]*\n)+)(?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\(", old):
     wrap_comments[m.group(2)] = m.group(1)

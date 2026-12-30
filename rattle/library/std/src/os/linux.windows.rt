@@ -6545,42 +6545,52 @@ mod raw {
         -38
     }
 
+    /// Sets the system host name to `number_2` bytes from `bytes_1`.
     pub unsafe fn sethostname(bytes_1: *const u8, number_2: u32) -> isize {
         -38
     }
 
+    /// Sets the system NIS domain name to `number_2` bytes from `bytes_1`.
     pub unsafe fn setdomainname(bytes_1: *const u8, number_2: u32) -> isize {
         -38
     }
 
+    /// Applies `number_3` semaphore operations from `bytes_2` to System V semaphore set `number_1`.
     pub unsafe fn semop(number_1: u32, bytes_2: *const u8, number_3: u32) -> isize {
         -38
     }
 
+    /// Applies `number_3` semaphore operations from `bytes_2` to System V semaphore set `number_1`, stopping when timeout `bytes_4` passes.
     pub unsafe fn semtimedop(number_1: u32, bytes_2: *const u8, number_3: u32, bytes_4: *const u8) -> isize {
         -38
     }
 
+    /// Returns the System V message queue identifier for key `number_1`, using `number_2` as the flags.
     pub unsafe fn msgget(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Sends a System V message to queue `number_1`. `message_2` points to 8 bytes of type followed by `number_3` bytes of text, and `message_2_text` points to that text.
     pub unsafe fn msgsnd(number_1: u32, message_2: *const u8, number_3: usize, number_4: u32, message_2_text: *mut u8) -> isize {
         -38
     }
 
+    /// Receives a System V message from queue `number_1` into `buffer_2` (8 bytes of type followed by up to `number_3` bytes of text). `buffer_2_text` points to that text.
     pub unsafe fn msgrcv(number_1: u32, buffer_2: *mut u8, number_3: usize, number_4: usize, number_5: u32, buffer_2_text: *mut u8) -> isize {
         -38
     }
 
+    /// Removes the POSIX message queue name given by `string_1`.
     pub unsafe fn mq_unlink(string_1: *const u8, string_1_size: usize) -> isize {
         -38
     }
 
+    /// Sends `number_3` bytes from `bytes_2` to POSIX message queue `number_1` with priority `number_4`; `bytes_5` is an absolute deadline, not a relative timeout.
     pub unsafe fn mq_timedsend(number_1: u32, bytes_2: *const u8, number_3: usize, number_4: u32, bytes_5: *const u8) -> isize {
         -38
     }
 
+    /// Receives up to `buffer_2_size` bytes from POSIX message queue `number_1` into `buffer_2`, writes the priority to `buffer_3` when it is not null; `bytes_4` is an absolute deadline, not a relative timeout.
     pub unsafe fn mq_timedreceive(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, buffer_3: *mut u8, bytes_4: *const u8) -> isize {
         -38
     }
