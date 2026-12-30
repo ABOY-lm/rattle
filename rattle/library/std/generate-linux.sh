@@ -537,13 +537,13 @@ def repl_raw(m):
     return (c + m.group(0)) if c else m.group(0)
 new = re.sub(r"    #\[system_call = \"([^\"]+)\"\]", repl_raw, new)
 wrap_comments = {}
-for m in re.finditer(r"((?:///[^\n]*\n)+)(?:#\[[^\n]*\n)*pub fn (\w+)\(", old):
+for m in re.finditer(r"((?:///[^\n]*\n)+)(?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\(", old):
     wrap_comments[m.group(2)] = m.group(1)
 def repl_wrap(m):
     name = m.group(2)
     c = wrap_comments.get(name)
     return (c + m.group(0)) if c else m.group(0)
-new = re.sub(r"^((?:#\[[^\n]*\n)*pub fn (\w+)\()", repl_wrap, new, flags=re.MULTILINE)
+new = re.sub(r"^((?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\()", repl_wrap, new, flags=re.MULTILINE)
 sys.stdout.write(new)
 ' "$1" <<< "$body")
   fi
