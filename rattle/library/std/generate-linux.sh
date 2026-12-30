@@ -476,9 +476,9 @@ wrap() {
   esac
 
   declarations+="
+
 ${doc:+$doc
-}
-    #[system_call = \"$call\"]
+}    #[system_call = \"$call\"]
     pub unsafe fn $call($(joined ', ' "${operands[@]}" "${last_operands[@]}")) -> isize;"
   wrappers+="
 
