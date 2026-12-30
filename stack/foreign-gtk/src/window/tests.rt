@@ -25,11 +25,13 @@ fn a_place_is_brought_back_to_the_limit() {
     assert_eq!([place(75.9), place(-75.9)], [75, -75]);
 }
 
+/// Checks that the backend reserves only the requested modifier combinations and lock variants.
 #[test]
 fn shortcut_lock_variants_never_grab_unrelated_modifiers() {
     super::shortcuts::test_support::check_lock_variants();
 }
 
+/// Checks that presses with another key or unrelated modifiers are ignored.
 #[test]
 fn x11_shortcuts_match_the_key_and_only_the_requested_modifiers() {
     super::shortcuts::test_support::check_matching();
