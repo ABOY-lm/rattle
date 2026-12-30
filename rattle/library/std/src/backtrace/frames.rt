@@ -122,6 +122,18 @@ fn lowered_by_lea(code: &[u8], at: usize, short: u8, long: u8) -> Option<(i64, u
     }
 }
 
+/// `lea rax, [rsp - n]; cmp rax, r15; jl _overflow`, which checks the room on the stack: how much, and how long it is. The
+/// two backends encode the comparison differently.
+fn checked_room(code: &[u8], at: usize) -> Option<(i64, usize)> {
+    let (room, length) = lowered_by_lea(code, at, 0x44, 0x84)?;
+    let rest = code.get(at.checked_add(length)?..)?;
+    if rest.starts_with(&[0x49, 0x3b, 0xc7, 0x0f, 0x8c]) || rest.starts_with(&[0x4c, 0x39, 0xf8, 0x0f, 0x8c]) {
+        Some((room, length.checked_add(9)?))
+    } else {
+        None
+    }
+}
+
 /// By how much the instruction here lowers `rsp`. `mov rsp, rax` does by what was `checked` before.
 fn lowered(code: &[u8], at: usize, checked: i64) -> Option<u64> {
     let rest = code.get(at..)?;
@@ -141,6 +153,7 @@ fn lowered(code: &[u8], at: usize, checked: i64) -> Option<u64> {
 }
 
 /// The optimizer may first check the room on the stack. Then it pushes the registers that it saves, and lowers `rsp` once.
+/// A dev build checks a large frame's room only after it has saved the registers.
 fn frame(code: &[u8]) -> Option<Frame> {
     if code.starts_with(&PLAIN) {
         let rest = code.get(PLAIN.len()..)?;
@@ -155,15 +168,7 @@ fn frame(code: &[u8]) -> Option<Frame> {
         return Some(Frame::Plain(below.checked_neg()?.cast_unsigned()));
     }
 
-    // `lea rax, [rsp - n]; cmp rax, r15; jl _overflow`
-    let mut at = 0usize;
-    let mut checked = 0;
-    if let Some((room, length)) = lowered_by_lea(code, 0, 0x44, 0x84) {
-        if code.get(length..)?.starts_with(&[0x49, 0x3b, 0xc7, 0x0f, 0x8c]) {
-            checked = room;
-            at = length.checked_add(9)?;
-        }
-    }
+    let (mut checked, mut at) = checked_room(code, 0).unwrap_or((0, 0));
     let mut size = 0u64;
     let mut saved = None;
     for _ in 0..MOST_PUSHES {
@@ -173,6 +178,10 @@ fn frame(code: &[u8]) -> Option<Frame> {
         if register == 0x55 {
             saved = Some(size);
         }
+    }
+    if let Some((room, length)) = checked_room(code, at) {
+        checked = room;
+        at = at.checked_add(length)?;
     }
     if code.get(at..)?.starts_with(&ALIGN) {
         let kept = lowered(code, at.checked_add(ALIGN.len())?, 0)?;

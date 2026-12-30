@@ -42,28 +42,42 @@ fn outer() -> usize {
     generic("four") + 1
 }
 
-/// At O3 its frame is aligned for vectors.
+/// Its frame is so large that a dev build checks the room on the stack for it.
 #[inline(never)]
-fn down(depth: usize, junk: u64) -> bool {
+fn roomy() -> usize {
+    let cells = [black_box(1u8); 8192];
+    let length = outer();
+    black_box(&cells);
+    length
+}
+
+/// How many calls of it a whole trace names. At O3 its frame is aligned for vectors.
+#[inline(never)]
+fn down(depth: usize, junk: u64) -> usize {
     let cells = [junk ^ depth as u64; 6];
-    let is_whole = if depth == 0 {
+    let count = if depth == 0 {
         let text = Backtrace::force_capture().to_string();
         assert!(!text.contains("can't be told"), "{text}");
-        let calls = text.lines().filter(|line| line.ends_with("::down")).count();
-        calls > 0 && (text.ends_with(": _start\n") || text.ends_with(": _spawn\n"))
+        assert!(text.ends_with(": _start\n") || text.ends_with(": _spawn\n"), "{text}");
+        text.lines().filter(|line| line.ends_with("::down")).count()
     } else {
         down(depth - 1, junk + 1)
     };
     black_box(&cells);
-    is_whole
+    count
+}
+
+/// The optimizer may leave out some of the calls, but none may be named twice.
+fn is_right(depth: usize, junk: u64) -> bool {
+    (1..=depth + 1).contains(&down(black_box(depth), junk))
 }
 
 fn all_depths() -> bool {
-    (0..20).all(|depth| down(black_box(depth), 7)) && (0..20).rev().all(|depth| down(black_box(depth), 9))
+    (0..20).all(|depth| is_right(depth, 7)) && (0..20).rev().all(|depth| is_right(depth, 9))
 }
 
 fn main() {
-    println!("{}", outer());
+    println!("{}", roomy());
     println!("{} {}", all_depths(), thread::spawn(all_depths).join().unwrap());
     println!("in a thread:");
     thread::spawn(|| through_object(&Square(black_box(2)))).join().unwrap();
