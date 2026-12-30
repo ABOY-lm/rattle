@@ -104,6 +104,34 @@ fn a_word_starts_with_a_letter_or_underscore_and_keeps_digits() {
 }
 
 #[test]
+fn pairs_match_nested_brackets_and_keep_other_positions() {
+    use crate::lex::Token::{Sign, Text, Word};
+
+    let tokens = [
+        Sign('('),
+        Word("item".to_string()),
+        Sign('['),
+        Sign('{'),
+        Text(Some("]".to_string())),
+        Sign('}'),
+        Sign(']'),
+        Sign(')'),
+        Sign(','),
+    ];
+    assert_eq!(lex::pairs(&tokens).unwrap(), [7, 1, 6, 5, 4, 5, 6, 7, 8]);
+    assert!(lex::pairs(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn pairs_reject_unbalanced_brackets() {
+    use crate::lex::Token::Sign;
+
+    assert!(lex::pairs(&[Sign(']')]).is_err());
+    assert!(lex::pairs(&[Sign('('), Sign(']')]).is_err());
+    assert!(lex::pairs(&[Sign('{')]).is_err());
+}
+
+#[test]
 fn numbers_and_pointers_have_their_types_in_c() {
     for (signature, wanted) in [
         ("(a: u8, b: i16, c: u32, d: i64)", "void f(uint8_t a, int16_t b, uint32_t c, int64_t d);"),
