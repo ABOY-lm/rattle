@@ -11,6 +11,7 @@ use std::mem::transmute;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
+/// Stores the shared menu model and native widgets for the current run.
 #[derive(Default)]
 pub(super) struct Menus {
     model: Rc<Vec<Menu>>,
@@ -19,6 +20,7 @@ pub(super) struct Menus {
     input: Option<Input>,
 }
 
+/// Owns a GTK menu root and indexes its enabled items by program ID.
 struct Native {
     root: Object,
     items: Vec<(u64, Ptr)>,
@@ -31,12 +33,14 @@ impl Drop for Native {
     }
 }
 
+/// Keeps a window's popup alive until GTK deactivates it or the owner closes.
 struct Popup {
     window: u64,
     menu: Native,
     closed: bool,
 }
 
+/// Owns a copy of the last event that can anchor a window's popup.
 struct Input {
     window: u64,
     event: Ptr,
@@ -50,6 +54,7 @@ impl Drop for Input {
     }
 }
 
+/// Selects the program event or native operation for an activated item.
 #[derive(Clone, Copy)]
 enum Command {
     Item(u64),
@@ -58,6 +63,7 @@ enum Command {
     Close,
 }
 
+/// Carries the window, command and check mark state into GTK's signal handler.
 struct Activation {
     window: u64,
     command: Command,
@@ -65,6 +71,7 @@ struct Activation {
     handler: Cell<c_ulong>,
 }
 
+/// Rebuilds the bars for live windows and adjusts their size to preserve page space.
 pub(super) fn set_bar(run: &Running, menus: Vec<Menu>) {
     let windows = run.windows.borrow().clone();
     let windows: Vec<_> = windows.into_iter().map(|shown| (shown, height(run, shown.number))).collect();
@@ -87,6 +94,7 @@ pub(super) fn set_bar(run: &Running, menus: Vec<Menu>) {
     }
 }
 
+/// Packs the current shared menu above a new window's view.
 pub(super) fn add_bar(run: &Running, shown: Shown) {
     let api = run.api;
     let model = run.menus.borrow().model.clone();
@@ -117,6 +125,7 @@ pub(super) fn add_bar(run: &Running, shown: Shown) {
     run.menus.borrow_mut().bars.push((shown.number, bar));
 }
 
+/// Reads the natural menu bar height to include in a window size.
 pub(super) fn height(run: &Running, number: u64) -> c_int {
     let bar = run.menus.borrow().bars.iter().find(|(owner, _)| *owner == number).map(|(_, bar)| bar.root.ptr);
     let mut height = 0;
@@ -127,6 +136,7 @@ pub(super) fn height(run: &Running, number: u64) -> c_int {
     height
 }
 
+/// Shows the menu at the trigger event or anchors it to the requesting view.
 pub(super) fn popup(run: &Running, shown: Shown, entries: &Menu) {
     let prior = run.menus.borrow_mut().popup.take();
     drop(prior);
@@ -160,11 +170,13 @@ pub(super) fn popup(run: &Running, shown: Shown, entries: &Menu) {
     }
 }
 
+/// Destroys a deactivated popup after GTK finishes dispatching its signal.
 pub(super) fn discard_popup(run: &Running) {
     let popup = run.menus.borrow_mut().popup.take_if(|popup| popup.closed);
     drop(popup);
 }
 
+/// Releases the bar, popup and saved input that belonged to a closing window.
 pub(super) fn closed(run: &Running, number: u64) {
     let (bar, popup, input) = {
         let mut state = run.menus.borrow_mut();
@@ -178,6 +190,7 @@ pub(super) fn closed(run: &Running, number: u64) {
     drop(input);
 }
 
+/// Activates an enabled item by program ID in the requested window or a surviving bar.
 pub(super) fn choose(run: &Running, window: u64, number: u64) {
     let item = {
         let state = run.menus.borrow();
@@ -227,6 +240,7 @@ unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Vec<(u64, Ptr)>
     }
 }
 
+/// Creates a GTK item and wires its command and any accelerator into activation.
 unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, checked: bool, enabled: bool, key: &str, held: Held) -> Ptr {
     let label = CString::new(label).unwrap_or_default();
     // SAFETY: GTK copies the label. The item is floating, its group is live, and the activation
@@ -254,10 +268,12 @@ unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, ch
     }
 }
 
+/// Converts shared shortcut modifiers to the GDK mask used by an accelerator.
 fn mask(held: Held) -> c_int {
     (held.shift as c_int) | ((held.control as c_int) << 2) | ((held.option as c_int) << 3) | ((held.command as c_int) << 26)
 }
 
+/// Maps a shared shortcut character or named key to a GDK symbol.
 fn keyval(api: &Api, key: char) -> c_uint {
     match key {
         '\u{8}' => 0xff08, '\t' => 0xff09, '\r' => 0xff0d, '\u{1b}' => 0xff1b, '\u{7f}' => 0xffff,
@@ -269,6 +285,7 @@ fn keyval(api: &Api, key: char) -> c_uint {
     }
 }
 
+/// Maps a stock menu action to the corresponding WebKit or GTK operation.
 fn system(action: &CStr) -> Option<Command> {
     Some(match action.to_bytes() {
         b"undo:" => Command::Edit(c"Undo"),
@@ -283,6 +300,7 @@ fn system(action: &CStr) -> Option<Command> {
     })
 }
 
+/// GTK calls this to dispatch the selected item's command to its live window.
 unsafe extern "C" fn activated(item: Ptr, data: Ptr) {
     let Some(run) = active() else { return };
     if run.stopping.get() {
@@ -312,11 +330,13 @@ unsafe extern "C" fn activated(item: Ptr, data: Ptr) {
     wake();
 }
 
+/// GTK calls this when it releases the activation signal data.
 unsafe extern "C" fn free_action(data: Ptr, _: Ptr) {
     // SAFETY: this is the record handed to the signal closure, released once.
     drop(unsafe { Box::from_raw(data.cast::<Activation>()) });
 }
 
+/// GTK calls this to schedule teardown of a dismissed popup.
 unsafe extern "C" fn deactivated(widget: Ptr, _: Ptr) {
     if let Some(run) = active() {
         if let Some(popup) = run.menus.borrow_mut().popup.as_mut().filter(|popup| popup.menu.root.ptr == widget) {
@@ -326,6 +346,7 @@ unsafe extern "C" fn deactivated(widget: Ptr, _: Ptr) {
     }
 }
 
+/// Hooks the page widget's event signal so popup requests can use the input location.
 pub(super) unsafe fn connect_input(api: &Api, view: Ptr) {
     // SAFETY: view is a live GtkWidget, and input has the signature of Widget::event.
     unsafe {
@@ -334,6 +355,7 @@ pub(super) unsafe fn connect_input(api: &Api, view: Ptr) {
     }
 }
 
+/// Copies pointer and keyboard events that can anchor a later popup request.
 unsafe extern "C" fn input(view: Ptr, event: Ptr, _: Ptr) -> c_int {
     if let Some(run) = active() {
         // SAFETY: GTK lends a GdkEvent during the call. Retain button presses, releases and key presses.
