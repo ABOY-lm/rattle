@@ -1271,6 +1271,32 @@ theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2
       simp [pass, h]
   exact ⟨pass, runs, fun v => sum_u32_host inp out k length wide pass v runs⟩
 
+private theorem example_ready (n : Nat) (hn : n ≤ 5) :
+    (sumU32Launch 4096 65536 (reductionBlocks 4 n) 4 n).Ready := by
+  have hb : reductionBlocks 4 n ≤ 2 := by unfold reductionBlocks; omega
+  constructor <;> simp [sumU32Launch, Launch.inputWords] <;> omega
+
+private def fiveValues : Nat → UInt32
+  | 0 => 0xFFFFFFFF
+  | 1 => 2
+  | 2 => 3
+  | 3 => 4
+  | _ => 5
+
+-- The four-thread launches used by the tests give two blocks, then one, and the sum wraps.
+example : ∃ pass, SumU32Pass 4096 65536 4 pass 5 fiveValues ∧
+    SumU32Pass 4096 65536 4 pass 2 (pass 5 fiveValues) ∧ sumU32Host 4 (by decide) pass 5 fiveValues = 13 := by
+  obtain ⟨pass, runs, result⟩ := sum_u32_host_exists 4096 65536 2 5 (by decide) example_ready
+  have value : sum 5 fiveValues = 13 := by decide
+  exact ⟨pass, runs 5 (by decide) fiveValues, runs 2 (by decide) (pass 5 fiveValues), (result fiveValues).trans value⟩
+
+-- Length zero still launches one block, whose input slice is empty.
+example : ∃ pass, SumU32Pass 4096 65536 4 pass 0 (fun _ => 7) ∧
+    sumU32Host 4 (by decide) pass 0 (fun _ => 7) = 0 := by
+  obtain ⟨pass, runs, result⟩ :=
+    sum_u32_host_exists 4096 65536 2 0 (by decide) (fun n h => example_ready n (by omega))
+  exact ⟨pass, runs 0 (by decide) _, result _⟩
+
 #print axioms sum_u32
 #print axioms sum_u32_finishes
 #print axioms sum_u32_host
