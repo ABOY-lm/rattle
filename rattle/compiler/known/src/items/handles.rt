@@ -388,7 +388,7 @@ impl<'a> Declared<'a> {
         self.local
     }
 
-    /// The index for `local` passed to `View::indexed` so look-ups by id avoid a scan when populated.
+    /// The index for `local` passed to `View::indexed` so that `find_local` avoids a scan when it is populated.
     #[inline]
     pub fn index(self) -> LocalIndex<'a>
         ensures { IsIndexOf result self.local.now }
@@ -477,7 +477,7 @@ pub struct Described<'a> {
 }
 
 impl<'a> Described<'a> {
-    /// The underlying `Declared` handle, preserving the proof that its bounds' arguments have terms.
+    /// The underlying `Declared` handle. Its bounds have a term for each argument, or for a trait, those of its methods do.
     #[inline]
     pub fn declared(self) -> Declared<'a>
         ensures described {
