@@ -150,7 +150,7 @@ class ShellSyntax(unittest.TestCase):
             for file, text in files.items():
                 (root / file.replace("__", ".")).write_text(text, encoding="utf-8")
             subprocess.run(["git", "add", "--all"], cwd=root, check=True)
-            (root / "untracked.sh").write_text(")\n", encoding="utf-8")
+            (root / "untracked").write_text("#!/bin/bash\n)\n", encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()) as errors:
                 return C.check_shell_syntax(root), errors.getvalue()
 
@@ -158,11 +158,11 @@ class ShellSyntax(unittest.TestCase):
         self.assertEqual(self.said(a__sh="values=(ok)\n", runner="#!/usr/bin/env bash\nvalues=(ok)\n", notes="if (\n"), (0, ""))
 
     def test_a_broken_script_is_named_with_its_line(self):
-        code, errors = self.said(good__sh="true\n", bad__sh="true\nif true; then\n)\n", runner="#!/bin/bash\n)\n")
+        code, errors = self.said(good="#!/bin/sh\ntrue\n", bad__sh="true\nif true; then\n)\n", runner="#!/bin/bash\n)\n")
         self.assertEqual(code, 1)
         self.assertRegex(errors, r"bad\.sh: line 3:")
         self.assertRegex(errors, r"runner: line 2:")
-        self.assertNotIn("good.sh", errors)
+        self.assertNotIn("good", errors)
 
     def test_no_script_at_all_fails(self):
         self.assertEqual(self.said(notes="text\n")[0], 1)
