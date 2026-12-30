@@ -13,7 +13,8 @@ import tempfile
 
 MODEL = Path(__file__).resolve().parents[1]
 CODE = Path("antt/emitted/src/EmittedVectorAdd.antt")
-REPLAY = "src/EmittedVectorAddProof/Solo.antt"
+VECTOR_PROOF = "src/ElementwiseVectorAdd.antt"
+CERTIFICATE_REFUSAL = "in `vector-add-accepted`"
 EXAMPLES = "src/EmittedVectorAddExamples.antt"
 ELEMENTWISE_EXAMPLES = "src/ElementwiseExamples.antt"
 LEAN_CHECK = "PTXModel/EmittedVectorAddAnTT.lean"
@@ -56,32 +57,32 @@ def main():
             CODE,
             "add32 5 3 4,",
             "add32 5 1 4,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "store into an input",
             CODE,
             "stF32 22 2,",
             "stF32 12 2,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "read another thread's output",
             CODE,
             "ldF32 0 12,",
             "ldF32 0 5,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "drop the bounds branch",
             CODE,
             "braUnless 0 44,",
             "braUnless 0 22,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "drop the 32-bit addition wrap",
@@ -96,8 +97,8 @@ def main():
             Path("antt/emitted/src/EmittedVectorAddStatement.antt"),
             "45 ≤ turn-count l q order",
             "44 ≤ turn-count l q order",
-            "src/EmittedVectorAddProof.antt",
-            "emitted-vector-add-finishes",
+            VECTOR_PROOF,
+            "vector-every-order-finishes",
         ),
         (
             "use only the active path length",
@@ -108,7 +109,7 @@ def main():
             "in `path-turns-from-uniform`",
         ),
     ]
-    for module in (REPLAY, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
+    for module in (VECTOR_PROOF, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
         checked(module, [*ant_check, module], MODEL / "antt/emitted")
 
     lean = ["lean", LEAN_CHECK]

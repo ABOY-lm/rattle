@@ -189,6 +189,12 @@ every thread. Once all threads return, launched indices below the length hold
 the certified expression on the initial inputs. `full-coverage` gives the
 result at every index below the length when the grid covers the whole length.
 
+`ElementwiseVectorAdd.antt` specializes the shared schedule proof for the
+original modular-address statements. The public theorems in
+`EmittedVectorAddProof.antt` call those specializations. The
+`vector_add_again` examples check a paused thread with a common input buffer,
+an untouched sentinel and an overlap ruled out by `Separate`.
+
 ## Native computation and semantic limits
 
 The project enables the `nat` native extension. Arithmetic in the `refl`
