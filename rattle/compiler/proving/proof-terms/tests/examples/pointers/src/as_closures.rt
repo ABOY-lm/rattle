@@ -73,6 +73,15 @@ pub fn filtering(test: fn(&u8) -> bool) -> Filter<fn(&u8) -> bool> {
     Filter(test)
 }
 
+fn give<F: FnOnce(Filter<fn(&u8) -> bool>) + Unconditional + Drop>(f: F, test: fn(&u8) -> bool) {
+    f(Filter(test))
+}
+
+/// Nor is it one that a call of the closure picks.
+pub fn to_a_closure(test: fn(&u8) -> bool) {
+    give(|_filter| {}, test)
+}
+
 pub fn as_dyn(test: fn(&u8) -> bool, byte: u8) -> bool
 where
     fn(&u8) -> bool: Unconditional,
