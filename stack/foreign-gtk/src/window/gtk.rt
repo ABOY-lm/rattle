@@ -21,6 +21,7 @@ pub(super) struct Rectangle {
     pub(super) height: c_int,
 }
 
+/// Matches GDK's keymap entry for a hardware key, group and shift level.
 #[repr(C)]
 pub(super) struct KeymapKey {
     pub(super) keycode: c_uint,

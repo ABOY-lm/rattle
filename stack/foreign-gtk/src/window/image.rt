@@ -28,6 +28,7 @@ pub fn take(window: u64) {
     }
 }
 
+/// Runs the app offscreen until its page is ready and captures that page.
 pub fn picture(app: &App<'_>, size: (f64, f64), program: Box<dyn Program>) -> Result<Picture, Error> {
     let view = Offscreen::open(app, size, program)?;
     if !view.wait(&|| view.run.picture.get().is_some()) {
@@ -36,6 +37,7 @@ pub fn picture(app: &App<'_>, size: (f64, f64), program: Box<dyn Program>) -> Re
     view.capture(view.run.picture.get().ok_or(Error::NoPicture)?)
 }
 
+/// Owns the GTK run and tracks input and pixels for its initial view.
 pub struct Offscreen {
     _active: Active,
     run: Rc<Running>,
@@ -46,6 +48,7 @@ pub struct Offscreen {
 }
 
 impl Offscreen {
+    /// Creates the offscreen view within the supported pixel bounds.
     pub fn open(app: &App<'_>, size: (f64, f64), program: Box<dyn Program>) -> Result<Self, Error> {
         let (width, height) = size;
         if !(1.0..=MAX_SIDE as f64).contains(&width) || !(1.0..=MAX_SIDE as f64).contains(&height) {
@@ -60,14 +63,17 @@ impl Offscreen {
         })
     }
 
+    /// Returns the render buffer dimensions in pixels.
     pub fn size(&self) -> (usize, usize) {
         self.size
     }
 
+    /// Checks whether the initial view is still live and can receive work.
     pub fn is_open(&self) -> bool {
         !self.run.stopping.get() && self.run.shown(self.window).is_some()
     }
 
+    /// Pumps GTK until the predicate succeeds, the view closes or the deadline passes.
     pub fn wait(&self, done: &dyn Fn() -> bool) -> bool {
         if self.run.program.try_borrow().is_err() {
             return false;
@@ -83,6 +89,7 @@ impl Offscreen {
         self.is_open() && done()
     }
 
+    /// Requests a WebKit snapshot for the given window and waits for its converted pixels.
     fn capture(&self, number: u64) -> Result<Picture, Error> {
         let shown = self.run.shown(number).ok_or(Error::NoPicture)?;
         let api = self.run.api;
@@ -99,6 +106,7 @@ impl Offscreen {
         result.take().flatten().ok_or(Error::NoPicture)
     }
 
+    /// Fills an exactly sized RGBA buffer after a successful snapshot.
     pub fn draw(&mut self, rgba: &mut [u8]) -> Result<(), Error> {
         if !self.is_open() || rgba.len() != self.size.0 * self.size.1 * 4 {
             return Err(Error::NoPicture);
@@ -107,18 +115,21 @@ impl Offscreen {
         Ok(())
     }
 
+    /// Sends mouse motion and remembers the accepted drag position.
     pub fn move_to(&mut self, x: f64, y: f64) {
         if input::mouse(self, 3, x, y) && self.down.is_some() {
             self.down = Some((x, y));
         }
     }
 
+    /// Sends a primary-button press and starts tracking the pointer for release.
     pub fn press(&mut self, x: f64, y: f64) {
         if input::mouse(self, 4, x, y) {
             self.down = Some((x, y));
         }
     }
 
+    /// Ends a press at the requested or last accepted pointer position.
     pub fn release(&mut self, x: f64, y: f64) {
         if !input::mouse(self, 7, x, y) {
             if let Some((last_x, last_y)) = self.down {
@@ -128,11 +139,13 @@ impl Offscreen {
         self.down = None;
     }
 
+    /// Sends one character or named key to the offscreen view.
     pub fn key(&mut self, text: &str, code: u16) {
         input::key(self, text, code);
     }
 }
 
+/// Cancels an unfinished WebKit snapshot when the waiting code leaves.
 struct Cancel(Object);
 
 impl Drop for Cancel {
@@ -142,8 +155,10 @@ impl Drop for Cancel {
     }
 }
 
+/// Distinguishes an unfinished snapshot from a finished snapshot with or without pixels.
 type ResultCell = Cell<Option<Option<Picture>>>;
 
+/// Checks whether WebKit has completed the snapshot without consuming its result.
 fn result_is_ready(result: &ResultCell) -> bool {
     let saved = result.take();
     let ready = saved.is_some();
@@ -151,11 +166,13 @@ fn result_is_ready(result: &ResultCell) -> bool {
     ready
 }
 
+/// Carries the output dimensions and result slot into WebKit's completion callback.
 struct Capture {
     size: (usize, usize),
     result: Rc<ResultCell>,
 }
 
+/// WebKit calls this to take ownership of the request and deliver the snapshot result.
 unsafe extern "C" fn captured(view: Ptr, result: Ptr, user: Ptr) {
     // SAFETY: WebKit returns the Box entrusted to this completion once, with a borrowed view and result.
     let request = unsafe { Box::from_raw(user.cast::<Capture>()) };
@@ -165,6 +182,7 @@ unsafe extern "C" fn captured(view: Ptr, result: Ptr, user: Ptr) {
     request.result.set(Some(if surface.is_null() { None } else { pixels(api, surface, request.size) }));
 }
 
+/// Copies the Cairo snapshot into straight RGBA pixels and releases the native surfaces.
 fn pixels(api: &Api, source: Ptr, (width, height): (usize, usize)) -> Option<Picture> {
     let mut native = vec![0u32; width * height];
     // SAFETY: the dimensions are bounded by MAX_SIDE. The ARGB32 buffer has a word per pixel and outlives

@@ -152,12 +152,14 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Resumes a panic caught in a GTK signal while Rust owns the run's teardown guard.
 fn resume_panic(run: &Running) {
     if let Some(payload) = run.panic.take() {
         std::panic::resume_unwind(payload);
     }
 }
 
+/// Creates the GTK run and applies its initial actions for a visible or offscreen host.
 fn start(app: &App<'_>, program: Box<dyn Program>, offscreen: bool) -> Result<(Rc<Running>, Active), Error> {
     if !gtk::is_main_thread() {
         return Err(Error::NotMainThread);
