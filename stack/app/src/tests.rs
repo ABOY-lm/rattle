@@ -259,12 +259,46 @@ fn each_picture_of_a_srcset_and_a_poster_is_rewritten() {
 }
 
 #[test]
+fn each_file_that_a_style_of_the_page_names_is_rewritten() {
+    // Each `logo.png` and `style.css` below is one that a browser would load from `assets/`.
+    for html in [
+        "<p style=\"color:red;background:url(assets/img/logo.png)\">x</p>",
+        "<p STYLE='background:url( \"/assets/img/logo.png?v=2\" ), url(./assets/img/logo.png#a)'>x</p>",
+        "<p style=background:url(assets/img/logo.png)>x</p>",
+        "<p style=\"background:url(&quot;assets/img/logo.png&quot;),url(&#39;assets/img/logo.png&#39;)\">x</p>",
+        "<p style='background:url(&#34;assets/img/logo.png&#34;),url(&apos;assets/img/logo.png&apos;)'>x</p>",
+        "<p style=\"background:url(&#x22;assets/img/logo.png&#x22;),url(&#x27;assets/img/logo.png&#x27;)\">x</p>",
+        "<style>@import \"assets/style.css\";\n@font-face { src: url('/assets/img/logo.png') }</style><p>\u{e9}</p>",
+        "<Style media=print>/* \u{e9} */ p { background: image-set(\"assets/img/logo.png\" 1x, url(assets/img/logo.png) 2x) }</STYLE>",
+        "<style>p { background: url(assets/img/logo.png) }",
+    ] {
+        let want = html.replace("logo.png", "logo.333.png").replace("style.css", "style.222.css");
+        assert_eq!(page::rewrite(html, hashes, None).unwrap(), want);
+    }
+    // Names in a comment, a string or other attributes, files of other places, and a script's text stay.
+    for html in [
+        "<style>/* url(assets/gone.png) */ p::before { content: \"url(assets/gone.png)\" }</style>",
+        "<p style=\"background:url(img/assets/gone.png),url(https://example.com/assets/gone.png),url(#a)\" data-style=\"background:url(assets/gone.png)\">",
+        "<p style>x</p><p style=\"\">y</p><style>p { background: url(img/a\\ b.png) }</style><p>url(assets/gone.png)</p><style/>",
+        "<script>const s = 'url(assets/gone.png)';</script>",
+    ] {
+        assert_eq!(page::rewrite(html, hashes, None).unwrap(), html);
+    }
+    let escaped = page::rewrite("<style>p { background: url(assets/img/l\\6fgo.png) }</style>", hashes, None).unwrap_err();
+    assert!(escaped.contains("assets/img/logo.png in a style with an escape"), "{escaped}");
+}
+
+#[test]
 fn a_page_that_names_a_missing_asset_is_an_error() {
     let error = page::rewrite("<script src=\"assets/gone.js\"></script>", hashes, None).unwrap_err();
     assert!(error.contains("assets/gone.js"), "{error}");
     assert!(page::rewrite("<img src=/assets/gone.png>", hashes, None).is_err());
     assert!(page::rewrite("<img srcset=\"assets/img/logo.png 1x, assets/gone.png 2x\">", hashes, None).is_err());
     assert!(page::rewrite("<video poster=assets/gone.png>", hashes, None).is_err());
+    assert!(page::rewrite("<p style=\"background:url(assets/gone.png)\">", hashes, None).is_err());
+    let error = page::rewrite("<p style=\"background:url('assets/&quot;\u{e9}\u{e9}\u{e9}\u{e9}.png')\">", hashes, None).unwrap_err();
+    assert!(error.contains("assets/&quot;\u{e9}\u{e9}\u{e9}\u{e9}.png, which"), "{error}");
+    assert!(page::rewrite("<style>@import url(assets/gone.css);</style>", hashes, None).is_err());
     assert!(page::rewrite("<a href=\"assets/\">folder</a>", hashes, None).is_ok());
 }
 
