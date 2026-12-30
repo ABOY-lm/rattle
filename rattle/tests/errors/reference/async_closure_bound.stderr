@@ -1,0 +1,19 @@
+error: nothing named `AsyncFn` is in scope
+ --> async_closure_bound.rt:8:20
+  |
+8 | async fn shared<F: AsyncFn(u32) -> u32>(call: F) -> u32 {
+  |                    ^^^^^^^
+
+error: nothing named `AsyncFnMut` is in scope
+  --> async_closure_bound.rt:12:22
+   |
+12 | async fn changing<F: AsyncFnMut(u32) -> u32>(mut call: F) -> u32 {
+   |                      ^^^^^^^^^^
+
+error: nothing named `AsyncFnOnce` is in scope
+  --> async_closure_bound.rt:16:18
+   |
+16 | async fn once<F: AsyncFnOnce(u32) -> u32>(call: F) -> u32 {
+   |                  ^^^^^^^^^^^
+
+found 3 errors

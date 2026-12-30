@@ -1,0 +1,20 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// reference: closure.bound
+
+#![dialect(Rust)]
+
+async fn shared<F: AsyncFn(u32) -> u32>(call: F) -> u32 {
+    call(1).await
+}
+
+async fn changing<F: AsyncFnMut(u32) -> u32>(mut call: F) -> u32 {
+    call(1).await
+}
+
+async fn once<F: AsyncFnOnce(u32) -> u32>(call: F) -> u32 {
+    call(1).await
+}
+
+fn main() {}
