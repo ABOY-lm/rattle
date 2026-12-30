@@ -34,10 +34,12 @@ const IMPLICIT_GEMM: c_int = 0;
 const TENSOR_LIMIT: usize = 1 << 31;
 const FORWARD: &str = "cudnnConvolutionForward";
 
+/// Turns cuDNN's status into an error that names the call.
 fn status(call: &'static str, code: c_int) -> Result<(), Error> {
     if code == 0 { Ok(()) } else { Err(Error::Dnn { call, code }) }
 }
 
+/// The pair of cuDNN functions that creates and destroys one kind of handle.
 struct Factory {
     create: Create,
     destroy: Destroy,
@@ -46,6 +48,7 @@ struct Factory {
 }
 
 impl Factory {
+    /// Creates a handle.
     fn create(&self) -> Result<Handle, Error> {
         let mut handle = std::ptr::null_mut();
         // SAFETY: the current context and library are live and the slot is writable.
@@ -53,23 +56,27 @@ impl Factory {
         Ok(handle)
     }
 
+    /// Destroys a handle that this factory created.
     fn destroy(&self, handle: Handle) -> Result<(), Error> {
         // SAFETY: all callers pass a live handle from this factory exactly once.
         status(self.destroy_name, unsafe { (self.destroy)(handle) })
     }
 }
 
+/// The descriptors of one call, destroyed in reverse order on every path.
 struct Descriptors<'a> {
     live: Vec<(&'a Factory, Handle)>,
 }
 
 impl<'a> Descriptors<'a> {
+    /// Creates a descriptor and keeps it until the end of the call.
     fn create(&mut self, factory: &'a Factory) -> Result<Handle, Error> {
         let handle = factory.create()?;
         self.live.push((factory, handle));
         Ok(handle)
     }
 
+    /// Destroys what is left and returns the first error.
     fn finish(&mut self, mut outcome: Result<(), Error>) -> Result<(), Error> {
         while let Some((factory, handle)) = self.live.pop() {
             outcome = outcome.and(factory.destroy(handle));
@@ -84,6 +91,7 @@ impl Drop for Descriptors<'_> {
     }
 }
 
+/// The cuDNN functions that a convolution calls.
 struct Api {
     handle: Factory,
     tensor: Factory,
@@ -98,6 +106,7 @@ struct Api {
 }
 
 impl Api {
+    /// Finds every function by its name in the library.
     fn load(library: &Library) -> Result<Self, Error> {
         macro_rules! symbol {
             ($name:expr, $ty:ty) => {{
@@ -130,6 +139,7 @@ impl Api {
         })
     }
 
+    /// Describes a packed NCHW tensor of `f32`.
     fn set_tensor(&self, tensor: Handle, dims: [c_int; 4]) -> Result<(), Error> {
         let [n, c, h, w] = dims;
         // SAFETY: tensor is live and its dimensions fit the descriptor.
@@ -152,6 +162,7 @@ impl Gpu {
         self.dnn_with_library(Library::open(Vendor::Dnn)?)
     }
 
+    /// Takes the functions from this library and creates the cuDNN handle.
     pub(super) fn dnn_with_library(&self, library: Library) -> Result<Dnn<'_>, Error> {
         let api = Api::load(&library)?;
         self.enter()?;

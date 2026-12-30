@@ -41,6 +41,7 @@ const RELEASE: &[(&str, &str)] = &[
 
 // Only the recording test uses these callbacks. Invalid ABI arguments yield a status,
 // so even a planted fault fails at a Rust assertion outside the foreign call.
+/// The calls that the stand-in library got, and what it should answer.
 struct Recording {
     calls: Vec<&'static str>,
     failures: [&'static str; 2],
@@ -52,16 +53,19 @@ static RECORDING: Mutex<Recording> = Mutex::new(Recording {
     calls: Vec::new(), failures: [""; 2], dimensions: OUTPUT, workspace: SCRATCH,
 });
 
+/// Adds a call and returns the status it should have. Wrong arguments give 91.
 fn record(call: &'static str, valid: bool) -> c_int {
     let mut state = RECORDING.lock().unwrap();
     state.calls.push(call);
     if !valid { 91 } else if state.failures[0] == call { 10 } else if state.failures[1] == call { 11 } else { 0 }
 }
 
+/// Forgets the calls and sets the next answers.
 fn reset(failures: [&'static str; 2], dimensions: [c_int; 4], workspace: usize) {
     *RECORDING.lock().unwrap() = Recording { calls: Vec::new(), failures, dimensions, workspace };
 }
 
+/// Checks which calls were made, and in what order.
 fn trace(expected: &[&str]) {
     let calls = RECORDING.lock().unwrap().calls.clone();
     assert_eq!(calls.as_slice(), expected);
@@ -79,6 +83,7 @@ macro_rules! factory {
     };
 }
 
+/// Records the creation of a handle and gives it this number.
 unsafe fn make(out: *mut Handle, id: usize, call: &'static str) -> c_int {
     let code = record(call, !out.is_null());
     if code == 0 {
@@ -92,6 +97,7 @@ factory!(create, destroy, 1, "cudnnCreate", "cudnnDestroy");
 factory!(create_filter, destroy_filter, 3, "cudnnCreateFilterDescriptor", "cudnnDestroyFilterDescriptor");
 factory!(create_conv, destroy_conv, 4, "cudnnCreateConvolutionDescriptor", "cudnnDestroyConvolutionDescriptor");
 
+/// Stands in for the creation of a tensor descriptor.
 unsafe extern "system" fn create_tensor(out: *mut Handle) -> c_int {
     let for_output = RECORDING.lock().unwrap().calls.contains(&DIMENSIONS);
     let (id, call) = if for_output { (5, "create output") } else { (2, "create input") };
@@ -99,10 +105,12 @@ unsafe extern "system" fn create_tensor(out: *mut Handle) -> c_int {
     unsafe { make(out, id, call) }
 }
 
+/// Stands in for the destruction of a tensor descriptor.
 unsafe extern "system" fn destroy_tensor(tensor: Handle) -> c_int {
     if tensor as usize == 5 { record("destroy output", true) } else { record("destroy input", tensor as usize == 2) }
 }
 
+/// Stands in for the description of a tensor.
 unsafe extern "system" fn set_tensor(
     tensor: Handle, format: c_int, dtype: c_int, n: c_int, c: c_int, h: c_int, w: c_int,
 ) -> c_int {
@@ -115,12 +123,14 @@ unsafe extern "system" fn set_tensor(
     }
 }
 
+/// Stands in for the description of the filter.
 unsafe extern "system" fn set_filter(
     filter: Handle, dtype: c_int, format: c_int, k: c_int, c: c_int, r: c_int, s: c_int,
 ) -> c_int {
     record("cudnnSetFilter4dDescriptor", filter as usize == 3 && [dtype, format, k, c, r, s] == [0, 0, 3, 2, 2, 3])
 }
 
+/// Stands in for the description of the convolution.
 unsafe extern "system" fn set_conv(
     conv: Handle, ph: c_int, pw: c_int, sh: c_int, sw: c_int, dh: c_int, dw: c_int, mode: c_int, dtype: c_int,
 ) -> c_int {
@@ -128,6 +138,7 @@ unsafe extern "system" fn set_conv(
         && [ph, pw, sh, sw, dh, dw, mode, dtype] == [1, 2, 2, 3, 2, 1, 1, 0])
 }
 
+/// Stands in for the question about the output's dimensions.
 unsafe extern "system" fn dimensions(
     conv: Handle, x: Handle, w: Handle, n: *mut c_int, c: *mut c_int, h: *mut c_int, width: *mut c_int,
 ) -> c_int {
@@ -142,6 +153,7 @@ unsafe extern "system" fn dimensions(
     code
 }
 
+/// Stands in for the question about the workspace's size.
 unsafe extern "system" fn workspace_size(
     handle: Handle, x: Handle, w: Handle, conv: Handle, y: Handle, algorithm: c_int, bytes: *mut usize,
 ) -> c_int {
@@ -155,6 +167,7 @@ unsafe extern "system" fn workspace_size(
     code
 }
 
+/// Stands in for the convolution itself and checks its arguments.
 unsafe extern "system" fn forward(
     handle: Handle, alpha: *const c_void, x: Handle, input: *const c_void,
     w: Handle, filter: *const c_void, conv: Handle, algorithm: c_int,
@@ -169,6 +182,7 @@ unsafe extern "system" fn forward(
     record(FORWARD, valid && unsafe { *alpha.cast::<f32>() == 1.0 && *beta.cast::<f32>() == 0.0 })
 }
 
+/// Finds the stand-in for a cuDNN function by its name.
 fn symbol(_: Handle, name: &str) -> Handle {
     macro_rules! pointer {
         ($ty:ty, $function:ident) => {{
@@ -195,10 +209,12 @@ fn symbol(_: Handle, name: &str) -> Handle {
     }
 }
 
+/// Stands in for the switch to the GPU's context.
 unsafe extern "system" fn enter(context: Handle) -> c_int {
     record(ENTER, context as usize == 9)
 }
 
+/// Stands in for the allocation of device memory.
 unsafe extern "system" fn allocate(out: *mut Address, bytes: usize) -> c_int {
     let code = if bytes == SCRATCH { record(ALLOC, !out.is_null()) } else { 0 };
     if code == 0 {
@@ -209,16 +225,20 @@ unsafe extern "system" fn allocate(out: *mut Address, bytes: usize) -> c_int {
     code
 }
 
+/// Stands in for the wait until the GPU is done.
 unsafe extern "system" fn wait() -> c_int { record(WAIT, true) }
 
+/// Stands in for the release of device memory.
 unsafe extern "system" fn free(address: Address) -> c_int {
     if address == SCRATCH as u64 * 1024 { record(FREE, true) } else { 0 }
 }
 
+/// The convolution that the stand-in library expects.
 fn shape() -> Conv2dShape {
     Conv2dShape::new(INPUT, FILTER, PADDING, STRIDE, DILATION).unwrap()
 }
 
+/// The calls that must happen when this step fails: the setup up to it, then the cleanup.
 fn expected_trace(failure: &str, workspace: bool) -> Vec<&'static str> {
     let complete_setup = if workspace { SETUP } else { &SETUP[..SETUP.len() - 1] };
     let failed_at = complete_setup.iter().position(|&call| call == failure);
@@ -237,6 +257,7 @@ fn expected_trace(failure: &str, workspace: bool) -> Vec<&'static str> {
     expected
 }
 
+/// Whether the error names the step that failed.
 fn failure_matches(error: Result<(), Error>, step: &str) -> bool {
     match step {
         ENTER | ALLOC | WAIT | FREE => matches!(error, Err(Error::Driver { call, code: 10 }) if call == step),
@@ -347,6 +368,7 @@ fn cudnn_loading_is_independent_of_cublas() {
     assert!(gpu.blas_with_library(blas).is_ok());
 }
 
+/// The cross-correlation in `f64`, straight from its definition.
 fn reference(shape: &Conv2dShape, input: &[f32], filter: &[f32]) -> Vec<f64> {
     let [_, channels, height, width] = shape.input().dimensions();
     let [filters, _, rows, columns] = shape.filter().dimensions();
