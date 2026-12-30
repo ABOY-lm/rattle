@@ -41,14 +41,33 @@ Use `JKS` for a Java keystore. Set both password environment variables
 before the command. The builder verifies the signature with `apksigner`
 before replacing an earlier APK.
 
-## Emulator test
+## Android test
 
 `python3 -B stack/ui-web/test_android.py` requires Android SDK
 `platform-tools`, `emulator`, `cmdline-tools`, and a matching
 system image. The default image is
 `system-images;android-36;default;arm64-v8a`. Pass
 `--system-image`, `--memory-mb` and `--cores` to select the
-image and cap emulator resources.
+image and cap emulator resources. The emulator remains the default target.
+
+To run the same instrumentation fixture on one already-connected Android
+device, pass its exact ADB serial. A wireless device uses the `HOST:PORT`
+shown under Wireless debugging:
+
+`python3 -B stack/ui-web/test_android.py --serial HOST:PORT`
+
+If the wireless device is not paired with this computer, also pass the
+separate pairing endpoint. The test asks for the temporary pairing code
+without echoing it:
+
+`python3 -B stack/ui-web/test_android.py --serial HOST:PORT --pairing-address HOST:PAIRING_PORT`
+
+The physical-device path checks that the device meets the APK's minimum API
+and refuses to install if either fixture package is already installed for any
+Android user. It removes only the fixture packages installed by that run,
+leaves ADB connected, and does not clear logcat on either target. It saves and
+verifies the phone's original rotation mode and value after the fixture's
+rotation checks.
 
 The test creates a tiny valid Wasm fixture that implements the ui-web host
 ABI, then packages it with a throwaway release key, app metadata, an icon and a
@@ -57,9 +76,9 @@ opens the WebView, fetches the probe resource, changes page state, rotates the
 device twice, and sends Android Back to verify the history entry returns to
 the initial route with the same state. The fixture isolates APK packaging and
 host behavior from the browser compiler, which Rattle does not have yet. The test keystore, APKs and
-private AVD live in a temporary directory outside the repository.
+any private AVD live in a temporary directory outside the repository.
 
-Run `python3 -B stack/ui-web/test_android.py --self-test` without an emulator to check the packaging helpers.
+Run `python3 -B stack/ui-web/test_android.py --self-test` without an emulator or device to check the packaging, target-selection, package-collision and rotation-restoration helpers.
 
 ## Checks and CI
 

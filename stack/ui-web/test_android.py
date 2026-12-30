@@ -1,17 +1,21 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Build an APK from a ui-web ABI fixture and test it in the Android emulator.
+"""Build an APK from a ui-web ABI fixture and test an emulator or Android device.
 
-Requires Python 3 and an Android SDK with platform android-36, build-tools 36.0.0,
-platform-tools, emulator, cmdline-tools and a matching system image, plus
-javac/keytool. Everything
-built, including the test keystore and private AVD, lives outside the repo.
+Requires Python 3, an Android SDK with platform android-36 and build-tools
+36.0.0, plus javac/keytool. The emulator target also requires platform-tools,
+emulator, cmdline-tools and a matching system image. Everything built,
+including the test keystore and private AVD, lives outside the repo.
 """
 
 import argparse
+import contextlib
+import getpass
 import importlib.util
+import io
 import os
 from pathlib import Path
+import re
 import socket
 import shutil
 import subprocess
@@ -273,23 +277,245 @@ class Emulator:
                 self.log_thread.join(timeout=5)
 
 
-def instrument(emulator, mode, app_id):
-    emulator.adb_run("logcat", "-c", check=False, timeout=30)
-    result = subprocess.run(
-        [emulator.adb, "-s", emulator.serial, "shell", "am", "instrument", "-w",
-         "-e", "mode", mode, "-e", "app_package", app_id, TEST_RUNNER],
-        capture_output=True, text=True, timeout=180)
+def adb_command(adb, *args, check=True, timeout=60):
+    command = [str(adb), *(str(arg) for arg in args)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    if check and result.returncode:
+        raise RuntimeError(
+            f"{' '.join(command)} failed ({result.returncode}):\n"
+            f"{result.stdout}{result.stderr}")
+    return result
+
+
+def adb_device_command(adb, serial, *args, check=True, timeout=60):
+    return adb_command(adb, "-s", serial, *args, check=check, timeout=timeout)
+
+
+def connected_devices(adb):
+    result = adb_command(adb, "devices", timeout=30)
+    devices = {}
+    for line in result.stdout.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) >= 2:
+            devices[fields[0]] = fields[1]
+    return devices
+
+
+def connect_device(adb, serial, pairing_address=None):
+    devices = connected_devices(adb)
+    if devices.get(serial) == "device":
+        return serial
+
+    # A wireless serial is HOST:PORT. Trying the connection first handles a
+    # device that is already paired without asking for another pairing code.
+    if ":" in serial:
+        adb_command(adb, "connect", serial, timeout=30, check=False)
+        if connected_devices(adb).get(serial) == "device":
+            return serial
+
+    if not pairing_address or ":" not in serial:
+        raise SystemExit(
+            f"ADB serial {serial!r} is not authorized and connected; check `adb devices -l`. "
+            "For wireless debugging, pass --pairing-address and use HOST:PORT for --serial.")
+
+    code = getpass.getpass(f"Enter the temporary pairing code for {pairing_address}: ").strip()
+    if not code:
+        raise SystemExit("Pairing code was empty")
+    # Modern platform-tools reads the temporary code from stdin, keeping it
+    # out of process arguments. Redact it from any device/tool output too.
+    paired = subprocess.run(
+        [str(adb), "pair", pairing_address], input=code + "\n",
+        capture_output=True, text=True, timeout=30)
+    pairing_output = (paired.stdout + paired.stderr).replace(code, "[redacted]").strip()
+    code = ""
+    if paired.returncode:
+        raise SystemExit("ADB pairing failed:\n" + pairing_output)
+    print(pairing_output)
+
+    connected = adb_command(adb, "connect", serial, timeout=30, check=False)
+    if connected_devices(adb).get(serial) != "device":
+        raise SystemExit(
+            "ADB pairing succeeded but the device did not connect.\n"
+            + (connected.stdout + connected.stderr).strip())
+    return serial
+
+
+def android_users(adb, serial):
+    listing = adb_device_command(adb, serial, "shell", "pm", "list", "users").stdout
+    users = re.findall(r"UserInfo\{(\d+):", listing)
+    if not users:
+        current = adb_device_command(adb, serial, "shell", "am", "get-current-user").stdout.strip()
+        if not current.isdigit():
+            raise RuntimeError(f"could not identify Android users: {listing!r}")
+        users = [current]
+    return sorted(set(users), key=int)
+
+
+def installed_users(adb, serial, package):
+    found = []
+    for user in android_users(adb, serial):
+        result = adb_device_command(
+            adb, serial, "shell", "pm", "list", "packages", "--user", user, package)
+        if any(line.strip() == f"package:{package}" for line in result.stdout.splitlines()):
+            found.append(user)
+    return found
+
+
+def require_packages_absent(installed_by_user):
+    conflicts = {package: users for package, users in installed_by_user.items() if users}
+    if conflicts:
+        detail = "; ".join(
+            f"{package} is installed for Android user(s) {', '.join(users)}"
+            for package, users in conflicts.items())
+        raise SystemExit(
+            "Refusing to replace an existing fixture package; nothing was installed or removed: "
+            + detail)
+
+
+def require_fixture_packages_absent(adb, serial):
+    require_packages_absent({
+        package: installed_users(adb, serial, package)
+        for package in (APP_ID, TEST_PACKAGE)
+    })
+
+
+def read_rotation(adb, serial):
+    auto = adb_device_command(
+        adb, serial, "shell", "settings", "get", "system", "accelerometer_rotation").stdout.strip()
+    user = adb_device_command(
+        adb, serial, "shell", "settings", "get", "system", "user_rotation").stdout.strip()
+    if auto not in ("0", "1") or user not in ("0", "1", "2", "3"):
+        raise RuntimeError(
+            "could not read a restorable rotation state "
+            f"(accelerometer_rotation={auto!r}, user_rotation={user!r}); refusing to run")
+    return auto, user
+
+
+def rotation_restore_command(saved):
+    auto, user = saved
+    if auto not in ("0", "1") or user not in ("0", "1", "2", "3"):
+        raise ValueError(f"invalid saved rotation state: {saved!r}")
+    return ("free" if auto == "1" else "lock", user)
+
+
+def restore_rotation(adb, serial, saved, command=adb_device_command, rotation_reader=read_rotation):
+    mode, user = rotation_restore_command(saved)
+    manual = f"adb -s {serial} shell wm user-rotation {mode} {user}"
+    try:
+        restored = command(
+            adb, serial, "shell", "wm", "user-rotation", mode, user,
+            timeout=30, check=False)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(
+            f"WARNING: rotation restoration command failed ({error}). Run manually: {manual}",
+            file=sys.stderr)
+        return False
+    if restored.returncode:
+        print(
+            "WARNING: Android rejected rotation restoration. Run manually: " + manual + "\n"
+            + (restored.stdout + restored.stderr).strip(), file=sys.stderr)
+        return False
+    try:
+        current = rotation_reader(adb, serial)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(
+            f"WARNING: could not verify restored rotation ({error}). Run manually: {manual}",
+            file=sys.stderr)
+        return False
+    if current != saved:
+        print(
+            "WARNING: rotation settings differ from their saved values "
+            f"(before={saved}, after={current}). Run manually: {manual}",
+            file=sys.stderr)
+        return False
+    print("Restored and verified the phone's original rotation settings.")
+    return True
+
+
+def install_fixture(adb, serial, app_apk, test_apk, installed):
+    for package, apk in ((APP_ID, app_apk), (TEST_PACKAGE, test_apk)):
+        adb_device_command(adb, serial, "install", "-t", apk, timeout=180)
+        installed.append(package)
+        paths = adb_device_command(adb, serial, "shell", "pm", "path", package).stdout
+        if not paths.strip().startswith("package:"):
+            raise RuntimeError(f"Android did not register installed fixture package {package}")
+
+
+def cleanup_fixture(adb, serial, installed):
+    cleanup_ok = True
+    for package in installed:
+        adb_device_command(adb, serial, "shell", "am", "force-stop", package,
+                           check=False, timeout=30)
+    for package in reversed(installed):
+        result = adb_device_command(adb, serial, "uninstall", package,
+                                    check=False, timeout=60)
+        if result.returncode:
+            cleanup_ok = False
+            print(
+                f"WARNING: could not remove fixture package installed by this run ({package}): "
+                f"{(result.stdout + result.stderr).strip()}", file=sys.stderr)
+        else:
+            print(f"Removed fixture package installed by this run: {package}")
+    return cleanup_ok
+
+
+def run_instrumentation(adb, serial, mode, app_id, *, extra_log=""):
+    result = adb_device_command(
+        adb, serial, "shell", "am", "instrument", "-w",
+        "-e", "mode", mode, "-e", "app_package", app_id, TEST_RUNNER,
+        check=False, timeout=180)
     output = result.stdout + result.stderr
     if result.returncode != 0 or ("PASS " + mode) not in output or ("FAIL " + mode) in output:
-        logcat = emulator.adb_run("logcat", "-d", "-s", "RattleUiTest:V",
-                                  check=False, timeout=30).stdout
+        logcat = adb_device_command(
+            adb, serial, "logcat", "-d", "-s", "RattleUiTest:V",
+            check=False, timeout=30).stdout
         raise RuntimeError(
             f"instrumentation {mode} failed (exit {result.returncode}):\n{output}\n"
-            f"logcat:\n{logcat[-6000:]}\nboot log:\n{emulator.log_tail()}")
+            f"filtered RattleUiTest logcat:\n{logcat[-6000:]}\n"
+            f"additional diagnostics:\n"
+            f"{extra_log() if callable(extra_log) else extra_log}")
     for line in output.splitlines():
         if ("PASS " + mode) in line or "INSTRUMENTATION_CODE" in line:
             print(line.strip(), flush=True)
     return output
+
+
+def instrument(emulator, mode, app_id):
+    return run_instrumentation(
+        emulator.adb, emulator.serial, mode, app_id,
+        extra_log=emulator.log_tail)
+
+
+def physical_device_test(build, adb, serial, app_apk, test_apk):
+    api_text = adb_device_command(
+        adb, serial, "shell", "getprop", "ro.build.version.sdk").stdout.strip()
+    if not api_text.isdigit():
+        raise RuntimeError(f"device returned an invalid Android API level: {api_text!r}")
+    api = int(api_text)
+    if api < build.MIN_SDK:
+        raise SystemExit(
+            f"device Android API {api} is below this APK's minimum API {build.MIN_SDK}")
+    print(f"Device Android API {api} satisfies APK minimum API {build.MIN_SDK}.")
+
+    require_fixture_packages_absent(adb, serial)
+    saved_rotation = read_rotation(adb, serial)
+    print(
+        "Saved original rotation settings: "
+        f"accelerometer_rotation={saved_rotation[0]}, user_rotation={saved_rotation[1]}")
+    installed = []
+    try:
+        install_fixture(adb, serial, app_apk, test_apk, installed)
+        run_instrumentation(adb, serial, "smoke", APP_ID)
+    finally:
+        try:
+            cleanup_ok = cleanup_fixture(adb, serial, installed)
+        finally:
+            rotation_ok = restore_rotation(adb, serial, saved_rotation)
+            if sys.exc_info()[0] is None:
+                if not rotation_ok:
+                    raise RuntimeError("the phone's original rotation settings were not restored")
+                if not cleanup_ok:
+                    raise RuntimeError("one or more fixture packages remain installed")
 
 
 def sleb(value):
@@ -382,6 +608,72 @@ def self_test(build):
         expect_refusal(build.signing_values, "release.p12", *values, "PKCS12")
     assert build.signing_values(None, None, None, None, "PKCS12")[0] == build.DEBUG_ALIAS
 
+    emulator_args = parse_args([])
+    assert emulator_args.serial is None and emulator_args.pairing_address is None
+    physical_args = parse_args(["--serial", "127.0.0.1:39303"])
+    assert physical_args.serial == "127.0.0.1:39303"
+    physical_args = parse_args([
+        "--serial", "127.0.0.1:39303", "--pairing-address", "127.0.0.1:40431"])
+    assert physical_args.pairing_address == "127.0.0.1:40431"
+    with contextlib.redirect_stderr(io.StringIO()):
+        expect_refusal(parse_args, ["--pairing-address", "127.0.0.1:40431"])
+        expect_refusal(parse_args, ["--serial", "127.0.0.1:39303", "--private-avd"])
+
+    require_packages_absent({APP_ID: [], TEST_PACKAGE: []})
+    for package in (APP_ID, TEST_PACKAGE):
+        existing = {APP_ID: [], TEST_PACKAGE: []}
+        existing[package] = ["0"]
+        expect_refusal(require_packages_absent, existing)
+    assert rotation_restore_command(("1", "3")) == ("free", "3")
+    assert rotation_restore_command(("0", "1")) == ("lock", "1")
+    restore_calls = []
+
+    def accept_rotation_restore(adb, serial, *command, **options):
+        restore_calls.append((serial, command, options))
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert restore_rotation(
+            None, "fake-device", ("1", "3"), accept_rotation_restore,
+            lambda adb, serial: ("1", "3"))
+    assert restore_calls == [(
+        "fake-device", ("shell", "wm", "user-rotation", "free", "3"),
+        {"timeout": 30, "check": False})]
+    adb_calls = []
+    instrumentation_results = [
+        subprocess.CompletedProcess([], 0, "PASS smoke\n", ""),
+        subprocess.CompletedProcess([], 1, "FAIL smoke\n", ""),
+    ]
+    original_device_command = globals()["adb_device_command"]
+
+    def fake_instrumentation_adb(adb, serial, *command, **options):
+        adb_calls.append(command)
+        if command[:3] == ("shell", "am", "instrument"):
+            return instrumentation_results.pop(0)
+        return subprocess.CompletedProcess([], 0, "RattleUiTest: test output\n", "")
+
+    globals()["adb_device_command"] = fake_instrumentation_adb
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            run_instrumentation(None, "fake-device", "smoke", APP_ID)
+        try:
+            run_instrumentation(None, "fake-device", "smoke", APP_ID)
+        except RuntimeError as error:
+            assert "RattleUiTest: test output" in str(error)
+            assert "other-tag" not in str(error)
+        else:
+            raise AssertionError("instrumentation failure did not report the filtered log")
+    finally:
+        globals()["adb_device_command"] = original_device_command
+    assert not any(command[:2] == ("logcat", "-c") for command in adb_calls)
+    assert ("logcat", "-d", "-s", "RattleUiTest:V") in adb_calls
+    try:
+        rotation_restore_command(("2", "4"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("rotation restoration accepted an invalid saved state")
+
     with tempfile.TemporaryDirectory(prefix="rattle-android-self-test-") as temporary:
         root = Path(temporary)
         for index, name in enumerate((".DS_Store", "probe" + chr(127) + ".txt")):
@@ -455,8 +747,12 @@ def self_test(build):
     print("Android APK helper self-tests passed")
 
 
-def main(argv):
+def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial",
+                        help="opt in to a specific connected Android device; for Wi-Fi use HOST:PORT")
+    parser.add_argument("--pairing-address",
+                        help="temporary Wireless debugging pairing endpoint; requires --serial")
     parser.add_argument("--avd", help="use an existing installed AVD by name")
     parser.add_argument("--private-avd", action="store_true",
                         help="always make a private AVD in the temporary directory")
@@ -469,37 +765,51 @@ def main(argv):
     parser.add_argument("--cores", type=int, default=2,
                         help="emulator CPU core cap (default: 2)")
     parser.add_argument("--self-test", action="store_true",
-                        help="run APK packaging helper tests without an emulator")
+                        help="run APK packaging and device-selection helpers without a device")
     args = parser.parse_args(argv)
+    if args.pairing_address and not args.serial:
+        parser.error("--pairing-address needs --serial")
+    if args.serial and (args.avd or args.private_avd):
+        parser.error("--serial selects a physical device and cannot be combined with emulator options")
+    return args
+
+
+def main(argv):
+    args = parse_args(argv)
     build = load_build()
     if args.self_test:
         self_test(build)
         return
-    existing_avd = args.avd
-    if not existing_avd and not args.private_avd:
-        avd_home = Path(os.environ.get("ANDROID_AVD_HOME", Path.home() / ".android" / "avd"))
-        if (avd_home / "rattle-ui-1466.ini").is_file():
-            existing_avd = "rattle-ui-1466"
     sdk = build.sdk_root()
     adb = build.sdk_tool(sdk / "platform-tools", "adb")
-    emulator = build.sdk_tool(sdk / "emulator", "emulator")
-    try:
-        avdmanager = build.sdk_tool(sdk / "cmdline-tools" / "latest" / "bin", "avdmanager")
-    except SystemExit:
-        avdmanager = shutil.which("avdmanager")
-    if not avdmanager:
-        raise SystemExit("missing Android tool: avdmanager")
-    for tool in (adb, emulator, avdmanager):
-        if not tool or not Path(tool).is_file():
-            raise SystemExit(f"missing Android tool: {tool}")
-    if args.memory_mb < 512 or args.cores < 1:
-        raise SystemExit("--memory-mb must be at least 512 and --cores must be positive")
-    image_parts = args.system_image.split(";")
-    if len(image_parts) != 4 or image_parts[0] != "system-images":
-        raise SystemExit("--system-image must look like system-images;API;TAG;ABI")
-    image_path = sdk / "system-images" / Path(*image_parts[1:])
-    if not image_path.is_dir():
-        raise SystemExit(f"missing Android system image {args.system_image} under {sdk}")
+    physical_serial = None
+    if args.serial:
+        adb_command(adb, "start-server", timeout=30)
+        physical_serial = connect_device(adb, args.serial, args.pairing_address)
+    else:
+        existing_avd = args.avd
+        if not existing_avd and not args.private_avd:
+            avd_home = Path(os.environ.get("ANDROID_AVD_HOME", Path.home() / ".android" / "avd"))
+            if (avd_home / "rattle-ui-1466.ini").is_file():
+                existing_avd = "rattle-ui-1466"
+        emulator = build.sdk_tool(sdk / "emulator", "emulator")
+        try:
+            avdmanager = build.sdk_tool(sdk / "cmdline-tools" / "latest" / "bin", "avdmanager")
+        except SystemExit:
+            avdmanager = shutil.which("avdmanager")
+        if not avdmanager:
+            raise SystemExit("missing Android tool: avdmanager")
+        for tool in (emulator, avdmanager):
+            if not Path(tool).is_file():
+                raise SystemExit(f"missing Android tool: {tool}")
+        if args.memory_mb < 512 or args.cores < 1:
+            raise SystemExit("--memory-mb must be at least 512 and --cores must be positive")
+        image_parts = args.system_image.split(";")
+        if len(image_parts) != 4 or image_parts[0] != "system-images":
+            raise SystemExit("--system-image must look like system-images;API;TAG;ABI")
+        image_path = sdk / "system-images" / Path(*image_parts[1:])
+        if not image_path.is_dir():
+            raise SystemExit(f"missing Android system image {args.system_image} under {sdk}")
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-test-") as temporary:
         work = Path(temporary)
@@ -531,25 +841,31 @@ def main(argv):
         test_apk = build_test_apk(build, work / "test.apk", keystore, test_signing, APP_ID)
         print(f"built app APK ({app_apk.stat().st_size} bytes) and test APK", flush=True)
 
-        emulator_driver = Emulator(work, build, adb, emulator, avdmanager,
-                                   args.system_image, args.memory_mb, args.cores, args.avd_device,
-                                   existing_avd=existing_avd)
-        try:
-            emulator_driver.start()
-            print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name}", flush=True)
-            for package in (APP_ID, TEST_PACKAGE):
-                emulator_driver.adb_run("uninstall", package, check=False, timeout=60)
-            emulator_driver.adb_run("install", "-r", "-t", str(app_apk), timeout=120)
-            emulator_driver.adb_run("install", "-r", "-t", str(test_apk), timeout=120)
-            instrument(emulator_driver, "smoke", APP_ID)
-        except Exception:
-            tail = emulator_driver.log_tail()
-            if tail:
-                print("\n--- emulator log tail ---\n" + tail, file=sys.stderr)
-            raise
-        finally:
-            emulator_driver.stop()
-    print("Android emulator test passed")
+        if physical_serial:
+            physical_device_test(build, adb, physical_serial, app_apk, test_apk)
+        else:
+            emulator_driver = Emulator(work, build, adb, emulator, avdmanager,
+                                       args.system_image, args.memory_mb, args.cores, args.avd_device,
+                                       existing_avd=existing_avd)
+            try:
+                emulator_driver.start()
+                print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name}", flush=True)
+                for package in (APP_ID, TEST_PACKAGE):
+                    emulator_driver.adb_run("uninstall", package, check=False, timeout=60)
+                emulator_driver.adb_run("install", "-r", "-t", str(app_apk), timeout=120)
+                emulator_driver.adb_run("install", "-r", "-t", str(test_apk), timeout=120)
+                instrument(emulator_driver, "smoke", APP_ID)
+            except Exception:
+                tail = emulator_driver.log_tail()
+                if tail:
+                    print("\n--- emulator log tail ---\n" + tail, file=sys.stderr)
+                raise
+            finally:
+                emulator_driver.stop()
+    if physical_serial:
+        print("Android physical-device test passed")
+    else:
+        print("Android emulator test passed")
 
 
 if __name__ == "__main__":
