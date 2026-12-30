@@ -653,7 +653,7 @@ impl<'a> Reader<'a> {
         let stop = self.find(name, end, &["{", ";"]);
         let close = if self.is(stop, "{") { self.pairs[stop].min(end) } else { stop };
         let whole = matches!(what, What::Struct | What::Enum | What::Union)
-            && self.text[self.start(start)..self.end(close)].lines().count() <= MAX_SHOWN;
+            && self.text[self.start(start)..self.end(close)].lines().flat_map(|row| row.split('\r')).count() <= MAX_SHOWN;
         let shown_to = if whole && close > stop { close + 1 } else { stop };
         self.declare(what, [first, start, name, shown_to, close + 1], owner);
         let of = self.word(name).unwrap_or("");

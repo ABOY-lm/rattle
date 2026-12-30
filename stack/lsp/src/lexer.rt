@@ -43,7 +43,7 @@ pub fn lex(text: &str) -> Lexed {
             at += c.len_utf8();
             continue;
         } else if text[at..].starts_with("//") {
-            let line = text[at..].lines().next().unwrap_or("");
+            let line = text[at..].split(['\r', '\n']).next().unwrap_or("");
             at += line.len();
             out.comments.push(start..at);
             if let Some(doc) = line.strip_prefix("///").filter(|d| !d.starts_with('/')) {
@@ -158,7 +158,7 @@ fn quote(text: &str, start: usize) -> (usize, Kind) {
     let mut chars = rest.char_indices();
     match chars.next() {
         Some((_, '\\')) => {
-            let len = rest.char_indices().skip(2).find(|&(_, c)| c == '\'' || c == '\n');
+            let len = rest.char_indices().skip(2).find(|&(_, c)| matches!(c, '\'' | '\r' | '\n'));
             (len.map_or(text.len(), |(len, _)| start + 1 + len + 1), Kind::Literal)
         }
         Some((_, c)) if chars.next().is_some_and(|(_, next)| next == '\'') => {

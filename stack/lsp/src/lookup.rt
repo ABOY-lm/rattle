@@ -551,7 +551,7 @@ fn code(source: &Source, decl: &Decl) -> String {
     let line = source.lines.line(&source.text, source.lines.place(&source.text, decl.shown.start).0);
     let indent = line.len() - line.trim_start().len();
     let mut out = String::new();
-    for (i, line) in text.lines().enumerate() {
+    for (i, line) in text.lines().flat_map(|row| row.split('\r')).enumerate() {
         if i > 0 {
             out.push('\n');
         }
