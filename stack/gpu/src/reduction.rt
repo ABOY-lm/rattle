@@ -11,6 +11,7 @@ const PTX: &str = include_str!("reductions.ptx");
 const THREADS: u32 = 256;
 
 mod sealed {
+    /// For each operation, the name of an element type's kernel and the value that changes nothing.
     pub trait Kernels: Sized {
         const SUM: (&'static str, Self);
         const MIN: (&'static str, Self);
@@ -75,6 +76,7 @@ impl Reductions<'_> {
         self.reduce(input, T::MAX)
     }
 
+    /// Runs a kernel again and again until one element is left.
     fn reduce<T: ReductionElement>(&self, input: &Buffer<'_, T>, (kernel, identity): (&str, T)) -> Result<T, Error> {
         let gpu = self.0.gpu;
         if !std::ptr::eq(input.gpu.context, gpu.context) {
