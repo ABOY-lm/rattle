@@ -57,6 +57,22 @@ where
     item.map(&part)
 }
 
+/// The type's name has the pointer's witness.
+#[derive(Drop)]
+pub struct Hook<F: Fn() + Drop>(pub F);
+
+pub fn hooked(run: fn()) -> Hook<fn()> {
+    Hook(run)
+}
+
+/// Here that witness has the lifetime that the bound binds. It isn't one of the function's.
+#[derive(Drop)]
+pub struct Filter<F: Fn(&u8) -> bool + Drop>(pub F);
+
+pub fn filtering(test: fn(&u8) -> bool) -> Filter<fn(&u8) -> bool> {
+    Filter(test)
+}
+
 pub fn as_dyn(test: fn(&u8) -> bool, byte: u8) -> bool
 where
     fn(&u8) -> bool: Unconditional,

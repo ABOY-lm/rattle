@@ -116,6 +116,14 @@ async fn take_once<F: FnOnce(u8, u8) + Drop>(f: F) { let _ = f; }
 pub fn shared(p: fn()) -> impl Future<Output = ()> { take(p) }
 pub fn unique(p: fn(u8) -> u8) -> impl Future<Output = ()> { take_mut(p) }
 pub fn once(p: fn(u8, u8)) -> impl Future<Output = ()> { take_once(p) }
+
+// The signature binds a lifetime, which the witness mentions too.
+async fn test<F: Fn(&u8) -> bool + Drop>(f: F) { let _ = f; }
+async fn change<F: FnMut(&mut u8, &str) + Drop>(f: F) { let _ = f; }
+async fn give<F: FnOnce(&u8) + Drop>(f: F) { let _ = f; }
+pub fn tested(p: fn(&u8) -> bool) -> impl Future<Output = ()> { test(p) }
+pub fn changed(p: fn(&mut u8, &str)) -> impl Future<Output = ()> { change(p) }
+pub fn given(p: fn(&u8)) -> impl Future<Output = ()> { give(p) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
