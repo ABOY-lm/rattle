@@ -1,0 +1,14 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// reference: macro.expr-2021
+
+#![dialect(Rust)]
+
+macro_rules! value {
+    ($value:expr_2021) => { $value };
+}
+
+fn main() {
+    println!("{}", value!(1));
+}
