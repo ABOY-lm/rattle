@@ -132,6 +132,10 @@ fn is_plain_script(node: &Node) -> bool {
     if node.tag() != "script" {
         return false;
     }
+    // Most scripts have no `<`, and then nothing is to be joined.
+    if node.children().iter().all(|child| matches!(child, Element::Text(text) if !text.contains('<'))) {
+        return true;
+    }
     let mut script = String::new();
     for child in node.children() {
         match child {
