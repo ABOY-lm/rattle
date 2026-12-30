@@ -41,6 +41,10 @@ Use `JKS` for a Java keystore. Set both password environment variables
 before the command. The builder verifies the signature with `apksigner`
 before replacing an earlier APK.
 
+When the `app` executable is installed outside the checkout and cannot find
+the Android builder beside itself, set `RATTLE_STACK_ROOT` to the checkout
+root that contains `stack/ui-web/android/build.py`.
+
 ## Android test
 
 `python3 -B stack/ui-web/test_android.py` requires Android SDK

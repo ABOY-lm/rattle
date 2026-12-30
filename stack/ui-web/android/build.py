@@ -92,9 +92,11 @@ def environment(base=None):
 def batch_command(command, comspec=None):
     """Build a raw cmd.exe command line without re-escaping it in subprocess."""
     command = [str(part) for part in command]
+    if any('"' in part or "%" in part for part in command):
+        raise SystemExit("Windows batch arguments cannot contain double quotes or percent signs")
     shell = comspec or os.environ.get("COMSPEC", "cmd.exe")
-    inner = subprocess.list2cmdline(command)
-    return f'{subprocess.list2cmdline([shell])} /d /s /c "{inner}"'
+    inner = " ".join(f'"{part}"' for part in command)
+    return f'{subprocess.list2cmdline([shell])} /d /v:off /s /c "{inner}"'
 
 
 def run(command, **kwargs):
@@ -199,12 +201,9 @@ def contains_path(blob, needle):
         if start < 0:
             return False
         end = start + len(needle)
-        before = start == 0 or (
-            blob[start - 1] not in (ord("/"), 92)
-            and not _path_component_byte(blob[start - 1]))
         after = (end == len(blob) or blob[end] in (ord("/"), 92)
                  or not _path_component_byte(blob[end]))
-        if before and after:
+        if after:
             return True
         start += 1
 
@@ -334,9 +333,10 @@ def android_manifest(app_name, app_id, has_icon=False):
     if (len(app_id) > 155 or len(parts) < 2
             or any(not re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)):
         raise SystemExit("--apk needs an id with lowercase Android package-name parts, at most 155 characters")
-    if (not app_name or app_name[0] in "@?"
+    if (not app_name or app_name != app_name.strip() or app_name[0] in "@?"
+            or "\\" in app_name
             or any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in app_name)):
-        raise SystemExit("--apk needs a nonempty app name that does not start with @ or ? and has no control characters")
+        raise SystemExit("--apk needs a nonempty app name without edge whitespace, a leading @ or ?, backslashes, or control characters")
     manifest = (HERE / "AndroidManifest.xml").read_text(encoding="utf-8")
     package_anchor = 'package="org.openrattle.ui"'
     label_anchor = 'android:label="Rattle"'
@@ -363,6 +363,8 @@ def copy_resources(source, destination, output):
     for path in sorted(source.rglob("*")):
         if path.is_symlink():
             raise SystemExit(f"resource is a link: {path}")
+        if path.name == ".DS_Store" and path.is_file():
+            continue
         relative = path.relative_to(source)
         for part in relative.parts:
             if (part.startswith(".") or any(ord(char) < 32 or ord(char) == 127 for char in part)
@@ -388,6 +390,7 @@ def publish_apk(built, destination):
     partial = Path(name)
     try:
         shutil.copyfile(built, partial)
+        os.chmod(partial, 0o644)
         for attempt in range(8):
             try:
                 os.replace(partial, destination)

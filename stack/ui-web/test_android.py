@@ -597,7 +597,8 @@ def self_test(build):
                    "com..shop", "com.shop.", "a." + "a" * 154)
     for app_id in invalid_ids:
         expect_refusal(build.android_manifest, "Rattle", app_id)
-    for name in ("@string/label", "?attr/label", "bad\x7fname", "bad\x85name"):
+    for name in ("@string/label", "?attr/label", " @string/label", "Rattle ",
+                 "Rattle\\Demo", "bad\x7fname", "bad\x85name"):
         expect_refusal(build.android_manifest, name, "org.example.test")
     assert build.android_version_code("1.4.2") == 1_004_003
     for version in ("", "1.2.3.4", "01.2", "1.2.1000"):
@@ -676,7 +677,7 @@ def self_test(build):
 
     with tempfile.TemporaryDirectory(prefix="rattle-android-self-test-") as temporary:
         root = Path(temporary)
-        for index, name in enumerate((".DS_Store", "probe" + chr(127) + ".txt")):
+        for index, name in enumerate((".hidden.txt", "probe" + chr(127) + ".txt")):
             source = root / f"source-{index}"
             source.mkdir()
             (source / name).write_text("bad", encoding="utf-8")
@@ -685,8 +686,10 @@ def self_test(build):
         source = root / "resources"
         source.mkdir()
         (source / "probe.txt").write_text("ok", encoding="utf-8")
+        (source / ".DS_Store").write_bytes(b"Finder metadata")
         build.copy_resources(source, root / "assets", root / "out")
         assert (root / "assets" / "probe.txt").read_text(encoding="utf-8") == "ok"
+        assert not (root / "assets" / ".DS_Store").exists()
 
         archive = root / "paths.apk"
         short_app = Path("C:/app") if os.name == "nt" else Path("/app")
@@ -694,6 +697,10 @@ def self_test(build):
         with zipfile.ZipFile(archive, "w") as apk:
             apk.writestr("assets/index.html", "./app.wasm ./ui.js")
         build.check_local_paths(archive, (short_app, short_ui))
+        needle = os.fsencode(short_app)
+        assert build.contains_path(b"x" + needle + b"/Resources/probe.txt", needle)
+        assert build.contains_path(b"file://" + needle + b"/app.wasm", needle)
+        assert not build.contains_path(needle + b"2/extra", needle)
         with zipfile.ZipFile(archive, "w") as apk:
             apk.writestr("assets/index.html", str(short_app) + "/Resources/probe.txt")
         expect_refusal(build.check_local_paths, archive, (short_app,))
@@ -722,27 +729,33 @@ def self_test(build):
         assert published == [destination, destination]
         assert destination.read_bytes() in (first.read_bytes(), second.read_bytes())
         assert not list(root.glob(".published.apk.*.partial"))
+        if os.name != "nt":
+            assert destination.stat().st_mode & 0o777 == 0o644
 
     slash = chr(92)
     windows_program = "C:" + slash + "Program Files" + slash + "Android SDK" + slash + "build-tools" + slash + "apksigner.bat"
-    windows_keystore = "C:" + slash + "Users" + slash + "Jane Doe" + slash + "release key.p12"
+    windows_keystore = "C:" + slash + "R&D" + slash + "release key.p12"
     windows_shell = "C:" + slash + "Program Files" + slash + "Windows" + slash + "System32" + slash + "cmd.exe"
     command = build.batch_command([windows_program, "--ks", windows_keystore], windows_shell)
     assert isinstance(command, str)
-    assert command.startswith(f'"{windows_shell}" /d /s /c ""{windows_program}"')
-    assert command.endswith(f'"{windows_keystore}""')
+    assert command.startswith(f'"{windows_shell}" /d /v:off /s /c ""{windows_program}"')
+    assert f'"{windows_keystore}"' in command
+    assert command.endswith('""')
     assert chr(92) + chr(34) not in command
+    expect_refusal(build.batch_command, [windows_program, "--name", "bad%name"], windows_shell)
+    expect_refusal(build.batch_command, [windows_program, "--name", 'bad"name'], windows_shell)
 
     if os.name == "nt":
         with tempfile.TemporaryDirectory(prefix="rattle batch ") as temporary:
             root = Path(temporary)
             batch = root / "capture args.cmd"
             keystore = Path("release key.p12")
-            batch.write_text("@echo off\r\necho %~1\r\necho %~2\r\n", encoding="ascii")
+            batch.write_text("@echo off\r\necho %~1\r\necho %~2\r\necho %3\r\n", encoding="utf-8")
             result = build.run(
-                [batch, "--ks", keystore], cwd=root, capture_output=True)
+                [Path(batch.name), "--ks", keystore, windows_keystore],
+                cwd=root, capture_output=True)
             assert result.stdout.decode("ascii").splitlines() == [
-                "--ks", str(keystore)]
+                "--ks", str(keystore), f'"{windows_keystore}"']
 
     print("Android APK helper self-tests passed")
 
