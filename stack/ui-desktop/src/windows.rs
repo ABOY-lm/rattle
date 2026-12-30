@@ -362,11 +362,13 @@ impl Windows {
         self.open.iter_mut().find(|open| open.window == window)
     }
 
+    /// Looks up whether this window registered a media request handler.
     #[cfg(target_os = "linux")]
     pub(crate) fn capture_enabled(&self, window: u64) -> bool {
         self.open.iter().any(|open| open.window == window && open.media.is_some())
     }
 
+    /// Calls the owning window's handler and collects any window actions it queues.
     #[cfg(target_os = "linux")]
     pub(crate) fn media_requested(&mut self, window: u64, number: usize, devices: crate::webview::media::Devices) {
         let request = crate::native::MediaRequest::new(number, devices);
@@ -381,9 +383,11 @@ impl Windows {
         self.collect();
     }
 
+    /// Reports that this backend has no desktop media request handler.
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn capture_enabled(&self, _: u64) -> bool { false }
 
+    /// Accepts the shared callback signature on backends with no media requests.
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn media_requested(&mut self, _: u64, _: usize, _: crate::webview::media::Devices) {}
 

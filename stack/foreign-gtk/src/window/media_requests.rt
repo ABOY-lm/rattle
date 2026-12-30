@@ -19,12 +19,14 @@ thread_local! {
     static LAST: Cell<usize> = const { Cell::new(0) };
 }
 
+/// Tracks each document's latest answers and the requests still waiting for one.
 #[derive(Default)]
 pub(super) struct Requests {
     windows: Vec<PermissionState>,
     pending: Vec<Pending>,
 }
 
+/// Keeps separate camera and microphone answers for a window's current document.
 #[derive(Default)]
 struct PermissionState {
     window: u64,
@@ -32,6 +34,7 @@ struct PermissionState {
     microphone: Access,
 }
 
+/// Owns a WebKit request and its expiry source until the app answers or the document ends.
 struct Pending {
     object: Object,
     window: u64,
@@ -42,6 +45,7 @@ struct Pending {
 }
 
 impl Pending {
+    /// Completes the native request with the app's decision before releasing the reference.
     fn finish(mut self, allow: bool) {
         self.answered = true;
         // SAFETY: this object holds one still undecided WebKitPermissionRequest reference.
@@ -65,6 +69,7 @@ impl Drop for Pending {
     }
 }
 
+/// Sets up capture and the request and load signals for the new view.
 pub(super) fn connect(run: &Running, window: u64, view: Ptr, visible: bool) {
     let enabled = run.capture_origin && visible && run.program.borrow().capture_enabled(window);
     let api = run.api;
@@ -81,12 +86,14 @@ pub(super) fn connect(run: &Running, window: u64, view: Ptr, visible: bool) {
     }
 }
 
+/// Reads the most recent answer for one device in this document.
 pub(super) fn access(run: &Running, window: u64, camera: bool) -> Option<Access> {
     let state = run.media_requests.borrow();
     let state = state.windows.iter().find(|state| state.window == window)?;
     Some(if camera { state.camera } else { state.microphone })
 }
 
+/// Takes one request from the queue, saves the answer and completes it in WebKit.
 fn resolve(run: &Running, number: usize, allow: bool, timed_out: bool) -> bool {
     let mut pending = {
         let mut requests = run.media_requests.borrow_mut();
@@ -104,10 +111,12 @@ fn resolve(run: &Running, number: usize, allow: bool, timed_out: bool) -> bool {
     true
 }
 
+/// Applies the app's answer if the matching request is still pending.
 pub(super) fn answer(run: &Running, number: usize, allow: bool) -> bool {
     resolve(run, number, allow, false)
 }
 
+/// Ends requests for the old document and resets or removes its saved answers.
 pub(super) fn cancel(run: &Running, window: u64, closed: bool) {
     let mut cancelled = Vec::new();
     {
@@ -125,11 +134,13 @@ pub(super) fn cancel(run: &Running, window: u64, closed: bool) {
     drop(cancelled);
 }
 
+/// Ends all outstanding requests and discards the saved answers when GTK shuts down.
 pub(super) fn clear(run: &Running) {
     let requests = take(&mut *run.media_requests.borrow_mut());
     drop(requests);
 }
 
+/// WebKit calls this to hand a camera or microphone request to the app.
 unsafe extern "C" fn requested(view: Ptr, request: Ptr, _: Ptr) -> c_int {
     let Some(run) = active() else { return 0 };
     if run.stopping.get() { return 0; }
@@ -163,6 +174,7 @@ unsafe extern "C" fn requested(view: Ptr, request: Ptr, _: Ptr) -> c_int {
     1
 }
 
+/// GLib calls this to refuse a request that outlasted its answer deadline.
 unsafe extern "C" fn expired(data: Ptr) -> c_int {
     if let Some(run) = active() {
         callback(&run, (), || { resolve(&run, data as usize, false, true); });
@@ -170,6 +182,7 @@ unsafe extern "C" fn expired(data: Ptr) -> c_int {
     0
 }
 
+/// WebKit calls this when a new load starts, ending requests from the previous document.
 unsafe extern "C" fn load_changed(view: Ptr, kind: c_int, _: Ptr) {
     if kind != 0 { return; } // WEBKIT_LOAD_STARTED.
     if let Some(run) = active() {

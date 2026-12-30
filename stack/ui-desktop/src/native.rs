@@ -11,6 +11,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// Keeps a window's callback shareable when its configuration is cloned.
 #[derive(Clone)]
 pub(crate) struct MediaHandler(pub Arc<dyn Fn(Window, MediaRequest) + Send + Sync>);
 
@@ -99,13 +100,16 @@ pub struct MediaRequest {
 }
 
 impl MediaRequest {
+    /// Wraps the GTK request number and device flags for delivery to the app.
     #[cfg(target_os = "linux")]
     pub(crate) fn new(number: usize, devices: crate::webview::media::Devices) -> Self {
         Self { number: Some(number), camera: devices.camera, microphone: devices.microphone, thread: PhantomData }
     }
 
+    /// Whether the document asked for video from the camera.
     pub fn camera(&self) -> bool { self.camera }
 
+    /// Whether the document asked for audio from the microphone.
     pub fn microphone(&self) -> bool { self.microphone }
 
     /// Allows the requested devices. Returns `false` if the request has already ended.
@@ -114,6 +118,7 @@ impl MediaRequest {
     /// Refuses the requested devices. Returns `false` if the request has already ended.
     pub fn refuse(mut self) -> bool { self.finish(false) }
 
+    /// Consumes the request number so only the first answer reaches the backend.
     fn finish(&mut self, allow: bool) -> bool {
         let number = self.number.take();
         #[cfg(target_os = "linux")]

@@ -20,26 +20,32 @@ thread_local! {
     static PENDING: RefCell<Option<MediaRequest>> = const { RefCell::new(None) };
 }
 
+/// Selects the devices and expected outcome for a mock capture check.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode { Camera, Microphone, Both, Refuse, NoAnswer, NoHandler, Timeout, Close, Quit }
 
 impl Mode {
+    /// Returns the camera and microphone flags the selected case should ask for.
     fn devices(self) -> (bool, bool) {
         let camera = !matches!(self, Self::Microphone | Self::Refuse);
         let microphone = matches!(self, Self::Microphone | Self::Both | Self::Refuse | Self::NoHandler);
         (camera, microphone)
     }
 
+    /// Says whether the selected case expects the page to receive capture tracks.
     fn allowed(self) -> bool { matches!(self, Self::Camera | Self::Microphone | Self::Both) }
 }
 
+/// Hosts a mock capture page or observes the close of the requesting window.
 struct Check;
 
+/// Tracks the selected case and whether this page observes another window.
 struct State {
     mode: Mode,
     observer: bool,
 }
 
+/// Builds the test window and installs the case's media request handler.
 fn config(mode: Mode) -> Config {
     let config = Config::new("Linux media loading").size(340.0, 170.0).head(HEAD);
     if mode == Mode::NoHandler { return config; }
@@ -61,6 +67,7 @@ fn config(mode: Mode) -> Config {
     })
 }
 
+/// Verifies that an expired or canceled request refuses a late answer.
 fn ended_request() {
     let request = PENDING.with_borrow_mut(Option::take).unwrap();
     assert!(!request.allow(), "an ended media request still accepted a reply");
@@ -166,6 +173,7 @@ const HEAD: &str = r#"
   });
 </script>"#;
 
+/// Loads the mock device fixture and runs the selected capture case.
 pub(crate) fn run(mode: &str, library: &str) {
     let library = CString::new(library).unwrap();
     // SAFETY: the runner provides its own test library. Its constructor adds a process-lifetime emission hook.
