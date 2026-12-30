@@ -1256,8 +1256,8 @@ CONTROLS = [
     (S, 'return pr_box.problem(pr) is None and pr_box.waits(pr) is None', 'return True',
      "test_ci_slots", "test_a_run_held_by_the_box_starts_once_the_description_is_right"),
     # The merge bot's own reading of CODEOWNERS knows fewer forms than trusted_base.py's.
-    (G, "return any(form.match(pat) for form in trusted_base.FORMS) and",
-     "return any(form.match(pat) for form in trusted_base.FORMS[:-1]) and",
+    ("scripts/trusted_base.py", "return any(form.match(pat) for form in FORMS) and",
+     "return any(form.match(pat) for form in FORMS[:-1]) and",
      "test_automerge_gate", "test_the_licence_files_never_count_as_ownerless"),
     # A licence file is the owner's only where its name is LICENSE and nothing more.
     ("scripts/trusted_base.py", 'if ("/" + path).find("/" + part[:-1]) >= 0:', 'if path.endswith("/" + part[:-1]):',
@@ -1718,10 +1718,10 @@ CONTROLS = [
 
 def apply(base, rel, old, new):
     path = base / ".github" / rel
-    text = path.read_text()
-    if text.count(old) != 1:
-        raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
-    path.write_text(text.replace(old, new, 1))
+    try:
+        path.write_text(subjects.replace_once(path.read_text(), old, new, rel))
+    except ValueError as error:
+        raise SystemExit(f"ci-controls: {error}; repair the control") from None
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
@@ -1731,13 +1731,11 @@ def run(control):
     rel, old, new, module, test = control
     with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
         base = pathlib.Path(tmp)
-        shutil.copytree(ROOT / ".github", base / ".github",
-                        ignore=shutil.ignore_patterns("__pycache__"))
+        subjects.copy_tree(ROOT / ".github", base / ".github", ("__pycache__",))
         shutil.copy2(ROOT / "GC.yaml", base / "GC.yaml")  # ci_queue.py reads its limits there
         shutil.copy2(ROOT / "MAINTAINERS", base / "MAINTAINERS")  # pr_box.py asks who is a core maintainer
         shutil.copy2(ROOT / "MISTAKES.yaml", base / "MISTAKES.yaml")  # test_mistakes.py reads the real file
-        shutil.copytree(ROOT / "docs/templates", base / "docs/templates",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # root_yaml.py reads with its reader
+        subjects.copy_tree(ROOT / "docs/templates", base / "docs/templates", ("__pycache__",))  # root_yaml.py reads with its reader
         shutil.copy2(ROOT / "AGENTS.md", base / "AGENTS.md")  # test_check_branch.py reads the rules for maintainers
         (base / "stack").mkdir()
         for name in ("test.sh", "compiler.sh", "reach.sh", "rattle.sh"):  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
@@ -1749,10 +1747,8 @@ def run(control):
         example = "stack/ui-web/examples/settings.rt"  # test_stack_browser.py plants its bug there
         (base / example).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / example, base / example)
-        shutil.copytree(ROOT / "rattle/tests/checks", base / "rattle/tests/checks",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # test_crate_checks.py runs it
-        shutil.copytree(ROOT / "tools/maintainer", base / "tools/maintainer",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # test_land_pr.py runs the landing script
+        subjects.copy_tree(ROOT / "rattle/tests/checks", base / "rattle/tests/checks", ("__pycache__",))  # test_crate_checks.py runs it
+        subjects.copy_tree(ROOT / "tools/maintainer", base / "tools/maintainer", ("__pycache__",))  # test_land_pr.py runs the landing script
         shutil.copy2(ROOT / "tools/check.py", base / "tools/check.py")  # test_check.py and test_tracked_binaries.py read it
         apply(base, rel, old, new)
         out = subprocess.run(
