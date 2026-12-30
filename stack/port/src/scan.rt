@@ -1,0 +1,277 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure source scanner for porting candidates and boundary risks.
+//!
+//! Python functions are found by line-oriented `def` matching; Rust and Rattle
+//! panic sites are delegated directly to `no_panic::sites`.
+
+use no_panic::Site;
+
+/// Source language of a scanned file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceLang {
+    Python,
+    Rust,
+    Rattle,
+}
+
+/// Risk flag detected in a candidate function or module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Risk {
+    /// Reads/writes files, network, environment, clock, or subprocesses.
+    Io,
+    /// Dynamic execution or reflection (`eval`, `exec`, `getattr`, `setattr`).
+    DynamicCode,
+    /// Global or nonlocal mutable state.
+    GlobalState,
+    /// Explicit exception raising or catch-all handling that must become a status code.
+    Raises,
+    /// Loop-heavy numeric code that may remain scalar under Rattle overflow checks (#108).
+    NumericLoop,
+    /// Missing parameter or return type annotations in Python.
+    Untyped,
+    /// Panic site reported by `no_panic::sites` in Rust or Rattle code.
+    PanicSite,
+}
+
+/// One candidate function discovered by `scan_python`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub name: String,
+    /// 1-based line number of the `def` header.
+    pub line: usize,
+    pub params: Vec<String>,
+    pub return_type: Option<String>,
+    /// Line count of the indented body (excluding trailing blank lines).
+    pub body_lines: usize,
+    pub risks: Vec<Risk>,
+}
+
+/// Result of checking a Rust or Rattle source file for panic sites.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanicReport {
+    pub language: SourceLang,
+    pub sites: Vec<Site>,
+}
+
+fn push_unique(risks: &mut Vec<Risk>, risk: Risk) {
+    if !risks.contains(&risk) {
+        risks.push(risk);
+    }
+}
+
+fn leading_spaces(line: &str) -> usize {
+    let mut count = 0;
+    for ch in line.chars() {
+        if ch == ' ' {
+            count += 1;
+        } else if ch == '\t' {
+            count += 4;
+        } else {
+            break;
+        }
+    }
+    count
+}
+
+fn is_ident_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn contains_word(line: &str, word: &str) -> bool {
+    let mut start = 0;
+    while let Some(offset) = line.get(start..).and_then(|rest| rest.find(word)) {
+        let at = start + offset;
+        let end = at + word.len();
+        let before_ok = line.get(..at).and_then(|p| p.chars().next_back()).map_or(true, |c| !is_ident_char(c));
+        let after_ok = line.get(end..).and_then(|s| s.chars().next()).map_or(true, |c| !is_ident_char(c));
+        if before_ok && after_ok {
+            return true;
+        }
+        start = at + 1;
+    }
+    false
+}
+
+fn strip_python_comment(line: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if (in_single || in_double) && ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == '\'' && !in_double {
+            in_single = !in_single;
+        } else if ch == '"' && !in_single {
+            in_double = !in_double;
+        } else if ch == '#' && !in_single && !in_double {
+            return line.get(..idx).unwrap_or(line);
+        }
+    }
+    line
+}
+
+fn parse_def_header(trimmed: &str) -> Option<(String, Vec<String>, Option<String>, bool)> {
+    let after_def = trimmed.strip_prefix("def ")?;
+    let paren_open = after_def.find('(')?;
+    let name = after_def.get(..paren_open)?.trim();
+    if name.is_empty() || !name.chars().all(is_ident_char) {
+        return None;
+    }
+    let after_open = after_def.get(paren_open + 1..)?;
+    let paren_close = after_open.rfind(')')?;
+    let raw_params = after_open.get(..paren_close)?.trim();
+    let tail = after_open.get(paren_close + 1..)?.trim();
+
+    let mut params = Vec::new();
+    let mut untyped = false;
+    if !raw_params.is_empty() {
+        let mut depth = 0usize;
+        let mut start = 0usize;
+        for (idx, ch) in raw_params.char_indices() {
+            match ch {
+                '[' | '(' | '{' => depth += 1,
+                ']' | ')' | '}' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    if let Some(part) = raw_params.get(start..idx) {
+                        let p = part.trim();
+                        if !p.is_empty() {
+                            if !p.contains(':') && p != "self" && p != "cls" {
+                                untyped = true;
+                            }
+                            params.push(p.to_string());
+                        }
+                    }
+                    start = idx + 1;
+                }
+                _ => {}
+            }
+        }
+        if let Some(part) = raw_params.get(start..) {
+            let p = part.trim();
+            if !p.is_empty() {
+                if !p.contains(':') && p != "self" && p != "cls" {
+                    untyped = true;
+                }
+                params.push(p.to_string());
+            }
+        }
+    }
+
+    let return_type = if let Some(after_arrow) = tail.strip_prefix("->") {
+        let ret = after_arrow.trim().trim_end_matches(':').trim();
+        if ret.is_empty() {
+            untyped = true;
+            None
+        } else {
+            Some(ret.to_string())
+        }
+    } else {
+        untyped = true;
+        None
+    };
+
+    Some((name.to_string(), params, return_type, untyped))
+}
+
+fn scan_body_line(raw: &str, risks: &mut Vec<Risk>) {
+    let code = strip_python_comment(raw).trim();
+    if code.is_empty() {
+        return;
+    }
+    for word in ["open", "socket", "subprocess", "urllib", "requests", "os", "sys", "pathlib", "print"] {
+        if contains_word(code, word) {
+            push_unique(risks, Risk::Io);
+            break;
+        }
+    }
+    for word in ["eval", "exec", "compile", "getattr", "setattr", "__import__"] {
+        if contains_word(code, word) {
+            push_unique(risks, Risk::DynamicCode);
+            break;
+        }
+    }
+    if contains_word(code, "global") || contains_word(code, "nonlocal") {
+        push_unique(risks, Risk::GlobalState);
+    }
+    if contains_word(code, "raise") || contains_word(code, "except") {
+        push_unique(risks, Risk::Raises);
+    }
+    if (contains_word(code, "for") || contains_word(code, "while"))
+        && (code.contains('+') || code.contains('*') || code.contains("range"))
+    {
+        push_unique(risks, Risk::NumericLoop);
+    }
+}
+
+/// Scans Python source text and returns candidate functions with detected risks.
+///
+/// Async functions (`async def`), nested functions inside other bodies, and
+/// multiline `def` headers are skipped in this line-oriented v0.1 scanner.
+pub fn scan_python(source: &str) -> Vec<Candidate> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let Some(line) = lines.get(i).copied() else {
+            break;
+        };
+        let indent = leading_spaces(line);
+        let trimmed = line.trim();
+        if indent == 0 && trimmed.starts_with("def ") {
+            if let Some((name, params, return_type, untyped)) = parse_def_header(trimmed) {
+                let mut risks = Vec::new();
+                if untyped {
+                    push_unique(&mut risks, Risk::Untyped);
+                }
+                let mut j = i + 1;
+                let mut last_non_blank = i;
+                while j < lines.len() {
+                    let Some(body_line) = lines.get(j).copied() else {
+                        break;
+                    };
+                    if body_line.trim().is_empty() {
+                        j += 1;
+                        continue;
+                    }
+                    if leading_spaces(body_line) <= indent {
+                        break;
+                    }
+                    scan_body_line(body_line, &mut risks);
+                    last_non_blank = j;
+                    j += 1;
+                }
+                out.push(Candidate {
+                    name,
+                    line: i + 1,
+                    params,
+                    return_type,
+                    body_lines: last_non_blank.saturating_sub(i),
+                    risks,
+                });
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    out
+}
+
+/// Delegates Rust or Rattle panic-site scanning directly to `no_panic::sites`.
+pub fn scan_panics(language: SourceLang, source: &str) -> PanicReport {
+    let sites = match language {
+        SourceLang::Python => Vec::new(),
+        SourceLang::Rust | SourceLang::Rattle => no_panic::sites(source),
+    };
+    PanicReport { language, sites }
+}

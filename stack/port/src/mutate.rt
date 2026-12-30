@@ -1,0 +1,264 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Pure mutation planning and report formatting compatible with `stack/controls.py`.
+//!
+//! Generates boundary and condition-negation mutants from `.rt` source lines,
+//! scores completed runs fail-closed in basis points, and encodes JSON and
+//! SARIF 2.1.0 outputs via `json`.
+
+use json::{encode, Object, Value};
+
+/// Mutation operator family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantKind {
+    Boundary,
+    CondNeg,
+}
+
+impl MutantKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            MutantKind::Boundary => "boundary",
+            MutantKind::CondNeg => "cond_neg",
+        }
+    }
+}
+
+/// One proposed single-line mutation against a `.rt` file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mutant {
+    pub id: usize,
+    pub file: String,
+    /// 1-based line number.
+    pub line: usize,
+    pub kind: MutantKind,
+    pub original: String,
+    pub replacement: String,
+}
+
+/// Outcome recorded after running tests against one mutant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantStatus {
+    Killed,
+    Survived,
+    Timeout,
+    Unviable,
+}
+
+/// Result for one executed mutant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MutantResult {
+    pub mutant: Mutant,
+    pub status: MutantStatus,
+}
+
+/// Fail-closed summary of a mutation run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MutationReport {
+    pub total: usize,
+    pub killed: usize,
+    pub survived: usize,
+    pub timeout: usize,
+    pub unviable: usize,
+    /// Kill percentage scaled by 100 (`10000` == `100.00%`).
+    pub score_bps: u32,
+    pub meets_threshold: bool,
+    pub survived_mutants: Vec<Mutant>,
+}
+
+const RULES: [(MutantKind, &str, &str); 6] = [
+    (MutantKind::Boundary, " <= ", " < "),
+    (MutantKind::Boundary, " >= ", " > "),
+    (MutantKind::Boundary, " < ", " <= "),
+    (MutantKind::Boundary, " > ", " >= "),
+    (MutantKind::CondNeg, " == ", " != "),
+    (MutantKind::CondNeg, " != ", " == "),
+];
+
+/// Generates single-line boundary and equality-negation mutants for `source`.
+///
+/// Comment-only lines and blank lines are skipped. Each line emits at most the
+/// first matching rule so generated tuples remain minimal and reviewable.
+pub fn generate_mutants(file: &str, source: &str) -> Vec<Mutant> {
+    let mut out = Vec::new();
+    let mut next_id = 1usize;
+
+    for (idx, raw) in source.lines().enumerate() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.contains("->") && !trimmed.contains("if ") && !trimmed.contains("while ") {
+            continue;
+        }
+        for (kind, needle, repl) in RULES {
+            if let Some(pos) = raw.find(needle) {
+                let mut mutated = String::new();
+                if let Some(prefix) = raw.get(..pos) {
+                    mutated.push_str(prefix);
+                }
+                mutated.push_str(repl);
+                if let Some(suffix) = raw.get(pos + needle.len()..) {
+                    mutated.push_str(suffix);
+                }
+                out.push(Mutant {
+                    id: next_id,
+                    file: file.to_string(),
+                    line: idx + 1,
+                    kind,
+                    original: trimmed.to_string(),
+                    replacement: mutated.trim().to_string(),
+                });
+                next_id += 1;
+                break;
+            }
+        }
+    }
+
+    out
+}
+
+/// Formats one mutant as a `stack/controls.py` tuple entry.
+pub fn format_control_tuple(crate_name: &str, mutant: &Mutant, test_name: &str) -> String {
+    format!(
+        "    ({:?}, {:?},\n     {:?}, {:?},\n     {:?}),",
+        crate_name, mutant.file, mutant.original, mutant.replacement, test_name
+    )
+}
+
+/// Evaluates completed mutant results fail-closed against `threshold_bps`.
+///
+/// `meets_threshold` is false if there are zero mutants, any mutant is
+/// unviable, or `score_bps < threshold_bps`.
+pub fn evaluate(results: &[MutantResult], threshold_bps: u32) -> MutationReport {
+    let mut killed = 0usize;
+    let mut survived = 0usize;
+    let mut timeout = 0usize;
+    let mut unviable = 0usize;
+    let mut survived_mutants = Vec::new();
+
+    for entry in results {
+        match entry.status {
+            MutantStatus::Killed => killed += 1,
+            MutantStatus::Survived => {
+                survived += 1;
+                survived_mutants.push(entry.mutant.clone());
+            }
+            MutantStatus::Timeout => timeout += 1,
+            MutantStatus::Unviable => unviable += 1,
+        }
+    }
+
+    let total = results.len();
+    let score_bps = if total == 0 {
+        0
+    } else {
+        (((killed + timeout) as u64 * 10000) / (total as u64)) as u32
+    };
+    let meets_threshold = total > 0 && unviable == 0 && score_bps >= threshold_bps;
+
+    MutationReport {
+        total,
+        killed,
+        survived,
+        timeout,
+        unviable,
+        score_bps,
+        meets_threshold,
+        survived_mutants,
+    }
+}
+
+/// Encodes a `MutationReport` as JSON.
+pub fn report_json(report: &MutationReport) -> String {
+    let mut root = Object::new();
+    root.push(("total".to_string(), Value::Number(report.total as f64)));
+    root.push(("killed".to_string(), Value::Number(report.killed as f64)));
+    root.push(("survived".to_string(), Value::Number(report.survived as f64)));
+    root.push(("timeout".to_string(), Value::Number(report.timeout as f64)));
+    root.push(("unviable".to_string(), Value::Number(report.unviable as f64)));
+    root.push(("score_bps".to_string(), Value::Number(report.score_bps as f64)));
+    root.push(("meets_threshold".to_string(), Value::Bool(report.meets_threshold)));
+
+    let mut survivors = Vec::new();
+    for m in &report.survived_mutants {
+        let mut obj = Object::new();
+        obj.push(("id".to_string(), Value::Number(m.id as f64)));
+        obj.push(("file".to_string(), Value::String(m.file.clone())));
+        obj.push(("line".to_string(), Value::Number(m.line as f64)));
+        obj.push(("kind".to_string(), Value::String(m.kind.label().to_string())));
+        obj.push(("original".to_string(), Value::String(m.original.clone())));
+        obj.push(("replacement".to_string(), Value::String(m.replacement.clone())));
+        survivors.push(Value::Object(obj));
+    }
+    root.push(("survived_mutants".to_string(), Value::Array(survivors)));
+    encode(&Value::Object(root))
+}
+
+/// Encodes survived mutants as a minimal SARIF 2.1.0 document.
+pub fn report_sarif(report: &MutationReport) -> String {
+    let mut results = Vec::new();
+    for m in &report.survived_mutants {
+        let mut uri = Object::new();
+        uri.push(("uri".to_string(), Value::String(m.file.clone())));
+        let mut region = Object::new();
+        region.push(("startLine".to_string(), Value::Number(m.line as f64)));
+        let mut phys = Object::new();
+        phys.push(("artifactLocation".to_string(), Value::Object(uri)));
+        phys.push(("region".to_string(), Value::Object(region)));
+        let mut loc = Object::new();
+        loc.push(("physicalLocation".to_string(), Value::Object(phys)));
+        let mut msg = Object::new();
+        msg.push((
+            "text".to_string(),
+            Value::String(format!(
+                "survived {} mutant #{}: {} -> {}",
+                m.kind.label(),
+                m.id,
+                m.original,
+                m.replacement
+            )),
+        ));
+        let mut item = Object::new();
+        item.push(("ruleId".to_string(), Value::String(format!("port-mutate/{}", m.kind.label()))));
+        item.push(("level".to_string(), Value::String("warning".to_string())));
+        item.push(("message".to_string(), Value::Object(msg)));
+        item.push(("locations".to_string(), Value::Array(vec![Value::Object(loc)])));
+        results.push(Value::Object(item));
+    }
+
+    let mut driver = Object::new();
+    driver.push(("name".to_string(), Value::String("stack/port mutate".to_string())));
+    let mut tool = Object::new();
+    tool.push(("driver".to_string(), Value::Object(driver)));
+    let mut run = Object::new();
+    run.push(("tool".to_string(), Value::Object(tool)));
+    run.push(("results".to_string(), Value::Array(results)));
+    let mut root = Object::new();
+    root.push(("version".to_string(), Value::String("2.1.0".to_string())));
+    root.push(("runs".to_string(), Value::Array(vec![Value::Object(run)])));
+    encode(&Value::Object(root))
+}
+
+/// Renders a concise ASCII summary of survived mutants.
+pub fn survivor_summary(report: &MutationReport) -> String {
+    let pct_whole = report.score_bps / 100;
+    let pct_frac = report.score_bps % 100;
+    let mut out = format!(
+        "mutation: {}/{} killed ({pct_whole}.{pct_frac:02}%, {} bps), {} survived, {} timeout, {} unviable, pass={}\n",
+        report.killed, report.total, report.score_bps, report.survived, report.timeout, report.unviable, report.meets_threshold
+    );
+    for m in &report.survived_mutants {
+        out.push_str(&format!(
+            "  survivor #{} [{}] {}:{}: {} -> {}\n",
+            m.id,
+            m.kind.label(),
+            m.file,
+            m.line,
+            m.original,
+            m.replacement
+        ));
+    }
+    out
+}

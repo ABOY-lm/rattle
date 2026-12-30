@@ -1,0 +1,70 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Read-only ASCII/Markdown summary and RFC 0075 A1 disclosure rendering.
+
+use crate::advise::Advice;
+use crate::bench::Comparison;
+use crate::verify::VerifyReport;
+
+/// Renders the RFC 0075 A1 guarantee disclosure card (H1-H8).
+pub fn disclosure_card(module_name: &str) -> String {
+    format!(
+        "Guarantee level: A1 for `{module_name}` (proved MIR only; C binding T1, CPython T2, CC/linker T3, H1-H8 T4)\n\
+         Hypotheses:\n\
+         - H1: Target matches Linux x86-64-v3 and binary matches build output.\n\
+         - H2: Generated binding is correct.\n\
+         - H3: No signal handler, atexit hook, or jump unwinds through Rattle.\n\
+         - H4: No concurrent writer mutates borrowed buffers; no free-threaded Python.\n\
+         - H5: Default floating-point environment is enforced around every call.\n\
+         - H6: Process has sufficient stack and syscall access.\n\
+         - H7: One Rattle runtime per process (no duplicate allocator or state).\n\
+         - H8: Extension stays loaded for process lifetime (-z nodelete).\n"
+    )
+}
+
+/// Renders a read-only summary combining advisory decisions, verification, and timings.
+pub fn summary(module_name: &str, advice: &[Advice], verify: Option<&VerifyReport>, bench: Option<&Comparison>) -> String {
+    let mut out = format!("# Port report: {module_name}\n\n");
+    out.push_str("## Advice\n");
+    for item in advice {
+        out.push_str(&format!("- `{}` -> `{}`", item.function, item.strategy.label()));
+        if !item.reasons.is_empty() {
+            out.push_str(": ");
+            out.push_str(&item.reasons.join("; "));
+        }
+        out.push('\n');
+        for note in &item.notes {
+            out.push_str(&format!("  note: {note}\n"));
+        }
+    }
+    if let Some(report) = verify {
+        out.push_str(&format!(
+            "\n## Verification\n- {}/{} passed, {} mismatches\n",
+            report.passed, report.total, report.mismatches
+        ));
+        if let Some(first) = &report.first_mismatch {
+            out.push_str(&format!(
+                "- first mismatch at #{} ({}): {}\n",
+                first.index, first.label, first.detail
+            ));
+        }
+    }
+    if let Some(cmp) = bench {
+        out.push_str(&format!(
+            "\n## Benchmark\n- speedup: {:.2}x ({:?}; {})\n- baseline: median={}ns p95={}ns cv={:.1}%\n- candidate: median={}ns p95={}ns cv={:.1}%\n",
+            cmp.speedup,
+            cmp.verdict,
+            cmp.reason,
+            cmp.baseline.median_ns,
+            cmp.baseline.p95_ns,
+            cmp.baseline.cv_pct,
+            cmp.candidate.median_ns,
+            cmp.candidate.p95_ns,
+            cmp.candidate.cv_pct
+        ));
+    }
+    out.push_str("\n## Boundary guarantee\n");
+    out.push_str(&disclosure_card(module_name));
+    out
+}
