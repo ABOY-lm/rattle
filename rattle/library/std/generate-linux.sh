@@ -535,7 +535,16 @@ def repl(m):
     name = m.group(2)
     c = comments.get(name)
     return (m.group(1) or c or "") + f"    #[system_call = \"{name}\"]"
-sys.stdout.write(re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new))
+new = re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new)
+wrap_comments = {}
+for m in re.finditer(r"((?:///[^\n]*\n)+)(?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\(", old):
+    wrap_comments[m.group(2)] = m.group(1)
+def repl_wrap(m):
+    name = m.group(2)
+    c = wrap_comments.get(name)
+    return (c + m.group(0)) if c else m.group(0)
+new = re.sub(r"^((?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\()", repl_wrap, new, flags=re.MULTILINE)
+sys.stdout.write(new)
 ' "$1" <<< "$body")
   fi
   printf '%s\n' "$head$body" > "$1"
