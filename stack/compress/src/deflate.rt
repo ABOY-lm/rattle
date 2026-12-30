@@ -52,21 +52,22 @@ impl Bits {
     }
 
     pub(crate) fn finish(mut self) -> Vec<u8> {
-        let bytes = self.n.div_ceil(8) as usize;
-        self.out.extend_from_slice(&self.acc.to_le_bytes()[..bytes]);
+        self.pad();
         self.out
     }
 
     /// How many bits of the byte being filled are written: 0..=7.
     pub(crate) fn pending(&self) -> u32 {
-        self.n
+        self.n % 8
     }
 
-    /// Zero bits up to the next whole byte.
+    /// Zero bits up to the next whole byte. Every byte is in `out` then:
+    /// `put` keeps up to three whole ones back.
     pub(crate) fn pad(&mut self) {
-        if self.n > 0 {
-            self.put(0, 8 - self.n);
-        }
+        let bytes = self.n.div_ceil(8) as usize;
+        self.out.extend_from_slice(&self.acc.to_le_bytes()[..bytes]);
+        self.acc = 0;
+        self.n = 0;
     }
 
     /// Whole bytes as they are, after `pad`.
@@ -78,6 +79,11 @@ impl Bits {
     /// Moves the whole bytes written so far to the end of `out`. The bits
     /// of a byte that is not full yet stay.
     pub(crate) fn drain(&mut self, out: &mut Vec<u8>) {
+        while self.n >= 8 {
+            self.out.push(self.acc as u8);
+            self.acc >>= 8;
+            self.n -= 8;
+        }
         out.append(&mut self.out);
     }
 
