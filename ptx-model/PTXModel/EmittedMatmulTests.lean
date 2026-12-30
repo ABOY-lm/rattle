@@ -64,7 +64,10 @@ private theorem small_fits (r c : BitVec 32) (hr : r.toNat ≤ 4) (hc : c.toNat 
     change 0x200 + 4 * (r.toNat * c.toNat) ≤ 2 ^ 64
     omega
   have grid32 : (5 : Nat) ≤ 2 ^ 32 := by decide
-  refine ⟨grid32, grid32, ?_, ?_, leftFit, rightFit, outFit, ?_, rfl, rfl, rfl, ?_, ?_⟩
+  have leftAligned : l.a.toNat % 4 = 0 := by change (0 : BitVec 64).toNat % 4 = 0; decide
+  have rightAligned : l.b.toNat % 4 = 0 := by change (0x100 : BitVec 64).toNat % 4 = 0; decide
+  have outAligned : l.out.toNat % 4 = 0 := by change (0x200 : BitVec 64).toNat % 4 = 0; decide
+  refine ⟨grid32, grid32, ?_, ?_, leftFit, rightFit, outFit, ?_, leftAligned, rightAligned, outAligned, ?_, ?_⟩
   · change 0 < r.toNat → 3 * c.toNat ≤ 2 ^ 32
     intro _
     omega
@@ -90,18 +93,23 @@ private theorem small_fits (r c : BitVec 32) (hr : r.toNat ≤ 4) (hc : c.toNat 
       omega
   · intro x hx
     rcases hx with ⟨i, hi, rfl⟩ | ⟨i, hi, rfl⟩
-    · simp only [smallValid, decide_eq_true_eq, cell_toNat _ _ _ leftFit hi]
-      exact Or.inl (by change 0 + 4 * i < 4 * (3 * r.toNat); change i < 3 * r.toNat at hi; omega)
-    · simp only [smallValid, decide_eq_true_eq, cell_toNat _ _ _ rightFit hi]
+    · have addr : (cell (small r c).a i).toNat = 0 + 4 * i := cell_toNat _ _ _ leftFit hi
+      simp only [smallValid, decide_eq_true_eq]
+      exact Or.inl (by rw [addr]; change 0 + 4 * i < 4 * (3 * r.toNat); change i < 3 * r.toNat at hi; omega)
+    · have addr : (cell (small r c).b i).toNat = 0x100 + 4 * i := cell_toNat _ _ _ rightFit hi
+      simp only [smallValid, decide_eq_true_eq]
       refine Or.inr (Or.inl ?_)
+      rw [addr]
       change 0x100 ≤ 0x100 + 4 * i ∧ 0x100 + 4 * i < 0x100 + 4 * (3 * c.toNat)
       change i < 3 * c.toNat at hi
       omega
   · intro g t on
     have hi := outIndex_lt l on
-    have addr : (outCell l g t).toNat = 0x200 + 4 * (g * c.toNat + t) := cell_toNat _ _ _ outFit hi
-    simp only [smallValid, decide_eq_true_eq, addr]
+    have addr : (outCell (small r c) g t).toNat = 0x200 + 4 * (g * c.toNat + t) := cell_toNat _ _ _ outFit hi
+    simp only [smallValid, decide_eq_true_eq]
     refine Or.inr (Or.inr ?_)
+    change _ ≤ (outCell (small r c) g t).toNat ∧ (outCell (small r c) g t).toNat < _
+    rw [addr]
     change 0x200 ≤ 0x200 + 4 * (g * c.toNat + t) ∧
       0x200 + 4 * (g * c.toNat + t) < 0x200 + 4 * (r.toNat * c.toNat)
     change g * c.toNat + t < r.toNat * c.toNat at hi

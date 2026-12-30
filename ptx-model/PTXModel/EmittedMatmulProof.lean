@@ -147,7 +147,7 @@ theorem step_inv (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : 
   have mono (r s : Nat) : k r s ≤ k' r s := by
     by_cases eq : r = g ∧ s = t
     · obtain ⟨rfl, rfl⟩ := eq; omega
-    · rw [unchanged r s eq]
+    · exact Nat.le_of_eq (unchanged r s eq).symm
   have bound (r s : Nat) (hg : l.InGrid r s) : k' r s ≤ length l r s := by
     by_cases eq : r = g ∧ s = t
     · obtain ⟨rfl, rfl⟩ := eq; rwa [inc]
