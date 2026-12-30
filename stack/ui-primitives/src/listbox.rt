@@ -13,6 +13,7 @@ use crate::roving::{first, step, typeahead, Orientation};
 use crate::{Key, Reply, Target};
 use ui::element::{BuildError, Element};
 
+/// An accessible multi-select list with independent focus and selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListBox {
     id: String,
@@ -93,6 +94,7 @@ impl ListBox {
         self.active = self.selected.iter().position(|selected| *selected).or(first(&self.disabled));
     }
 
+    /// The stable element id for an option within this list.
     fn option_id(&self, option: usize) -> String {
         format!("{}-option-{option}", self.id)
     }
