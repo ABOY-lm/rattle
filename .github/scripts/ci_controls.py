@@ -348,7 +348,7 @@ CONTROLS = [
     ("scripts/tree_checks.py", '    Check("no build output or huge file is tracked", script("tracked_binaries.py")),  # MISTAKES.yaml build-output-committed\n', "",
      "test_tracked_binaries", "test_the_repo_checks_run_it"),
     # ... or leaves the landing, so it reaches main.
-    ("../tools/maintainer/land-pr.sh", "python3 -B .github/scripts/tree_checks.py --base origin/main --upstream refs/upstream/main\n", "",
+    ("../tools/maintainer/land-pr.sh", '"$sb" python3 -B .github/scripts/tree_checks.py --base origin/main --upstream refs/upstream/main\n', "",
      "test_tracked_binaries", "test_the_landing_runs_it_before_the_push"),
     # Only direct dependents count, so a change two crates down skips controls it can break.
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
@@ -999,7 +999,7 @@ CONTROLS = [
      "test_land_pr.Landing.test_the_page_is_published_at_once_or_left_to_the_caller",
      "test_the_page_is_published_at_once_or_left_to_the_caller"),
     # The landing asks nothing when main moved while it waited for the checks.
-    ("../tools/maintainer/land-pr.sh", 'if [ "$(git rev-parse origin/main)" != "$main_before" ] &&', "if false &&",
+    ("../tools/maintainer/land-pr.sh", 'if [ "$(git rev-parse origin/main)" != "$main_before" ]; then\n  # The merge is made here', "if false; then\n  # The merge is made here",
      "test_land_pr.Landing.test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request",
      "test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request"),
     # A refused checklist pull request leaves the bot's run green, so nobody hears of it.
@@ -1292,7 +1292,7 @@ CONTROLS = [
     ("scripts/review_hold.py", "WAIT_DAYS = 7 ", "WAIT_DAYS = 0 ",
      "test_review_hold", "test_substitute_before_seven_days_does_not_count"),
     # The landing merges on green checks alone.
-    ("../tools/maintainer/land-pr.sh", 'if ! python3 -B "$review_hold" "$repo" "$pr" "$head" "$roles" >&2; then', "if false; then",
+    ("../tools/maintainer/land-pr.sh", 'if ! python3 -I -B "$aside/review_hold.py" "$repo" "$pr" "$head" "$roles" >&2; then', "if false; then",
      "test_land_pr.Landing.test_standing_request_stops_the_merge_call", "test_standing_request_stops_the_merge_call"),
     # A pull request that takes a reviewer off MAINTAINERS is free of that reviewer's request.
     ("../tools/maintainer/land-pr.sh", 'git show "$main_before:MAINTAINERS" >"$roles"',
@@ -1362,7 +1362,7 @@ CONTROLS = [
     ("../tools/maintainer/ci_ok.py", "if started and tries < 2 and", "if False and",
      "test_land_pr", "test_a_run_that_never_starts_is_started_again"),
     # A refused landing says that something is red, and not what.
-    ("../tools/maintainer/land-pr.sh", 'is not green: $(python3 -B "$aside/why_red.py" "$head"', 'is not green: $(true',
+    ("../tools/maintainer/land-pr.sh", 'is not green: $(python3 -I -B "$aside/why_red.py" "$head"', 'is not green: $(true',
      "test_land_pr", "test_a_refused_landing_ends_with_the_reason"),
     # A status that anybody set counts as the owner's approval.
     ("../tools/maintainer/land-queue.py", 'return (status.get("creator") or {}).get("login") == OWNER', "return True",
@@ -1434,7 +1434,7 @@ CONTROLS = [
     ("scripts/ci_slots.py", 'require_landing=needed[number]', "require_landing=None",
      "test_ci_slots", "test_the_pump_rechecks_when_the_paths_no_longer_need_landing"),
     # The landing by hand does not look at the other workflows.
-    ("../tools/maintainer/land-pr.sh", ' || ! python3 -B "$red_runs" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
+    ("../tools/maintainer/land-pr.sh", ' || ! python3 -I -B "$aside/red_runs.py" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
      "test_land_pr.Landing", ("test_a_red_run_of_another_workflow_stops_the_landing",
                               "test_the_other_runs_are_waited_for_before_trusted_base_is_asked")),
     # A change to antt asks for no proof.

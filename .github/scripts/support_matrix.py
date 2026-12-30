@@ -22,6 +22,10 @@ never split over smaller tables, never lists or cards (the owner, twice:
 site-grid-turned-into-cards in MISTAKES.yaml). A long grid is several full
 tables, one for each topic, with no scroll box (the owner, 22 Dec 2026:
 "breakup into many table"). Besides the hand-made grids, three kinds are made
+import sys
+if __name__ == "__main__":  # no file beside this one can stand in for a standard module, with python3 -I or without
+    HERE = __file__.rpartition("/")[0] or "."
+    sys.path = [p for p in sys.path if p != HERE] + [HERE]
 from the checklist, so no feature is ever only a number in "86 of 120":
 "platforms" (one row for each UI feature, one column for each platform), "list"
 (every feature of one area, with its test or what is missing) and "areas" (the
