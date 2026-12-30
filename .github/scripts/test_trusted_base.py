@@ -91,7 +91,7 @@ class MergeResult(unittest.TestCase):
     def test_the_owners_paths_are_judged_on_what_is_ahead(self):
         """main() itself asks for them: a file that only the change ahead has made different still needs the owner."""
         def changed(onto, head, cwd=None):
-            return ["tools/check.py"] if onto == "AHEAD" else ["docs/guide.md"]
+            return ["tools/install/x.sh"] if onto == "AHEAD" else ["docs/guide.md"]
         with mock.patch.multiple(T, changed_files=changed, commit=lambda rev: "a" * 40):
             for ahead, code in (("", 0), ("AHEAD", 1)):
                 with mock.patch.dict(os.environ, AHEAD=ahead, PR_BODY=""), contextlib.redirect_stdout(io.StringIO()):
