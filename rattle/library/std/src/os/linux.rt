@@ -6079,33 +6079,51 @@ mod raw {
     #[system_call = "timerfd_settime"]
     pub unsafe fn timerfd_settime(number_1: u32, number_2: u32, bytes_3: *const u8, buffer_4: *mut u8) -> isize;
 
+    /// Registers file descriptor `number_3` with epoll instance `number_1` using the event settings at `bytes_4`.
+    /// `number_2` is the `epoll_ctl` operation and `bytes_4` must point to an `epoll_event`.
     #[system_call = "epoll_ctl_add"]
     pub unsafe fn epoll_ctl_add(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8) -> isize;
 
+    /// Removes file descriptor `number_3` from epoll instance `number_1`.
+    /// `number_2` is the `epoll_ctl` operation value.
     #[system_call = "epoll_ctl_del"]
     pub unsafe fn epoll_ctl_del(number_1: u32, number_2: u32, number_3: u32) -> isize;
 
+    /// Changes the event settings for file descriptor `number_3` in epoll instance `number_1`.
+    /// `number_2` is the `epoll_ctl` operation and `bytes_4` must point to an `epoll_event`.
     #[system_call = "epoll_ctl_mod"]
     pub unsafe fn epoll_ctl_mod(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8) -> isize;
 
+    /// Sets the calling thread's signal mask with `rt_sigprocmask`.
+    /// `number_1` is the `how` operation, `bytes_2` points to the new signal set, `number_3` is the old-set address or 0, and `number_4` is the signal-set size in bytes.
     #[system_call = "rt_sigprocmask_block"]
     pub unsafe fn rt_sigprocmask_block(number_1: u32, bytes_2: *const u8, number_3: usize, number_4: usize) -> isize;
 
+    /// Creates or updates a signalfd for the signal mask at `bytes_2`.
+    /// `number_1` is an existing signalfd file descriptor or `u32::MAX` to create a new one, `number_3` is the mask size in bytes, and `number_4` is the `signalfd4` flags.
     #[system_call = "signalfd4"]
     pub unsafe fn signalfd4(number_1: u32, bytes_2: *const u8, number_3: usize, number_4: u32) -> isize;
 
+    /// Marks socket `number_1` as passive and sets its pending-connection backlog to `number_2`.
     #[system_call = "listen"]
     pub unsafe fn listen(number_1: u32, number_2: u32) -> isize;
 
+    /// Shuts down part of socket `number_1` as selected by `number_2` (`SHUT_RD`, `SHUT_WR`, or `SHUT_RDWR`).
     #[system_call = "shutdown"]
     pub unsafe fn shutdown(number_1: u32, number_2: u32) -> isize;
 
+    /// Binds socket `number_1` to the socket address at `bytes_2`.
+    /// `number_3` is the address length in bytes.
     #[system_call = "bind"]
     pub unsafe fn bind(number_1: u32, bytes_2: *const u8, number_3: u32) -> isize;
 
+    /// Connects socket `number_1` to the socket address at `bytes_2`.
+    /// `number_3` is the address length in bytes.
     #[system_call = "connect"]
     pub unsafe fn connect(number_1: u32, bytes_2: *const u8, number_3: u32) -> isize;
 
+    /// Creates a socket and returns its file descriptor.
+    /// `number_1` is the domain, `number_2` is the socket type, and `number_3` is the protocol.
     #[system_call = "socket"]
     pub unsafe fn socket(number_1: u32, number_2: u32, number_3: u32) -> isize;
 
