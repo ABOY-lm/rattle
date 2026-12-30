@@ -254,7 +254,7 @@ unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, ch
     }
 }
 
-fn mask(held: Held) -> c_int {
+pub(super) fn mask(held: Held) -> c_int {
     (held.shift as c_int) | ((held.control as c_int) << 2) | ((held.option as c_int) << 3) | ((held.command as c_int) << 26)
 }
 

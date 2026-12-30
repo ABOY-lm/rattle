@@ -1,0 +1,155 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! A real global shortcut owner and a second app to keep focus outside it.
+
+use super::node;
+use ui::element::Element;
+use ui_desktop::{Config, WindowEvent, shortcuts, this};
+use ui_state::events::data::Modifiers;
+use ui_state::events::{Control, Event};
+use ui_state::runtime::{App, Outbox};
+use ui_state::shortcuts::Shortcut;
+
+struct Check;
+
+struct State {
+    observer: bool,
+    count: u32,
+}
+
+fn bind() {
+    let held = Modifiers { ctrl: true, shift: true, ..Modifiers::default() };
+    shortcuts::register("find", &Shortcut::new("F9", held)).unwrap();
+    this().unwrap().set_title("X11 shortcut bound");
+}
+
+impl App for Check {
+    type State = State;
+    type Msg = ();
+
+    fn update(_: &mut State, _: (), _: &mut Outbox<()>) {}
+    fn message(_: &str) -> Option<()> { None }
+
+    fn on_event(state: &mut State, name: &str, event: Event<'_>, _: &mut Control, _: &mut Outbox<()>) {
+        let window = this().unwrap();
+        match name {
+            "ready" if state.observer => window.set_title("X11 shortcut observer"),
+            "ready" | "bind" => bind(),
+            "release" => {
+                shortcuts::unregister("find");
+                window.set_title("X11 shortcut released");
+            }
+            "press" => shortcuts::press("find"),
+            "result" => match WindowEvent::read(&event) {
+                Some(WindowEvent::Shortcut { name }) => {
+                    assert_eq!(name, "find");
+                    state.count += 1;
+                    println!("shortcut {}", state.count);
+                    window.set_title(&format!("X11 shortcut heard {}", state.count));
+                }
+                Some(WindowEvent::ShortcutRefused { name, why }) => {
+                    assert_eq!(name, "find");
+                    assert_eq!(why, shortcuts::Refusal::Taken);
+                    println!("shortcut taken");
+                    window.set_title("X11 shortcut taken");
+                }
+                _ => {}
+            },
+            "quit" => ui_desktop::quit(),
+            _ => {}
+        }
+    }
+
+    fn view(_: &State) -> Element {
+        node("main", &[("data-on-ready", "ready"), ("data-on-bind", "bind"),
+            ("data-on-release", "release"), ("data-on-press", "press"),
+            ("data-on-shortcut", "result"), ("data-on-shortcut-refused", "result"),
+            ("data-on-quit", "quit")], vec![])
+    }
+}
+
+pub(crate) fn run(observer: bool) {
+    let config = Config::new("X11 shortcut loading").head(r#"
+      <script>
+        const report = name => globalThis.__app(name, {}, false);
+        addEventListener("DOMContentLoaded", () => report("ready"));
+        addEventListener("keydown", event => {
+            const command = ({r:"bind", u:"release", p:"press", q:"quit"})[event.key];
+            if (command) report(command);
+        });
+      </script>
+    "#);
+    ui_desktop::run::<Check>(&config, move || State { observer, count: 0 }).unwrap();
+    println!("shortcut run returned");
+}
+
+pub(crate) fn check_queue() {
+    use foreign_gtk::{Act, Happened, Program, Request, Response, Window, hotkey, menu};
+    use std::io::Write;
+
+    const RELEASED: u64 = 1;
+    const RETAINED: u64 = 2;
+    const REPLACEMENT: u64 = 3;
+
+    fn grab(number: u64, key: char) -> Act {
+        Act::Hold(hotkey::Hotkey {
+            number, key, held: menu::Held { control: true, shift: true, ..menu::Held::default() },
+        })
+    }
+
+    struct Queue {
+        step: u8,
+        received: bool,
+    }
+
+    impl Program for Queue {
+        fn serve(&mut self, _: u64, _: &Request<'_>) -> Response {
+            Response { status: 200, content_type: "text/html".to_owned(), body: Vec::new() }
+        }
+        fn happened(&mut self, _: u64, _: Happened) {}
+        fn chosen(&mut self, _: u64) {}
+        fn refused(&mut self, number: u64, why: hotkey::Refusal) {
+            panic!("fixture shortcut {number} was refused: {why:?}");
+        }
+        fn pressed(&mut self, number: u64) {
+            assert_eq!(number, RETAINED, "a queued keypress went to the wrong registration");
+            assert!(!self.received);
+            self.received = true;
+            println!("retained shortcut delivered");
+        }
+        fn next(&mut self) -> Option<(u64, Act)> {
+            let act = match self.step {
+                0 => Act::Open(Window {
+                    title: "X11 shortcut queue".to_owned(), size: (320.0, 200.0), min_size: (1.0, 1.0),
+                    resizable: true, title_bar: true, visible: true, parent: None,
+                }),
+                1 => grab(RELEASED, '\u{f70c}'), // F9.
+                2 => grab(RETAINED, '\u{f70d}'), // F10.
+                3 => {
+                    // Stay inside the apply pass while the driver sends both keypresses to X11.
+                    println!("shortcut grabs installed");
+                    std::io::stdout().flush().unwrap();
+                    let mut input = String::new();
+                    std::io::stdin().read_line(&mut input).unwrap();
+                    assert_eq!(input, "replace\n");
+                    Act::LetGo(RELEASED)
+                }
+                4 => grab(REPLACEMENT, '\u{f70c}'),
+                5 if self.received => Act::Close,
+                _ => return None,
+            };
+            self.step += 1;
+            Some((1, act))
+        }
+    }
+
+    let app = foreign_gtk::App {
+        title: "Shortcut queue", visible: true, scheme: "fixture", url: "fixture://queue/",
+        follow: |_, _| foreign_gtk::Follow::Here,
+    };
+    foreign_gtk::run(&app, Box::new(Queue { step: 0, received: false })).unwrap();
+    println!("shortcut queue run returned");
+}

@@ -5,9 +5,11 @@
 use super::node;
 use std::cell::Cell;
 use ui::element::Element;
-use ui_desktop::{Config, Window, WindowEvent, environment, open, quit, task, this};
+use ui_desktop::{Config, Error, Window, WindowEvent, environment, open, quit, shortcuts, task, this};
+use ui_state::events::data::Modifiers;
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
+use ui_state::shortcuts::Shortcut;
 use ui_state::window::ColorScheme;
 
 struct Check;
@@ -71,7 +73,15 @@ impl App for Check {
                 println!("{} {} ready {scheme:?}", state.role, state.load);
                 window.set_title(&format!("Linux {} ready {}", state.role, state.load));
                 if state.wayland {
-                    if state.role == "parent" { child(window, true); } else { quit(); }
+                    if state.role == "parent" {
+                        let held = Modifiers { ctrl: true, shift: true, ..Modifiers::default() };
+                        let result = shortcuts::register("find", &Shortcut::new("F9", held));
+                        assert_eq!(result, Err(Error::Unsupported));
+                        println!("Wayland global shortcut unsupported");
+                        child(window, true);
+                    } else {
+                        quit();
+                    }
                 }
             }
             ("open", _) => child(window, false),

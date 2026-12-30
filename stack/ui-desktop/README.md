@@ -285,15 +285,16 @@ shortcuts::register("find", &Shortcut::new("k", COMMAND_SHIFT))?;
 
 | `Refusal` | Why the keys do not work |
 |---|---|
-| `Taken` | macOS uses them, or a program holds them for itself, this one too |
+| `Taken` | The system or another registration has reserved the keys |
 | `NoKey` | The user's keyboard layout has no such key |
-| `Failed` | macOS said no for another reason |
+| `Failed` | The system said no for another reason |
 
-The keys are held for this program alone, so no other gets them while it runs. macOS does not tell when another program
-holds the same keys without asking for them alone: they are then registered here with no word of it. A letter is looked
-up in the keyboard layout in use when it is registered, and stays on that key if the user changes the layout. An app in
-`offscreen` on macOS is refused with `Failed`, and one in a `picture` hears nothing. Linux returns `Unsupported`
-for global shortcut registration in either mode.
+The keys are reserved for the program while registered. On macOS the lookup uses the current keyboard layout. A registration can succeed there when another app uses the chord non-exclusively.
+On macOS, an app in `offscreen` receives `Failed`, and one in a `picture` hears nothing.
+Linux supports global shortcuts on the display's default X screen. The lookup uses the base level of the primary X11
+keymap group, and `meta` maps to Super. On a US layout, register `"1"` with Shift for `!`. The registration keeps its
+physical key until released.
+Wayland and Linux offscreen registration return `Unsupported`.
 
 ## How it works
 
@@ -403,7 +404,7 @@ Their document uses a light CSS color scheme. WebKitGTK still supplies the syste
 
 These desktop features are still pending on Linux:
 
-- Global shortcut registration and camera and microphone permissions return `Unsupported`.
+- Camera and microphone permissions return `Unsupported`.
 - The tray stays out of the Linux backend. GTK 3's status icon API depends on an X11 tray protocol, and
   Wayland desktops differ in how they host status items. The Dock badge is a macOS feature.
 
@@ -445,10 +446,10 @@ under Docker's default policy, Bubblewrap could not create the namespace needed 
 | Minimize | works |
 | Page zoom | works |
 | App-requested window close | works |
-| Global shortcuts | refused |
 | Camera access | refused |
 | Microphone access | refused |
 | Dock badge | not on this system |
+| Global shortcuts | works |
 | Open file panel | works |
 | Save file panel | works |
 | Choose folder panel | works |

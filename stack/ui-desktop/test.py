@@ -26,6 +26,7 @@ from pathlib import Path
 import argparse
 import os
 import re
+import select
 import shutil
 import struct
 import subprocess
@@ -270,8 +271,11 @@ def openbox():
         try:
             # A window that opens before Openbox manages the screen may stay unmapped, and xdotool waits for it in vain.
             deadline = time.monotonic() + TIMEOUT
-            while "(WINDOW)" not in subprocess.check_output(["xprop", "-root", "_NET_CLIENT_LIST"], text=True,
-                                                            timeout=TIMEOUT):
+            while True:
+                hints = subprocess.check_output(["xprop", "-root", "_NET_CLIENT_LIST", "_NET_SUPPORTED"],
+                                                text=True, timeout=TIMEOUT)
+                if "_NET_CLIENT_LIST(WINDOW)" in hints and "_NET_ACTIVE_WINDOW" in hints:
+                    break
                 assert manager.poll() is None, "Openbox ended early: " + manager.stderr.read()
                 assert time.monotonic() < deadline, "Openbox doesn't manage the screen"
                 time.sleep(0.02)
@@ -476,10 +480,11 @@ def wayland(work, env):
         stdout, stderr = process.communicate(timeout=TIMEOUT)
         lines = stdout.splitlines()
         assert process.returncode == 0, (process.returncode, stdout, stderr)
-        assert lines[:2] == ["parent 1 ready Light", "child 1 ready Dark"], (stdout, stderr)
-        assert sorted(lines[2:-1]) == ["child 1 dropped", "parent 1 dropped"], (stdout, stderr)
+        assert lines[:3] == ["parent 1 ready Light", "Wayland global shortcut unsupported",
+                             "child 1 ready Dark"], (stdout, stderr)
+        assert sorted(lines[3:-1]) == ["child 1 dropped", "parent 1 dropped"], (stdout, stderr)
         assert lines[-1] == "windows returned", (stdout, stderr)
-    print("Wayland windows and pages started with separate appearances, then quit")
+    print("Wayland windows and pages started with separate appearances, refused a global shortcut, then quit")
 
 
 @contextmanager
@@ -657,6 +662,54 @@ def window_controls(work, env):
         finished(process, ["app asked the window to close", "control run returned"])
 
 
+def global_shortcuts(work, env):
+    def send(wid, key):
+        activate_window(wid)
+        xdo("key", key)
+
+    command = [work / "check_linux", "--shortcuts"]
+    with openbox(), linux_app(command, env) as owner:
+        first = x11_window("X11 shortcut bound")
+        with linux_app([*command, "--observer"], env) as other:
+            target = x11_window("X11 shortcut observer")
+            send(target, "ctrl+shift+F9")
+            assert x11_window("X11 shortcut heard 1") == first
+            assert window_is_active(target), "the observer lost focus"
+            xdo("key", "Caps_Lock", "ctrl+shift+F9", "Caps_Lock")
+            assert x11_window("X11 shortcut heard 2") == first
+
+            with linux_app(command, env) as contender:
+                second = x11_window("X11 shortcut taken")
+                send(first, "u")
+                assert x11_window("X11 shortcut released") == first
+                send(second, "r")
+                assert x11_window("X11 shortcut bound") == second
+                send(target, "ctrl+shift+alt+F9")
+                xdo("key", "ctrl+shift+F9")
+                assert x11_window("X11 shortcut heard 1") == second
+                send(second, "p")
+                assert x11_window("X11 shortcut heard 2") == second
+                send(second, "q")
+                finished(contender, ["shortcut taken", "shortcut 1", "shortcut 2", "shortcut run returned"])
+
+            send(first, "r")
+            assert x11_window("X11 shortcut bound") == first
+            send(target, "ctrl+shift+F9")
+            assert x11_window("X11 shortcut heard 3") == first
+            send(first, "q")
+            finished(owner, ["shortcut 1", "shortcut 2", "shortcut 3", "shortcut run returned"])
+            send(target, "q")
+            finished(other, ["shortcut run returned"])
+    with openbox(), linux_app([*command, "--queue"], env) as owner:
+        readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
+        assert readable and owner.stdout.readline() == "shortcut grabs installed\n", "the shortcut queue fixture did not arm"
+        xdo("key", "ctrl+shift+F9", "ctrl+shift+F10")
+        owner.stdin.write("replace\n")
+        owner.stdin.flush()
+        finished(owner, ["retained shortcut delivered", "shortcut queue run returned"])
+    print("X11 global shortcuts, Caps Lock, conflict, programmatic press, unregister and release on quit")
+
+
 def startup_errors(work, env):
     without_library = {**env, "LD_PRELOAD": str(work / "hide-webkit.so")}
     without_display = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -686,9 +739,10 @@ def feature_report(work, env):
         ]),
         (window_controls, [
             "Keep above", "Enter and leave fullscreen", "Minimize", "Page zoom", "App-requested window close",
-            ("Global shortcuts", "refused"), ("Camera access", "refused"), ("Microphone access", "refused"),
+            ("Camera access", "refused"), ("Microphone access", "refused"),
             ("Dock badge", "not on this system"),
         ]),
+        (global_shortcuts, ["Global shortcuts"]),
         (native_panels, [
             "Open file panel", "Save file panel", "Choose folder panel", "Cancel the native chooser",
             "Accept the corrected save suggestion", "Deliver panel paths from the stand-in", "Release a hidden owner's chooser",
@@ -733,6 +787,7 @@ def linux():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--wayland", action="store_true")
     mode.add_argument("--report", action="store_true", help="write the X11 feature table")
+    mode.add_argument("--shortcuts", action="store_true", help="run the X11 global shortcut fixture")
     mode.add_argument("--counter", type=Path)
     mode.add_argument("--primary-origin", type=int, nargs=2, metavar=("X", "Y"))
     args = parser.parse_args()
@@ -754,8 +809,8 @@ def linux():
     with tempfile.TemporaryDirectory(prefix="desktop-linux-") as directory:
         work = Path(directory)
         build_linux(work)
-        if args.wayland or args.primary_origin is not None:
-            # The user's own GTK settings could ask for a dark theme. `opener` gives the other tests a folder.
+        if args.wayland or args.primary_origin is not None or args.shortcuts:
+            # Standalone modes skip opener(), which supplies an isolated config for the suites.
             config = work / "config"
             config.mkdir()
             env["XDG_CONFIG_HOME"] = str(config)
@@ -764,6 +819,8 @@ def linux():
             pictures(work, env)
         elif args.report:
             feature_report(work, env)
+        elif args.shortcuts:
+            global_shortcuts(work, env)
         elif args.primary_origin is not None:
             windows(work, env, args.primary_origin)
         else:
@@ -771,6 +828,7 @@ def linux():
             script_alert(work, env)
             windows(work, env)
             window_controls(work, env)
+            global_shortcuts(work, env)
             native_panels(work, env)
             native_menus(work, env)
             pictures(work, env)

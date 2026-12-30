@@ -24,3 +24,13 @@ fn a_place_is_brought_back_to_the_limit() {
     assert_eq!([place(20_000.0), place(-20_000.0)], [16_384, -16_384]);
     assert_eq!([place(75.9), place(-75.9)], [75, -75]);
 }
+
+#[test]
+fn shortcut_lock_variants_never_grab_unrelated_modifiers() {
+    super::shortcuts::test_support::check_lock_variants();
+}
+
+#[test]
+fn x11_shortcuts_match_the_key_and_only_the_requested_modifiers() {
+    super::shortcuts::test_support::check_matching();
+}

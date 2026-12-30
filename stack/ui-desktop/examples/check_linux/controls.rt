@@ -4,11 +4,10 @@
 
 use super::node;
 use ui::element::Element;
-use ui_desktop::{Config, Error, native, shortcuts, this};
+use ui_desktop::{Config, native, this};
 use ui_desktop::native::{Access, Badge, Permission, Plugin};
 use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
-use ui_state::shortcuts::Shortcut;
 
 struct Controls;
 
@@ -34,7 +33,6 @@ impl App for Controls {
                 assert_eq!(native::access(Permission::Microphone), Access::Unsupported);
                 assert_eq!(native::call(Camera).unwrap_err().to_string(), "camera: not on this system yet");
                 assert_eq!(native::call(Badge("1".to_owned())), Ok(None));
-                assert_eq!(shortcuts::register("report", &Shortcut::new("k", Default::default())), Err(Error::Unsupported));
                 window.set_title("Linux controls ready");
             }
             "above" => window.set_on_top(true),
