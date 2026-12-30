@@ -31,14 +31,15 @@ def settings(terminal):
 
 
 class Program:
-    def __init__(self, path, lines=24, columns=60):
+    def __init__(self, path, lines=24, columns=60, new_session=True):
         self.ours, self.theirs = pty.openpty()
         self.resize(lines, columns)
         self.before = settings(self.theirs)
         self.sent = b""
         env = dict(os.environ, TERM="xterm-256color", NO_COLOR="1")
+        popen = dict(start_new_session=True) if new_session else dict(preexec_fn=os.setpgrp)
         self.child = subprocess.Popen(
-            [path], stdin=self.theirs, stdout=self.theirs, stderr=self.theirs, env=env, start_new_session=True)
+            [path], stdin=self.theirs, stdout=self.theirs, stderr=self.theirs, env=env, **popen)
 
     def resize(self, lines, columns):
         fcntl.ioctl(self.theirs, termios.TIOCSWINSZ, struct.pack("HHHH", lines, columns, 0, 0))
@@ -82,17 +83,32 @@ def main(path):
     seen = program.until("\x1b\\[2J(?s:.*)1 left(?s:.*)\u2518".encode())
     # Two borders, each as wide as the terminal but for its corners.
     assert seen[seen.rindex(b"\x1b[2J"):].count("\u2500".encode()) == 2 * 28, seen
-    # Ctrl+Z suspends it and gives the terminal back; continuing draws again.
-    program.type(b"\x1a")
-    pid, status = os.waitpid(program.child.pid, os.WUNTRACED)
-    assert os.WIFSTOPPED(status), status
-    assert settings(program.theirs) == program.before, "the terminal's settings were not put back on suspend"
-    os.kill(program.child.pid, signal.SIGCONT)
-    time.sleep(0.1)
-    program.until(rb"1 left")
     program.type(b"\x03")
     program.until(rb"\x1b\[\?1049l")
     program.end(0)
+
+    # Ctrl+Z suspends it and gives the terminal back; continuing draws again.
+    suspended = Program(path, new_session=False)
+    suspended.until(rb"0 left")
+    suspended.type(b"\x1a")
+    end = time.monotonic() + 10
+    pid, status = 0, 0
+    while time.monotonic() < end:
+        pid, status = os.waitpid(suspended.child.pid, os.WUNTRACED | os.WNOHANG)
+        if pid != 0:
+            break
+        time.sleep(0.05)
+    if pid == 0 or not os.WIFSTOPPED(status):
+        suspended.child.kill()
+        suspended.child.wait(20)
+        raise AssertionError("the program did not stop on Ctrl+Z")
+    assert settings(suspended.theirs) == suspended.before, "the terminal's settings were not put back on suspend"
+    os.kill(suspended.child.pid, signal.SIGCONT)
+    time.sleep(0.1)
+    suspended.until(rb"0 left")
+    suspended.type(b"\x03")
+    suspended.until(rb"\x1b\[\?1049l")
+    suspended.end(0)
 
     # Without a terminal it says so and changes nothing.
     alone = subprocess.run([path], stdin=subprocess.DEVNULL, capture_output=True, text=True)
