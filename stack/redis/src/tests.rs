@@ -181,6 +181,19 @@ fn resp3_types_parse() {
     }
 }
 
+/// `INFO` and `CLIENT LIST` are bulk strings in RESP2 and verbatim strings in RESP3: the text is the same.
+#[test]
+fn the_text_of_a_verbatim_string_has_no_format() {
+    let replies = [bulk(b"id=3 name="), b"=14\r\ntxt:id=3 name=\r\n".to_vec(), b"=14\r\nmkd:id=3 name=\r\n".to_vec()].concat();
+    for value in parse_all(&replies, Limits::default()).unwrap() {
+        assert_eq!(value.as_str(), Some("id=3 name="), "{value:?}");
+    }
+    let edges = parse_all(b"=4\r\ntxt:\r\n=6\r\ntxt:\xff\xff\r\n", Limits::default()).unwrap();
+    assert_eq!(edges.iter().map(Value::as_str).collect::<Vec<_>>(), [Some(""), None]);
+    // One that a caller made, shorter than its format, is no string and no panic.
+    assert_eq!(Value::VerbatimString(b"txt".to_vec()).as_str(), None);
+}
+
 #[test]
 fn nested_aggregates_parse() {
     // An array containing an array containing a map.
