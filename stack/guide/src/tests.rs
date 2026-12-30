@@ -505,7 +505,7 @@ fn any_other_tls_setting_is_refused_with_what_to_change() {
 }
 
 /// A new folder for one test, for this user alone. One that is there already is never used: the next name is tried.
-#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[cfg(all(panic = "unwind", unix))]
 fn new_folder(name: &str) -> std::path::PathBuf {
     let mut new = std::fs::DirBuilder::new();
     std::os::unix::fs::DirBuilderExt::mode(&mut new, 0o700);
@@ -520,7 +520,7 @@ fn new_folder(name: &str) -> std::path::PathBuf {
 }
 
 // Rattle's std can't start a program. test-tls.sh runs here with a stand-in for docker; openssl is the real one.
-#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[cfg(all(panic = "unwind", unix))]
 #[test]
 fn the_tls_test_keeps_its_private_keys_for_their_owner() {
     use std::os::unix::fs::PermissionsExt;
@@ -535,24 +535,26 @@ fn the_tls_test_keeps_its_private_keys_for_their_owner() {
         .env("PATH", format!("{}:{}", work.display(), std::env::var("PATH").unwrap()))
         .env("TMPDIR", &work)
         // What the containers see of the keys.
-        .env("GUIDE_TEST_COMMAND", "cd \"$GUIDE_CERTS\" && stat -c '%a %n' -- *.key")
+        .env("GUIDE_TEST_COMMAND", "cd \"$GUIDE_CERTS\" && ls -l -- *.key")
         .output()
         .unwrap();
     std::fs::remove_dir_all(&work).unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(String::from_utf8_lossy(&ran.stdout), "600 server.key\n");
+    // One key, for its owner alone: another one would be a second line.
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(said.starts_with("-rw-------") && said.ends_with(" server.key\n") && said.lines().count() == 1, "{said}");
 }
 
 /// Makes a root and a certificate for `localhost`, serves one sign-in that fails with words that repeat what the
 /// connection string holds, and prints what neon_live then says.
-#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[cfg(all(panic = "unwind", unix))]
 const REFUSING_SERVER: &str = r#"
 import os, socket, ssl, struct, subprocess, sys, threading
 neon, work = sys.argv[1], sys.argv[2]
 os.chdir(work)
 def openssl(*args):
     subprocess.run(["openssl", *args], check=True, capture_output=True)
-ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1", "-nodes"]
+ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:secp384r1", "-pkeyopt", "ec_param_enc:named_curve", "-nodes"]
 openssl("req", "-x509", *ec, "-keyout", "root.key", "-out", "root.pem", "-days", "2", "-subj", "/CN=Test root",
         "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign")
 openssl("req", *ec, "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost")
@@ -580,10 +582,14 @@ ran = subprocess.run([neon, "connection", "root.pem", "no-program", "--no-pooled
 sys.stdout.write(ran.stderr)
 "#;
 
-#[cfg(all(panic = "unwind", target_os = "linux"))]
+#[cfg(all(panic = "unwind", unix))]
 #[test]
 fn neon_live_prints_no_name_from_the_first_refusal() {
     use std::process::Command;
+    if !Command::new("python3").args(["-I", "-c", "import ssl; assert ssl.HAS_TLSv1_3"]).output().unwrap().status.success() {
+        eprintln!("skipped: this python3 has no TLS 1.3 (the one of macOS hasn't), and the server of this test speaks nothing else");
+        return;
+    }
     let guide = std::path::Path::new(file!()).ancestors().nth(2).unwrap();
     let libraries = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
     let rlib = libraries.join("libpostgres.rlib");

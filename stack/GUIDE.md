@@ -28,9 +28,9 @@ STACK_RUSTFLAGS="-C opt-level=3" stack/test.sh guide
 ```text
 == guide
 
-running 23 tests
-.......................
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+running 25 tests
+.........................
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 ```
 
 Now make an empty folder anywhere, and write the smallest app in it. `Router` maps a method and a path to a **handler**, a function from a request to a response. `serve` takes a socket and the router, and answers requests until the program ends.
@@ -1159,7 +1159,7 @@ fn main() {
 ## 6. Test it
 
 ```sh
-stack/test.sh guide                  # the 23 tests, with rustc
+stack/test.sh guide                  # the 25 tests, with rustc
 python3 -B stack/controls.py guide   # plant one bug at a time; the named test must fail
 python3 -B stack/guide/test.py       # this guide, and the real program, end to end
 ```
