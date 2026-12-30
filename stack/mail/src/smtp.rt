@@ -95,8 +95,9 @@ pub enum Error {
     /// that neither completes nor refuses the command.
     Protocol(&'static str),
     /// The server refused a command. The code and the text are the
-    /// server's own, with U+FFFD for bytes that are not UTF-8. For
-    /// `AUTH PLAIN` the text is ours.
+    /// server's own, with U+FFFD for bytes that are not UTF-8 and the lines
+    /// of a longer reply joined by a space. For `AUTH PLAIN` the text is
+    /// ours.
     Server(u16, String),
     /// `STARTTLS` was asked for, and the greeting or the first `EHLO` was
     /// refused with this code, 400 or more. That was before TLS, so the
@@ -166,14 +167,17 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// No further line of a reply is kept once their text has this many bytes.
+const MOST_TEXT: usize = 4096;
+
 /// A blocking SMTP connection.
 pub struct Client {
     stream: Transport,
     peer: SocketAddr,
     options: Options,
     deadline: Instant,
-    /// A reply was cut off, too long or not a reply: what the server still has to say would be read as the
-    /// answer to the next command, so nothing more is sent on this connection.
+    /// The connection failed, a reply was not understood, or `RSET` was not accepted: the server is gone, or
+    /// would take the next command for something else, or its answers are out of step. Nothing more is sent.
     broken: bool,
 }
 
@@ -256,7 +260,9 @@ impl Client {
     /// addresses without a name, `user@host`, as `Mailbox::address` gives
     /// them. Every CR and LF of `message` must be part of a CRLF. After a
     /// refusal of the server the transaction is reset, so the connection
-    /// can send again.
+    /// can send again. If the reset fails, as it does when the server has
+    /// closed the connection, each later `send` is an `Error::Protocol`:
+    /// connect again.
     ///
     /// `Ok` says that the server has taken the message. `Error::Server`,
     /// `Error::BadRequest` and `Error::Address` say that it has not. After
@@ -266,7 +272,7 @@ impl Client {
     /// deliver it twice.
     pub fn send(&mut self, from: &str, to: &[String], message: &[u8]) -> Result<(), Error> {
         if self.broken {
-            return Err(Error::Protocol("an earlier reply was not understood, so the answers are out of step; connect again"));
+            return Err(Error::Protocol("an earlier `send` left the connection unusable; connect again"));
         }
         let from = check_address(None, from)?;
         let to = to.iter().enumerate().map(|(i, to)| check_address(Some(i), to)).collect::<Result<Vec<String>, Error>>()?;
@@ -280,7 +286,7 @@ impl Client {
         match &result {
             Err(Error::Server(..)) => {
                 // The refusal is what the caller needs to see, not how this goes.
-                if !matches!(self.command("RSET"), Ok(_) | Err(Error::Server(..))) {
+                if self.command("RSET").is_err() {
                     self.broken = true;
                 }
             }
@@ -309,9 +315,17 @@ impl Client {
         let mut stuffed = dot_stuff(message);
         let end: &[u8] = if stuffed.ends_with(b"\r\n") { b".\r\n" } else { b"\r\n.\r\n" };
         stuffed.extend_from_slice(end);
-        self.write_all(&stuffed)?;
-        self.read_completion()?;
-        Ok(())
+        match self.write_all(&stuffed) {
+            // A server that refuses the message before the end of it, because
+            // it is too large for example, can say so and close. What it said
+            // can still be read then.
+            Err(cut @ Error::Io(_)) => match self.read_completion() {
+                Err(refusal @ Error::Server(..)) => Err(refusal),
+                _ => Err(cut),
+            },
+            Err(other) => Err(other),
+            Ok(()) => self.read_completion().map(drop),
+        }
     }
 
     /// Says `QUIT` and closes the connection. An error here says that the
@@ -392,16 +406,18 @@ impl Client {
     /// Reads a reply, which may span several lines: each line is a
     /// three-digit code, a separator (space for the last line, dash for
     /// continuation) and text. The last line may be the code alone (RFC
-    /// 5321 section 4.2). Its code of 400 or more is an `Error::Server`
-    /// with its code and text.
+    /// 5321 section 4.2). A code of 400 or more there is an `Error::Server`
+    /// with that code and the text of all the lines, up to `MOST_TEXT`.
     fn read_reply(&mut self) -> Result<u16, Error> {
         self.read_reply_lines(|_| {})
     }
 
     /// `read_reply`, with the text of each line given to `each` as it comes.
-    /// The lines are not kept: their number has no limit but the deadline.
+    /// The number of lines has no limit but the deadline, so their text is
+    /// kept only until it reaches `MOST_TEXT`.
     fn read_reply_lines(&mut self, mut each: impl FnMut(&str)) -> Result<u16, Error> {
-        let (code, text) = loop {
+        let mut said = String::new();
+        let code = loop {
             let line = self.read_line()?;
             let bytes = line.as_bytes();
             if bytes.len() < 3 || !bytes[..3].iter().all(|b| b.is_ascii_digit()) {
@@ -415,14 +431,20 @@ impl Client {
             // there is one, is ASCII, so the code and the text start and
             // end on char boundaries.
             let code: u16 = line[..3].parse().map_err(|_| Error::Protocol("a reply code that is not a number"))?;
-            let text = line.get(4..).unwrap_or("").to_string();
-            each(&text);
+            let text = line.get(4..).unwrap_or("");
+            each(text);
+            if !text.is_empty() && said.len() < MOST_TEXT {
+                if !said.is_empty() {
+                    said.push(' ');
+                }
+                said.push_str(text);
+            }
             if separator == b' ' {
-                break (code, text);
+                break code;
             }
         };
         if code >= 400 {
-            return Err(Error::Server(code, text));
+            return Err(Error::Server(code, said));
         }
         Ok(code)
     }
