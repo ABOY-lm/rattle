@@ -66,6 +66,18 @@ fn a_shadowed_or_unrepresentable_link_does_not_change_history() {
 }
 
 #[test]
+fn a_page_is_found_with_a_slash_after_its_path() {
+    for path in ["/blog/7/", "/blog/7/?q=7"] {
+        assert_eq!(Location::<Page>::parse(path), Location::Page(Page::Post(7)), "{path}");
+        assert_eq!(Location::<Page>::parse(path).url(), "/blog/7");
+    }
+    assert_eq!(Location::<Page>::parse("/"), Location::Page(Page::Home));
+    for path in ["//", "/blog/7//", "/blog//7/"] {
+        assert_eq!(Location::<Page>::parse(path), Location::NotFound(path.into()));
+    }
+}
+
+#[test]
 fn bad_paths_do_not_match_and_parameters_decode_once() {
     for path in [
         "blog/4",
