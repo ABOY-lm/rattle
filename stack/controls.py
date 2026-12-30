@@ -17541,7 +17541,6 @@ def output_of(command, env, most_memory=MOST_MEMORY, most_seconds=MOST_SECONDS):
 
 # What rattle.sh runs the tests with, from the root of the repository.
 HARNESS = os.path.join("rattle", "bazel", "harness")
-REDUCTIONS = os.path.join("ptx-model", "emitted", "reductions.ptx")
 
 
 def package_of(setting):
@@ -17685,10 +17684,6 @@ def main():
             shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
             # (rattle.sh takes the harness from beside stack/)
             shutil.copytree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
-            # The GPU library includes this file from the repository root.
-            ptx = os.path.join(tmp, str(job), REDUCTIONS)
-            os.makedirs(os.path.dirname(ptx), exist_ok=True)
-            shutil.copyfile(os.path.join(os.path.dirname(STACK), REDUCTIONS), ptx)
             copies.put(work)
         # The clean libraries, built once from the first copy.
         clean = os.path.join(tmp, "clean")

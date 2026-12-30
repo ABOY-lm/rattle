@@ -6,7 +6,8 @@
 use crate::{Buffer, Element, Error, Gpu, Module};
 use gpu_core::{Arg, Launch};
 
-const PTX: &str = include_str!("../../../ptx-model/emitted/reductions.ptx");
+// A link to the file in ptx-model, so that the model runs the same text.
+const PTX: &str = include_str!("reductions.ptx");
 const THREADS: u32 = 256;
 
 mod sealed {
