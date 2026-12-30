@@ -23,16 +23,21 @@ fn lines(output: &Output, out: &mut impl Write) -> io::Result<()> {
     if !output.columns.is_empty() {
         writeln!(out, "{}", output.columns.iter().map(|name| shown(name)).collect::<Vec<_>>().join("\t"))?;
     }
+    let mut line = Vec::new();
     for row in &output.rows {
-        let cells: Vec<String> = row
-            .iter()
-            .map(|v| match v {
-                Value::Null => "NULL".to_string(),
-                Value::Int(n) => n.to_string(),
-                Value::Text(t) => shown(t),
-            })
-            .collect();
-        writeln!(out, "{}", cells.join("\t"))?;
+        line.clear();
+        for (i, cell) in row.iter().enumerate() {
+            if i != 0 {
+                line.push(b'\t');
+            }
+            match cell {
+                Value::Null => line.extend_from_slice(b"NULL"),
+                Value::Int(n) => write!(line, "{n}")?,
+                Value::Text(t) => line.extend_from_slice(shown(t).as_bytes()),
+            }
+        }
+        line.push(b'\n');
+        out.write_all(&line)?;
     }
     if output.changed > 0 {
         writeln!(out, "{} rows changed", output.changed)?;

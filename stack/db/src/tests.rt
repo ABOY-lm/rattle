@@ -628,6 +628,18 @@ fn a_read_or_a_no_op_writes_nothing() {
     assert!(!path.exists(), "a statement that changed nothing wrote the file");
 }
 
+#[test]
+fn a_short_row_after_a_long_one_keeps_empty_cells_and_no_tail() {
+    let output = Output {
+        columns: vec!["name".into(), "count".into(), "note".into()],
+        rows: vec![vec![text("café\t東京"), int(i64::MIN), text("first\nline")], vec![text(""), int(0), text("")]],
+        changed: 0,
+    };
+    let mut out = Vec::new();
+    print(&output, &mut out).unwrap();
+    assert_eq!(out, "name\tcount\tnote\ncafé 東京\t-9223372036854775808\tfirst line\n\t0\t\n".as_bytes());
+}
+
 /// A reader that goes, or a disk that is full, once it has this many bytes. With `late` it only says so at the flush.
 struct Ends {
     left: usize,
