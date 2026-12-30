@@ -13,7 +13,6 @@
     "nat"
   ],
   "axioms": [
-    "Prim.Axiom.ac",
     "Prim.Axiom.lem",
     "coded.Choice.eps"
   ]

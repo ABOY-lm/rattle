@@ -1,3 +1,4 @@
+-- Copyright 2026 Rattle Foundation contributors
 -- SPDX-License-Identifier: Apache-2.0
 
 -- The modulus of P-256 is a prime. Each large prime below has a number whose order is one less than the prime, with the
