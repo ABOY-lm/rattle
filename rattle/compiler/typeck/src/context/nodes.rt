@@ -496,6 +496,8 @@ impl Context<'_> {
     }
 }
 
+/// Appends every item of `items` to the end of `list`. The run it returns covers exactly the
+/// new items: `start` is where the first one lands, `end` the list's new length.
 fn extend<T: Copy>(list: &mut Vec<T>, items: &[T]) -> Run
     ensures items { list.new ≡ list.old ++ items.now }
     ensures start { result.start ≡ length list.old }
@@ -512,6 +514,9 @@ fn extend<T: Copy>(list: &mut Vec<T>, items: &[T]) -> Run
     }
 }
 
+/// Puts `item` at the next free spot of the run being filled, and returns the filling with
+/// `next` moved past it. When the run is full it moves to the end of `list` first, so the
+/// run's items take new spots; see `fill_at_end`.
 #[inline]
 fn fill<level l, T: Copy>(list: &mut Vec<T>, filling: Filling, item: T) -> Filling
 where
