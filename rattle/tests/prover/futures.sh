@@ -149,8 +149,8 @@ pub async fn read_closure(x: u32) -> u32 {
     x + id_fn_mut(move || { let _ = y; }).await + id_fn_once(|| {}).await
 }
 
-// Reader and Writer reach the same family. Only the first route binds it.
-pub trait Family { type Value<'a> where Self: 'a; }
+// Reader and Writer reach the same associated types. Only the first route binds them.
+pub trait Family { type Value<'a> where Self: 'a; type Plain; }
 pub trait Reader: Family {}
 pub trait Writer: Family {}
 pub async fn keep<T: Reader + Writer>(x: T) { let _ = x; }
