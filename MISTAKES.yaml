@@ -382,12 +382,10 @@ enforcement:
   - test:.github/scripts/test_support_matrix.py::test_the_readme_and_the_site_show_the_same_tables
   - test:.github/scripts/test_support_matrix.py::test_a_finished_row_reaches_both_without_a_change_to_the_readme
   readme-table-replaced-by-links:
-  - test:.github/scripts/test_fork_table.py::test_the_list_of_numbers_is_whole_and_the_readme_types_no_count
-  - test:.github/scripts/test_site_stats.py::test_it_shows_every_row_of_the_file_in_order_with_its_date
+  - test:.github/scripts/test_fork_table.py::test_the_list_of_numbers_is_whole_and_the_readme_holds_the_fork_table
   readme-table-scrolls-sideways:
   - gate:.github/scripts/support_matrix.py
-  - test:.github/scripts/test_support_matrix.py::test_the_site_has_text_and_the_readme_only_drawings
-  - test:.github/scripts/test_support_matrix.py::test_a_drawing_shrinks_with_the_page_and_holds_its_words
+  - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
@@ -976,12 +974,12 @@ lessons:
     guards: [.github/scripts/test_support_matrix.py test_the_readme_and_the_site_show_the_same_tables]
   readme-table-replaced-by-links:
     cause: To stop typed counts going stale, the fork table on the GitHub front page was taken out and three links put in its place (#1204), and a test was written that forbade a picture; the owner found the comparison gone from the page
-    prevention: Never trade content for a link to it; a table whose numbers change is drawn by the stats job as an SVG that shrinks with the page, with the text version one click away
-    guards: [.github/scripts/test_fork_table.py asks for the drawn table between the forks markers]
+    prevention: Never trade content for a link to it; a table whose numbers change is a text table on the page itself, filled from what the stats job counts
+    guards: [.github/scripts/test_fork_table.py asks for the table between the forks markers]
   readme-table-scrolls-sideways:
     cause: The README's support tables were wide Markdown tables, and GitHub gives any table wider than its page a sideways scroll bar (46 of 50 on a phone, two on a desktop); a test forbade the drawings that would have fitted
-    prevention: Every generated README table is an SVG that shrinks with the page and links to its text on the site; the site keeps the text, and its own tables fit the width
-    guards: [.github/scripts/test_support_matrix.py text-or-drawing and shrinks tests in the repo checks job, support_matrix.py --check]
+    prevention: 'The owner lifted the ban on 31 Dec 2026: README tables are text, so they can be translated and indexed; a wide one may scroll. The site keeps its tables to its width'
+    guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'
     prevention: After changing a token, an instruction, a limit or the parser's item parts, run rattle/reference/mounts/generate.sh and commit what it writes; the repo checks job and tools/check.py run it with --check
