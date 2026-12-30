@@ -72,3 +72,28 @@ pub fn by_fields(written: Written<'_>, drop: FunctionRef<'_>, kind: &str) -> Opt
 fn member(bound: &str, kind: &str) -> Term {
     Term::project(variable(bound), &format!("drop-{kind}")).apply(variable("this-call"))
 }
+
+/// The derived comparison calls the inner equality only in the Some/Some arm.
+pub fn option_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Term> {
+    let (OwnerRef::Impl(owner), Implementation::Derived) = (
+        function.owner(),
+        function.get().implementation(),
+    ) else {
+        return None;
+    };
+    let HeadRef::Named(ty) = owner.self_ty().head_ref() else {
+        return None;
+    };
+    if function.item().name() != "eq"
+        || ty.item().lang()? != LangItem::Option
+        || owner.trait_of()?.item().lang()? != LangItem::PartialEq
+    {
+        return None;
+    }
+    let text = "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })";
+    let location = antt::Location::new(written.file, base::Span::new(0, 0));
+    let body = Term::Snippet(antt::Snippet::new(text, 0, location));
+    let inner = Term::project(variable("T-PartialEq"), "eq-total_if").apply(variable("this-call"));
+    let claim = Term::let_in("inner", inner, body);
+    Some(Term::lambda("this-call", Term::lambda("left", Term::lambda("right", claim))))
+}
