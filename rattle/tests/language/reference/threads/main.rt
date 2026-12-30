@@ -352,7 +352,7 @@ fn channels() {
     println!("{:?} {}", sender.try_send(1), matches!(sender.try_send(2), Err(TrySendError::Full(2))));
     println!("{:?}", receiver.recv());
     let (sender, receiver) = mpsc::sync_channel(0);
-    print!("{} ", sender.try_send(3).is_err());
+    print!("{} ", matches!(sender.try_send(3), Err(TrySendError::Full(3))));
     println!("{} {}", waits_for_room(sender, receiver, 0), {
         let (sender, receiver) = mpsc::sync_channel(1);
         waits_for_room(sender, receiver, 1)

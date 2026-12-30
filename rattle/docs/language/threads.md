@@ -151,7 +151,7 @@ r[channel.end]
 A `for` loop over the receiver ends when all senders are dropped, so a program that keeps one waits for ever. `try_recv` doesn't wait, and `recv_timeout` not for long. When the receiver is gone, `send` gives the message back in its error.
 
 r[channel.bound]
-`sync_channel(n)` holds at most `n` messages, and `send` waits for room. With 0, it waits until the receiver takes the message. `try_send` gives `TrySendError::Full` instead.
+`sync_channel(n)` holds at most `n` messages, and `send` waits for room. With 0, the sender and the receiver have to meet. `try_send` never waits: it gives `TrySendError::Full` if there is no room, which with 0 means that no receiver is waiting, and `TrySendError::Disconnected` if the receiver is gone.
 
 r[channel.receiver]
 Threads can't share a `Receiver`, not even in an `Arc`, since it isn't `Sync`. In an `Arc<Mutex<Receiver<T>>>` they can.
