@@ -26,6 +26,7 @@ step=$1; shift; name=; tests=; program=
 while [ $# -gt 0 ]; do
   case $1 in
     --tests) tests=" tests" ;;
+    */early.rt) if [ -n "$BORROW_ERROR" ]; then echo "$BORROW_ERROR" >&2; exit 1; fi ;;
     --crate-name) shift; name=$1 ;;
     --output) shift; : > "$1"; program=$1 ;;
     --codegen-output|--export-output) shift; : > "$1" ;;
@@ -156,6 +157,22 @@ class WhatRattleShBuilds(unittest.TestCase):
         self.assertIn(("object", "http tests"), asked)
         self.assertIn(("link", "http_tests"), asked)
         self.assertNotIn(("object", "server tests"), asked)
+
+    def test_gpu_borrow_requires_the_expected_diagnostic_with_or_without_its_code(self):
+        source = self.root / "stack" / "gpu" / "src"
+        source.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, source.parent)
+        (source / "stream.rt").write_text("    /// ```compile_fail\n    /// out.read();\n    /// ```\n")
+        message = "this is borrowed while it is mutably borrowed"
+        for diagnostic, accepted in ((f"error: {message}", True),
+                                     (f"error[borrow-conflict]: {message}", True),
+                                     (f"error[other]: {message}", False),
+                                     ("error[borrow-conflict]: another error", False),
+                                     ("", False)):
+            with self.subTest(diagnostic=diagnostic):
+                self.from_the_clean_build("gpu", STACK_DIRTY="gpu", CC="true", BORROW_ERROR=diagnostic)
+                verdict = "ok" if accepted else "FAILED"
+                self.assertIn(f"{verdict} gpu::scope_borrow", (self.out / "log/gpu.results").read_text())
 
     def test_the_one_crate_that_changed_is_built_once_with_its_tests_and_without_its_program(self):
         source = self.root / "stack" / "docs" / "src"
