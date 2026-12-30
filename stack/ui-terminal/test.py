@@ -104,7 +104,7 @@ def main(path):
         suspended.child.wait(20)
         raise AssertionError("the program did not stop on Ctrl+Z")
     assert settings(suspended.theirs) == suspended.before, "the terminal's settings were not put back on suspend"
-    os.kill(suspended.child.pid, signal.SIGCONT)
+    os.killpg(suspended.child.pid, signal.SIGCONT)
     time.sleep(0.1)
     suspended.until(rb"0 left")
     suspended.type(b"\x03")
@@ -126,7 +126,7 @@ def main(path):
         wrapped.child.kill()
         wrapped.child.wait(20)
         raise AssertionError("the wrapper job did not stop on Ctrl+Z")
-    os.kill(wrapped.child.pid, signal.SIGCONT)
+    os.killpg(wrapped.child.pid, signal.SIGCONT)
     time.sleep(0.1)
     wrapped.until(rb"0 left")
     wrapped.type(b"\x03")
