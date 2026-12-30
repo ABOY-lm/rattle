@@ -25,7 +25,7 @@ writeFileSync(join(folder, "ui.js"),
     "export const apply = () => {};\n" +
     "export const build = () => {};\n" +
     "export const childSpace = () => {};\n" +
-    "export const inputValue = (target) => target?.value ?? \"\";\n" +
+    "export const inputValue = (target) => target?.value;\n" +
     "export const syncField = (field) => { (globalThis.__synced ??= []).push(field); };\n");
 const {encodeEvent} = await import(realUiUrl);
 const realTimers = {set: globalThis.setTimeout, clear: globalThis.clearTimeout};
@@ -267,21 +267,23 @@ test("live.js packs click, input, submit and keydown through ui.js encodeEvent",
         {event: {type: "input", target: child}, seq: 1, kind: 1},
         {event: {type: "submit", target: child, preventDefault() { this.prevented = true; }}, seq: 2, kind: 2},
         {event: {type: "keydown", target: child, key: "Enter"}, seq: 3, kind: 3},
+        {event: {type: "input", target: {nodeType: 1, parentNode: root, hasAttribute: (name) => name === "data-on-input"}}, seq: 4, kind: 1, emptyInput: true},
     ];
-    for (const {event, seq, kind} of cases) {
+    for (const {event, seq, kind, emptyInput} of cases) {
+        if (emptyInput) root.childNodes = [child, event.target];
         listeners.get(event.type)(event);
         const frame = socket.sent.at(-1);
         const decoded = decodeHeader(frame, true);
         assert.equal(decoded.seq, seq);
         assert.equal(decoded.kind, kind);
-        assert.deepEqual(decoded.path, [0]);
+        assert.deepEqual(decoded.path, [emptyInput ? 1 : 0]);
         const view = new DataView(decoded.payload.buffer, decoded.payload.byteOffset, decoded.payload.byteLength);
         if (kind === 0) {
             assert.equal(decoded.payload.length, 8);
             assert.equal(view.getInt32(0, true), -1);
             assert.equal(view.getInt32(4, true), 42);
         } else if (kind === 1) {
-            assert.equal(decoder.decode(decoded.payload), "one\n東京🦊");
+            assert.equal(decoder.decode(decoded.payload), emptyInput ? "" : "one\n東京🦊");
         } else if (kind === 2) {
             assert.equal(decoded.payload.length, 0);
             assert.equal(event.prevented, true);

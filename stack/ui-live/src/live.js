@@ -77,7 +77,7 @@ export function connect(host, url, {retry = 1000} = {}) {
         const steps = path(target, type);
         if (!steps) return next();
         // seq followed by the event frame `ui_web::event` reads, all little-endian.
-        socket.send(encodeEvent(type, steps, {clientX: x, clientY: y, key: text}, {encoder, draft: text, seq}));
+        socket.send(encodeEvent(type, steps, {clientX: x, clientY: y, key: text}, {encoder, draft: text ?? "", seq}));
         edited = type === "input" ? target : null;
         waiting = true;
     }
