@@ -23,6 +23,32 @@ fn width(start: u8, end: u8) -> u8 {
     if (start..end).is_empty() || (start..=end).is_empty() { 0 } else { end - start - 1 }
 }
 
+// The native range methods have value contracts, unlike the Rust dialect's loose comparisons.
+
+fn range_contains(start: u8, end: u8, value: u8) -> bool
+    ensures { (result ≡ true) ↔ (start ≤ value × value < end) }
+{
+    (start..end).contains(&value)
+}
+
+fn range_is_empty(start: u8, end: u8) -> bool
+    ensures { (result ≡ true) ↔ (end ≤ start) }
+{
+    (start..end).is_empty()
+}
+
+fn range_from_contains(start: u8, value: u8) -> bool
+    ensures { (result ≡ true) ↔ (start ≤ value) }
+{
+    (start..).contains(&value)
+}
+
+fn range_to_contains(end: u8, value: u8) -> bool
+    ensures { (result ≡ true) ↔ (value < end) }
+{
+    (..end).contains(&value)
+}
+
 fn clamped(items: &[u8; 4], index: usize) -> u8 {
     items[index.clamp(1, 3)]
 }
