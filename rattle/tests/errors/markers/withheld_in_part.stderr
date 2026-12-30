@@ -4,4 +4,10 @@ error: a negative impl has to be for every instance of its type, with no bound b
 8 | impl !Sync for Cell<u8> {}
   |                ^^^^^^^^
 
-found 1 error
+error: a negative impl has to be for every instance of its type, with no bound but the type's own
+  --> withheld_in_part.rt:12:25
+   |
+12 | impl<T: Copy> !Send for Wrapper<T> {}
+   |                         ^^^^^^^^^^
+
+found 2 errors

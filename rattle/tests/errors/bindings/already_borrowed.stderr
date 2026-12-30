@@ -10,4 +10,10 @@ error: this pattern already borrows, so it can't have `ref`, `mut` or `&`
 11 |     if let Some((mut first, _)) = pair {}
    |                      ^^^^^
 
-found 2 errors
+error: this pattern already borrows, so it can't have `ref`, `mut` or `&`
+  --> already_borrowed.rt:15:18
+   |
+15 |     if let Some((&first, _)) = pair {}
+   |                  ^^^^^^
+
+found 3 errors

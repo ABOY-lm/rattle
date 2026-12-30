@@ -6,3 +6,7 @@
 struct Cell<T>(T);
 
 impl !Sync for Cell<u8> {}
+
+struct Wrapper<T>(T);
+
+impl<T: Copy> !Send for Wrapper<T> {}

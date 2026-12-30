@@ -10,3 +10,7 @@ fn borrows(pair: &Option<(u8, u8)>) {
 fn takes(pair: &Option<(u8, u8)>) {
     if let Some((mut first, _)) = pair {}
 }
+
+fn matches_reference(pair: &Option<(&u8, u8)>) {
+    if let Some((&first, _)) = pair {}
+}
