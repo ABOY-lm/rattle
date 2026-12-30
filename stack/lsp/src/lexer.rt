@@ -158,7 +158,9 @@ fn quote(text: &str, start: usize) -> (usize, Kind) {
     let mut chars = rest.char_indices();
     match chars.next() {
         Some((_, '\\')) => {
-            let len = rest.char_indices().skip(2).find(|&(_, c)| matches!(c, '\'' | '\r' | '\n'));
+            // The quote in `\'` is escaped, but a line break immediately
+            // after the backslash still ends an unfinished literal.
+            let len = chars.find(|&(at, c)| matches!(c, '\r' | '\n') || (at != 1 && c == '\''));
             (len.map_or(text.len(), |(len, _)| start + 1 + len + 1), Kind::Literal)
         }
         Some((_, c)) if chars.next().is_some_and(|(_, next)| next == '\'') => {

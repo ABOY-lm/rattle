@@ -155,6 +155,8 @@ fn columns_count_utf_16_units() {
     assert_eq!(lines.place(text, z), (1, 3));
     assert_eq!(lines.offset(text, 1, 3), z);
     assert_eq!(lines.line(text, 0), "a");
+    // Both bytes of CRLF are at the end of the same line.
+    assert_eq!(lines.place(text, 2), (0, 1));
     // Past the end of a line, and of the file.
     assert_eq!(lines.offset(text, 0, 99), 1);
     assert_eq!(lines.offset(text, 99, 0), text.len());
@@ -174,6 +176,33 @@ fn line_endings_keep_comments_and_positions_on_the_same_line() {
     let matches = found(&[("src/lib.rt", source)]);
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].code, "struct P {\n    a: u8,\n}");
+}
+
+#[test]
+fn an_incomplete_escape_stops_at_the_end_of_its_line() {
+    for end in ["\r", "\n", "\r\n"] {
+        for start in ["'\\x", "'\\"] {
+            let text = format!("{start}{end}struct P;");
+            let lexed = lex(&text);
+            let words: Vec<&str> = lexed.tokens.iter().filter(|t| t.kind == Kind::Word).map(|t| &text[t.start..t.end]).collect();
+            assert_eq!(words, ["struct", "P"], "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hover_counts_lines_separated_by_cr() {
+    for fields in [38, 39] {
+        let mut item = String::from("struct P {\r");
+        for i in 0..fields {
+            item.push_str(&format!("    field{i}: u8,\r"));
+        }
+        item.push('}');
+        let text = format!("{item}\rfn f() {{ <|>P; }}");
+        let matches = found(&[("src/lib.rt", &text)]);
+        let wanted = if fields == 38 { item.replace('\r', "\n") } else { String::from("struct P") };
+        assert_eq!(matches[0].code, wanted);
+    }
 }
 
 #[test]
