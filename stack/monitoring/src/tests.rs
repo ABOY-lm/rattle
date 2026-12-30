@@ -353,6 +353,38 @@ fn aws_put_log_events_takes_events_of_the_same_moment() {
     thread.join().unwrap();
 }
 
+#[test]
+fn aws_put_log_events_says_which_events_were_dropped() {
+    // The answer has status 200, whatever was dropped. The ends are exclusive, the start is inclusive.
+    let dropped = |too_old, too_new| Err(Error::Rejected { too_old, too_new });
+    for (info, expected) in [
+        (r#"{"tooOldLogEventEndIndex":1}"#, dropped(1, 0)),
+        (r#"{"expiredLogEventEndIndex":2}"#, dropped(2, 0)),
+        (r#"{"tooOldLogEventEndIndex":1,"expiredLogEventEndIndex":2,"tooNewLogEventStartIndex":4}"#, dropped(2, 1)),
+        (r#"{"tooNewLogEventStartIndex":3}"#, dropped(0, 2)),
+        (r#"{"tooNewLogEventStartIndex":0}"#, dropped(0, 5)),
+        (r#"{"tooOldLogEventEndIndex":9}"#, dropped(5, 0)),
+        (r#"{"tooOldLogEventEndIndex":0,"tooNewLogEventStartIndex":5}"#, Ok(())),
+        ("null", Ok(())),
+        ("{}", Ok(())),
+    ] {
+        let body = format!(r#"{{"nextSequenceToken":"1","rejectedLogEventsInfo":{info}}}"#);
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let (addr, thread) = fake_server(answer.into_bytes());
+        let aws = AwsClient::new(AwsConfig {
+            endpoint: http_endpoint(addr),
+            region: "us-east-1".to_string(),
+            namespace: "Rattle/App".to_string(),
+            credentials: Credentials::new("AKID-not-a-secret", "secret-not-a-secret"),
+        });
+        let entries = [0, 1, 2, 3, 4].map(|n| LogEntry { timestamp: time_at(1_700_000_000 + n), ..sample_log() });
+        assert_eq!(aws.put_log_events("/rattle/app", "stream-1", &entries, &sample_date()), expected, "{info}");
+        thread.join().unwrap();
+    }
+    let text = Error::Rejected { too_old: 2, too_new: 1 }.to_string();
+    assert_eq!(text, "log events not stored: the first 2 (too old) and the last 1 (too new)");
+}
+
 /// Signs again what the server received, as AWS does, and compares: a header that was
 /// signed and not sent, or a target or body that is not the signed one, gives another
 /// `Authorization`.

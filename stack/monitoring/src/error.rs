@@ -56,6 +56,10 @@ pub enum Error {
     TooLarge(&'static str),
     /// The cloud endpoint refused the request.
     Server(ServerError),
+    /// CloudWatch Logs took the batch, but not all of its events: it did not
+    /// store the first `too_old` and the last `too_new`. It stored the others,
+    /// so sending the whole batch again would write them twice.
+    Rejected { too_old: usize, too_new: usize },
     /// The HTTP client failed to complete the exchange.
     Client(&'static str),
 }
@@ -68,6 +72,9 @@ impl fmt::Display for Error {
             Error::BadDate(w) => write!(f, "bad date: {w}"),
             Error::TooLarge(w) => write!(f, "too large: {w}"),
             Error::Server(e) => e.fmt(f),
+            Error::Rejected { too_old, too_new } => {
+                write!(f, "log events not stored: the first {too_old} (too old) and the last {too_new} (too new)")
+            }
             Error::Client(w) => write!(f, "client error: {w}"),
         }
     }

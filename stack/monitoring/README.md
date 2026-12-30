@@ -35,7 +35,10 @@ separately once RSA signing is available.
 - **AWS CloudWatch Logs (`put_log_events`)**: the target log group and log
   stream must already exist before calling `put_log_events`. Events must be in
   non-decreasing chronological order and span at most 24 hours (`86_400_000`
-  ms).
+  ms). CloudWatch answers 200 also when it drops events that are too old (14
+  days, or the log group's retention) or too new (2 hours ahead):
+  `put_log_events` then gives `Error::Rejected`, with how many it dropped at
+  each end of the batch. It stored the others, so don't send those again.
 - **Temporary AWS credentials (STS)**: both calls send the session token as
   `X-Amz-Security-Token` and sign it.
 - **Azure Monitor (`ingest_logs` / `send_custom_metric`)**: for `ingest_logs`,

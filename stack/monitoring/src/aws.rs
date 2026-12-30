@@ -151,6 +151,10 @@ impl AwsClient {
     /// Events must be in non-decreasing chronological order and the batch must
     /// span at most 24 hours (`MAX_LOG_SPAN_MS`). The log group and stream must
     /// already exist.
+    ///
+    /// CloudWatch drops an event that is older than 14 days or than the log
+    /// group's retention, or more than 2 hours in the future, and stores the
+    /// rest. That is `Error::Rejected`, which says how many it dropped.
     pub fn put_log_events(
         &self,
         log_group: &str,
@@ -241,11 +245,25 @@ impl AwsClient {
         let request = request.body(body.as_bytes());
         let response = client::send(&request, &self.options).map_err(map_client_error)?;
         if (200..300).contains(&response.status) {
-            Ok(())
+            check_rejected(&response.body, entries.len())
         } else {
             Err(parse_server_error(&response))
         }
     }
+}
+
+/// Reads `rejectedLogEventsInfo` in the answer to a batch of `sent` events:
+/// CloudWatch says 200 also when it stored only some of them, or none.
+fn check_rejected(body: &[u8], sent: usize) -> Result<(), Error> {
+    let answer = std::str::from_utf8(body).ok().and_then(|text| json::decode(text).ok());
+    let Some(info) = answer.as_ref().and_then(|answer| answer.get("rejectedLogEventsInfo")) else {
+        return Ok(());
+    };
+    let index = |name: &str| info.get(name).and_then(Value::as_f64).map(|n| (n as usize).min(sent));
+    // The two ends are the index after the last event dropped, and the start that of the first.
+    let too_old = index("tooOldLogEventEndIndex").max(index("expiredLogEventEndIndex")).unwrap_or(0);
+    let too_new = sent - index("tooNewLogEventStartIndex").unwrap_or(sent);
+    if too_old == 0 && too_new == 0 { Ok(()) } else { Err(Error::Rejected { too_old, too_new }) }
 }
 
 /// Formats metric points as a CloudWatch Embedded Metric Format (EMF) JSON line.
