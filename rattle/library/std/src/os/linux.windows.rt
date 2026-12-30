@@ -6310,42 +6310,62 @@ mod raw {
         -38
     }
 
+    /// Returns the calling process's real group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn getgid() -> isize {
         -38
     }
 
+    /// Returns the calling process's effective group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn getegid() -> isize {
         -38
     }
 
+    /// Writes the calling process's real, effective, and saved user IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn getresuid(buffer_1: *mut u8, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
         -38
     }
 
+    /// Writes the calling process's real, effective, and saved group IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn getresgid(buffer_1: *mut u8, buffer_2: *mut u8, buffer_3: *mut u8) -> isize {
         -38
     }
 
+    /// Reads Linux capability header and data into `buffer_1` (8 bytes) and `buffer_2` (24 bytes).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn capget(buffer_1: *mut u8, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Lists active Linux Security Modules into `buffer_1` (128 bytes) and writes the needed size into `buffer_2` (4 bytes); `number_3` is flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn lsm_list_modules(buffer_1: *mut u8, buffer_2: *mut u8, number_3: u32) -> isize {
         -38
     }
 
+    /// Gets the calling thread's LSM attribute `number_1` into `buffer_2` (128 bytes) and writes the size into `buffer_3` (4 bytes); `number_4` is flags and `number_5` is reserved.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn lsm_get_self_attr(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32, number_5: usize) -> isize {
         -38
     }
 
+    /// Reads mount information for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` bytes); `number_4` is a field mask and `number_5` is flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn statmount(bytes_1: *const u8, buffer_2: *mut u8, number_3: usize, number_4: u32, number_5: usize) -> isize {
         -38
     }
 
+    /// Lists mount IDs for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` 8-byte entries); `number_4` and `number_5` are flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn listmount(bytes_1: *const u8, buffer_2: *mut u8, number_3: usize, number_4: u32, number_5: usize) -> isize {
         -38
     }
 
+    /// Fills `buffer_2` with up to `number_1` supplementary group IDs, 4 bytes each.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn getgroups(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
