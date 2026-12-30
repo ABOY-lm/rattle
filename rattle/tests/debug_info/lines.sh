@@ -17,6 +17,7 @@ set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
 core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+library=$(realpath -s "$(dirname "$0")/../../library")
 here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
@@ -115,3 +116,45 @@ refuses() {
 refuses "only \`build\` takes \`-g\`" link --unproved -g --crate-name app --output linked "$core.rto" app.rto
 refuses "doesn't go with" build --unproved -g --incremental --crate-name app --output kept "core=$core.rti" \
     app=app.rt,core
+
+# Backtraces report the declaration line for each source function when built with -g.
+# The prebuilt std and the startup frame supply no source locations.
+cp "$here/backtrace.rt" backtrace.rt
+crates=(
+    "core=$core.rti"
+    "os=$library/os/os.rti,core"
+    "access=$library/access/access.rti,core,os"
+    "heap=$library/heap/heap.rti,core,access,os"
+    "global=$library/global/global.rti,core"
+    "alloc=$library/alloc/alloc.rti,core,global"
+    "std=$library/std/std.rti,core,access,alloc,global,heap,os"
+    backtrace=backtrace.rt,core,std
+)
+for debug in plain debug; do
+    options=()
+    if [[ $debug == debug ]]; then
+        options=(-g)
+    fi
+    "$rattle" build --unproved --baseline "${options[@]}" --crate-name backtrace --output "trace.$debug" "${crates[@]}"
+    "./trace.$debug" > "output.$debug"
+done
+
+for function in take_trace main; do
+    symbol="backtrace::$function"
+    line=$(awk -v name="$function" '$0 ~ "^fn " name "\\(" { print NR; exit }' backtrace.rt)
+    test -n "$line"
+    file="$(pwd -P)/backtrace.rt"
+    awk -v frame=": $symbol" -v location="             at $file:$line" '
+        /^[[:space:]]*[0-9]+: / && substr($0, index($0, ": ")) == frame {
+            if (getline > 0 && $0 == location) found = 1
+        }
+        END { exit !found }
+    ' output.debug
+    grep -Fq -- "{ fn: \"$symbol\", file: \"$file\", line: $line }" output.debug
+    grep -Eq -- "^[[:space:]]*[0-9]+: $symbol$" output.plain
+    grep -Fq -- "{ fn: \"$symbol\" }" output.plain
+done
+if grep -Eq '^             at |, file: ' output.plain; then
+    cat output.plain
+    exit 1
+fi
