@@ -6137,33 +6137,72 @@ mod raw {
     #[system_call = "socket"]
     pub unsafe fn socket(number_1: u32, number_2: u32, number_3: u32) -> isize;
 
+    /// Creates two connected sockets and writes their file descriptors into `buffer_4`.
+    ///
+    /// `number_1` is the domain, `number_2` is the socket type, and `number_3` is the protocol.
+    /// `buffer_4` must point to storage for two socket descriptors.
     #[system_call = "socketpair"]
     pub unsafe fn socketpair(number_1: u32, number_2: u32, number_3: u32, buffer_4: *mut u8) -> isize;
 
+    /// Accepts a connection on listening socket `number_1` and returns the new socket descriptor.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return. Both buffers must be non-null. Use
+    /// `accept4_no_address` when the peer address is not needed.
     #[system_call = "accept"]
     pub unsafe fn accept(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
+    /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
+    ///
+    /// This variant does not return a peer address; `number_2` and `number_3` are the address and address-length
+    /// arguments and must be zero.
     #[system_call = "accept4_no_address"]
     pub unsafe fn accept4_no_address(number_1: u32, number_2: usize, number_3: usize, number_4: u32) -> isize;
 
+    /// Accepts a connection on listening socket `number_1` with `number_4` flags and returns the new socket descriptor.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer that receives the peer address, and `buffer_3`
+    /// to a four-byte length value initialized to 128; the length is updated on return.
     #[system_call = "accept4"]
     pub unsafe fn accept4(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32) -> isize;
 
+    /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2` without returning a source address.
+    ///
+    /// `number_3` is the receive flags. `number_4` is the source-address pointer argument and must be zero.
     #[system_call = "recvfrom_no_address"]
     pub unsafe fn recvfrom_no_address(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, number_4: usize) -> isize;
 
+    /// Receives up to `buffer_2_size` bytes from socket `number_1` into `buffer_2`.
+    ///
+    /// `number_3` is the receive flags. `buffer_4` must point to a 128-byte address buffer that receives
+    /// the source address, and `buffer_5` to a four-byte length value initialized to 128; the length is updated on return.
     #[system_call = "recvfrom"]
     pub unsafe fn recvfrom(number_1: u32, buffer_2: *mut u8, buffer_2_size: usize, number_3: u32, buffer_4: *mut u8, buffer_5: *mut u8) -> isize;
 
+    /// Sends `bytes_2_size` bytes from `bytes_2` on socket `number_1`.
+    ///
+    /// `number_3` is the send flags. `bytes_4` points to an optional destination address of `number_5` bytes;
+    /// pass a null pointer and `0` when no destination address is used.
     #[system_call = "sendto"]
     pub unsafe fn sendto(number_1: u32, bytes_2: *const u8, bytes_2_size: usize, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
 
+    /// Gets the local address of socket `number_1`.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     #[system_call = "getsockname"]
     pub unsafe fn getsockname(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
+    /// Gets the peer address of connected socket `number_1`.
+    ///
+    /// `buffer_2` must point to a 128-byte address buffer and `buffer_3` to a four-byte length value
+    /// initialized to 128; the length is updated on return.
     #[system_call = "getpeername"]
     pub unsafe fn getpeername(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
+    /// Returns the current wall-clock time in seconds since the Unix epoch.
+    ///
+    /// `buffer_1` must point to an 8-byte buffer where the time value is stored.
     #[system_call = "time"]
     pub unsafe fn time(buffer_1: *mut u8) -> isize;
 
