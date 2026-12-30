@@ -32,6 +32,8 @@ mod reduction;
 mod stream;
 
 #[cfg(test)]
+mod matmul_tests;
+#[cfg(test)]
 mod tests;
 
 pub use blas::Blas;
