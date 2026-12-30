@@ -48,7 +48,9 @@ fn down(depth: usize, junk: u64) -> bool {
     let cells = [junk ^ depth as u64; 6];
     let is_whole = if depth == 0 {
         let text = Backtrace::force_capture().to_string();
-        text.contains("::down\n") && (text.ends_with(": _start\n") || text.ends_with(": _spawn\n"))
+        assert!(!text.contains("can't be told"), "{text}");
+        let calls = text.lines().filter(|line| line.ends_with("::down")).count();
+        calls > 0 && (text.ends_with(": _start\n") || text.ends_with(": _spawn\n"))
     } else {
         down(depth - 1, junk + 1)
     };
