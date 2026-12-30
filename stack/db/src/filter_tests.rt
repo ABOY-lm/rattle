@@ -51,4 +51,10 @@ fn one_equality_with_a_parameter_finds_its_rows() {
     assert_eq!(ids("SELECT id FROM t WHERE ? = s", Value::Text("b".into())), Ok(vec![Value::Int(1)]));
     assert_eq!(ids("SELECT id FROM t WHERE n = ?", Value::Null), Ok(vec![]));
     assert!(ids("SELECT id FROM t WHERE n = ?", Value::Text("1".into())).unwrap_err().contains("can't take"));
+
+    // The filter binds the second parameter, not the one in SET.
+    let out = run(&mut t, "UPDATE t SET n = ? WHERE ? = n", &[Value::Int(7), Value::Int(1)]).unwrap();
+    assert_eq!(out.changed, 2);
+    let out = run(&mut t, "SELECT id FROM t WHERE n = 7 ORDER BY id", &[]).unwrap();
+    assert_eq!(out.rows.concat(), vec![Value::Int(2), Value::Int(3)]);
 }
