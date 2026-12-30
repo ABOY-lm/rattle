@@ -408,9 +408,10 @@ done
 direct=
 for spec in "${CRATES[@]}"; do
   IFS=: read -r folder name deps <<< "$spec"
+  [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ] || continue
   if [ -n "${want// /}" ]; then
     [[ $want == *" $folder "* ]] && direct+=" $name"
-  elif [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ]; then
+  else
     direct+=" $name"
   fi
 done
