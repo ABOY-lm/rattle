@@ -138,7 +138,7 @@ Writing needs a session:
 
 ```text
 $ curl -i -d '{"text": "hello"}' 127.0.0.1:8080/api/notes
-HTTP/1.1 401
+HTTP/1.1 401 Unauthorized
 Content-Type: text/plain; charset=utf-8
 Content-Length: 13
 
@@ -149,7 +149,7 @@ Sign up. A browser sends a form as `name=ann&password=correct+horse`; `--data-ur
 
 ```text
 $ curl -i -c cookies.txt --data-urlencode name=ann --data-urlencode 'password=correct horse' 127.0.0.1:8080/signup
-HTTP/1.1 303
+HTTP/1.1 303 See Other
 Location: /
 Set-Cookie: sid=AAAAAGsoYwVhbm4.2N4CLSJgGYYgk56Q3Y-DKbc0hKgUz9TcIcIbaqqwkIo; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax
 Content-Length: 0
@@ -162,7 +162,7 @@ Now the same two writes, one through the API and one through the form, each with
 $ curl -b cookies.txt -d '{"text": "hello from the API"}' 127.0.0.1:8080/api/notes
 {"count":1}
 $ curl -i -b cookies.txt --data-urlencode 'text=hello from the form' 127.0.0.1:8080/notes
-HTTP/1.1 303
+HTTP/1.1 303 See Other
 Location: /
 Content-Length: 0
 
@@ -181,13 +181,13 @@ Two things that should fail, do. A wrong password gets a `401` with the sign-in 
 
 ```text
 $ curl -i --data-urlencode name=ann --data-urlencode 'password=wrong password' 127.0.0.1:8080/login
-HTTP/1.1 401
+HTTP/1.1 401 Unauthorized
 Content-Type: text/html; charset=utf-8
 Content-Length: 914
 
 <!DOCTYPE html>... <p role="alert">wrong name or password</p> ...
 $ curl -i -b cookies.txt -H 'Origin: http://evil.test' --data-urlencode text=x 127.0.0.1:8080/notes
-HTTP/1.1 403
+HTTP/1.1 403 Forbidden
 Content-Type: text/plain; charset=utf-8
 Content-Length: 18
 
@@ -198,7 +198,7 @@ Sign out sends a cookie that has `Max-Age=0`, which tells the browser to drop it
 
 ```text
 $ curl -i -b cookies.txt -X POST 127.0.0.1:8080/logout
-HTTP/1.1 303
+HTTP/1.1 303 See Other
 Location: /
 Set-Cookie: sid=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax
 Content-Length: 0
