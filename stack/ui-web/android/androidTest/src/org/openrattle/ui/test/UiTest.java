@@ -13,7 +13,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
-import org.json.JSONObject;
 import org.json.JSONTokener;
 
 import java.io.ByteArrayOutputStream;
@@ -21,37 +20,25 @@ import java.io.FileInputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** Drives the real app Activity and WebView: tap, rotate and Android back. */
+/** Opens the packaged WebView app and checks its metadata, assets and rotation. */
 public final class UiTest extends Instrumentation {
     private static final String TAG = "RattleUiTest";
-    private static final String PACKAGE = "org.openrattle.ui";
+    private static final String DEFAULT_PACKAGE = "org.openrattle.ui";
     private static final String ACTIVITY = "org.openrattle.ui.MainActivity";
-
-    private static final String COUNTER_STATE =
-            "(() => {"
-                    + "const b = document.querySelector('button');"
-                    + "const s = b && b.querySelector('span');"
-                    + "const r = b && b.getBoundingClientRect();"
-                    + "return {button: b ? b.textContent : null,"
-                    + " count: s ? s.textContent : null,"
-                    + " x: r ? r.left + r.width / 2 : null,"
-                    + " y: r ? r.top + r.height / 2 : null,"
-                    + " dpr: window.devicePixelRatio};"
-                    + "})()";
-
-    private static final String ROUTE_STATE =
-            "(() => {const p = document.querySelector('#route');"
-                    + "return {route: p ? p.textContent : null};})()";
 
     private Activity activity;
     private WebView webView;
-    private String mode = "counter";
+    private String appPackage = DEFAULT_PACKAGE;
+    private String mode = "smoke";
 
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         if (arguments != null && arguments.getString("mode") != null) {
             mode = arguments.getString("mode");
+        }
+        if (arguments != null && arguments.getString("app_package") != null) {
+            appPackage = arguments.getString("app_package");
         }
         start();
     }
@@ -60,13 +47,10 @@ public final class UiTest extends Instrumentation {
     public void onStart() {
         Bundle result = new Bundle();
         try {
-            if ("app".equals(mode)) {
-                result.putString("stream", appTest());
-            } else if ("counter".equals(mode)) {
-                result.putString("stream", counterTest());
-            } else {
+            if (!"smoke".equals(mode)) {
                 throw new IllegalArgumentException("unknown mode: " + mode);
             }
+            result.putString("stream", appTest());
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             Log.e(TAG, "FAIL " + mode, error);
@@ -77,61 +61,25 @@ public final class UiTest extends Instrumentation {
 
     private String appTest() throws Exception {
         startApp();
-        JSONObject before = waitCounter("0", 60000);
-        check("Count 0".equals(before.optString("button")),
-                "initial button text " + before.optString("button"));
-        tapElement(before);
-        waitCounter("1", 15000);
-        tapLink("Post 42");
-        waitRoute("Route /post/42", 10000);
-        tapLink("Tag rust");
-        waitRoute("Route /tags/rust", 10000);
-        shell("input keyevent 4");
-        waitRoute("Route /post/42", 10000);
-        shell("input keyevent 4");
-        waitRoute("Route /", 10000);
-        waitCounter("1", 10000);
-        shell("wm user-rotation lock 1");
-        waitLandscape(true, 15000);
-        waitCounter("1", 15000);
-        shell("wm user-rotation lock 0");
-        waitLandscape(false, 15000);
-        JSONObject rotated = waitCounter("1", 15000);
-        check("Count 1".equals(rotated.optString("button")),
-                "button text after rotation " + rotated.optString("button"));
-        return "PASS app: Count 0 -> tap -> Count 1 -> /post/42 -> /tags/rust"
-                + " -> back -> /post/42 -> back -> / -> rotate -> Count 1";
-    }
-
-    private String counterTest() throws Exception {
-        startApp();
-        JSONObject before = waitCounter("0", 60000);
-        check("Count 0".equals(before.optString("button")),
-                "initial button text " + before.optString("button"));
-        tapElement(before);
-        JSONObject after = waitCounter("1", 15000);
-        check("Count 1".equals(after.optString("button")),
-                "button text after tap " + after.optString("button"));
+        waitText("APK ready", 60000);
+        checkResource();
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
-                "WebView attached before rotation");
-        waitLandscape(false, 5000);
+                "Activity and WebView attached before rotation");
         shell("wm user-rotation lock 1");
         waitLandscape(true, 15000);
-        JSONObject rotated = waitCounter("1", 15000);
+        waitText("APK ready", 15000);
         check(!activity.isDestroyed() && webView.isAttachedToWindow(),
                 "Activity and WebView survived rotation");
         shell("wm user-rotation lock 0");
         waitLandscape(false, 15000);
-        JSONObject restored = waitCounter("1", 15000);
-        check("Count 1".equals(restored.optString("button")),
-                "button text after rotation " + restored.optString("button"));
-        return "PASS counter: Count 0 -> tap -> Count 1 -> rotate -> Count 1";
+        waitText("APK ready", 15000);
+        return "PASS smoke: app id, label, version, WebView, Resources and rotation";
     }
 
     private void startApp() throws Exception {
         Intent intent = new Intent(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
-        intent.setClassName(PACKAGE, ACTIVITY);
+        intent.setClassName(appPackage, ACTIVITY);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity = startActivitySync(intent);
         final WebView[] found = new WebView[1];
@@ -139,6 +87,13 @@ public final class UiTest extends Instrumentation {
         check(found[0] != null, "activity contains a WebView");
         webView = found[0];
         check(locateWebView() == webView, "stable WebView");
+        check(appPackage.equals(activity.getPackageName()),
+                "installed application id " + activity.getPackageName());
+        CharSequence label = activity.getPackageManager()
+                .getApplicationLabel(activity.getApplicationInfo());
+        check("Rattle & APK Test".contentEquals(label), "application name " + label);
+        check("1.2.3".equals(activity.getPackageManager()
+                .getPackageInfo(appPackage, 0).versionName), "application version");
         long deadline = System.currentTimeMillis() + 15000;
         while (!activity.hasWindowFocus() && System.currentTimeMillis() < deadline) {
             SystemClock.sleep(100);
@@ -168,68 +123,49 @@ public final class UiTest extends Instrumentation {
         return found[0];
     }
 
-    private JSONObject waitCounter(String expected, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        JSONObject last = null;
+    private void checkResource() throws Exception {
+        evalJavascript("window.__rattleResourceResult = null;"
+                + "fetch('/Resources/probe.txt').then(r => r.text())"
+                + ".then(t => window.__rattleResourceResult = t)"
+                + ".catch(e => window.__rattleResourceResult = 'FAIL: ' + e); true");
+        long deadline = System.currentTimeMillis() + 10000;
+        String last = null;
         while (System.currentTimeMillis() < deadline) {
-            try {
-                last = evalJson(COUNTER_STATE);
-                if (expected.equals(nullable(last, "count"))
-                        && ("Count " + expected).equals(nullable(last, "button"))) {
-                    return last;
+            String raw = evalJavascript("JSON.stringify(window.__rattleResourceResult)");
+            if (raw != null && !"null".equals(raw)) {
+                Object decoded = new JSONTokener(raw).nextValue();
+                if (decoded instanceof String) {
+                    last = (String) decoded;
+                    if ("resource from app.json".equals(last)) {
+                        return;
+                    }
+                    if (last.startsWith("FAIL: ")) {
+                        break;
+                    }
                 }
-            } catch (Throwable ignored) {
-                // The page is still loading or its module has not mounted yet.
             }
-            SystemClock.sleep(200);
+            SystemClock.sleep(150);
         }
-        throw new AssertionError("counter did not show Count " + expected + "; last=" + last);
+        throw new AssertionError("APK resource did not load; last=" + last);
     }
 
-    private void waitRoute(String expected, long timeoutMs) throws Exception {
+    private void waitText(String expected, long timeoutMs) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         String last = null;
         while (System.currentTimeMillis() < deadline) {
-            try {
-                JSONObject state = evalJson(ROUTE_STATE);
-                last = nullable(state, "route");
-                if (expected.equals(last)) {
-                    return;
+            String raw = evalJavascript("JSON.stringify(document.body.innerText)");
+            if (raw != null && !"null".equals(raw)) {
+                Object decoded = new JSONTokener(raw).nextValue();
+                if (decoded instanceof String) {
+                    last = (String) decoded;
+                    if (last.contains(expected)) {
+                        return;
+                    }
                 }
-            } catch (Throwable ignored) {
-                // The page is still loading.
             }
-            SystemClock.sleep(200);
+            SystemClock.sleep(150);
         }
-        throw new AssertionError("route did not become " + expected + "; last=" + last);
-    }
-
-    private void tapLink(String text) throws Exception {
-        String quoted = JSONObject.quote(text);
-        JSONObject point = evalJson(
-                "(() => {const a = Array.from(document.querySelectorAll('a'))"
-                        + ".find(x => x.textContent === " + quoted + ");"
-                        + "if (!a) return {found: false};"
-                        + "const r = a.getBoundingClientRect();"
-                        + "return {found: true, x: r.left + r.width / 2,"
-                        + " y: r.top + r.height / 2, dpr: window.devicePixelRatio};})()");
-        check(point.optBoolean("found"), "link present: " + text);
-        tapElement(point);
-    }
-
-    private void tapElement(JSONObject point) throws Exception {
-        double xCss = point.getDouble("x");
-        double yCss = point.getDouble("y");
-        double dpr = point.optDouble("dpr", 1.0);
-        final int[][] location = new int[1][2];
-        runOnMainSync(() -> {
-            int[] xy = new int[2];
-            webView.getLocationOnScreen(xy);
-            location[0] = xy;
-        });
-        int screenX = (int) Math.round(location[0][0] + xCss * dpr);
-        int screenY = (int) Math.round(location[0][1] + yCss * dpr);
-        shell("input tap " + screenX + " " + screenY);
+        throw new AssertionError("WebView did not show " + expected + "; body=" + last);
     }
 
     private void waitLandscape(boolean landscape, long timeoutMs) throws Exception {
@@ -246,18 +182,6 @@ public final class UiTest extends Instrumentation {
             SystemClock.sleep(150);
         }
         throw new AssertionError(landscape ? "did not rotate to landscape" : "did not rotate to portrait");
-    }
-
-    private JSONObject evalJson(String expression) throws Exception {
-        String raw = evalJavascript("JSON.stringify(" + expression + ")");
-        if (raw == null || "null".equals(raw)) {
-            return new JSONObject();
-        }
-        Object decoded = new JSONTokener(raw).nextValue();
-        if (!(decoded instanceof String)) {
-            throw new AssertionError("unexpected javascript result: " + raw);
-        }
-        return new JSONObject((String) decoded);
     }
 
     private String evalJavascript(String script) throws Exception {
@@ -297,10 +221,6 @@ public final class UiTest extends Instrumentation {
         } finally {
             descriptor.close();
         }
-    }
-
-    private static String nullable(JSONObject object, String key) {
-        return object == null || object.isNull(key) ? null : object.optString(key, null);
     }
 
     private static void check(boolean condition, String message) {

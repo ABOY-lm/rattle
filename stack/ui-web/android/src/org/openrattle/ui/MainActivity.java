@@ -18,7 +18,9 @@ import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLConnection;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /** One Activity that hosts an ordinary Rattle UI app in the system WebView. */
@@ -31,7 +33,7 @@ public final class MainActivity extends Activity {
     private static final int FORBIDDEN = 403;
     private static final int NOT_FOUND = 404;
 
-    /** Exact local assets this host may serve: path -> {asset, MIME type, encoding}. */
+    /** Exact runtime assets this host may serve: path -> {asset, MIME type, encoding}. */
     private static final Map<String, String[]> ASSETS = new HashMap<>();
 
     static {
@@ -53,14 +55,68 @@ public final class MainActivity extends Activity {
                 && uri.getUserInfo() == null;
     }
 
-    private static boolean isAllowedAsset(Uri uri) {
+    private static String[] assetFor(Uri uri) {
         if (!isLocalOrigin(uri)
                 || uri.getEncodedQuery() != null
                 || uri.getEncodedFragment() != null) {
-            return false;
+            return null;
         }
-        String path = uri.getEncodedPath();
-        return path != null && ASSETS.containsKey(path);
+        String encodedPath = uri.getEncodedPath();
+        String[] fixed = encodedPath == null ? null : ASSETS.get(encodedPath);
+        if (fixed != null) {
+            return fixed;
+        }
+
+        String path = uri.getPath();
+        if (path == null || !path.startsWith("/Resources/")) {
+            return null;
+        }
+        String asset = path.substring(1);
+        String[] parts = asset.split("/", -1);
+        if (parts.length < 2 || !"Resources".equals(parts[0])) {
+            return null;
+        }
+        for (String part : parts) {
+            if (part.isEmpty() || ".".equals(part) || "..".equals(part)) {
+                return null;
+            }
+            for (int i = 0; i < part.length(); i++) {
+                char value = part.charAt(i);
+                if (value == '\\' || value < 32 || value == 127) {
+                    return null;
+                }
+            }
+        }
+        String lower = asset.toLowerCase(Locale.ROOT);
+        String mime;
+        String encoding = null;
+        if (lower.endsWith(".wasm")) {
+            mime = "application/wasm";
+        } else if (lower.endsWith(".js") || lower.endsWith(".mjs")) {
+            mime = "text/javascript";
+            encoding = "utf-8";
+        } else if (lower.endsWith(".css")) {
+            mime = "text/css";
+            encoding = "utf-8";
+        } else if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+            mime = "text/html";
+            encoding = "utf-8";
+        } else if (lower.endsWith(".json")) {
+            mime = "application/json";
+            encoding = "utf-8";
+        } else if (lower.endsWith(".svg")) {
+            mime = "image/svg+xml";
+            encoding = "utf-8";
+        } else {
+            mime = URLConnection.guessContentTypeFromName(asset);
+            if (mime == null) {
+                mime = "application/octet-stream";
+            }
+            if (mime.startsWith("text/")) {
+                encoding = "utf-8";
+            }
+        }
+        return new String[]{asset, mime, encoding};
     }
 
     private static boolean isAllowedNavigation(Uri uri, String method) {
@@ -125,8 +181,8 @@ public final class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView view,
                     WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("GET".equals(request.getMethod()) && isAllowedAsset(uri)) {
-                    String[] asset = ASSETS.get(uri.getEncodedPath());
+                String[] asset = "GET".equals(request.getMethod()) ? assetFor(uri) : null;
+                if (asset != null) {
                     try {
                         InputStream body = getAssets().open(asset[0]);
                         return new WebResourceResponse(asset[1], asset[2], OK, "OK",

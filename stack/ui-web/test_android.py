@@ -1,29 +1,30 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Build the Android WebView app and run the counter/back/rotation emulator test.
+"""Build an APK from a ui-web ABI fixture and test it in the Android emulator.
 
-Requires an Android SDK with platform android-36, build-tools 36.0.0,
-platform-tools, emulator, cmdline-tools and system image
-system-images;android-36;default;arm64-v8a, plus javac/keytool and a Rattle
-that builds for the browser. Everything built, including the throwaway
-debug keystore and a private AVD, lives in a temporary directory outside the repo.
+Requires Python 3 and an Android SDK with platform android-36, build-tools 36.0.0,
+platform-tools, emulator, cmdline-tools and a matching system image, plus
+javac/keytool. Everything
+built, including the test keystore and private AVD, lives outside the repo.
 """
 
 import argparse
 import importlib.util
 import os
 from pathlib import Path
-import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import zlib
 
 HERE = Path(__file__).resolve().parent
 ANDROID = HERE / "android"
 SYSTEM_IMAGE = "system-images;android-36;default;arm64-v8a"
-PACKAGE = "org.openrattle.ui"
+APP_ID = "org.openrattle.testapp"
 TEST_PACKAGE = "org.openrattle.ui.test"
 TEST_RUNNER = TEST_PACKAGE + "/" + TEST_PACKAGE + ".UiTest"
 
@@ -35,7 +36,7 @@ def load_build():
     return module
 
 
-def build_test_apk(build, output, keystore):
+def build_test_apk(build, output, keystore, signing, app_id):
     sdk = build.sdk_root()
     android_jar = sdk / "platforms" / build.PLATFORM / "android.jar"
     tools = sdk / "build-tools" / build.BUILD_TOOLS
@@ -48,12 +49,18 @@ def build_test_apk(build, output, keystore):
                    "-classpath", str(android_jar), "-d", str(classes), *sources])
         dex = work / "dex"
         dex.mkdir()
-        build.run([str(tools / "d8"), "--min-api", str(build.MIN_SDK), "--lib", str(android_jar),
+        build.run([build.sdk_tool(tools, "d8"), "--min-api", str(build.MIN_SDK), "--lib", str(android_jar),
                    "--output", str(dex),
                    *sorted(str(path) for path in classes.rglob("*.class"))])
         base = work / "base.apk"
-        build.run([str(tools / "aapt2"), "link", "-o", str(base),
-                   "--manifest", str(ANDROID / "androidTest" / "AndroidManifest.xml"),
+        manifest = work / "AndroidManifest.xml"
+        manifest_text = (ANDROID / "androidTest" / "AndroidManifest.xml").read_text(encoding="utf-8")
+        manifest_text = manifest_text.replace(
+            'android:targetPackage="org.openrattle.ui"',
+            f'android:targetPackage="{app_id}"', 1)
+        manifest.write_text(manifest_text, encoding="utf-8")
+        build.run([build.sdk_tool(tools, "aapt2"), "link", "-o", str(base),
+                   "--manifest", str(manifest),
                    "-I", str(android_jar), "--min-sdk-version", str(build.MIN_SDK),
                    "--target-sdk-version", str(build.TARGET_SDK),
                    "--version-code", "1", "--version-name", "1.0",
@@ -61,15 +68,10 @@ def build_test_apk(build, output, keystore):
         unsigned = work / "unsigned.apk"
         build.assemble(base, dex / "classes.dex", unsigned)
         aligned = work / "aligned.apk"
-        build.run([str(tools / "zipalign"), "-f", "4", str(unsigned), str(aligned)])
-        build.run([str(tools / "apksigner"), "sign", "--ks", str(keystore),
-                   "--ks-type", "PKCS12", "--ks-key-alias", build.DEBUG_ALIAS,
-                   "--ks-pass", "pass:" + build.DEBUG_PASSWORD,
-                   "--key-pass", "pass:" + build.DEBUG_PASSWORD,
-                   "--min-sdk-version", str(build.MIN_SDK),
-                   "--v1-signing-enabled", "false", "--v2-signing-enabled", "true",
-                   "--v3-signing-enabled", "true", "--v4-signing-enabled", "false",
-                   "--out", str(output), str(aligned)])
+        build.run([build.sdk_tool(tools, "zipalign"), "-f", "4", str(unsigned), str(aligned)])
+        alias, keystore_type, ks_password, key_password = signing
+        build.sign_apk(build.sdk_tool(tools, "apksigner"), keystore, aligned, output,
+                       alias, keystore_type, ks_password, key_password)
     build.check_local_paths(output, (build.STACK, sdk, Path(keystore).parent, work))
     return output
 
@@ -99,18 +101,24 @@ def pick_port(adb):
 
 
 class Emulator:
-    def __init__(self, work, build, adb, emulator, avdmanager, existing_avd=None):
+    def __init__(self, work, build, adb, emulator, avdmanager, system_image,
+                 memory_mb, cores, avd_device, existing_avd=None):
         self.work = work
         self.build = build
         self.adb = adb
         self.emulator = emulator
         self.avdmanager = avdmanager
+        self.system_image = system_image
+        self.memory_mb = memory_mb
+        self.cores = cores
+        self.avd_device = avd_device
         self.avd_home = None
         self.existing_avd = existing_avd
         self.serial = None
         self.process = None
-        self.log_path = work / "emulator.log"
-        self.log = None
+        self.log_data = bytearray()
+        self.log_lock = threading.Lock()
+        self.log_thread = None
 
     def create_avd(self):
         if self.existing_avd:
@@ -123,16 +131,31 @@ class Emulator:
         env.update(self.env_for_sdk())
         env["ANDROID_AVD_HOME"] = str(self.avd_home)
         command = [self.avdmanager, "create", "avd", "--force", "--name", self.name,
-                   "--package", SYSTEM_IMAGE, "--device", "pixel_6"]
-        result = subprocess.run(command, input="no\n", capture_output=True, text=True,
-                                env=env, timeout=120)
+                   "--package", self.system_image, "--device", self.avd_device]
+        result = self.build.run(command, input="no\n", capture_output=True, text=True,
+                                env=env, timeout=120, check=False)
         if result.returncode != 0:
             raise RuntimeError("avdmanager create avd failed:\n" + result.stdout + result.stderr)
         config = self.avd_home / (self.name + ".avd") / "config.ini"
         lines = config.read_text(encoding="utf-8").splitlines()
-        lines = ["disk.dataPartition.size=1024M" if line.startswith("disk.dataPartition.size=")
-                 else line for line in lines]
-        config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        replacements = {
+            "disk.dataPartition.size": "1024M",
+            "hw.ramSize": f"{self.memory_mb}M",
+            "hw.cpu.ncore": str(self.cores),
+        }
+        updated = []
+        present = set()
+        for line in lines:
+            key = line.split("=", 1)[0].strip() if "=" in line else ""
+            if key in replacements:
+                updated.append(f"{key}={replacements[key]}")
+                present.add(key)
+            else:
+                updated.append(line)
+        for key, value in replacements.items():
+            if key not in present:
+                updated.append(f"{key}={value}")
+        config.write_text("\n".join(updated) + "\n", encoding="utf-8")
 
     def env_for_sdk(self):
         sdk = self.build.sdk_root()
@@ -152,12 +175,14 @@ class Emulator:
         env.update(self.env_for_sdk())
         if self.avd_home is not None:
             env["ANDROID_AVD_HOME"] = str(self.avd_home)
-        self.log = open(self.log_path, "wb")
         command = [self.emulator, "-avd", self.name, "-port", str(port),
                    "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot",
-                   "-gpu", "swiftshader_indirect", "-no-metrics"]
-        self.process = subprocess.Popen(command, stdout=self.log, stderr=subprocess.STDOUT,
+                   "-gpu", "swiftshader_indirect", "-no-metrics",
+                   "-memory", str(self.memory_mb), "-cores", str(self.cores)]
+        self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         env=env, cwd=self.work)
+        self.log_thread = threading.Thread(target=self.capture_log, daemon=True)
+        self.log_thread.start()
         self.adb_run("wait-for-device", timeout=90)
         deadline = time.time() + 180
         while time.time() < deadline:
@@ -202,21 +227,33 @@ class Emulator:
             raise RuntimeError(f"{' '.join(command)} failed ({result.returncode}):\n{output}")
         return result
 
-    def log_tail(self, size=4000):
+    def capture_log(self):
+        if not self.process or not self.process.stdout:
+            return
         try:
-            if self.log:
-                self.log.flush()
-            data = self.log_path.read_bytes()
+            while True:
+                chunk = self.process.stdout.read(8192)
+                if not chunk:
+                    break
+                with self.log_lock:
+                    self.log_data.extend(chunk)
+                    if len(self.log_data) > 65536:
+                        del self.log_data[:-65536]
+        finally:
+            self.process.stdout.close()
+
+    def log_tail(self, size=4000):
+        with self.log_lock:
+            data = bytes(self.log_data)
             return data[-size:].decode("utf-8", "replace")
-        except OSError:
-            return ""
 
     def stop(self):
-        if self.serial and self.process and self.process.poll() is None:
+        if self.serial:
             try:
                 self.adb_run("emu", "kill", check=False, timeout=20)
             except Exception:
                 pass
+        if self.process and self.process.poll() is None:
             try:
                 self.process.wait(timeout=15)
             except subprocess.TimeoutExpired:
@@ -226,16 +263,18 @@ class Emulator:
                 except subprocess.TimeoutExpired:
                     self.process.kill()
                     self.process.wait(timeout=5)
-        if self.log:
-            self.log.close()
-            self.log = None
+        if self.log_thread:
+            self.log_thread.join(timeout=5)
+            if self.log_thread.is_alive() and self.process and self.process.stdout:
+                self.process.stdout.close()
+                self.log_thread.join(timeout=5)
 
 
-def instrument(emulator, mode):
+def instrument(emulator, mode, app_id):
     emulator.adb_run("logcat", "-c", check=False, timeout=30)
     result = subprocess.run(
         [emulator.adb, "-s", emulator.serial, "shell", "am", "instrument", "-w",
-         "-e", "mode", mode, TEST_RUNNER],
+         "-e", "mode", mode, "-e", "app_package", app_id, TEST_RUNNER],
         capture_output=True, text=True, timeout=180)
     output = result.stdout + result.stderr
     if result.returncode != 0 or ("PASS " + mode) not in output or ("FAIL " + mode) in output:
@@ -250,11 +289,94 @@ def instrument(emulator, mode):
     return output
 
 
+def uleb(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def sleb(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        done = (value == 0 and not (byte & 0x40)) or (value == -1 and bool(byte & 0x40))
+        out.append(byte if done else byte | 0x80)
+        if done:
+            return bytes(out)
+
+
+def wasm_section(section, payload):
+    return bytes([section]) + uleb(len(payload)) + payload
+
+
+def wasm_name(value):
+    encoded = value.encode("utf-8")
+    return uleb(len(encoded)) + encoded
+
+
+# The browser compiler is not available; this valid no-op module exercises the host ABI.
+def wasm_test_program():
+    frame = b'["p",{"id":"apk-test"},["APK ready"]]'
+    types = (uleb(4) + bytes((0x60, 0, 1, 0x7F))
+             + bytes((0x60, 1, 0x7F, 1, 0x7F))
+             + bytes((0x60, 0, 1, 0x7F))
+             + bytes((0x60, 0, 0)))
+    functions = uleb(4) + bytes((0, 1, 2, 3))
+    memory = uleb(1) + bytes((0, 1))
+    exports = uleb(5)
+    for name, kind, index in (
+        ("memory", 2, 0), ("ui_start", 0, 0), ("ui_bytes", 0, 1),
+        ("ui_event", 0, 2), ("ui_stop", 0, 3),
+    ):
+        exports += wasm_name(name) + bytes([kind]) + uleb(index)
+
+    def body(instructions):
+        content = uleb(0) + instructions + bytes([0x0B])
+        return uleb(len(content)) + content
+
+    code = (uleb(4) + body(bytes([0x41]) + sleb(len(frame)))
+            + body(bytes([0x41]) + sleb(1024))
+            + body(bytes([0x41, 0]))
+            + body(b""))
+    data = (uleb(1) + bytes([0]) + bytes([0x41]) + sleb(1024) + bytes([0x0B])
+            + uleb(len(frame)) + frame)
+    return (bytes([0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+            + wasm_section(1, types) + wasm_section(3, functions)
+            + wasm_section(5, memory) + wasm_section(7, exports)
+            + wasm_section(10, code) + wasm_section(11, data))
+
+
+def test_icon():
+    def chunk(name, data):
+        body = name + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    width = height = 128
+    row = bytes([0]) + bytes((48, 112, 176, 255)) * width
+    pixels = zlib.compress(row * height)
+    signature = bytes([137, 80, 78, 71, 13, 10, 26, 10])
+    return (signature
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--avd", help="use an existing installed AVD by name")
     parser.add_argument("--private-avd", action="store_true",
                         help="always make a private AVD in the temporary directory")
+    parser.add_argument("--system-image", default=SYSTEM_IMAGE,
+                        help="Android SDK system image package for a private AVD")
+    parser.add_argument("--avd-device", default="medium_phone",
+                        help="hardware profile for a private AVD (default: medium_phone)")
+    parser.add_argument("--memory-mb", type=int, default=2048,
+                        help="emulator RAM cap in MiB (default: 2048)")
+    parser.add_argument("--cores", type=int, default=2,
+                        help="emulator CPU core cap (default: 2)")
     args = parser.parse_args(argv)
     existing_avd = args.avd
     if not existing_avd and not args.private_avd:
@@ -263,41 +385,66 @@ def main(argv):
             existing_avd = "rattle-ui-1466"
     build = load_build()
     sdk = build.sdk_root()
-    adb = str(sdk / "platform-tools" / "adb")
-    emulator = str(sdk / "emulator" / "emulator")
-    avdmanager = str(sdk / "cmdline-tools" / "latest" / "bin" / "avdmanager")
-    if not avdmanager or not Path(avdmanager).is_file():
-        avdmanager = shutil.which("avdmanager")
+    adb = build.sdk_tool(sdk / "platform-tools", "adb")
+    emulator = build.sdk_tool(sdk / "emulator", "emulator")
+    avdmanager = build.sdk_tool(sdk / "cmdline-tools" / "latest" / "bin", "avdmanager")
     for tool in (adb, emulator, avdmanager):
         if not tool or not Path(tool).is_file():
             raise SystemExit(f"missing Android tool: {tool}")
-    if not (sdk / "system-images" / "android-36" / "default" / "arm64-v8a").is_dir():
-        raise SystemExit(f"missing Android system image {SYSTEM_IMAGE} under {sdk}")
+    if args.memory_mb < 512 or args.cores < 1:
+        raise SystemExit("--memory-mb must be at least 512 and --cores must be positive")
+    image_parts = args.system_image.split(";")
+    if len(image_parts) != 4 or image_parts[0] != "system-images":
+        raise SystemExit("--system-image must look like system-images;API;TAG;ABI")
+    image_path = sdk / "system-images" / Path(*image_parts[1:])
+    if not image_path.is_dir():
+        raise SystemExit(f"missing Android system image {args.system_image} under {sdk}")
 
     with tempfile.TemporaryDirectory(prefix="rattle-ui-android-test-") as temporary:
         work = Path(temporary)
-        keystore = work / "debug.keystore"
-        counter_apk = build.build(work / "counter", keystore=keystore, app="counter")
-        app_apk = build.build(work / "app", keystore=keystore, app="app")
-        test_apk = build_test_apk(build, work / "test.apk", keystore)
-        print(f"built app APK ({app_apk.stat().st_size} bytes), "
-              f"counter APK ({counter_apk.stat().st_size} bytes), test APK", flush=True)
+        # Disposable test-only credentials (not-a-secret). Exercise the same
+        # environment-based password route a local release build uses.
+        store_password = "rattle-test-store-not-a-secret"
+        # PKCS12 stores created by the JDK use the store password for the key.
+        key_password = store_password
+        store_env = "RATTLE_ANDROID_TEST_STORE_PASSWORD"
+        key_env = "RATTLE_ANDROID_TEST_KEY_PASSWORD"
+        os.environ[store_env] = store_password
+        os.environ[key_env] = key_password
+        keystore = work / "release-test.p12"
+        alias = "rattle-release-test"
+        build.make_keystore(keystore, build.jdk_tool("keytool"), alias=alias,
+                            store_password=store_password, key_password=key_password)
+        test_signing = (alias, "PKCS12", "env:" + store_env, "env:" + key_env)
+        app_program = work / "app.wasm"
+        app_program.write_bytes(wasm_test_program())
+        resource_dir = work / "resources"
+        resource_dir.mkdir()
+        (resource_dir / "probe.txt").write_text("resource from app.json", encoding="utf-8")
+        icon = work / "icon.png"
+        icon.write_bytes(test_icon())
+        app_apk = build.build_program(
+            work / "app", app_program, "Rattle & APK Test", APP_ID, "1.2.3",
+            icon=icon, resources=resource_dir, keystore=keystore,
+            key_alias=alias, ks_pass_env=store_env, key_pass_env=key_env)
+        test_apk = build_test_apk(build, work / "test.apk", keystore, test_signing, APP_ID)
+        print(f"built app APK ({app_apk.stat().st_size} bytes) and test APK", flush=True)
 
-        emulator_driver = Emulator(work, build, adb, emulator, avdmanager, existing_avd=existing_avd)
+        emulator_driver = Emulator(work, build, adb, emulator, avdmanager,
+                                   args.system_image, args.memory_mb, args.cores, args.avd_device,
+                                   existing_avd=existing_avd)
         try:
             emulator_driver.start()
             print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name}", flush=True)
-            for package in (PACKAGE, TEST_PACKAGE):
+            for package in (APP_ID, TEST_PACKAGE):
                 emulator_driver.adb_run("uninstall", package, check=False, timeout=60)
             emulator_driver.adb_run("install", "-r", "-t", str(app_apk), timeout=120)
             emulator_driver.adb_run("install", "-r", "-t", str(test_apk), timeout=120)
-            instrument(emulator_driver, "app")
-            emulator_driver.adb_run("shell", "am", "force-stop", PACKAGE, check=False)
-            emulator_driver.adb_run("install", "-r", "-t", str(counter_apk), timeout=120)
-            instrument(emulator_driver, "counter")
+            instrument(emulator_driver, "smoke", APP_ID)
         except Exception:
-            if emulator_driver.log:
-                print("\n--- emulator log tail ---\n" + emulator_driver.log_tail(), file=sys.stderr)
+            tail = emulator_driver.log_tail()
+            if tail:
+                print("\n--- emulator log tail ---\n" + tail, file=sys.stderr)
             raise
         finally:
             emulator_driver.stop()

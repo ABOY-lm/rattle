@@ -387,6 +387,86 @@ pub fn msi(program: &Path, config: &Path, out: &Path) -> Result<PathBuf, String>
     installer(program, config, out, |settings, name, bytes, icon, resources| msi::build(settings, name, bytes, icon, resources).map(|made| (made.name, made.bytes)))
 }
 
+/// Makes a signed Android APK from a browser-target WebAssembly program.
+/// The builder lives in this checkout because it uses this tree's WebView host.
+pub fn apk(
+    program: &Path,
+    config: &Path,
+    out: &Path,
+    keystore: Option<&Path>,
+    keystore_type: &str,
+    key_alias: Option<&str>,
+    ks_pass_env: Option<&str>,
+    key_pass_env: Option<&str>,
+) -> Result<PathBuf, String> {
+    let shown = |path: &Path, e: io::Error| format!("{}: {e}", path.display());
+    let text = fs::read_to_string(config).map_err(|e| shown(config, e))?;
+    let settings = package::config(&text).map_err(|e| format!("{}: {e}", config.display()))?;
+    if !fs::metadata(program).map_err(|e| shown(program, e))?.is_file() {
+        return Err(format!("{}: not a program", program.display()));
+    }
+    let builder = if let Some(root) = std::env::var_os("RATTLE_STACK_ROOT") {
+        let root = PathBuf::from(root);
+        let script = root.join("stack/ui-web/android/build.py");
+        if !script.is_file() {
+            return Err(format!("{}: cannot find stack/ui-web/android/build.py", root.display()));
+        }
+        script
+    } else {
+        let current = std::env::current_dir().ok().and_then(|dir| android_builder_from(&dir));
+        let executable = std::env::current_exe().ok()
+            .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
+            .and_then(|dir| android_builder_from(&dir));
+        current.or(executable).ok_or(
+            "cannot find stack/ui-web/android/build.py; run from an Open Rattle checkout or set RATTLE_STACK_ROOT",
+        )?
+    };
+    let mut command = std::process::Command::new(if cfg!(windows) { "python" } else { "python3" });
+    command.arg(&builder)
+        .arg(out)
+        .arg("--program").arg(program)
+        .arg("--app-name").arg(&settings.name)
+        .arg("--app-id").arg(&settings.id)
+        .arg("--version").arg(&settings.version);
+    let beside_config = config.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if let Some(icon) = settings.icon.as_deref() {
+        command.arg("--icon").arg(beside_config.join(icon));
+    }
+    if let Some(resources) = settings.resources.as_deref() {
+        command.arg("--resources").arg(beside_config.join(resources));
+    }
+    if let Some(path) = keystore {
+        command.arg("--keystore").arg(path)
+            .arg("--keystore-type").arg(keystore_type);
+    }
+    if let Some(alias) = key_alias {
+        command.arg("--key-alias").arg(alias);
+    }
+    if let Some(name) = ks_pass_env {
+        command.arg("--ks-pass-env").arg(name);
+    }
+    if let Some(name) = key_pass_env {
+        command.arg("--key-pass-env").arg(name);
+    }
+    let done = command.output().map_err(|e| format!("python: {e}"))?;
+    if !done.status.success() {
+        let said = if done.stderr.is_empty() { &done.stdout } else { &done.stderr };
+        return Err(format!("Android APK build failed: {}", String::from_utf8_lossy(said).trim()));
+    }
+    let place = out.join(format!("{}-{}.apk", settings.id, settings.version));
+    if !place.is_file() {
+        return Err(format!("Android APK builder did not write {}", place.display()));
+    }
+    Ok(place)
+}
+
+/// The Android builder script above a working directory in an Open Rattle checkout.
+pub(crate) fn android_builder_from(start: &Path) -> Option<PathBuf> {
+    start.ancestors()
+        .map(|root| root.join("stack/ui-web/android/build.py"))
+        .find(|script| script.is_file())
+}
+
 /// Reads what a Linux or Windows package is made from, has `build` make its
 /// name and its bytes, and writes them.
 fn installer(
