@@ -191,9 +191,12 @@ pub fn changes(dir: PathBuf, poll: Duration, page: Option<&str>) -> Response {
 }
 
 /// Serves `dir` at http://127.0.0.1:`port`/ until the process is stopped.
+/// The error names the folder that can't be read, or the address that can't be
+/// listened on.
 pub fn serve(dir: &Path, port: u16) -> io::Result<()> {
-    let router = router(dir)?;
-    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let router = router(dir).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))?;
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on 127.0.0.1:{port}: {e}")))?;
     eprintln!("app: serving {} at http://{}/", dir.display(), listener.local_addr()?);
     server::serve(listener, router)
 }
