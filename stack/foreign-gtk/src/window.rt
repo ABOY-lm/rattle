@@ -299,6 +299,10 @@ impl Running {
             }
         }
         self.start_pages();
+        // Not before the program has had its say: it may open another window when it hears that the last one closed.
+        if self.windows.borrow().is_empty() {
+            self.stop();
+        }
     }
 
     fn script(&self, view: Ptr, code: &CStr) {
@@ -449,9 +453,6 @@ unsafe extern "C" fn closed(window: Ptr, _: Ptr) {
         if let Some(number) = run.number_for_window(window) {
             run.windows.borrow_mut().retain(|shown| shown.window != window);
             if !run.stopping.get() {
-                if run.windows.borrow().is_empty() {
-                    run.stop();
-                }
                 run.tell(number, Happened::Closed);
             }
         }
