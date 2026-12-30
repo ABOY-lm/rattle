@@ -1,6 +1,6 @@
 # Packed FP32 matrix product with a variable inner size
 
-`matmul` takes three device pointers followed by `rows`, `inner`, and
+`matmul_any` takes three device pointers followed by `rows`, `inner`, and
 `columns` as `u32`. For row `r` and column `c`, it multiplies
 `left[r * inner + k]` by `right[k * columns + c]` in increasing `k` order.
 The first rounded FP32 product seeds the sum. Each subsequent product is
