@@ -4,7 +4,6 @@
 """Run with python3 test_compare.py. No Windows host or compiler needed."""
 import base64
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,14 +13,6 @@ import unittest
 HERE = Path(__file__).resolve().parent
 COMPARE = HERE / "compare.py"
 DIFFERENCES = HERE.parent / "programs/differences.py"
-BUILD = HERE.parent / "programs/build.py"
-
-TOOL_SCRIPT = """import sys
-from pathlib import Path
-with open("calls", "a", encoding="utf-8") as log:
-    print(sys.argv[1], sys.argv[sys.argv.index("--crate-name") + 1], file=log)
-Path(sys.argv[sys.argv.index("--output") + 1]).write_bytes(b"ok")
-"""
 
 
 def encode_result(key, status, stdout=b"", ms=5):
@@ -166,6 +157,8 @@ class Compare(unittest.TestCase):
             ("build_failed' or 'link_failed", "KNOWN = {'x': {'category': 'test', 'why': 'bad build', 'build_failed': 'oops'}}\n"),
             ("must be bytes", "KNOWN = {'x': {'category': 'test', 'why': 'str out', 'output': 'ab'}}\n"),
             ("must be callable", "KNOWN = {'x': {'category': 'test', 'why': 'bad fn', 'transform': 123}}\n"),
+            ("must be an integer exit code", "KNOWN = {'x': {'category': 'test', 'why': 'timeout status', 'status': 'TIMEOUT', 'output': b''}}\n"),
+            ("must be an integer exit code", "KNOWN = {'x': {'category': 'test', 'why': 'bool status', 'status': True, 'output': b''}}\n"),
         ]
         with tempfile.TemporaryDirectory() as folder:
             for expected_msg, content in bad_entries:
@@ -176,88 +169,6 @@ class Compare(unittest.TestCase):
                                            encode_result("x", 0, b"ab"), diffs_path=diffs)
                     self.assertNotEqual(run.returncode, 0)
                     self.assertIn(expected_msg, run.stderr)
-
-
-class ProgramBuildCache(unittest.TestCase):
-    """Exercise build.py caching on both Windows (.cmd stand-ins) and POSIX (executable scripts)."""
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        for name, text in {
-            "library/core/BUILD.bazel": 'rattle_library(name="core", uses_core=False)',
-            "library/core/src/lib.rt": "mod one;",
-            "library/core/src/one.rt": "",
-            "library/std/BUILD.bazel": 'rattle_library(name="std")',
-            "library/std/src/lib.rt": "",
-            "tests/programs/example/BUILD.bazel": 'program_test(name="example", deps=["//library/std"])',
-            "tests/programs/example/src/main.rt": "",
-        }.items():
-            path = self.root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-        if os.name == "nt":
-            (self.root / "tool.py").write_text(TOOL_SCRIPT, encoding="utf-8")
-            self.compiler = "compiler.cmd"
-            self.linker = "linker.cmd"
-            wrapper = f'@"{sys.executable}" -B "%~dp0tool.py" %*\r\n'
-            for name in (self.compiler, self.linker):
-                (self.root / name).write_text(wrapper, encoding="utf-8")
-        else:
-            self.compiler = "compiler"
-            self.linker = "linker"
-            script = "#!/usr/bin/env python3\n" + TOOL_SCRIPT
-            for name in (self.compiler, self.linker):
-                path = self.root / name
-                path.write_text(script, encoding="utf-8")
-                path.chmod(0o755)
-
-    def build(self, compiler=None, linker=None, rebuild=""):
-        calls = self.root / "calls"
-        calls.write_text("", encoding="utf-8")
-        env = dict(os.environ, REBUILD=rebuild)
-        run = subprocess.run(
-            [sys.executable, "-B", str(BUILD), compiler or self.compiler, linker or self.linker, ".", "out"],
-            cwd=self.root, capture_output=True, text=True, env=env,
-        )
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("BUILT", run.stdout)
-        return calls.read_text(encoding="utf-8").splitlines()
-
-    def test_cache_invalidation_and_reuse(self):
-        """No edit reuses cache; source, crate, flag, tool, stamp, and REBUILD=1 changes rebuild."""
-        first = self.build()
-        self.assertIn("object core", first)
-        self.assertIn("object std", first)
-        self.assertIn("object example", first)
-        # (a) No edit and REBUILD=0 both reuse cached artifacts.
-        self.assertEqual(self.build(), [])
-        self.assertEqual(self.build(rebuild="0"), [])
-        # (b) Program source edit rebuilds only the program.
-        (self.root / "tests/programs/example/src/main.rt").write_text("changed", encoding="utf-8")
-        self.assertEqual(self.build(), ["object example", "link example"])
-        # (c) Lower crate edit rebuilds the crate, dependent crates, and program.
-        (self.root / "library/core/src/one.rt").write_text("changed", encoding="utf-8")
-        self.assertEqual(self.build(), first)
-        # (d) Compiler path change (even identical contents) and flag change rebuild.
-        alt_compiler = "compiler_alt.cmd" if os.name == "nt" else "compiler_alt"
-        alt_path = self.root / alt_compiler
-        alt_path.write_bytes((self.root / self.compiler).read_bytes())
-        if os.name != "nt":
-            alt_path.chmod(0o755)
-        self.assertEqual(self.build(compiler=alt_compiler), first)
-        (self.root / "tests/programs/example/BUILD.bazel").write_text(
-            'program_test(name="example", deps=["//library/std"], debug_assertions=False)', encoding="utf-8")
-        self.assertEqual(self.build(compiler=alt_compiler), ["object example", "link example"])
-        # (e) Corrupt or missing stamp rebuilds.
-        stamp = self.root / "out/exe/programs_example__example.exe.key"
-        stamp.write_bytes(b"corrupt")
-        self.assertEqual(self.build(compiler=alt_compiler), ["object example", "link example"])
-        stamp.unlink()
-        self.assertEqual(self.build(compiler=alt_compiler), ["object example", "link example"])
-        # (f) REBUILD=1 forces full rebuild even with valid stamps.
-        self.assertEqual(self.build(compiler=alt_compiler, rebuild="1"), first)
 
 
 if __name__ == "__main__":

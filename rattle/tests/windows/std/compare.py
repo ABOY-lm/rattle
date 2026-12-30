@@ -66,6 +66,10 @@ def parse_known(key, entry):
             raise ValueError(f"KNOWN[{key!r}] must specify at least one of 'status', 'output', 'transform', or 'build_failed'")
         if has_build_failed and entry["build_failed"] not in ("build_failed", "link_failed"):
             raise ValueError(f"KNOWN[{key!r}]['build_failed'] must be 'build_failed' or 'link_failed'")
+        if "status" in entry and (entry["status"] is not None) and (
+            isinstance(entry["status"], bool) or not isinstance(entry["status"], int)
+        ):
+            raise ValueError(f"KNOWN[{key!r}]['status'] must be an integer exit code")
         if "output" in entry and not isinstance(entry["output"], (bytes, bytearray)):
             raise ValueError(f"KNOWN[{key!r}]['output'] must be bytes")
         if "transform" in entry and not callable(entry["transform"]):
