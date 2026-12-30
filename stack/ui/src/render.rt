@@ -77,8 +77,8 @@ pub fn render_to_string(element: &Element) -> String {
 const NO_SCRIPT: &[&str] =
     &["svg", "math", "title", "textarea", "style", "noscript", "iframe", "noembed", "noframes", "xmp", "frameset"];
 
-/// `scripts` says that no element of `NO_SCRIPT` is around this one, `frames`
-/// that a `<frameset>` came before it: a parser takes no `<script>` after that.
+/// `scripts` says that no element of `NO_SCRIPT` and no `<template>` with a
+/// `<col>` is around this one, `frames` that a `<frameset>` came before it: a parser takes no `<script>` after that.
 fn render_into(element: &Element, scripts: bool, frames: &mut bool, out: &mut String) {
     match element {
         Element::Text(text) => escape_text(text, out),
@@ -101,7 +101,7 @@ fn render_node(node: &Node, scripts: bool, frames: &mut bool, out: &mut String) 
         return;
     }
     let raw = scripts && !*frames && is_plain_script(node);
-    let scripts = scripts && !NO_SCRIPT.contains(&node.tag());
+    let scripts = scripts && !NO_SCRIPT.contains(&node.tag()) && !(node.tag() == "template" && has_col(node));
     *frames |= node.tag() == "frameset";
     let content = out.len();
     for child in node.children() {
@@ -123,6 +123,12 @@ fn render_node(node: &Node, scripts: bool, frames: &mut bool, out: &mut String) 
     out.push_str("</");
     out.push_str(node.tag());
     out.push('>');
+}
+
+/// Whether a `<col>` is anywhere in `node`. In a `<template>` a parser that
+/// met one takes no `<script>`, and reads its text as markup (HTML 13.2.6.4.12).
+fn has_col(node: &Node) -> bool {
+    node.children().iter().any(|child| matches!(child, Element::Node(node) if node.tag() == "col" || has_col(node)))
 }
 
 /// Whether `node` is a script whose text can go in as written: nothing in it

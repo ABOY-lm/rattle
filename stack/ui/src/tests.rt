@@ -457,6 +457,22 @@ fn a_script_stays_escaped_where_a_parser_reads_its_text_as_markup() {
 }
 
 #[test]
+fn a_script_stays_escaped_in_a_template_that_has_a_col() {
+    let node = |tag: &str, children: Vec<Element>| Element::node(Node::new(tag).unwrap().with_children(children).unwrap());
+    let script = || node("script", vec![Element::text("</template><img>")]);
+    let escaped = "<script>&lt;/template&gt;&lt;img&gt;</script>";
+    let page = node("p", vec![node("template", vec![node("col", vec![]), script()])]);
+    assert_eq!(render_to_string(&page), format!("<p><template><col>{escaped}</template></p>"));
+    // At any depth, on either side of the script, and with a template in between.
+    let page = node("template", vec![script(), node("html", vec![node("col", vec![])]), node("template", vec![script()])]);
+    assert_eq!(render_to_string(&page), format!("<template>{escaped}<html><col></html><template>{escaped}</template></template>"));
+    // A `<col>` in a table with no template around it, or beside the template, changes nothing.
+    let page = node("div", vec![node("table", vec![node("col", vec![])]), node("template", vec![script()]), script()]);
+    let raw = "<script></template><img></script>";
+    assert_eq!(render_to_string(&page), format!("<div><table><col></table><template>{raw}</template>{raw}</div>"));
+}
+
+#[test]
 fn terminal_rendering_concatenates_text_in_tree_order() {
     let span = Node::new("span").unwrap().child(Element::text("world")).unwrap();
     let input = Node::new("input").unwrap().attr("value", "not text").unwrap();
