@@ -6174,8 +6174,8 @@ mod raw {
     #[system_call = "getrusage"]
     pub unsafe fn getrusage(number_1: u32, buffer_2: *mut u8) -> isize;
 
-    /// Writes process CPU times into `buffer_1` as a `tms` record.
-    /// `buffer_1` must point to 32 writable bytes.
+    /// Writes process CPU times into `buffer_1` as a `tms` record and returns clock ticks since a fixed point in the past.
+    /// `buffer_1` must point to 32 writable bytes; compare two return values to measure elapsed time.
     #[system_call = "times"]
     pub unsafe fn times(buffer_1: *mut u8) -> isize;
 
