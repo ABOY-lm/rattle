@@ -165,7 +165,10 @@ fn attributes(html: &str, mut at: usize, mut found: impl FnMut(usize, usize) -> 
 /// which no valid `srcset` has).
 fn pictures(html: &str, name: &str, start: usize, end: usize, found: &mut impl FnMut(usize, usize) -> Result<(), String>) -> Result<(), String> {
     if name == "poster" {
-        return found(start, end);
+        // A browser drops the blanks around the URL, and they stay as they are.
+        let url = html[start..end].trim_ascii_start();
+        let first = end - url.len();
+        return found(first, first + url.trim_ascii_end().len());
     }
     if name != "srcset" && name != "imagesrcset" {
         return Ok(());

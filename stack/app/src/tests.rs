@@ -243,13 +243,15 @@ fn each_picture_of_a_srcset_and_a_poster_is_rewritten() {
         "<source srcset=assets/img/logo.png><video poster=\"assets/img/logo.png\"></video><video poster=assets/img/logo.png>",
         "<link rel=preload as=image imagesrcset=\"assets/img/logo.png 1x\" href=\"assets/img/logo.png\">",
         "<img srcset=\"data:image/png;base64,AAAA 1x, assets/img/logo.png 2x\">",
+        "<video poster='  assets/img/logo.png?v=2\t'></video>",
+        "<video poster='assets/img/logo.png '></video>",
     ] {
         assert_eq!(page::rewrite(html, hashes, None).unwrap(), html.replace("logo.png", "logo.333.png"));
     }
     // A comma with no blank after it is part of the URL, and other sites' files and other attributes stay.
     for html in [
         "<img srcset=\"data:image/svg+xml,assets/img/logo.png 1x\"><img srcset=\"https://example.com/w_2,assets/img/logo.png 2x\">",
-        "<img srcset=\"\"><img srcset=\" , \"><img srcset><video poster=\"\"></video>",
+        "<img srcset=\"\"><img srcset=\" , \"><img srcset><video poster=\"\"></video><video poster=\" \"></video>",
         "<img data-srcset=\"assets/img/logo.png 2x\" alt=\"assets/img/logo.png 1x, assets/img/logo.png 2x\">",
     ] {
         assert_eq!(page::rewrite(html, hashes, None).unwrap(), html);
