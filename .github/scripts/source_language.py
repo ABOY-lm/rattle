@@ -130,7 +130,15 @@ OPEN_BEFORE_THE_REFUSAL = (
 )
 # Where another language is, for the long term, the better make than Rattle (the owner, 29 Dec 2026): path, or folder ending
 # in "/", and the reason. A pull request that adds a line says what Rattle cannot do there, and why that will stay so.
-KEPT = {}
+KEPT = {
+    "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
+    "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
+    ".github/scripts/language_reference.py": "a check of tree_checks.py, which runs on any machine and in the merge bot, with no compiler there",
+    ".github/scripts/test_language_reference.py": "tests of that check",
+    ".github/scripts/test_landing_guard.py": "tests of the shell and Python landing tools",
+    ".github/scripts/test_sandboxed.py": "tests of the shell sandbox and of who calls it",
+    ".github/scripts/test_build_site.py": "tests of the shell script that builds the page",
+}
 HIDDEN = '#[cfg(panic = "unwind")]'
 # The same mark in each spelling, also with more conditions. stack/controls.py (Waiting.left_out) looks for it too, and
 # test_source_language.py holds the two together.

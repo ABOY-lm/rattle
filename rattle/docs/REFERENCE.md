@@ -410,6 +410,11 @@ Code that uses raw pointers is [proved by hand](BY_HAND.md) in separation logic,
 This function is in a crate named `spikes`, whose `specs.above` counts a list's numbers that are above a limit.
 
 ```antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
 abbrev pub above : ℕ → List ℕ → ℕ
 above _ [] = 0
 above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
@@ -466,16 +471,16 @@ A `rattle_logic` lists the axioms that its libraries use or declare, and a crate
 
 ## The language
 
+[The language reference](language/README.md) has a page for each construct, and a test for each statement on it.
+
 ### Operators need a proof
+
+What the operators on integers and `as` between integers need is on [the page for integers](language/integers.md#overflow-in-other-modules). The others are here.
 
 | You write | You prove |
 |---|---|
-| `a + b`, `a - b`, `a * b`, `-a` | It doesn't overflow. |
-| `a / b`, `a % b` | `b` isn't zero, and the quotient doesn't overflow. |
-| `a << n`, `a >> n` | `n` isn't negative, and is less than `a`'s number of bits. |
 | `a[i]` | `i` is in bounds. |
 | `&a[i..j]` | The range fits, and on text it falls on characters' boundaries. |
-| `n as u8` | The number fits. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
 None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.

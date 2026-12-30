@@ -282,6 +282,37 @@ class MainGates(unittest.TestCase):
         self.assertTrue(any("refused" in line for line in logs), logs)
 
 
+class MainGateDispatch(unittest.TestCase):
+    """dispatch_main_gates(): a merge starts landing only when the change needs its gate."""
+
+    def dispatched(self, paths):
+        with mock.patch.object(B, "subprocess") as subprocess:
+            subprocess.run.return_value = mock.Mock(returncode=0)
+            B.dispatch_main_gates(paths)
+            return [call.args[0][3] for call in subprocess.run.call_args_list]
+
+    def test_landing_is_dispatched_only_for_antt_code(self):
+        self.assertEqual(self.dispatched(["antt/crates/a.rs"]), ["antt.yml", "platforms.yml", "landing.yml"])
+        self.assertEqual(self.dispatched(["antt/README.md", "antt/docs/a.rs"]), ["antt.yml", "platforms.yml"])
+        self.assertEqual(self.dispatched([".github/workflows/landing.yml"]), ["antt.yml", "landing.yml"])
+        self.assertEqual(self.dispatched(["stack/a.rs"]), ["antt.yml", "stack-cloud.yml"])
+
+    def test_the_old_path_of_a_rename_also_asks_for_landing(self):
+        self.assertEqual(self.dispatched(["antt/docs/a.rt", "antt/src/a.rt"]),
+                         ["antt.yml", "platforms.yml", "landing.yml"])
+
+
+class QueuedMainGates(unittest.TestCase):
+    def test_the_queued_handoff_reads_both_paths_of_a_rename(self):
+        dispatched = []
+        with mock.patch.multiple(
+                B, gh_pages=lambda path: [{"filename": "antt/docs/a.rt", "previous_filename": "antt/src/a.rt"}],
+                dispatch_main_gates=dispatched.append, thank=mock.Mock(),
+                gh=lambda *args, **kwargs: {"head": {"sha": "a" * 40}}):
+            B.finish([{"number": 7, "user": {"login": "someone"}}])
+        self.assertEqual(dispatched, [["antt/docs/a.rt", "antt/src/a.rt"]])
+
+
 class MergesToday(unittest.TestCase):
     """merges_today(): the search answer is read to its last page, so the caps see every merge."""
 
