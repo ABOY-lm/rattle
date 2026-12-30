@@ -289,6 +289,33 @@ fn each_file_that_a_style_of_the_page_names_is_rewritten() {
 }
 
 #[test]
+fn an_address_names_the_file_that_a_browser_asks_for() {
+    // Each address, and what it is in the bundled page.
+    for (address, want) in [
+        ("assets/img/../img/logo.png", "assets/img/logo.333.png"),
+        ("/assets/./img/logo.png?v=../2#a%20b", "/assets/img/logo.333.png?v=../2#a%20b"),
+        ("./assets/img/%6cogo.png", "./assets/img/logo.333.png"),
+        ("assets/js/%2E%2e/img/logo.png", "assets/img/logo.333.png"),
+        ("././assets/../%61ssets/img/logo.png", "./assets/img/logo.333.png"),
+        ("img/../assets/style.css", "assets/style.222.css"),
+        ("%61ssets/style.css", "assets/style.222.css"),
+        (" \n/assets/style.css ", " \n/assets/style.222.css "),
+        // Not files of `assets/`.
+        ("../assets.png", "../assets.png"),
+        ("img/%zz.png", "img/%zz.png"),
+        ("//assets/style.css", "//assets/style.css"),
+        ("https://example.com/assets/../assets/style.css", "https://example.com/assets/../assets/style.css"),
+    ] {
+        for around in [("<img src=\"", "\">"), ("<p style=\"background:url('", "')\">x</p>"), ("<style>p { background: url(\"", "\") }</style>")] {
+            let page = |address: &str| format!("{}{address}{}", around.0, around.1);
+            // A string of CSS has no line break.
+            let line = |text: &str| if around.0.starts_with("<img") { text.to_owned() } else { text.replace('\n', " ") };
+            assert_eq!(page::rewrite(&page(&line(address)), hashes, None).unwrap(), page(&line(want)), "{address}");
+        }
+    }
+}
+
+#[test]
 fn a_page_that_names_a_missing_asset_is_an_error() {
     let error = page::rewrite("<script src=\"assets/gone.js\"></script>", hashes, None).unwrap_err();
     assert!(error.contains("assets/gone.js"), "{error}");
@@ -300,6 +327,22 @@ fn a_page_that_names_a_missing_asset_is_an_error() {
     assert!(error.contains("assets/&quot;\u{e9}\u{e9}\u{e9}\u{e9}.png, which"), "{error}");
     assert!(page::rewrite("<style>@import url(assets/gone.css);</style>", hashes, None).is_err());
     assert!(page::rewrite("<a href=\"assets/\">folder</a>", hashes, None).is_ok());
+    // What the error names is the file that a browser would ask for.
+    for (address, named) in [
+        ("assets/img/../gone.png", "assets/gone.png"),
+        ("assets/img/%67one.png", "assets/img/gone.png"),
+        ("assets//style.css", "assets//style.css"),
+        ("assets/%zz.png", "assets/%zz.png"),
+        ("assets/../logo.png?a", "assets/../logo.png"),
+        ("assets/../../logo.png", "assets/../../logo.png"),
+        ("assets/caf\u{e9}.png", "assets/caf\u{e9}.png"),
+        ("assets/caf%C3%A9.png", "assets/caf\u{e9}.png"),
+    ] {
+        for page in [format!("<img src={address}>"), format!("<style>p {{ background: url({address}) }}</style>")] {
+            let error = page::rewrite(&page, hashes, None).unwrap_err();
+            assert_eq!(error, format!("the page names {named}, which is not in assets/"), "{address}");
+        }
+    }
 }
 
 #[test]

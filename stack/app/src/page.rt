@@ -6,9 +6,10 @@
 //! The scan knows as much HTML as it needs to find attributes and no more:
 //! tags, their quoted and unquoted attribute values, comments and
 //! declarations (`<!...>`), and the raw text of `script` and `style`, where
-//! a `<` starts no tag. Values are taken as written: a name with a character
-//! reference (`&amp;`) or a percent escape is not looked up, and so is
-//! reported as missing rather than guessed at.
+//! a `<` starts no tag. A name with a character reference (`&amp;`) is not
+//! looked up, and so is reported as missing rather than guessed at.
+
+use assets::Target;
 
 /// The folder under an app's folder that `bundle` hashes.
 pub const ASSETS: &str = "assets";
@@ -61,7 +62,7 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
         let mut found = |value_start: usize, value_end: usize| {
             let value = &html[value_start..value_end];
             let Some((lead, name, tail)) = asset_reference(value) else { return Ok(()) };
-            let Some(new) = hashed(name) else {
+            let Some(new) = hashed(&name) else {
                 return Err(format!("the page names {ASSETS}/{name}, which is not in {ASSETS}/"));
             };
             out.push_str(&html[copied..value_start]);
@@ -69,7 +70,7 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
             out.push_str(ASSETS);
             out.push('/');
             out.push_str(&new);
-            out.push_str(tail);
+            out.push_str(&tail);
             copied = value_end;
             Ok(())
         };
@@ -88,15 +89,27 @@ pub fn rewrite(html: &str, hashed: impl Fn(&str) -> Option<String>, import_map: 
 }
 
 /// For a value that names a file of `assets/`: what comes before `assets/`
-/// (`""`, `"/"` or `"./"`), the file's name, and its `?query` or `#part`.
-fn asset_reference(value: &str) -> Option<(&str, &str, &str)> {
-    let (lead, rest) = ["/", "./", ""].iter().find_map(|lead| {
-        let rest = value.strip_prefix(lead)?.strip_prefix(ASSETS)?.strip_prefix('/')?;
-        Some((*lead, rest))
+/// (blanks, and `/` or `./`), the file's name, and what comes after it (its
+/// `?query` or `#part`, and blanks). A browser drops the blanks. The name is
+/// found as `assets` does in a style sheet, so `assets/a/../%62.png` is
+/// `b.png`. A value that starts with `assets/` and leads out of it keeps its
+/// name as written, and no file has that one.
+fn asset_reference(value: &str) -> Option<(&str, String, String)> {
+    let (url, blanks) = value.split_at(value.trim_ascii_end().len());
+    let start = url.trim_ascii_start();
+    let path = ["/", "./"].into_iter().find_map(|lead| start.strip_prefix(lead)).unwrap_or(start);
+    let lead = &url[..url.len() - path.len()];
+    let in_assets = |path: &str| Some(path.strip_prefix(ASSETS)?.strip_prefix('/')?.to_owned());
+    // The pages are at the top of the app's folder, beside `assets/`.
+    let resolved = match assets::target("index.html", path) {
+        Ok(Target::File { path, rest }) => in_assets(&path).map(|name| (name, rest)),
+        _ => None,
+    };
+    let (name, tail) = resolved.or_else(|| {
+        let (path, tail) = path.split_at(path.find(['?', '#']).unwrap_or(path.len()));
+        Some((in_assets(path)?, tail.to_owned()))
     })?;
-    let split = rest.find(['?', '#']).unwrap_or(rest.len());
-    let (name, tail) = rest.split_at(split);
-    (!name.is_empty()).then_some((lead, name, tail))
+    (!name.is_empty()).then(|| (lead, name, tail + blanks))
 }
 
 fn tag_name_end(bytes: &[u8], from: usize) -> usize {
@@ -208,10 +221,7 @@ fn pictures(html: &str, name: &str, start: usize, end: usize, found: &mut impl F
         return styles(html, start, end, QUOTES, found);
     }
     if name == "poster" {
-        // A browser drops the blanks around the URL, and they stay as they are.
-        let url = html[start..end].trim_ascii_start();
-        let first = end - url.len();
-        return found(first, first + url.trim_ascii_end().len());
+        return found(start, end);
     }
     if name != "srcset" && name != "imagesrcset" {
         return Ok(());
