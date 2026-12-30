@@ -463,6 +463,12 @@ impl<A: PartialEq> PartialEq for &[A] {
             (i : ℕ) (x y : A) → get_elem? self.now.now i ≡ Some x → get_elem? other.now.now i ≡ Some y →
             A-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y })
         }
+        spec defaults {
+            record {
+                ends = λ bounds _ _ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y });
+                panics = λ cause. cause;
+            }
+        }
     {
         are_equal::<A>(self, other)
     }
@@ -474,6 +480,12 @@ impl<A: PartialEq, const N: usize> PartialEq for [A; N] {
             length self.now ≡ length other.now →
             (i : ℕ) (x y : A) → get_elem? self.now i ≡ Some x → get_elem? other.now i ≡ Some y →
             A-PartialEq.eq-total_if this-call (record { now = x }) (record { now = y })
+        }
+        spec defaults {
+            record {
+                ends = λ bounds _ _ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y });
+                panics = λ cause. cause;
+            }
         }
     {
         are_equal::<A>(self, other)
