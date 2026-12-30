@@ -1,6 +1,8 @@
 """build_site.sh runs with the owner's logins, so what it reads from site/ stays data."""
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +56,17 @@ class BuildSite(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("not a plain path", out.stdout)
         self.assertFalse((self.repo / "pwned").exists())
+
+    def test_the_copy_that_deploy_site_makes_finds_its_own_modules(self):
+        """The pages job and deploy-site.sh run these with python3 -I, which leaves their folder off the path."""
+        text = (HERE.parent.parent / "tools/maintainer/deploy-site.sh").read_text()
+        listed = re.search(r"\.github/scripts/\{([^}]*)\}", text).group(1).split(",")
+        for name in listed:
+            (self.run_dir / name).write_text((HERE / name).read_text())
+        for name in ("support_matrix.py", "functionality_checklist.py"):
+            out = subprocess.run([sys.executable, "-I", "-B", str(self.run_dir / name), "--help"], cwd=self.repo,
+                                 env=self.env, capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, name + ": " + out.stderr)
 
     def test_a_file_beside_fork_table_cannot_replace_a_module(self):
         (self.run_dir / ("json" + ".py")).write_text("raise SystemExit('the planted module ran')\n")

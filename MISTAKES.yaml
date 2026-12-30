@@ -39,6 +39,8 @@ enforcement:
   a-not-yet-sentence-outlived-its-issue:
   - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
+  a-path-guard-landed-inside-a-docstring:
+  - test:.github/scripts/test_build_site.py::test_the_copy_that_deploy_site_makes_finds_its_own_modules
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -602,6 +604,10 @@ lessons:
     cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
     prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
     guards: ['plan.py --issues in plan-drift.yml, which opens one issue that lists the sentences and closes itself']
+  a-path-guard-landed-inside-a-docstring:
+    cause: 'A script put the lines that keep a script''s own folder on the path before the first line starting with "import" or "from", which in support_matrix.py was a line of its docstring; python3 -I then could not import its neighbours, the pages job and deploy-site.sh failed after #8644 landed, and the build_site test had not seen it because it stood stubs in for those scripts (31 Dec 2026)'
+    prevention: A test copies the files deploy-site.sh copies and runs the real scripts with python3 -I; after an edit made by a script, read the diff
+    guards: [.github/scripts/test_build_site.py in the repo checks job]
   a-proof-not-tried-was-called-failed:
     cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
     prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
