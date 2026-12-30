@@ -37,6 +37,7 @@ public import PTXModel.EmittedMatmulAnyLoops
 public import PTXModel.EmittedMatmulAnyMemory
 public import PTXModel.EmittedMatmulAnyProof
 public import PTXModel.EmittedMatmulAnyThread
+public import PTXModel.EmittedMatmulAnyTests
 public import PTXModel.EmittedAccessTrace
 public import PTXModel.EmittedConflictTests
 public import PTXModel.EmittedRaceProof

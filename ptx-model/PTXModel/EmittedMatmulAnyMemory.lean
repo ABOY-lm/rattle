@@ -65,7 +65,7 @@ theorem visit_output_iff {l : Launch} {p : Point} {q : Nat} (hp : 0 < l.threads)
   change q < (if p.1 < l.rows.toNat then visits l.columns.toNat l.threads p.2 else 0) ↔
     p.1 < l.rows.toNat ∧ visitColumn l p q < l.columns.toNat
   by_cases h : p.1 < l.rows.toNat
-  · simp only [if_pos h, h, true_and, visitColumn]
+  · simp only [h, if_true, true_and, visitColumn]
     exact visit_lt_iff _ _ _ _ hp
   · simp [h]
 
@@ -118,8 +118,7 @@ theorem Fits.owner_visit (fits : Fits l valid) {row col : Nat} (h : Output l row
 
 theorem owner_of_visit {p : Point} {q : Nat} (grid : l.InGrid p) :
     owner l p.1 (visitColumn l p q) = p := by
-  apply Prod.ext rfl
-  exact column_mod grid.2
+  exact Prod.ext (show p.1 = p.1 from rfl) (column_mod grid.2)
 
 theorem quotient_of_visit {p : Point} {q : Nat} (grid : l.InGrid p) :
     visitColumn l p q / l.threads = q :=
@@ -146,7 +145,7 @@ private theorem write_address_ne (fits : Fits l valid) {x y : GlobalAccess}
     (hx : AccessIn l x) (hy : AccessIn l y) (different : x.thread ≠ y.thread)
     (writes : x.write = true) : x.address ≠ y.address := by
   unfold AccessIn at hx hy
-  rw [writes, if_true] at hx
+  rw [if_pos writes] at hx
   obtain ⟨xgrid, q, qout, xaddr⟩ := hx
   rw [xaddr]
   cases h : y.write

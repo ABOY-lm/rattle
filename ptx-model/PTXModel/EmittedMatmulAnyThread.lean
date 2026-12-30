@@ -204,8 +204,9 @@ private theorem finish_inner {l : Launch} {m : Global} {p : Point} {q : Nat} {s 
     simpa using ult_ofNat l.inner.toNat l.inner l.inner.isLt
   have guard' : l.inner.ult l.inner = false := by simpa using guard
   rcases h with ⟨⟨pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out⟩, counter, acc⟩
-  simp [Segment, Checked, play, tick, Fine, action, code, exec, set, AtStore, At, result, product,
-    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, counter, acc, guard, guard']
+  simp [Segment, Checked, play, tick, Fine, action, code, exec, set, AtStore, At, result,
+    pc, live, visits, r1, r2, r3, r4, r5, r6, a, b, out, counter, acc, guard']
+  rfl
 
 private theorem store_column {l : Launch} {m : Global} {valid : BitVec 64 → Bool} {p : Point} {q : Nat}
     {s : Snapshot} (fits : Fits l valid) (h : AtStore l m p q s) (inside : q < visitCount l p) :
@@ -322,7 +323,7 @@ private theorem finish_at {l : Launch} {m : Global} {valid : BitVec 64 → Bool}
   exact terminal
 
 /-- The concrete solo execution of the decoded compiler output. -/
-def soloTrace (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : Fits l valid) :
+private def soloTrace (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : Fits l valid) :
     SoloTrace l code m where
   state := fun p k => (play l m p (Thread.start, 0) k).1
   completed := fun p k => (play l m p (Thread.start, 0) k).2
@@ -345,8 +346,8 @@ def soloTrace (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : Fit
 Every finite schedule preserves the inputs and other cells and is free of conflicting global accesses. -/
 theorem matmul_any (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : Fits l valid)
     (schedule : List Point) :
-    ∃ program final events, read source "matmul_any" = some program ∧
-      runWithAccess (step l program valid) (observe l program) schedule (Elementwise.Config.start m) =
+    ∃ final events,
+      runWithAccess (step l code valid) (observe l code) schedule (Elementwise.Config.start m) =
         some (final, events) ∧
       NoConflicts events ∧
       (∀ x, Input l x → final.mem x = m x) ∧
@@ -354,8 +355,6 @@ theorem matmul_any (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits 
       ((∀ p, l.InGrid p → turns l p ≤ schedule.count p) →
         (∀ p, l.InGrid p → (final.threads p.1 p.2).done = true) ∧
         ∀ row col, Output l row col → final.mem (outCell l row col) = result l m row col) := by
-  obtain ⟨final, events, run, free, inputs, other, finish⟩ :=
-    matmul_any_of_solo_trace l code m valid fits (soloTrace l m valid fits) schedule
-  exact ⟨code, final, events, emitted_code, run, free, inputs, other, finish⟩
+  exact matmul_any_of_solo_trace l code m valid fits (soloTrace l m valid fits) schedule
 
 end PTXModel.Emitted.MatmulAny

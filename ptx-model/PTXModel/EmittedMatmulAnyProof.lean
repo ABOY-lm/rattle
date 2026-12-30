@@ -65,7 +65,7 @@ private theorem inv_start (solo : SoloTrace l code m) : Inv solo (Config.start m
   intro row col h
   have past := h.2
   rw [solo.initialVisits] at past
-  omega
+  exact absurd past (Nat.not_lt_zero _)
 
 private def advance (l : Launch) (p : Point) (k : Point → Nat) (r : Point) : Nat :=
   if r = p ∧ l.InGrid p then k r + 1 else k r
@@ -77,7 +77,11 @@ private theorem step_inv (fits : Fits l valid) (solo : SoloTrace l code m)
   by_cases grid : l.InGrid p
   case neg =>
     refine ⟨c, by simp [step, grid], ?_, by simp [observe, grid]⟩
-    simpa [advance, grid] using inv
+    have same : advance l p k = k := by
+      funext r
+      simp [advance, grid]
+    rw [same]
+    exact inv
   let k' := advance l p k
   have here : k' p = k p + 1 := by simp [k', advance, grid]
   have elsewhere {r : Point} (ne : r ≠ p) : k' r = k r := by simp [k', advance, ne]
@@ -171,7 +175,7 @@ private theorem step_inv (fits : Fits l valid) (solo : SoloTrace l code m)
         have ne : y ≠ x := by rw [addr]; exact hy p.1 col wrote
         simp only [write, ne, if_false]
         exact inv.other y (fun r t h => hy r t (old r t h))
-      · intro row col' h
+      · intro row col' (h : Written solo k' row col')
         show write c.mem x value (outCell l row col') = result l m row col'
         by_cases eq : outCell l row col' = x
         · obtain ⟨rowEq, colEq⟩ := Matmul.outCell_inj l.toLaunch h.1 output fits.outFit (eq.trans addr)
@@ -192,7 +196,7 @@ private theorem step_inv (fits : Fits l valid) (solo : SoloTrace l code m)
               change col' % l.threads = p.2 at ht
               have hc := column_cover l.threads col'
               rw [ht, same] at hc
-              exact eq (by rw [hr, ← hc, addr])
+              exact eq (by rw [hr, ← hc, addr]; rfl)
             change col' / l.threads < q
             omega
           · rw [elsewhere own] at past
@@ -221,7 +225,7 @@ private theorem run_inv (fits : Fits l valid) (solo : SoloTrace l code m)
       rw [count r grid]
       by_cases eq : p = r
       · subst r
-        simp [advance, grid, List.count_cons_self, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+        simp [advance, grid, List.count_cons_self, Nat.add_comm, Nat.add_left_comm]
       · simp [advance, Ne.symm eq, List.count_cons_of_ne eq]
 
 /-- Every finite schedule is race-free. A schedule with enough turns also completes every dot product. -/

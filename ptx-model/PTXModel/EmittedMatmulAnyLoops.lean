@@ -73,7 +73,8 @@ theorem packed_index_lt {rows columns row col : Nat} (hr : row < rows) (hc : col
   rw [Nat.succ_mul] at bound
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc _) bound
 
-private def foldFromFirst (product : Nat → Float32) : Nat → Float32
+/-- The products from the first to number `k`, added left to right. -/
+def foldFromFirst (product : Nat → Float32) : Nat → Float32
   | 0 => product 0
   | k + 1 => foldFromFirst product k + product (k + 1)
 
