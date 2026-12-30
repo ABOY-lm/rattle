@@ -6169,33 +6169,53 @@ mod raw {
     #[system_call = "geteuid"]
     pub unsafe fn geteuid() -> isize;
 
+    /// Returns the calling process's real group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "getgid"]
     pub unsafe fn getgid() -> isize;
 
+    /// Returns the calling process's effective group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "getegid"]
     pub unsafe fn getegid() -> isize;
 
+    /// Writes the calling process's real, effective, and saved user IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "getresuid"]
     pub unsafe fn getresuid(buffer_1: *mut u8, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
+    /// Writes the calling process's real, effective, and saved group IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "getresgid"]
     pub unsafe fn getresgid(buffer_1: *mut u8, buffer_2: *mut u8, buffer_3: *mut u8) -> isize;
 
+    /// Reads and updates the Linux capability header in `buffer_1` (8 bytes) and capability data in `buffer_2` (24 bytes); prepare the header before the call.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "capget"]
     pub unsafe fn capget(buffer_1: *mut u8, buffer_2: *mut u8) -> isize;
 
+    /// Lists active Linux Security Modules into `buffer_1` (128 bytes) and writes the needed size into `buffer_2` (4 bytes, initially `[128, 0, 0, 0]`); `number_3` is flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "lsm_list_modules"]
     pub unsafe fn lsm_list_modules(buffer_1: *mut u8, buffer_2: *mut u8, number_3: u32) -> isize;
 
+    /// Gets the calling thread's LSM attribute `number_1` into `buffer_2` (128 bytes) and writes the size into `buffer_3` (4 bytes, initially `[128, 0, 0, 0]`); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "lsm_get_self_attr"]
     pub unsafe fn lsm_get_self_attr(number_1: u32, buffer_2: *mut u8, buffer_3: *mut u8, number_4: u32, number_5: usize) -> isize;
 
+    /// Reads mount information for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` bytes); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "statmount"]
     pub unsafe fn statmount(bytes_1: *const u8, buffer_2: *mut u8, number_3: usize, number_4: u32, number_5: usize) -> isize;
 
+    /// Lists mount IDs for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` 8-byte entries); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "listmount"]
     pub unsafe fn listmount(bytes_1: *const u8, buffer_2: *mut u8, number_3: usize, number_4: u32, number_5: usize) -> isize;
 
+    /// Fills `buffer_2` with up to `number_1` supplementary group IDs, 4 bytes each.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     #[system_call = "getgroups"]
     pub unsafe fn getgroups(number_1: u32, buffer_2: *mut u8) -> isize;
 
