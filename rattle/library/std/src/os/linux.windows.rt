@@ -6270,42 +6270,60 @@ mod raw {
         -38
     }
 
+    /// Fills `buffer_1` with `buffer_1_size` bytes of random data.
+    /// `number_2` is the flags (for example `GRND_NONBLOCK` or `GRND_RANDOM`); `buffer_1` must have room for `buffer_1_size` bytes.
     pub unsafe fn getrandom(buffer_1: *mut u8, buffer_1_size: usize, number_2: u32) -> isize {
         unsafe { crate::os::windows::streams::getrandom(buffer_1, buffer_1_size, number_2) }
     }
 
+    /// Writes the system name information into `buffer_1` as a `utsname` record.
+    /// `buffer_1` must point to 390 writable bytes.
     pub unsafe fn uname(buffer_1: *mut u8) -> isize {
         -38
     }
 
+    /// Reads the time of clock `number_1` into `buffer_2`.
+    /// `buffer_2` must point to a 16-byte `timespec`; `number_1` must be a clock ID the kernel allows.
     pub unsafe fn clock_gettime(number_1: u32, buffer_2: *mut u8) -> isize {
         unsafe { crate::os::windows::streams::clock_gettime(number_1, buffer_2) }
     }
 
+    /// Reads the resolution of clock `number_1` into `buffer_2`.
+    /// `buffer_2` must point to a 16-byte `timespec`; `number_1` must be a clock ID the kernel allows.
     pub unsafe fn clock_getres(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Reads the current time into `buffer_1` and the timezone into `buffer_2`.
+    /// `buffer_1` must point to a 16-byte `timeval` and `buffer_2` to an 8-byte `timezone`.
     pub unsafe fn gettimeofday(buffer_1: *mut u8, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Writes the number of the CPU and NUMA node the caller is running on.
+    /// `buffer_1` receives the 4-byte CPU number and `buffer_2` receives the 4-byte node number.
     pub unsafe fn getcpu(buffer_1: *mut u8, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Reads resource usage for `number_1` into `buffer_2`.
+    /// `number_1` selects who to measure (for example `RUSAGE_SELF`); `buffer_2` must point to a 144-byte `rusage`.
     pub unsafe fn getrusage(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Writes process CPU times into `buffer_1` as a `tms` record.
+    /// `buffer_1` must point to 32 writable bytes.
     pub unsafe fn times(buffer_1: *mut u8) -> isize {
         -38
     }
 
+    /// Returns the real user ID of the calling process.
     pub unsafe fn getuid() -> isize {
         -38
     }
 
+    /// Returns the effective user ID of the calling process.
     pub unsafe fn geteuid() -> isize {
         -38
     }
@@ -6350,42 +6368,55 @@ mod raw {
         -38
     }
 
+    /// Returns the process ID of the calling process.
     pub unsafe fn getpid() -> isize {
         unsafe { crate::os::windows::env::getpid() }
     }
 
+    /// Returns the thread ID of the calling thread.
     pub unsafe fn gettid() -> isize {
         -38
     }
 
+    /// Returns the process ID of the parent of the calling process.
     pub unsafe fn getppid() -> isize {
         -38
     }
 
+    /// Returns the process group ID of the calling process.
     pub unsafe fn getpgrp() -> isize {
         -38
     }
 
+    /// Returns the process group ID of process `number_1`, or of the calling process when `number_1` is 0.
     pub unsafe fn getpgid(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the session ID of process `number_1`, or of the calling process when `number_1` is 0.
     pub unsafe fn getsid(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the scheduling priority of the process, process group, or real user selected by `number_1` and `number_2`.
+    /// On success the kernel returns `20 - nice` (1 to 40), not the nice value itself; `number_2` of 0 means the caller for the selected kind.
     pub unsafe fn getpriority(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Returns the I/O scheduling class and priority of the target selected by `number_1` and `number_2`.
+    /// `number_2` of 0 means the calling thread, process, process group, or user for the selected kind.
     pub unsafe fn ioprio_get(number_1: u32, number_2: u32) -> isize {
         -38
     }
 
+    /// Reads the scheduling parameters of thread `number_1` into `buffer_2`.
+    /// `number_1` of 0 means the calling thread, and `buffer_2` must point to a `sched_param`.
     pub unsafe fn sched_getparam(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Returns the scheduling policy of thread `number_1`, or of the calling thread when `number_1` is 0.
     pub unsafe fn sched_getscheduler(number_1: u32) -> isize {
         -38
     }
