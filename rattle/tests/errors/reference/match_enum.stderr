@@ -1,4 +1,4 @@
-error: this `match` doesn't cover `Option::None`
+error[missing-arm]: this `match` doesn't cover `Option::None`
   --> match_enum.rt:10:11
    |
 10 |     match value {
