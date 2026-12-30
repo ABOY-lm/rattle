@@ -8,6 +8,7 @@ Proofs about the curve P-256 on top of this Mathlib. They will show that the for
 |---|---|
 | [`Primes.antt`](src/Primes.antt) | the Lucas test, with powers computed on native numbers: `lucas` turns a certificate into `Nat.Prime p` |
 | [`Modulus.antt`](src/Modulus.antt) | `modulus-is_prime`: the modulus of P-256, 2²⁵⁶ - 2²²⁴ + 2¹⁹² + 2⁹⁶ - 1, is a prime |
+| [`NoRoot.antt`](src/NoRoot.antt) | `no_root`: x³ - 3x + b has no root modulo that prime, so no point of the curve has order 2 |
 
 Check them from this folder:
 
