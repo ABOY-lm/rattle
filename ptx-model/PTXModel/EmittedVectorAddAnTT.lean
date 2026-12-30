@@ -32,7 +32,7 @@ private def render : Instr → Option String
   | .addF32 d a b => some s!"addF32 {d} {a} {b}"
   | .stF32 a s => some s!"stF32 {a} {s}"
   | .ret => some "ret"
-  | .ldParamF32 .. | .mulF32 .. | .bra .. => none
+  | _ => none
 
 private def renderCode (instructions : List Instr) : Option String := do
   let items ← instructions.mapM render
