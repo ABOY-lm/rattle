@@ -95,7 +95,7 @@ r[future.drop]
 Dropping a future stops it where it is. The rest of the body never runs, and its variables and then its arguments are dropped, the last one first. A future that was never polled drops its arguments first to last. A finished one has dropped all already.
 
 r[await.drop]
-An awaited future is dropped as soon as it is ready. A temporary that was made for its call lives to the end of the statement.
+A future that is moved into an `await` is dropped as soon as it is ready. A temporary that was made for its call lives to the end of the statement.
 
 ## Futures and threads
 
@@ -108,7 +108,7 @@ A variable that was borrowed counts to the end of its block, even after a `drop(
 ## Writing a future
 
 r[future.write]
-A type becomes a future by an `impl Future` with a `poll`. If that gives `Poll::Pending`, it has to have the context's `Waker` called later.
+A type becomes a future by an `impl Future` with a `poll`. If that gives `Poll::Pending`, it has to have the context's `Waker` called once it can go on.
 
 r[future.run]
 An executor polls, and sleeps until the waker is called. `run` in the first program does it with `thread::park`.
@@ -117,7 +117,7 @@ r[waker.wake]
 `Waker::from` makes a waker of an `Arc` whose type has a `Wake`, and `wake` calls its method, from any thread.
 
 r[waker.clone]
-A clone wakes the same task, and `will_wake` says so. `wake_by_ref` keeps the waker.
+A clone wakes the same task, and `will_wake` says so, except for a waker from `Waker::from_raw`. `wake_by_ref` keeps the waker.
 
 r[future.ready]
 `future::ready` is ready at once, `pending` never is, and `poll_fn` makes a future of a closure. `task::ready!` returns from a `poll` if the inner one is pending.

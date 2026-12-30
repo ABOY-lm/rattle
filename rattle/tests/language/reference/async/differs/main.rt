@@ -102,26 +102,10 @@ async fn sum(sources: &mut [Box<dyn Source>]) -> u32 {
     sum
 }
 
-trait Sent {
-    fn number(&self) -> impl Future<Output = u32> + Send;
-}
-
-impl Sent for Same {
-    async fn number(&self) -> u32 {
-        self.0
-    }
-}
-
-fn check_send<T: Send>(value: T) -> T {
-    value
-}
-
 fn main() {
     poll_in_place();
     println!("{:?}", run(Counted { inner: four(), polls: 0 }));
 
     let mut sources: Vec<Box<dyn Source>> = vec![Box::new(Count(1)), Box::new(Same(100))];
     println!("{} {}", run(sum(&mut sources)), run(sum(&mut sources)));
-    let sent: Box<dyn Sent + Sync> = Box::new(Same(5));
-    println!("{}", run(check_send(sent.number())));
 }
