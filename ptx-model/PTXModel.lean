@@ -34,6 +34,7 @@ public import PTXModel.EmittedMatmulRaceProof
 public import PTXModel.EmittedMatmulTests
 public import PTXModel.EmittedMatmulAnyLoops
 public import PTXModel.EmittedMatmulAnyMemory
+public import PTXModel.EmittedMatmulAnyProof
 public import PTXModel.EmittedAccessTrace
 public import PTXModel.EmittedConflictTests
 public import PTXModel.EmittedRaceProof
