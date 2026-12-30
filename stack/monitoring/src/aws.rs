@@ -263,6 +263,9 @@ fn check_rejected(body: &[u8], sent: usize) -> Result<(), Error> {
     // The two ends are the index after the last event dropped, and the start that of the first.
     let too_old = index("tooOldLogEventEndIndex").max(index("expiredLogEventEndIndex")).unwrap_or(0);
     let too_new = sent - index("tooNewLogEventStartIndex").unwrap_or(sent);
+    if too_old > sent - too_new {
+        return Err(Error::Client("overlapping CloudWatch rejection ranges"));
+    }
     if too_old == 0 && too_new == 0 { Ok(()) } else { Err(Error::Rejected { too_old, too_new }) }
 }
 

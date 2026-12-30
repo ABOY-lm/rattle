@@ -362,7 +362,11 @@ fn aws_put_log_events_says_which_events_were_dropped() {
         (r#"{"expiredLogEventEndIndex":2}"#, dropped(2, 0)),
         (r#"{"tooOldLogEventEndIndex":1,"expiredLogEventEndIndex":2,"tooNewLogEventStartIndex":4}"#, dropped(2, 1)),
         (r#"{"tooNewLogEventStartIndex":3}"#, dropped(0, 2)),
+        (r#"{"tooOldLogEventEndIndex":2,"expiredLogEventEndIndex":1}"#, dropped(2, 0)),
         (r#"{"tooNewLogEventStartIndex":0}"#, dropped(0, 5)),
+        // The two may touch, and then no event was stored. An answer in which they overlap makes no sense.
+        (r#"{"tooOldLogEventEndIndex":2,"tooNewLogEventStartIndex":2}"#, dropped(2, 3)),
+        (r#"{"tooOldLogEventEndIndex":4,"tooNewLogEventStartIndex":2}"#, Err(Error::Client("overlapping CloudWatch rejection ranges"))),
         (r#"{"tooOldLogEventEndIndex":9}"#, dropped(5, 0)),
         (r#"{"tooOldLogEventEndIndex":0,"tooNewLogEventStartIndex":5}"#, Ok(())),
         ("null", Ok(())),
