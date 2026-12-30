@@ -96,7 +96,7 @@ pub(super) fn write(
     // A proof names the steps of its function, so those stay as they are.
     if is_in_rs
         && mode == Mode::Value
-        && let Some(places) = writer.any_places(&template.holes)
+        && let Some(places) = writer.places(&template.holes)
     {
         writer.kept(&template.start, &template.holes, &places)?;
         return writer.finish();
@@ -266,33 +266,10 @@ impl Writer<'_> {
         self.quote("}, options: () }")
     }
 
-    /// What `places` gives with the captured names borrowed last, or else each at its hole.
-    fn any_places(&self, holes: &[(Hole, String)]) -> Option<Vec<bool>> {
-        match self.places(holes, true) {
-            None if self.may_borrow_early(holes) => self.places(holes, false),
-            places => places,
-        }
-    }
-
-    /// Whether nothing shows when the captured names are borrowed: none looks like a constant, whose temporary
-    /// may have a drop, and no argument mentions one, since it might change that variable.
-    fn may_borrow_early(&self, holes: &[(Hole, String)]) -> bool {
-        let is_mentioned = |name: &str| {
-            let mut texts = self.given.iter().map(|it| it.expression.input().as_str());
-            texts.any(|it| it.contains(name))
-        };
-        holes.iter().all(|(hole, _)| match &hole.argument {
-            Argument::Name(name) if self.position_of(name).is_none() => {
-                !name.bytes().any(|it| it.is_ascii_uppercase()) && !is_mentioned(name)
-            }
-            _ => true,
-        })
-    }
-
     /// For each hole, whether its argument is evaluated after those of the holes before it, or else before all
-    /// of them. The written ones have to be evaluated in order, each once, and then the captured ones if
-    /// `captured_last`. It is `None` if nested constructors can't do that.
-    fn places(&self, holes: &[(Hole, String)], captured_last: bool) -> Option<Vec<bool>> {
+    /// of them. The written ones have to be evaluated in order, and then the captured ones, each once: any of these
+    /// may be a constant, whose temporary has a drop. It is `None` if nested constructors can't do that.
+    fn places(&self, holes: &[(Hole, String)]) -> Option<Vec<bool>> {
         let mut places = Vec::new();
         let (mut least, mut most) = (usize::MAX, 0);
         let mut is_used: Vec<bool> = self.given.iter().map(|_| false).collect();
@@ -313,11 +290,7 @@ impl Writer<'_> {
                     *is_used = true;
                     position
                 }
-                None if captured_last => self.given.len().saturating_add(index),
-                None => {
-                    places.push(true);
-                    continue;
-                }
+                None => self.given.len().saturating_add(index),
             };
             let is_last = least == usize::MAX || turn > most;
             if !is_last && turn > least {
@@ -327,8 +300,7 @@ impl Writer<'_> {
             least = least.min(turn);
             most = most.max(turn);
         }
-        let shares_none = !captured_last || !self.repeats_name;
-        (is_used.iter().all(|it| *it) && shares_none).then_some(places)
+        (is_used.iter().all(|it| *it) && !self.repeats_name).then_some(places)
     }
 
     fn kept(

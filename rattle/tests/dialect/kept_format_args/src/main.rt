@@ -61,8 +61,21 @@ fn beside_names() {
     let (before, after) = ("before", 7);
     let text = format_args!("{before} {} {after:03}", loud(1));
     println!("{text}");
-    let text = format_args!("{} {before} {} {after} {before}", loud(2), loud(3));
+    let text = format_args!("{} {} {before} {after}", loud(2), loud(3));
     println!("{text}");
+}
+
+#[allow(non_upper_case_globals)]
+const constant: Loud = Loud(9);
+
+/// Each argument makes one temporary, also where its name is that of a constant and is there twice.
+fn constants() {
+    let text = format_args!("{} {constant}", loud(1));
+    println!("{text}");
+    println!("{}", format_args!("{constant} {constant:?}"));
+    println!("{}", format_args!("{constant} {} {constant}", loud(2)));
+    println!("{}", format_args!("{} {constant} {}", loud(3), loud(4)));
+    println!("{}", format_args!("{constant} {} {}", loud(5), loud(6)));
 }
 
 fn with_options() {
@@ -112,6 +125,7 @@ fn main() {
     used();
     out_of_order();
     beside_names();
+    constants();
     with_options();
     inside_others();
     in_a_loop();
