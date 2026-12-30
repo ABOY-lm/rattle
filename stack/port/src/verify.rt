@@ -62,6 +62,7 @@ pub struct VerifyReport {
     pub first_mismatch: Option<Mismatch>,
 }
 
+/// Compares two `f64` outcomes under `policy`.
 fn f64_matches(a: f64, b: f64, policy: FloatPolicy) -> bool {
     if a.is_nan() && b.is_nan() {
         return policy.canonical_nan || a.to_bits() == b.to_bits();
@@ -87,6 +88,7 @@ fn f64_matches(a: f64, b: f64, policy: FloatPolicy) -> bool {
     diff <= policy.max_ulp
 }
 
+/// Compares two `f32` outcomes under `policy`.
 fn f32_matches(a: f32, b: f32, policy: FloatPolicy) -> bool {
     if a.is_nan() && b.is_nan() {
         return policy.canonical_nan || a.to_bits() == b.to_bits();

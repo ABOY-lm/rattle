@@ -19,6 +19,7 @@ pub enum Strategy {
 }
 
 impl Strategy {
+    /// Returns the short kebab-case name of this strategy.
     pub fn label(self) -> &'static str {
         match self {
             Strategy::KeepInHost => "keep-in-host",

@@ -17,6 +17,7 @@ pub enum MutantKind {
 }
 
 impl MutantKind {
+    /// Returns the short name of this mutation operator family.
     pub fn label(self) -> &'static str {
         match self {
             MutantKind::Boundary => "boundary",

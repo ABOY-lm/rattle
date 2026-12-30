@@ -29,6 +29,7 @@ pub enum ScalarType {
 }
 
 impl ScalarType {
+    /// Parses a Rattle scalar type name allowed in RFC 0075 v1.
     pub fn from_name(name: &str) -> Option<ScalarType> {
         match name {
             "bool" => Some(ScalarType::Bool),
@@ -49,6 +50,7 @@ impl ScalarType {
         }
     }
 
+    /// Returns the Rattle syntax name for this scalar type.
     pub fn rattle_name(self) -> &'static str {
         match self {
             ScalarType::Bool => "bool",
@@ -68,6 +70,7 @@ impl ScalarType {
         }
     }
 
+    /// Returns the matching C type used in generated `abi3` glue.
     pub fn c_type(self) -> &'static str {
         match self {
             ScalarType::Bool => "int",
@@ -87,6 +90,7 @@ impl ScalarType {
         }
     }
 
+    /// Returns the nominal byte size of one element on 64-bit targets.
     pub fn itemsize(self) -> usize {
         match self {
             ScalarType::Bool | ScalarType::I8 | ScalarType::U8 => 1,
@@ -97,6 +101,7 @@ impl ScalarType {
         }
     }
 
+    /// Returns the PEP 3118 single-character format code for this scalar type.
     pub fn buffer_format(self) -> &'static str {
         match self {
             ScalarType::Bool => "?",
@@ -115,10 +120,12 @@ impl ScalarType {
         }
     }
 
+    /// Reports whether this scalar is a floating-point type.
     pub fn is_float(self) -> bool {
         matches!(self, ScalarType::F32 | ScalarType::F64)
     }
 
+    /// Reports whether this scalar is a signed integer type.
     pub fn is_signed(self) -> bool {
         matches!(
             self,
@@ -138,28 +145,30 @@ pub enum ParamType {
 }
 
 impl ParamType {
+    /// Parses a parameter type string into an RFC 0075 v1 parameter shape.
     pub fn from_type_str(text: &str) -> Result<ParamType, String> {
         let trimmed = text.trim();
         if let Some(inner) = trimmed.strip_prefix("&mut [").and_then(|s| s.strip_suffix(']')) {
-            let scalar = parse_scalar(inner)?;
+            let scalar = parse_numeric_scalar(inner)?;
             return Ok(ParamType::MutSlice(scalar));
         }
         if let Some(inner) = trimmed.strip_prefix("&[").and_then(|s| s.strip_suffix(']')) {
-            let scalar = parse_scalar(inner)?;
+            let scalar = parse_numeric_scalar(inner)?;
             return Ok(ParamType::Slice(scalar));
         }
         if let Some(inner) = trimmed.strip_prefix("&mut ") {
-            let scalar = parse_scalar(inner)?;
+            let scalar = parse_numeric_scalar(inner)?;
             return Ok(ParamType::MutRef(scalar));
         }
         if let Some(inner) = trimmed.strip_prefix('&') {
-            let scalar = parse_scalar(inner)?;
+            let scalar = parse_numeric_scalar(inner)?;
             return Ok(ParamType::Ref(scalar));
         }
         let scalar = parse_scalar(trimmed)?;
         Ok(ParamType::Scalar(scalar))
     }
 
+    /// Formats this parameter type in Rattle source syntax.
     pub fn rattle_syntax(self) -> String {
         match self {
             ParamType::Scalar(s) => s.rattle_name().to_string(),
@@ -170,14 +179,17 @@ impl ParamType {
         }
     }
 
+    /// Reports whether this parameter borrows memory through a PEP 3118 buffer.
     pub fn is_buffer(self) -> bool {
         !matches!(self, ParamType::Scalar(_))
     }
 
+    /// Reports whether this parameter requires a writable buffer.
     pub fn is_mutable_buffer(self) -> bool {
         matches!(self, ParamType::MutSlice(_) | ParamType::MutRef(_))
     }
 
+    /// Returns the underlying scalar or buffer element type.
     pub fn element(self) -> ScalarType {
         match self {
             ParamType::Scalar(s)
@@ -189,6 +201,7 @@ impl ParamType {
     }
 }
 
+/// Parses a scalar name, returning an error for types outside RFC 0075 v1.
 fn parse_scalar(name: &str) -> Result<ScalarType, String> {
     let trimmed = name.trim();
     if let Some(scalar) = ScalarType::from_name(trimmed) {
@@ -196,6 +209,15 @@ fn parse_scalar(name: &str) -> Result<ScalarType, String> {
     } else {
         Err(format!("unsupported RFC 0075 v1 type: {trimmed}"))
     }
+}
+
+/// Parses a numeric scalar allowed inside RFC 0075 v1 buffers (rejecting `bool`).
+fn parse_numeric_scalar(name: &str) -> Result<ScalarType, String> {
+    let scalar = parse_scalar(name)?;
+    if matches!(scalar, ScalarType::Bool) {
+        return Err("RFC 0075 v1 buffers accept numeric element types only (not bool)".to_string());
+    }
+    Ok(scalar)
 }
 
 /// One parameter in a boundary function specification.
@@ -234,6 +256,7 @@ pub struct PortSpec {
     pub functions: Vec<FunctionSpec>,
 }
 
+/// Reports whether `name` is a non-empty ASCII identifier.
 fn is_valid_ident(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
@@ -245,6 +268,7 @@ fn is_valid_ident(name: &str) -> bool {
     chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
+/// Reports whether `name` is a C keyword disallowed in generated identifiers.
 fn is_c_reserved(name: &str) -> bool {
     matches!(
         name,
@@ -255,6 +279,7 @@ fn is_c_reserved(name: &str) -> bool {
     )
 }
 
+/// Reports whether `name` is one of the Python exceptions mapped by v1 glue.
 fn is_allowed_exception(name: &str) -> bool {
     matches!(name, "ValueError" | "TypeError" | "OverflowError" | "RuntimeError")
 }
@@ -306,6 +331,12 @@ pub fn validate(spec: &PortSpec) -> Result<(), Vec<String>> {
             if !is_valid_ident(&param.name) || is_c_reserved(&param.name) {
                 problems.push(format!("{}: invalid parameter name: {}", func.name, param.name));
             }
+            if param.ty.is_buffer() && matches!(param.ty.element(), ScalarType::Bool) {
+                problems.push(format!(
+                    "{}: buffer parameter {} must use a numeric element type, not bool",
+                    func.name, param.name
+                ));
+            }
             if seen_params.contains(&param.name) {
                 problems.push(format!("{}: duplicate parameter name: {}", func.name, param.name));
             } else {
@@ -336,6 +367,7 @@ pub fn validate(spec: &PortSpec) -> Result<(), Vec<String>> {
     }
 }
 
+/// Reads a required string field from a decoded JSON object.
 fn get_str<'a>(obj: &'a Object, key: &str) -> Result<&'a str, String> {
     match obj.get(key) {
         Some(Value::String(s)) => Ok(s.as_str()),
@@ -344,6 +376,7 @@ fn get_str<'a>(obj: &'a Object, key: &str) -> Result<&'a str, String> {
     }
 }
 
+/// Reads an optional boolean field from a decoded JSON object.
 fn get_bool(obj: &Object, key: &str, default: bool) -> Result<bool, String> {
     match obj.get(key) {
         Some(Value::Bool(b)) => Ok(*b),
@@ -352,6 +385,7 @@ fn get_bool(obj: &Object, key: &str, default: bool) -> Result<bool, String> {
     }
 }
 
+/// Reads a required 32-bit integer field from a decoded JSON object.
 fn get_i32(obj: &Object, key: &str) -> Result<i32, String> {
     match obj.get(key) {
         Some(Value::Number(n)) if n.is_finite() && n.fract() == 0.0 && *n >= i32::MIN as f64 && *n <= i32::MAX as f64 => {

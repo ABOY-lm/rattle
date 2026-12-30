@@ -17329,13 +17329,21 @@ CONTROLS = [
      "(Outcome::F64(a), Outcome::F64(b)) => Ok(()),",
      "verify_handles_bit_exact_nan_signed_zero_and_mismatch"),
     ("port", "port/src/bench.rt",
-     "} else if baseline.cv_pct > policy.max_cv_pct || candidate.cv_pct > policy.max_cv_pct {",
-     "} else if false && (baseline.cv_pct > policy.max_cv_pct || candidate.cv_pct > policy.max_cv_pct) {",
+     "} else if !(baseline.cv_pct <= policy.max_cv_pct && candidate.cv_pct <= policy.max_cv_pct) {",
+     "} else if false && !(baseline.cv_pct <= policy.max_cv_pct && candidate.cv_pct <= policy.max_cv_pct) {",
      "bench_filters_noise_and_computes_stats"),
     ("port", "port/src/mutate.rt",
      "let meets_threshold = total > 0 && unviable == 0 && score_bps >= threshold_bps;",
      "let meets_threshold = total > 0 && score_bps >= threshold_bps;",
      "mutate_generates_controls_scores_fail_closed_and_emits_json_sarif"),
+    ("port", "port/src/spec.rt",
+     "if param.ty.is_buffer() && matches!(param.ty.element(), ScalarType::Bool) {",
+     "if false && param.ty.is_buffer() && matches!(param.ty.element(), ScalarType::Bool) {",
+     "spec_json_roundtrip_and_rfc0075_rejections"),
+    ("port", "port/src/bridge.rt",
+     "if (raw_{idx} < (long long){min_expr} || raw_{idx} > (long long){max_expr}) {{",
+     "if (false && (raw_{idx} < (long long){min_expr} || raw_{idx} > (long long){max_expr})) {{",
+     "bridge_generates_rfc0075_total_stub_and_abi3_guards"),
 ]
 
 

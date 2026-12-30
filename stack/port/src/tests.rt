@@ -98,6 +98,16 @@ fn spec_json_roundtrip_and_rfc0075_rejections() {
     assert!(spec::ParamType::from_type_str("String").is_err());
     assert!(spec::ParamType::from_type_str("MyStruct").is_err());
     assert!(spec::ParamType::from_type_str("&[String]").is_err());
+    assert!(spec::ParamType::from_type_str("bool").is_ok());
+    assert!(spec::ParamType::from_type_str("&[bool]").is_err());
+    assert!(spec::ParamType::from_type_str("&mut bool").is_err());
+
+    let mut bool_buf = dot_spec();
+    bool_buf.functions[0].params.push(Param {
+        name: "flags".to_string(),
+        ty: ParamType::Slice(ScalarType::Bool),
+    });
+    assert!(spec::validate(&bool_buf).is_err());
 }
 
 #[test]
@@ -150,6 +160,30 @@ fn bridge_generates_rfc0075_total_stub_and_abi3_guards() {
     assert!(c.contains("PyBuffer_Release(&buf_2)"));
     assert!(c.contains("PyExc_ValueError"));
     assert!(c.contains("PyInit_fast"));
+    assert!(c.contains("#include <limits.h>"));
+    assert!(c.contains("buf_0.len < 0"));
+    assert!(c.contains("sizeof(float)"));
+    assert!(!c.contains("uintptr_t a_end = a_start + a_len;"));
+
+    let narrowed = PortSpec {
+        module_name: "narrow".to_string(),
+        target_python_free_threaded: false,
+        functions: vec![FunctionSpec {
+            name: "clamp_byte".to_string(),
+            params: vec![
+                Param { name: "x".to_string(), ty: ParamType::Scalar(ScalarType::I8) },
+                Param { name: "y".to_string(), ty: ParamType::Scalar(ScalarType::U16) },
+            ],
+            preconditions: vec![],
+            never_panics: true,
+            returns_c_int: true,
+            errors: vec![],
+        }],
+    };
+    let narrow_c = bridge::generate_rfc0075(&narrowed).unwrap().c_abi3_source;
+    assert!(narrow_c.contains("if (raw_0 < (long long)INT8_MIN || raw_0 > (long long)INT8_MAX) {"));
+    assert!(narrow_c.contains("if (raw_1 > (unsigned long long)UINT16_MAX) {"));
+    assert!(narrow_c.contains("PyExc_OverflowError"));
 
     let mut bad = dot_spec();
     bad.functions[0].preconditions.push("a.len() == b.len()".to_string());
@@ -192,6 +226,12 @@ fn bench_filters_noise_and_computes_stats() {
     let noisy = vec![100, 900, 200, 800, 300];
     assert_eq!(bench::compare(&noisy, &fast, NoisePolicy::strict()).unwrap().verdict, Verdict::Inconclusive);
     assert_eq!(bench::compare(&[1000, 1000], &[500, 500], NoisePolicy::strict()).unwrap().verdict, Verdict::Inconclusive);
+    let nan_policy = NoisePolicy {
+        min_samples: 5,
+        max_cv_pct: f64::NAN,
+        min_gain_pct: 5.0,
+    };
+    assert_eq!(bench::compare(&base, &fast, nan_policy).unwrap().verdict, Verdict::Inconclusive);
 }
 
 #[test]

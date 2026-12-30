@@ -55,12 +55,14 @@ pub struct PanicReport {
     pub sites: Vec<Site>,
 }
 
+/// Appends `risk` to `risks` when not already present.
 fn push_unique(risks: &mut Vec<Risk>, risk: Risk) {
     if !risks.contains(&risk) {
         risks.push(risk);
     }
 }
 
+/// Counts leading indentation columns, treating tabs as four spaces.
 fn leading_spaces(line: &str) -> usize {
     let mut count = 0;
     for ch in line.chars() {
@@ -75,10 +77,12 @@ fn leading_spaces(line: &str) -> usize {
     count
 }
 
+/// Reports whether `ch` can appear in a Python identifier.
 fn is_ident_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || ch == '_'
 }
 
+/// Reports whether `word` appears as a whole identifier token in `line`.
 fn contains_word(line: &str, word: &str) -> bool {
     let mut start = 0;
     while let Some(offset) = line.get(start..).and_then(|rest| rest.find(word)) {
@@ -94,6 +98,7 @@ fn contains_word(line: &str, word: &str) -> bool {
     false
 }
 
+/// Strips a `#` comment outside single- or double-quoted strings.
 fn strip_python_comment(line: &str) -> &str {
     let mut in_single = false;
     let mut in_double = false;
@@ -118,6 +123,7 @@ fn strip_python_comment(line: &str) -> &str {
     line
 }
 
+/// Parses a single-line Python `def` header into name, params, return type, and untyped flag.
 fn parse_def_header(trimmed: &str) -> Option<(String, Vec<String>, Option<String>, bool)> {
     let after_def = trimmed.strip_prefix("def ")?;
     let paren_open = after_def.find('(')?;
@@ -181,6 +187,7 @@ fn parse_def_header(trimmed: &str) -> Option<(String, Vec<String>, Option<String
     Some((name.to_string(), params, return_type, untyped))
 }
 
+/// Records risk flags found on one line inside a Python function body.
 fn scan_body_line(raw: &str, risks: &mut Vec<Risk>) {
     let code = strip_python_comment(raw).trim();
     if code.is_empty() {
