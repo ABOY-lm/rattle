@@ -223,6 +223,8 @@ def HerePlain (phase : Nat) (t : Thread) : Prop :=
   | 51 => half l phase = 0
   | _ => False
 
+-- After the input guard the counted kernel has five extra instructions and one extra register in each
+-- of the predicate and 32-bit register files. Its 64-bit register numbers are the same.
 def HereCounted (n phase : Nat) (t : Thread) : Prop :=
   let small (r v : Nat) := t.r r = UInt32.ofNat v
   let wide (r v : Nat) := t.rd r = .num (BitVec.ofNat 64 v)
@@ -1113,7 +1115,7 @@ private theorem total_eq_slice (inp out : BitVec 64) (blocks threads length : Na
 launch is the wrapped sum of its actual slice. In particular, the sum of an empty slice is zero. -/
 theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
     (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
-    (ready : l.Ready) (covers : length ≤ blocks * 2 ^ k)
+    (ready : l.Ready) (_covers : length ≤ blocks * 2 ^ k)
     (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
     (∀ b i, b < blocks → i < 2 ^ k → (c.threads b i).CanGo → ∃ c', l.runGrid.Turn c b i c') ∧
     ((∃ b i, b < blocks ∧ i < 2 ^ k ∧ (c.threads b i).done = false) → ∃ c', l.runGrid.Step c c') ∧
