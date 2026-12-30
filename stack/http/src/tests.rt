@@ -801,6 +801,23 @@ fn a_streamed_response_of_known_length_has_that_length_and_no_chunks() {
 }
 
 #[test]
+fn a_redirect_and_a_refusal_say_their_phrase_on_the_first_line() {
+    let phrases = [
+        (302, "Found"),
+        (303, "See Other"),
+        (401, "Unauthorized"),
+        (409, "Conflict"),
+        (415, "Unsupported Media Type"),
+        (422, "Unprocessable Content"),
+        (426, "Upgrade Required"),
+    ];
+    for (status, phrase) in phrases {
+        let head = String::from_utf8(Response::new(status).to_bytes()).unwrap();
+        assert_eq!(head, format!("HTTP/1.1 {status} {phrase}\r\nContent-Length: 0\r\n\r\n"));
+    }
+}
+
+#[test]
 fn new_headers_change_the_headers_and_nothing_else() {
     let pieces = || vec![Ok(b"ab".to_vec()), Ok(b"c".to_vec())].into_iter();
     let new = || vec![("B".to_string(), "2".to_string())];
