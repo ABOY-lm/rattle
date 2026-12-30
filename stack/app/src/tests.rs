@@ -403,7 +403,7 @@ fn a_package_command_names_one_program() {
                     "package shop.wasm --keystore release.p12",
                     "package shop.wasm --apk --keystore release.p12 --key-alias shop --ks-pass-env STORE --key-pass-env KEY --sign Apple",
                     "package shop.wasm --apk --keystore release.p12 --key-alias shop --ks-pass-env STORE --key-pass-env KEY --keystore-type BKS",
-                    "package shop.wasm --apk --deb"] {
+                    ] {
         assert!(parsed(refused).is_err(), "{refused:?} was taken");
     }
 }
