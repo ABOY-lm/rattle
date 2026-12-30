@@ -520,6 +520,7 @@ fn cublas_multiplies_binary16_inputs_with_fp32_output() {
 mod reductions {
     use super::*;
     use crate::driver::Address;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::sync::Mutex;
 
     const INPUT: Address = 0x1000;
@@ -807,6 +808,25 @@ mod reductions {
             }
             let freed = calls[..at].iter().filter(|call| matches!(call, Call::Allocate(..))).count();
             check_trace(&trace, freed);
+        }
+
+        let first_launch = calls.iter().position(|call| matches!(call, Call::Launch(..))).unwrap();
+        let mut trace = calls[..=first_launch].to_vec();
+        trace.extend([Call::Enter, Call::Wait]);
+        for wait_fails in [false, true] {
+            let wait_failure = if wait_fails { (trace.len() - 1, 719) } else { no_fault };
+            reset([wait_failure, no_fault]);
+            let mut launched = false;
+            let unwound = catch_unwind(AssertUnwindSafe(|| {
+                reduce.reduce_with(&input, ("sum_u32", 0), |module, kernel, launch, arguments| {
+                    assert!(!launched, "panic before the second reduction launch");
+                    launched = true;
+                    // SAFETY: reduce_with supplies the same buffers and launch as the normal reduction path.
+                    unsafe { module.start(kernel, launch, arguments, std::ptr::null_mut()) }
+                })
+            }));
+            assert!(unwound.is_err());
+            check_trace(&trace, if wait_fails { 0 } else { steps.len() });
         }
     }
 
