@@ -414,7 +414,7 @@ CONTROLS = [
                        "test_what_changed_beside_the_tested_commit_is_planted_again",
                        "test_what_the_merge_changes_and_the_run_did_not_is_planted")),
     # Another compiler, or another program that runs the tests, is believed on the word of the one before.
-    ("scripts/stack_scope.py", ".github/rattle-compiler.json\"}", "\"}",
+    ("scripts/stack_scope.py", ".github/rattle-compiler.json\", \".github/scripts/subjects.py\"}", ".github/scripts/subjects.py\"}",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
     ("scripts/stack_scope.py", " or f.startswith(HARNESS)", "",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
