@@ -6049,33 +6049,43 @@ mod raw {
     #[system_call = "pidfd_open"]
     pub unsafe fn pidfd_open(number_1: u32, number_2: u32) -> isize;
 
+    /// Creates an epoll instance and returns its file descriptor. `number_1` is a size hint that is ignored but must be greater than 0.
     #[system_call = "epoll_create"]
     pub unsafe fn epoll_create(number_1: u32) -> isize;
 
+    /// Creates an epoll instance and returns its file descriptor. `number_1` is flags such as `EPOLL_CLOEXEC`.
     #[system_call = "epoll_create1"]
     pub unsafe fn epoll_create1(number_1: u32) -> isize;
 
+    /// Creates an inotify instance and returns its file descriptor.
     #[system_call = "inotify_init"]
     pub unsafe fn inotify_init() -> isize;
 
+    /// Creates an inotify instance and returns its file descriptor. `number_1` is flags such as `IN_NONBLOCK` or `IN_CLOEXEC`.
     #[system_call = "inotify_init1"]
     pub unsafe fn inotify_init1(number_1: u32) -> isize;
 
+    /// Adds a watch for event mask `number_3` on the path `string_2` (length `string_2_size`) to inotify instance `number_1`, and returns the watch descriptor.
     #[system_call = "inotify_add_watch"]
     pub unsafe fn inotify_add_watch(number_1: u32, string_2: *const u8, number_3: u32, string_2_size: usize) -> isize;
 
+    /// Removes watch descriptor `number_2` from inotify instance `number_1`.
     #[system_call = "inotify_rm_watch"]
     pub unsafe fn inotify_rm_watch(number_1: u32, number_2: u32) -> isize;
 
+    /// Creates a timer file descriptor for clock `number_1` with flags `number_2`, and returns it.
     #[system_call = "timerfd_create"]
     pub unsafe fn timerfd_create(number_1: u32, number_2: u32) -> isize;
 
+    /// Reads the current setting of timerfd `number_1` into `buffer_2`, which must point to a 32-byte `itimerspec`.
     #[system_call = "timerfd_gettime"]
     pub unsafe fn timerfd_gettime(number_1: u32, buffer_2: *mut u8) -> isize;
 
+    /// Waits for up to `number_3` events on epoll instance `number_1`, writing 12-byte event records into `buffer_2`. `number_4` is the timeout in milliseconds, or `-1` to wait forever.
     #[system_call = "epoll_wait"]
     pub unsafe fn epoll_wait(number_1: u32, buffer_2: *mut u8, number_3: u32, number_4: u32) -> isize;
 
+    /// Arms or disarms timerfd `number_1` using the 32-byte `itimerspec` at `bytes_3` and flags `number_2`. If `buffer_4` is not null, it receives the previous 32-byte setting.
     #[system_call = "timerfd_settime"]
     pub unsafe fn timerfd_settime(number_1: u32, number_2: u32, bytes_3: *const u8, buffer_4: *mut u8) -> isize;
 
