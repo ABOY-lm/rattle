@@ -1093,10 +1093,11 @@ fn a_server_that_closes_with_a_421_has_not_taken_the_message() {
     }
 }
 
-// On Windows the reset drops what the client had not read yet.
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 #[test]
 fn a_refusal_that_comes_before_the_end_of_the_message_is_read() {
+    if std::env::consts::OS == "windows" {
+        return; // There the reset drops what the client had not read yet.
+    }
     // Too large for the buffers of the two sockets: the client is still writing when the server closes.
     let message = b"0123456789\r\n".repeat(1_400_000);
     for (last, wanted) in [
@@ -1327,11 +1328,15 @@ fn a_refusal_of_several_lines_keeps_them_all_up_to_a_limit() {
 
 #[test]
 fn a_multiline_reply_cannot_change_codes() {
-    for reply in ["550-no mailbox\r\n250 ok", "250-hi\r\n450-try again\r\n250 ok", "250-hi\r\n550 no"] {
+    for reply in ["550-no mailbox\r\n250 ok", "250-hi\r\n450-try again\r\n250 ok"] {
         let (addr, _handle) = fake_server("220 ready", vec![reply]);
         let result = Client::connect("127.0.0.1", addr.port(), Options::default());
         assert!(matches!(result, Err(SmtpError::Protocol(_))), "{reply:?}");
     }
+    // Postfix's postscreen can begin a greeting and end it with a refusal.
+    let (addr, _handle) = fake_server("220-hi\r\n521 no", vec![]);
+    let result = Client::connect("127.0.0.1", addr.port(), Options::default());
+    assert!(matches!(&result, Err(SmtpError::Server(521, text)) if text == "no"));
 }
 
 #[test]

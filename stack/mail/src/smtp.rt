@@ -407,7 +407,8 @@ impl Client {
     /// three-digit code, a separator (space for the last line, dash for
     /// continuation) and text. The last line may be the code alone (RFC
     /// 5321 section 4.2). A code of 400 or more there is an `Error::Server`
-    /// with that code and the text of all the lines, up to `MOST_TEXT`.
+    /// with that code and the text of each line with such a code, up to
+    /// `MOST_TEXT`. Otherwise the lines must have one code.
     fn read_reply(&mut self) -> Result<u16, Error> {
         self.read_reply_lines(|_| {})
     }
@@ -418,6 +419,7 @@ impl Client {
     fn read_reply_lines(&mut self, mut each: impl FnMut(&str)) -> Result<u16, Error> {
         let mut said = String::new();
         let mut reply_code = None;
+        let mut changed = false;
         let code = loop {
             let line = self.read_line()?;
             let bytes = line.as_bytes();
@@ -432,9 +434,7 @@ impl Client {
             // there is one, is ASCII, so the code and the text start and
             // end on char boundaries.
             let code: u16 = line[..3].parse().map_err(|_| Error::Protocol("a reply code that is not a number"))?;
-            if *reply_code.get_or_insert(code) != code {
-                return Err(Error::Protocol("the reply code changed between lines"));
-            }
+            changed |= *reply_code.get_or_insert(code) != code;
             let text = line.get(4..).unwrap_or("");
             each(text);
             if code >= 400 && !text.is_empty() && said.len() < MOST_TEXT {
@@ -449,6 +449,9 @@ impl Client {
         };
         if code >= 400 {
             return Err(Error::Server(code, said));
+        }
+        if changed {
+            return Err(Error::Protocol("the reply code changed between lines"));
         }
         Ok(code)
     }
