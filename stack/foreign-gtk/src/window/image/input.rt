@@ -9,29 +9,36 @@ use std::ffi::{CString, c_char, c_int, c_uint};
 use std::ptr::null_mut;
 
 // Public GDK 3 layouts. The key layout stops at group; gdk_event_new zeros the is_modifier bit.
+/// Matches the fields shared by all GDK events.
 #[repr(C)]
 struct Header { kind: c_int, window: Ptr, sent: i8 }
+/// Matches the GDK event fields for a button press or release.
 #[repr(C)]
 struct Button {
     kind: c_int, window: Ptr, sent: i8, time: u32, x: f64, y: f64, axes: Ptr, state: c_uint,
     button: c_uint, device: Ptr, root_x: f64, root_y: f64,
 }
+/// Matches the GDK event fields for a pointer move or drag.
 #[repr(C)]
 struct Motion {
     kind: c_int, window: Ptr, sent: i8, time: u32, x: f64, y: f64, axes: Ptr, state: c_uint,
     hint: i16, device: Ptr, root_x: f64, root_y: f64,
 }
+/// Matches the GDK key event fields through the keyboard group.
 #[repr(C)]
 struct Key {
     kind: c_int, window: Ptr, sent: i8, time: u32, state: c_uint, keyval: c_uint, length: c_int,
     string: *mut c_char, hardware: u16, group: u8,
 }
+/// Matches the GDK focus event used to enter the offscreen view.
 #[repr(C)]
 struct Focus { kind: c_int, window: Ptr, sent: i8, entered: i16 }
 
+/// Owns a synthetic event and releases it through GDK.
 struct Event { ptr: Ptr, api: &'static Api }
 
 impl Event {
+    /// Allocates a synthetic event with a reference to its destination window.
     fn new(api: &'static Api, kind: c_int, window: Ptr) -> Self {
         // SAFETY: kind is a GdkEventType. GDK allocates and zeros the event. The shared header owns
         // one reference to the live GdkWindow, which gdk_event_free will release.
@@ -52,6 +59,7 @@ impl Drop for Event {
     }
 }
 
+/// Finds the live offscreen widget and gives it focus before its first input.
 fn target(host: &mut Offscreen) -> Option<(Ptr, Ptr, &'static Api)> {
     if !host.is_open() || host.run.program.try_borrow().is_err() {
         return None;
@@ -76,6 +84,7 @@ fn target(host: &mut Offscreen) -> Option<(Ptr, Ptr, &'static Api)> {
     Some((view, window, api))
 }
 
+/// Sends pointer input to the offscreen widget when the coordinates can be represented.
 pub(super) fn mouse(host: &mut Offscreen, kind: c_int, x: f64, y: f64) -> bool {
     if !x.is_finite() || !y.is_finite() || x.abs() > i32::MAX as f64 || y.abs() > i32::MAX as f64 {
         return false;
@@ -140,6 +149,7 @@ fn physical_key(api: &Api, symbol: c_uint) -> Option<(u16, u8)> {
     }
 }
 
+/// Sends a press and release using the active keymap for named keys.
 pub(super) fn key(host: &mut Offscreen, text: &str, code: u16) {
     let Some(character) = text.chars().next() else { return };
     let Some((view, window, api)) = target(host) else { return };

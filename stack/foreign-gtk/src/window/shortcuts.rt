@@ -21,9 +21,11 @@ const ASYNC: u8 = 1;
 const INPUT: c_int = 1;
 const BROKEN_FD: c_int = 8 | 16 | 32;
 
+/// Carries the sequence number XCB uses to check a request or fetch its reply.
 #[repr(C)]
 struct Cookie { sequence: c_uint }
 
+/// Matches the XCB packet for a key press on the grabbed root window.
 #[repr(C)]
 struct KeyPress {
     response: u8,
@@ -46,11 +48,13 @@ unsafe extern "C" { fn free(value: Ptr); }
 
 macro_rules! xcb {
     ($($name:ident: $symbol:literal ($($arg:ty),*) -> $result:ty;)*) => {
+        /// Keeps the XCB library open with the function pointers needed for shortcut grabs.
         struct Xcb {
             $( $name: unsafe extern "C" fn($($arg),*) -> $result, )*
             _library: Library,
         }
         impl Xcb {
+            /// Loads the XCB entry points needed by the shortcut backend.
             fn open() -> Option<Self> {
                 let library = Library::open(c"libxcb.so.1")?;
                 $(
@@ -77,6 +81,7 @@ xcb! {
     modifier_keys: c"xcb_get_modifier_mapping_keycodes" (Ptr) -> *const u8;
 }
 
+/// Associates a grabbed key and modifier masks with its owning window and registration.
 struct Held {
     window: u64,
     number: u64,
@@ -85,11 +90,13 @@ struct Held {
 }
 
 impl Held {
+    /// Checks the physical key and keyboard modifiers while ignoring mouse button state.
     fn matches(&self, key: u8, state: u16) -> bool {
         self.key == key && self.masks.contains(&(state & MODIFIERS))
     }
 }
 
+/// Owns the XCB connection, GLib watch and shortcut registrations for one run.
 pub(super) struct Shortcuts {
     api: &'static Api,
     xcb: Xcb,
@@ -102,6 +109,7 @@ pub(super) struct Shortcuts {
 }
 
 impl Shortcuts {
+    /// Opens a separate connection to GTK's X server and watches it for shortcut presses.
     fn new(api: &'static Api) -> Option<Self> {
         let gdk = Library::open(c"libgdk-3.so.0")?;
         // SAFETY: this symbol takes a GDK X11 window and returns an XID as unsigned long.
@@ -130,6 +138,7 @@ impl Shortcuts {
         Some(shortcuts)
     }
 
+    /// Finds the key's unshifted hardware code in the primary X11 group.
     fn keycode(&self, keyval: c_uint) -> Option<u8> {
         let mut entries: *mut KeymapKey = null_mut();
         let mut count = 0;
@@ -148,6 +157,7 @@ impl Shortcuts {
         }
     }
 
+    /// Finds the modifier bit assigned to Num Lock by the X server.
     fn num_lock(&self) -> u16 {
         let Some(num) = self.keycode(0xff7f) else { return 0; }; // XK_Num_Lock.
         // SAFETY: the reply belongs to this connection. Byte 1 of GetModifierMappingReply
@@ -173,6 +183,7 @@ impl Shortcuts {
         }
     }
 
+    /// Grabs each lock-key variant before recording the shortcut as held.
     fn register(&mut self, window: u64, hotkey: &Hotkey) -> Result<(), Refusal> {
         let key = self.keycode(native_menu::keyval(self.api, hotkey.key)).ok_or(Refusal::NoKey)?;
         let requested = native_menu::mask(hotkey.held) as c_uint;
@@ -214,6 +225,7 @@ impl Shortcuts {
         Ok(())
     }
 
+    /// Waits for X11 to release the exact key and modifier combinations held.
     fn ungrab(&self, key: u8, masks: &[u16]) {
         // SAFETY: release only the exact combinations this connection grabbed.
         // Checking the request also waits for the server to release the combination.
@@ -226,6 +238,7 @@ impl Shortcuts {
         }
     }
 
+    /// Releases selected grabs and drains queued presses before the chord can be reassigned.
     fn remove(&mut self, window: u64, number: Option<u64>) {
         let before = self.held.len();
         let mut index = 0;
@@ -245,6 +258,7 @@ impl Shortcuts {
         }
     }
 
+    /// Records queued presses by the registration that owns each chord.
     fn collect_pressed(&mut self) {
         loop {
             // SAFETY: this live connection gives us an owned packet, or NULL when the queue is empty.
@@ -278,6 +292,7 @@ impl Drop for Shortcuts {
     }
 }
 
+/// Lists the distinct modifier masks that differ only in Caps Lock or Num Lock.
 fn lock_variants(base: u16, num: u16) -> Vec<u16> {
     let mut masks = vec![base, base | CAPS_LOCK, base | num, base | CAPS_LOCK | num];
     masks.sort_unstable();
@@ -285,16 +300,19 @@ fn lock_variants(base: u16, num: u16) -> Vec<u16> {
     masks
 }
 
+/// Starts the shortcut backend on first use and grabs the requested chord.
 pub(super) fn hold(run: &Running, window: u64, hotkey: &Hotkey) -> Result<(), Refusal> {
     let mut current = run.shortcuts.borrow_mut();
     if current.is_none() { *current = Shortcuts::new(run.api); }
     current.as_mut().ok_or(Refusal::Failed)?.register(window, hotkey)
 }
 
+/// Releases one registration or every grab owned by the closing window.
 pub(super) fn let_go(run: &Running, window: u64, number: Option<u64>) {
     if let Some(current) = run.shortcuts.borrow_mut().as_mut() { current.remove(window, number); }
 }
 
+/// Delivers a programmatic activation if the window still owns its registration.
 pub(super) fn press(run: &Running, window: u64, number: u64) {
     let held = run.shortcuts.borrow().as_ref().is_some_and(|current| {
         current.held.iter().any(|held| held.window == window && held.number == number)
@@ -302,6 +320,7 @@ pub(super) fn press(run: &Running, window: u64, number: u64) {
     if held { callback(run, (), || run.program.borrow_mut().pressed(number)); }
 }
 
+/// Delivers queued shortcut presses by registration number on the GTK thread.
 pub(super) fn dispatch(run: &Running) {
     let numbers = {
         let mut shortcuts = run.shortcuts.borrow_mut();
@@ -317,6 +336,7 @@ pub(super) fn dispatch(run: &Running) {
     wake();
 }
 
+/// GLib calls this to dispatch XCB input or retire a failed connection.
 unsafe extern "C" fn ready(_: c_int, condition: c_int, _: Ptr) -> c_int {
     let Some(run) = active() else { return 0; };
     let keep = condition & BROKEN_FD == 0 && callback(&run, false, || {
@@ -335,12 +355,14 @@ unsafe extern "C" fn ready(_: c_int, condition: c_int, _: Ptr) -> c_int {
 pub(crate) mod test_support {
     use super::*;
 
+    /// Checks lock-key combinations when Num Lock is present, absent or already in the mask.
     pub(crate) fn check_lock_variants() {
         assert_eq!(lock_variants(4, 16), vec![4, 6, 20, 22]);
         assert_eq!(lock_variants(4, 0), vec![4, 6]);
         assert_eq!(lock_variants(20, 16), vec![20, 22]);
     }
 
+    /// Checks that grabs match their own key and modifiers across lock states.
     pub(crate) fn check_matching() {
         let held = Held { window: 1, number: 2, key: 23, masks: lock_variants(4, 16) };
         for state in [4, 6, 20, 22, 4 | (1 << 8)] { assert!(held.matches(23, state)); }

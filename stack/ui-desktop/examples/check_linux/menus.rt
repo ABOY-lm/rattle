@@ -10,8 +10,10 @@ use ui_state::events::data::Modifiers;
 use ui_state::runtime::{App, Outbox};
 use ui_state::shortcuts::Shortcut;
 
+/// Hosts the controls for selecting menus and measuring the web view.
 struct Menus;
 
+/// Tracks the window's role, menu visibility and outstanding popup work.
 struct State {
     role: &'static str,
     bar: bool,
@@ -19,6 +21,7 @@ struct State {
     popup_work: Option<task::Task<()>>,
 }
 
+/// Installs the fixture menu with an accelerator, a submenu and a disabled item.
 fn show_bar() {
     let accel = Shortcut::new("k", Modifiers { ctrl: true, ..Modifiers::default() });
     menu::set_menus(vec![menu::Menu::new("File")
@@ -119,6 +122,7 @@ const HEAD: &str = r#"
       </script>
     "#;
 
+/// Opens the fixture's primary window and waits for the driver to quit it.
 pub(crate) fn run() {
     let config = Config::new("Linux menus loading").size(360.0, 240.0).position(80.0, 80.0).head(HEAD);
     ui_desktop::run::<Menus>(&config, || State { role: "primary", bar: true, measurements: 0, popup_work: None }).unwrap();

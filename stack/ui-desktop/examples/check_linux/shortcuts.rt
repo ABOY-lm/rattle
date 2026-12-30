@@ -13,13 +13,16 @@ use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 use ui_state::shortcuts::Shortcut;
 
+/// Runs a shortcut owner or a second app that can hold keyboard focus.
 struct Check;
 
+/// Tracks the app's role and how many shortcut presses it received.
 struct State {
     observer: bool,
     count: u32,
 }
 
+/// Grabs the fixture chord and marks the window ready for shortcut input.
 fn bind() {
     let held = Modifiers { ctrl: true, shift: true, ..Modifiers::default() };
     shortcuts::register("find", &Shortcut::new("F9", held)).unwrap();
@@ -43,6 +46,10 @@ impl App for Check {
                 window.set_title("X11 shortcut released");
             }
             "press" => shortcuts::press("find"),
+            "replace" => {
+                window.close();
+                ui_desktop::open::<Check>(&config(), || State { observer: false, count: 0 }).unwrap();
+            }
             "result" => match WindowEvent::read(&event) {
                 Some(WindowEvent::Shortcut { name }) => {
                     assert_eq!(name, "find");
@@ -65,27 +72,33 @@ impl App for Check {
 
     fn view(_: &State) -> Element {
         node("main", &[("data-on-ready", "ready"), ("data-on-bind", "bind"),
-            ("data-on-release", "release"), ("data-on-press", "press"),
+            ("data-on-release", "release"), ("data-on-press", "press"), ("data-on-replace", "replace"),
             ("data-on-shortcut", "result"), ("data-on-shortcut-refused", "result"),
             ("data-on-quit", "quit")], vec![])
     }
 }
 
-pub(crate) fn run(observer: bool) {
-    let config = Config::new("X11 shortcut loading").head(r#"
+/// Builds the shortcut fixture page so the initial and replacement windows share the same key bindings.
+fn config() -> Config {
+    Config::new("X11 shortcut loading").head(r#"
       <script>
         const report = name => globalThis.__app(name, {}, false);
         addEventListener("DOMContentLoaded", () => report("ready"));
         addEventListener("keydown", event => {
-            const command = ({r:"bind", u:"release", p:"press", q:"quit"})[event.key];
+            const command = ({r:"bind", u:"release", p:"press", n:"replace", q:"quit"})[event.key];
             if (command) report(command);
         });
       </script>
-    "#);
-    ui_desktop::run::<Check>(&config, move || State { observer, count: 0 }).unwrap();
+    "#)
+}
+
+/// Starts an owner or observer for the driver's cross-window shortcut checks.
+pub(crate) fn run(observer: bool) {
+    ui_desktop::run::<Check>(&config(), move || State { observer, count: 0 }).unwrap();
     println!("shortcut run returned");
 }
 
+/// Checks that queued presses keep their original registration when a chord is reassigned.
 pub(crate) fn check_queue() {
     use foreign_gtk::{Act, Happened, Program, Request, Response, Window, hotkey, menu};
     use std::io::Write;
@@ -94,12 +107,14 @@ pub(crate) fn check_queue() {
     const RETAINED: u64 = 2;
     const REPLACEMENT: u64 = 3;
 
+    /// Builds the raw shortcut action used to install or replace a test registration.
     fn grab(number: u64, key: char) -> Act {
         Act::Hold(hotkey::Hotkey {
             number, key, held: menu::Held { control: true, shift: true, ..menu::Held::default() },
         })
     }
 
+    /// Drives grab replacement while the fixture has queued X11 input.
     struct Queue {
         step: u8,
         received: bool,

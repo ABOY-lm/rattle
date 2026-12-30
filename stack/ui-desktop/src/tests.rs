@@ -692,6 +692,7 @@ fn a_picture_that_cannot_be_taken_is_an_error() {
     assert_eq!(taken, Err(Error::Unsupported));
 }
 
+/// Checks that picture capture reports the main-thread requirement.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_picture_refuses_a_worker_thread() {
@@ -754,6 +755,7 @@ fn an_offscreen_app_that_cannot_open_is_an_error() {
     assert_eq!(opened.join().unwrap(), Some(Error::Unsupported));
 }
 
+/// Checks that offscreen startup reports the main-thread requirement.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn an_offscreen_app_refuses_a_worker_thread() {

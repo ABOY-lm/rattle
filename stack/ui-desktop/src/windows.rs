@@ -338,6 +338,7 @@ impl Windows {
         windows
     }
 
+    /// Identifies the initial page whose readiness controls offscreen rendering.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub(crate) fn first(&self) -> u64 {
         self.open[0].window
