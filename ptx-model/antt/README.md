@@ -176,6 +176,19 @@ the seven refused listings. The examples reject a lane-only store index,
 a reversed guard, repeated or pre-guard stores, an uninitialized register,
 a backward branch and a write to a slot used as input.
 
+`schedules` proves that every finite in-grid schedule runs without failed
+turns or conflicting accesses, records each output write once at most and
+preserves cells outside the launched output. It requires at most 2³² threads,
+a 32-bit length, aligned and mapped cells, and an output disjoint from all
+input cells. Input buffers may coincide. `schedules-no-wrap` also requires
+each accessed buffer's cells to fit in the 64-bit address space.
+
+`schedules-by-path` ensures that all threads return if each gets at least its
+own path's certified turn count. The larger of the two counts suffices for
+every thread. Once all threads return, launched indices below the length hold
+the certified expression on the initial inputs. `full-coverage` gives the
+result at every index below the length when the grid covers the whole length.
+
 ## Native computation and semantic limits
 
 The project enables the `nat` native extension. Arithmetic in the `refl`

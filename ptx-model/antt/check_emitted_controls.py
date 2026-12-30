@@ -99,6 +99,14 @@ def main():
             "src/EmittedVectorAddProof.antt",
             "emitted-vector-add-finishes",
         ),
+        (
+            "use only the active path length",
+            Path("antt/emitted/src/ElementwiseSchedule.antt"),
+            "max cert.active-turns cert.inactive-turns ≤ turn-count",
+            "cert.active-turns ≤ turn-count",
+            "src/ElementwiseSchedule.antt",
+            "in `path-turns-from-uniform`",
+        ),
     ]
     for module in (REPLAY, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
         checked(module, [*ant_check, module], MODEL / "antt/emitted")
