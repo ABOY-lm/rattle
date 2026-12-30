@@ -60,7 +60,7 @@ impl<'a> Path<'a> {
         self.node().span()
     }
 
-    /// Returns the original source input corresponding to this path.
+    /// Returns the input covered by this path.
     pub fn written(self) -> Input<'a> {
         self.node().written()
     }
