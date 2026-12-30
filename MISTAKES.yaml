@@ -2,6 +2,8 @@ schema: mistakes
 document: MISTAKES
 # key -> the checks that fail if the mistake returns (test:PATH::NAME, gate:PATH, lint:PATH, workflow:PATH::STEP, RT-/OPT- id)
 enforcement:
+  a-path-guard-landed-inside-a-docstring:
+  - test:.github/scripts/test_build_site.py::test_the_copy_that_deploy_site_makes_finds_its_own_modules
   a-ban-that-named-two-programs-let-the-others-in:
   - gate:.github/scripts/rustc_uses.py
   - test:.github/scripts/test_rustc_uses.py::test_every_rust_tool_is_a_call_and_so_is_installing_one
@@ -1108,6 +1110,10 @@ lessons:
     cause: 'ci_slots.py began to import red_runs.py (#1952) while the slot step of antt.yml still fetched ci_slots.py alone, so "does this touch antt" failed on every pull request based on the new main (25 Dec 2026); the pull request itself ran the old base''s copy and passed'
     prevention: The step fetches every file its script imports, and a test imports it from those files alone
     guards: [.github/scripts/test_ci_slots.py in the repo checks job]
+  a-path-guard-landed-inside-a-docstring:
+    cause: 'A script put the lines that keep a script''s own folder on the path before the first line starting with "import" or "from", which in support_matrix.py was a line of its docstring; python3 -I then could not import its neighbours, the pages job and deploy-site.sh failed after #8644 landed, and the build_site test had not seen it because it stood stubs in for those scripts (31 Dec 2026)'
+    prevention: A test copies the files deploy-site.sh copies and runs the real scripts with python3 -I; after an edit made by a script, read the diff
+    guards: [.github/scripts/test_build_site.py in the repo checks job]
   three-dot-diff-hides-merge-result:
     cause: The auto-merge gate, trusted-base and the antt path filter judged a PR by a three-dot diff, which reads from one merge base; with two (a criss-cross history) a merge commit could revert a trusted file that the real merge changes yet the diff never shows
     prevention: Judge what the merge itself makes (git merge-tree --write-tree, then a two-dot diff from the base to that tree) and treat a conflict as unreadable, never a three-dot diff
