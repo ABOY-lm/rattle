@@ -10,7 +10,7 @@ Last, run examples/server.rs as a server and as an app that calls it.
     python3 -B stack/ui-desktop/test.py --show   # the window comes up for a second
 
 On Linux, use examples/check_linux.rt in a real X11 window, with a mouse and a keyboard. This needs WebKitGTK 4.1,
-Openbox, Xvfb, xauth, xdotool, xprop, D-Bus, the Rattle compiler package and cc:
+Openbox, Xvfb, xauth, xdotool, xprop, xwininfo, D-Bus, the Rattle compiler package and cc:
 
     dbus-run-session -- xvfb-run -a python3 -B stack/ui-desktop/test.py
 
@@ -230,6 +230,10 @@ def xdo(*words, env=None):
     return subprocess.check_output(["xdotool", *map(str, words)], env=env, text=True, timeout=TIMEOUT).strip()
 
 
+def geometry(wid):
+    return dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", wid).splitlines())
+
+
 def x11_window(title):
     # A closing native popup can disappear during XQueryTree. Repeat the lookup until the owner is named.
     deadline = time.monotonic() + TIMEOUT
@@ -244,8 +248,9 @@ def x11_window(title):
     raise AssertionError(f"no visible window titled {title!r}: {result.stderr.strip()}")
 
 
-def x11_click(wid, x, y):
-    xdo("mousemove", "--window", wid, x, y, "click", 1)
+def x11_click(wid, x, y, bar=25):
+    # A window has the GTK menu bar above its page unless its app cleared the menus.
+    xdo("mousemove", "--window", wid, x, y + bar, "click", 1)
 
 
 @contextmanager
@@ -373,8 +378,8 @@ def check_x11_position(wid, origin, position):
 
     def positioned():
         nonlocal actual
-        geometry = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", wid).splitlines())
-        actual = (int(geometry["X"]), int(geometry["Y"]))
+        client = geometry(wid)
+        actual = (int(client["X"]), int(client["Y"]))
         # Openbox decorates the client. Allow space for the frame and title bar in xdotool's result.
         return all(abs(got - wanted) <= 64 for got, wanted in zip(actual, expected))
 
@@ -494,7 +499,7 @@ def script_alert(work, env):
                 time.sleep(0.05)
             assert (pixel(wid) != 0xC50010) == cover, "expected the alert to cover the red page" if cover else "page did not paint"
             if not cover:
-                x11_click(wid, 24, 18)
+                xdo("mousemove", "--window", wid, 24, 18, "click", 1)
         xdo("key", "Alt+F4")
         finished(process, ["alert app requested quit", "alert app dropped", "alert run returned"])
     print("app quit while a WebKit script alert covered the page")
@@ -522,6 +527,90 @@ def native_panels(work, env):
     print("GTK native file panels reported Escape and accepted the save suggestion with its allowed ending")
 
 
+def mapped_x11_menu():
+    # GTK's popup windows are root children outside Openbox's managed client list.
+    env = {**os.environ, "LC_ALL": "C"}
+    tree = subprocess.check_output(["xwininfo", "-root", "-children"], env=env, text=True, timeout=TIMEOUT)
+    for wid in re.findall(r"^\s+(0x[0-9a-f]+)\s", tree, re.MULTILINE):
+        kind = subprocess.run(["xprop", "-id", wid, "_NET_WM_WINDOW_TYPE"], capture_output=True, text=True, timeout=TIMEOUT)
+        if not re.search(r"_NET_WM_WINDOW_TYPE_(DROPDOWN|POPUP)_MENU\b", kind.stdout):
+            continue
+        # GTK may retain the window after dismissing its menu.
+        stats = subprocess.run(["xwininfo", "-id", wid, "-stats"], env=env, capture_output=True, text=True, timeout=TIMEOUT)
+        if stats.returncode == 0 and "Map State: IsViewable" in stats.stdout:
+            return str(int(wid, 16))
+    return None
+
+
+def wait_x11_menu(name):
+    menu = None
+
+    def mapped():
+        nonlocal menu
+        menu = mapped_x11_menu()
+        return menu is not None
+
+    eventually(mapped, f"GTK did not map the {name}")
+    return menu
+
+
+def native_menus(work, env):
+    def bar_offset(wid, page_height):
+        return int(geometry(wid)["HEIGHT"]) - page_height
+
+    with openbox(), linux_app([work / "check_linux", "--menus"], {**env, "GTK_THEME": "Adwaita"}) as process:
+        owner = x11_window("Linux menus ready")
+        xdo("windowactivate", "--sync", owner)
+        eventually(lambda: bar_offset(owner, 240) > 0, "the primary client did not fit its menu bar")
+        xdo("mousemove", 0, 0)
+        process.stdin.write("popup\n")
+        process.stdin.flush()
+        popup = wait_x11_menu("task popup")
+        client, menu = geometry(owner), geometry(popup)
+        assert all(abs(int(menu[axis]) - int(client[axis])) <= 64 for axis in ("X", "Y")), (menu, client)
+        xdo("key", "Down", "Return")
+        assert x11_window("Linux menus startup-popup") == owner
+        eventually(lambda: mapped_x11_menu() is None, "the task popup did not close")
+        xdo("key", "ctrl+k")
+        assert x11_window("Linux menus shortcut") == owner
+        xdo("mousemove", "--window", owner, 18, 12, "click", 1)
+        wait_x11_menu("menu bar dropdown")
+        xdo("key", "Down", "Return")
+        assert x11_window("Linux menus bar") == owner
+        eventually(lambda: mapped_x11_menu() is None, "the menu bar dropdown did not close")
+        xdo("mousemove", "--window", owner, 120, 22 + bar_offset(owner, 240), "click", 3)
+        wait_x11_menu("pointer popup")
+        xdo("key", "Down", "Return")
+        assert x11_window("Linux menus popup") == owner
+        eventually(lambda: mapped_x11_menu() is None, "the pointer popup did not close")
+        x11_click(owner, 70, 57, bar_offset(owner, 240))
+        assert x11_window("Linux menus choose") == owner
+        x11_click(owner, 70, 127, bar_offset(owner, 240))
+        second = x11_window("Linux menus second ready")
+        sizes = [(owner, "primary", 360, 240), (second, "second", 280, 190)]
+
+        def measure(round_number, with_bar):
+            for wid, role, width, height in sizes:
+                def has_expected_height():
+                    offset = bar_offset(wid, height)
+                    return offset > 0 if with_bar else offset == 0
+
+                eventually(has_expected_height, f"{role} client failed to {'fit' if with_bar else 'remove'} its menu bar")
+                x11_click(wid, 215, 20, bar_offset(wid, height))
+                assert x11_window(f"Linux menus {role} {round_number} {width}x{height}") == wid
+
+        measure(1, True)
+        x11_click(second, 70, 162, bar_offset(second, 190))
+        assert x11_window("Linux menus cleared") == second
+        measure(2, False)
+        x11_click(second, 70, 162, 0)
+        assert x11_window("Linux menus restored") == second
+        measure(3, True)
+        x11_click(owner, 70, 92, bar_offset(owner, 240))
+        finished(process, ["startup-popup", "shortcut", "bar", "popup", "choose", "menu run returned"])
+    print("GTK menu bar, accelerator, task and pointer popups, programmatic activation and unchanged viewports in two windows")
+
+
 def startup_errors(work, env):
     without_library = {**env, "LD_PRELOAD": str(work / "hide-webkit.so")}
     without_display = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -543,7 +632,7 @@ def linux():
         with openbox(), linux_app([args.counter.resolve()], env) as process:
             wid = x11_window("Counter")
             xdo("windowactivate", "--sync", wid)
-            xdo("mousemove", "--window", wid, 170, 50)
+            xdo("mousemove", "--window", wid, 170, 75)
             # The native window maps before WebKit finishes mounting. Keep clicking the Quit button
             # until the running app receives it and exits.
             deadline = time.monotonic() + TIMEOUT
@@ -570,6 +659,7 @@ def linux():
             script_alert(work, env)
             windows(work, env)
             native_panels(work, env)
+            native_menus(work, env)
             startup_errors(work, env)
 
 

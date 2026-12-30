@@ -17,7 +17,7 @@ The first call to `run` loads WebKitGTK and GTK with `dlopen`. It returns `NoFra
 2.40, `NoDisplay` if GTK cannot open a display, and `NoSandbox` if WebKitGTK's sandbox is switched off. The view keeps
 nothing after the program ends. A shortcut for the whole system is refused with `Refusal::Failed`: there are none on
 Linux yet. Child windows share the run's WebKit context and have their own app state, assets and appearance.
-The `panel` module presents native open, save and folder choosers. Menus and offscreen rendering are pending.
+The `panel` module presents native open, save and folder choosers. GTK draws menu bars and context menus and handles their accelerators. Offscreen rendering is pending.
 
 The unit tests cover the limit of a request's body and what counts as a clicked link. `stack/ui-desktop/test.py` tests a
 real window, with its start, input and end. Nothing here is proved. The crate is for Linux only: a build

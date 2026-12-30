@@ -388,11 +388,18 @@ panel is dismissed when that window closes or its app reloads. GTK filters the f
 extension to a save suggestion that lacks an allowed one, but returns the name the user accepts after its
 overwrite check. A selection with a path outside Unicode is reported as canceled.
 
+GTK displays the shared menu bar in each window and sends its choices to the app that owns the menus.
+When the bar changes height, GTK requests the window size needed to preserve each page's viewport.
+The window manager can constrain the requested size.
+Popup menus open at the pointer. Menu shortcuts use GTK accelerators and the Edit commands use WebKit
+editing actions.
+
 These desktop features are still pending on Linux:
 
 - Global shortcut registration returns `Unsupported`.
 - Camera and microphone permissions, `picture` and `offscreen::open` report `Unsupported`.
-- Menu bars, popup menus, the tray and the Dock badge have no Linux implementation.
+- The tray stays out of the Linux backend. GTK 3's status icon API depends on an X11 tray protocol, and
+  Wayland desktops differ in how they host status items. The Dock badge is a macOS feature.
 
 To test real input and close under X11, install `xvfb xauth xdotool openbox x11-utils dbus-daemon` on Ubuntu or Debian.
 The test builds the examples with the stack's Rattle compiler and uses `cc` for the hosted image. Run:
