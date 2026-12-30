@@ -4,7 +4,7 @@
 
 ## Where Rust does otherwise
 
-These describe Preview 4.
+These describe the compiler of today.
 
 r[closure.change] differs
 An `async` closure that changes a variable outside it can be called once, and a second call is refused with `error[moved-value]: this value may have been moved`. In Rust that works. Both languages take it as an `FnOnce`, and refuse it as an `FnMut`. A `Cell` helps.
@@ -12,8 +12,8 @@ An `async` closure that changes a variable outside it can be called once, and a 
 r[closure.owned] differs
 An `async move` closure can't change what it captured, only read a captured `String` or another value with a destructor, or use a captured `Cell` or atomic: ``error: an `async` closure can't lend what it owns to its future yet, so capture a reference to this, or move it out in the body``. One that lends some other value that isn't `Copy`, as to a `&self` method, can be called once. Passed as an `FnOnce`, all of these work. So does a reference: `let name = &name;` above the closure.
 
-r[closure.bound] differs
-There is no `AsyncFn`, `AsyncFnMut` or `AsyncFnOnce`. Ask for a closure that returns a future, which works in both languages:
+r[closure.bound]
+A function can ask for a closure that returns a future, with one type for the closure and one for the future:
 
 ```rattle from=rattle/tests/language/reference/async/main.rt
 async fn call_twice<F: Fn(u32) -> R, R: Future<Output = u32>>(call: F) -> u32 {
@@ -30,7 +30,7 @@ An impl can't replace a method that has a body in the trait and is `async` or re
 r[future.polled-again] differs
 An `async fn`'s future that is polled again after it was ready ends the program with the status of a panic, 132 on Linux, and the panic hook doesn't run. `catch_unwind` doesn't catch it. In Rust the hook runs and the panic can be caught.
 
-No message says why. An `async` block and `future::ready` do the same. In Preview 4 `catch_unwind` catches no panic at all.
+No message says why. An `async` block and `future::ready` do the same. Today `catch_unwind` catches no panic at all, unless the program was built to unwind.
 
 r[future.poll-in-place] differs
 `future.poll(&mut context)` works on a variable without a `Pin`, and pins it where it is. Unless the type is `Unpin`, there are two limits. The variable can't move or be awaited from then on: ``error[pinned-value]: a pinned value can't be moved or borrowed as `&mut` ``. And a closure can't do this to a variable that it captures, but takes a `pin!(..)`.
@@ -47,7 +47,7 @@ Some of Rust's library isn't there: `Waker::new`, `data` and `vtable`, `Ready::i
 r[async.plain] differs
 Without `#![dialect(Rust)]`, an `impl Future` needs a `finish` too, and a local variable that can't be dropped can't be kept across an `await`.
 
-Rust also warns of a future that nothing awaits. Preview 4 says nothing.
+Rust also warns of a future that nothing awaits. Rattle says nothing.
 
 ## What runs, and when
 

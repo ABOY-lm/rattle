@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for check.py. Run: python3 -B -m unittest discover -s rattle/docs/language"""
+"""Tests for language_reference.py. Run: python3 -B .github/scripts/test_language_reference.py"""
 
 import os
 import subprocess
@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-import check as C
+import language_reference as C
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -182,7 +182,7 @@ class CheckTest(unittest.TestCase):
 
 class CommandTest(unittest.TestCase):
     def run_script(self, root):
-        return subprocess.run([sys.executable, "-B", os.path.join(HERE, "check.py"), "--root", root],
+        return subprocess.run([sys.executable, "-B", os.path.join(HERE, "language_reference.py"), "--root", root],
                               capture_output=True, text=True)
 
     def test_exit_status_follows_the_problems(self):
@@ -196,8 +196,14 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("error: rattle/docs/language/let.md:7: `let.type` has no test", done.stdout)
 
+    def test_a_tree_with_no_page_fails(self):
+        with tempfile.TemporaryDirectory() as empty:
+            done = self.run_script(empty)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("has no page to check", done.stdout)
+
     def test_the_repository_itself_passes(self):
-        done = self.run_script(os.path.abspath(os.path.join(HERE, "..", "..", "..")))
+        done = self.run_script(os.path.abspath(os.path.join(HERE, "..", "..")))
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 

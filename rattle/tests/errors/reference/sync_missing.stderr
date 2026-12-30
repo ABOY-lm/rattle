@@ -1,9 +1,3 @@
-error: this type or trait has no member `from_ptr`
-  --> sync_missing.rt:13:37
-   |
-13 |     let count = unsafe { AtomicU32::from_ptr(&mut n) };
-   |                                     ^^^^^^^^
-
 error: this type or trait has no member `compare_and_swap`
   --> sync_missing.rt:14:16
    |
@@ -40,4 +34,4 @@ error: this type or trait has no member `default`
 19 |     let late: LazyLock<i32> = LazyLock::default();
    |                                         ^^^^^^^
 
-found 7 errors
+found 6 errors

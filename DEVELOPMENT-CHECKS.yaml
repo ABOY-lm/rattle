@@ -31,6 +31,7 @@ scripts:
   functionality_checklist.py: Keeps FUNCTIONALITY-CHECKLIST.yaml honest.
   indexnow.py: Tells search engines which site pages changed.
   keep_both.py: Lets a landing keep both of two rows added at the same place of a list; a changed row waits for a person.
+  language_reference.py: Checks that every statement of rattle/docs/language has a test, and every test names a statement.
   kept_soundness.py: Keeps what a maintainer checked in the text of the weekly upstream pull request when a refresh writes it again.
   md_links.py: Fails a link, in a Markdown file or a root YAML document, to a repo file or heading that is not there.
   mistakes.py: Fails a MISTAKES.yaml lesson whose guard does not exist.

@@ -6,7 +6,7 @@ A macro may also write contracts, which has rules of its own. [Contracts in macr
 
 ## Where Rust does otherwise
 
-These describe Preview 4. Where Rattle accepts more than Rust, that is no promise that it always will.
+These describe the compiler of today. Where Rattle accepts more than Rust, that is no promise that it always will.
 
 r[macro.order] differs
 In Rust a call by a plain name needs the macro above it, unless a `use` or `#[macro_export]` gives the macro a path. Here a function, or another item, may call one that is defined further down, if it is the only macro of that name in scope. With two of them, a call above both is refused with ``error: no macro named `late` is in scope``. So is a statement that calls a macro defined later in the same body.
@@ -56,9 +56,6 @@ Some arguments that Rust takes are refused with `error: a macro can't handle the
 r[macro.literal-minus] differs
 A `literal` that begins with a minus sign and isn't one, as in `-x`, doesn't match, and the next rule is tried. Rust refuses the call.
 
-r[macro.expr-2021] differs
-There is no `expr_2021` fragment. A rule with one is refused with `error: these rules are malformed, or have an unsupported fragment`.
-
 ## Rules and fragments
 
 r[macro.first-rule]
@@ -76,7 +73,7 @@ r[macro.no-retry]
 A fragment that has started has to end well, except a `literal` (above). `kind!(struct A)` gives `tokens`, since no expression starts with `struct`, and so does `kind!(1, 2)`, where a whole expression is followed by more. But `kind!(1 +)` starts as an expression and doesn't end as one, so it is refused with `error: this macro's arguments or its expansion have a syntax error`, and the last rule isn't tried.
 
 r[macro.fragments]
-The fragments are `block`, `expr`, `ident`, `item`, `lifetime`, `literal`, `meta`, `pat`, `pat_param`, `path`, `stmt`, `tt`, `ty` and `vis`. A `literal` may have a minus sign, and a `vis` may be empty if a word follows it. As in edition 2024, `expr` takes `_` and `const { 1 }`. `pat` takes `1 | 2`, and `pat_param` doesn't. A rule with an unknown fragment is refused, even if nothing calls the macro.
+The fragments are `block`, `expr`, `expr_2021`, `ident`, `item`, `lifetime`, `literal`, `meta`, `pat`, `pat_param`, `path`, `stmt`, `tt`, `ty` and `vis`. A `literal` may have a minus sign, and a `vis` may be empty if a word follows it. As in edition 2024, `expr` takes `_` and `const { 1 }`, and `expr_2021` doesn't. `pat` takes `1 | 2`, and `pat_param` doesn't. A rule with an unknown fragment is refused, even if nothing calls the macro.
 
 r[macro.opaque]
 A macro that passes its `$value:expr` on to another passes a finished expression. It no longer matches a `5` that is written out in a rule, though it still matches `$n:literal`. A `tt` or an `ident` is passed on as it was.

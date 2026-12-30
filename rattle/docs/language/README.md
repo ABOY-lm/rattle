@@ -37,8 +37,8 @@ A build that fails because a goal is not proved is not a test that can pass, sin
 ## The check
 
 ```text
-python3 rattle/docs/language/check.py
-python3 -B -m unittest discover -s rattle/docs/language
+python3 .github/scripts/language_reference.py
+python3 -B .github/scripts/test_language_reference.py
 ```
 
 The first fails when a statement has no test, when a test names a statement that no page has, when a label is used twice or is badly written, when a label has no sentence under it, when a `from=` block is not in its source, or when a test has no expected output beside it (a `.stderr`, a `BUILD.bazel` in the folder that builds it, and the `main.stdout` that the `BUILD.bazel` names). It prints one line for each page. The second runs the script's own tests.

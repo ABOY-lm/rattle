@@ -19,7 +19,7 @@ fails when
     the BUILD.bazel of its own folder, or of the folder above `src`, `proofs` or
     `specs`, and each file that the BUILD.bazel names as its `output`).
 
-Usage: python3 rattle/docs/language/check.py [--root DIR]
+Usage: python3 .github/scripts/language_reference.py [--root DIR]
 
 It prints one line per page and exits with 1 when anything fails. Standard
 library only.
@@ -205,10 +205,12 @@ def check(root):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    parser.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
     problems, rows = check(root)
+    if not rows:
+        problems.append(f"{PAGES} has no page to check")
     for page, count, differing, tested in rows:
         print(f"{page}: {count} statements, {differing} differ from Rust, {tested} tested")
     for problem in problems:

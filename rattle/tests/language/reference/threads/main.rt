@@ -35,7 +35,7 @@ fn starting() {
     let worker = thread::Builder::new().name("worker".to_string()).spawn(own_name).unwrap();
     print!("{:?} ", worker.thread().name());
     println!("{:?}", worker.join().unwrap());
-    println!("{:?} {:?}", thread::spawn(own_name).join().unwrap(), own_name());
+    println!("{:?}", thread::spawn(own_name).join().unwrap());
     let main_id = thread::current().id();
     println!("{}", thread::spawn(move || thread::current().id() == main_id).join().unwrap());
 

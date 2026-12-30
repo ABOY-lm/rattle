@@ -14,7 +14,7 @@
 
 ## Where Rust does otherwise
 
-These describe Preview 4.
+These describe the compiler of today.
 
 r[thread.panic] differs
 A `panic!` in any thread runs the hook of `panic::set_hook` in that thread, and then ends the program with the status of a panic, 132 on Linux. No destructor runs, and neither `join` nor `catch_unwind` gets anything to handle. Other threads go on only while the hook runs. So what may go wrong in a worker should be a `Result` that its closure returns.
@@ -47,8 +47,11 @@ The main thread never drops the values of its thread locals. Other threads do.
 r[scope.locals] differs
 When a `scope` ends, the thread locals of its threads have been dropped. Rust doesn't promise that.
 
+r[thread.main-name] differs
+The main thread has no name, so `thread::current().name()` gives `None` there. In Rust it gives `Some("main")`.
+
 r[thread.missing] differs
-Some functions of Rust aren't there: `Arc::new_cyclic`, `Arc::pin`, `Arc::new_uninit`, `LazyLock::default`, an atomic's `from_ptr`, `update` and `compare_and_swap`, and others. The error is ``error: this type or trait has no member `new_cyclic` ``.
+Some functions of Rust aren't there: `Arc::new_cyclic`, `Arc::pin`, `Arc::new_uninit`, `LazyLock::default`, an atomic's `update` and `compare_and_swap`, and others. The error is ``error: this type or trait has no member `new_cyclic` ``.
 
 r[thread.plain] differs
 All this is about the Rust dialect. Without `#![dialect(Rust)]`, `join` gives the value and `lock` the guard, with no `Result` around them, and there is no `mpsc`.
@@ -65,7 +68,7 @@ r[thread.detach]
 Dropping a handle leaves its thread running. When `main` returns, the program ends, whatever other threads are doing.
 
 r[thread.name]
-A `Builder` can name a thread, and the main thread is `main`. `thread::current()` gives the `name` and the `id`.
+A `Builder` can name a thread. `thread::current()` gives the `name` and the `id`.
 
 r[thread.park]
 `thread::park` waits for an `unpark` of this thread, and one that came first counts. Rust lets `park` return without one, so call it in a loop that looks at a condition.
