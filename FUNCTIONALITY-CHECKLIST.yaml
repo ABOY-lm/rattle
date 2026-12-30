@@ -2876,9 +2876,9 @@ rows:
     feature: "Backtraces that name the calls that led to a point"
     rust: "std::backtrace::Backtrace"
     openrattle: "No"
-    evidence: [rattle/library/std/src/backtrace.rt]
+    evidence: [rattle/library/std/src/backtrace.rt, rattle/tests/library/errors/backtrace_frames.rt]
     issue: 1494
-    reason: "Only the types exist, so that an error that carries one compiles. `Backtrace::capture` follows `RUST_BACKTRACE` and `RUST_LIB_BACKTRACE`, but a backtrace has no frames, since nothing can walk the stack."
+    reason: "On x86-64 Linux it names the calls in every kind of build, without those that the optimizer inlined. No file or line yet, and unsupported on Windows, macOS and in a browser."
   - id: lib-alloc-layout
     area: library
     feature: "Layouts and raw allocation"
