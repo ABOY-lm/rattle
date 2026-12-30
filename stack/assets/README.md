@@ -54,7 +54,7 @@ With `--minify-css` (`build_with(.., Options { minify_css: true })`, which `app 
 
 A sheet with a string cut by a newline or a broken `url(` is left as it is: its error recovery is not worth the risk. Values are not rewritten (`0px` stays `0px`, `#ffffff` stays `#ffffff`): that would need to know each property.
 
-`test.py` checks the promise in Chrome: a sheet of awkward cases and the site's own `site/style.css` (8802 to 6954 bytes) read into the same rules, compared by `cssText`, minified or not.
+`test.py` checks the promise in Chrome: a sheet of awkward cases and the one in `ui-web/examples/profile.html` read into the same rules, compared by `cssText`, minified or not.
 
 ## Minifying scripts
 
