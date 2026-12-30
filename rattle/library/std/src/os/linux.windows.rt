@@ -6390,42 +6390,62 @@ mod raw {
         -38
     }
 
+    /// Gets Linux scheduling attributes for thread `number_1` into `buffer_2` (`number_3` bytes); `number_4` is flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn sched_getattr(number_1: u32, buffer_2: *mut u8, number_3: u32, number_4: u32) -> isize {
         -38
     }
 
+    /// Gets the CPU affinity mask for thread `number_1` into `buffer_3` (`number_2` bytes).
+    /// On Windows this delegates to the Windows implementation; `number_1` must be 0 or the current process id.
     pub unsafe fn sched_getaffinity(number_1: u32, number_2: u32, buffer_3: *mut u8) -> isize {
         unsafe { crate::os::windows::env::sched_getaffinity(number_1, number_2, buffer_3) }
     }
 
+    /// Gets the round-robin time quantum for thread `number_1` into `buffer_2` (a 16-byte timespec).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn sched_rr_get_interval(number_1: u32, buffer_2: *mut u8) -> isize {
         -38
     }
 
+    /// Returns the maximum scheduling priority for policy `number_1`.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn sched_get_priority_max(number_1: u32) -> isize {
         -38
     }
 
+    /// Returns the minimum scheduling priority for policy `number_1`.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn sched_get_priority_min(number_1: u32) -> isize {
         -38
     }
 
+    /// Compares two kernel resources for processes `number_1` and `number_2` by type `number_3` with indices `number_4` and `number_5`.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn kcmp_file(number_1: u32, number_2: u32, number_3: u32, number_4: u32, number_5: u32) -> isize {
         -38
     }
 
+    /// Reads kernel log data selected by `number_1` into `buffer_2` (`number_3` bytes).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn syslog_read_all(number_1: u32, buffer_2: *mut u8, number_3: u32) -> isize {
         -38
     }
 
+    /// Returns the size of the kernel log buffer selected by `number_1`.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn syslog_size_buffer(number_1: u32) -> isize {
         -38
     }
 
+    /// Gets disk quota information for user `number_3` on the filesystem named by `string_2` (`string_2_size` bytes) into `buffer_4` (72 bytes).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn quotactl_get_user(number_1: u32, string_2: *const u8, number_3: u32, buffer_4: *mut u8, string_2_size: usize) -> isize {
         -38
     }
 
+    /// Gets disk quota information for user `number_3` on the filesystem identified by file descriptor `number_1` (command `number_2`) into `buffer_4` (72 bytes).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).
     pub unsafe fn quotactl_fd_get_user(number_1: u32, number_2: u32, number_3: u32, buffer_4: *mut u8) -> isize {
         -38
     }
