@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 pub(super) type Ptr = *mut c_void;
 
+/// GDK's rectangle, as its C header lays it out.
 #[repr(C)]
 #[derive(Default)]
 pub(super) struct Rectangle {
