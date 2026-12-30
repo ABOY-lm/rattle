@@ -8,7 +8,7 @@
   check.py --library WORK ANTT
 
 WORK/out/draft holds the drafts. ANTT is antt's folder, for its libraries; the programs antt and antt-core come from PATH.
-With --over, the drafts import the library in ../src, which mounts ../coded, and the modules that they need are checked first. --library checks the whole library and ../examples, and reads no drafts.
+With --over, the drafts import the library in ../src, which mounts ../coded, and the modules that they need are checked first. --library checks the whole library, ../examples and ../p256, and reads no drafts.
 With names, only what they need is checked, and each must be proved. With none, all is checked; with --all, all must pass.
 If Final.grh is among them, grh/src is checked too, and its theorem grh is shown. With --over, its Facts and Riemann are those of grh/over, and of the names only Final.grh is shown.
 A declaration that was not translated, or that antt refuses, is left out with all that uses it (WORK/left-out.tsv).
@@ -297,11 +297,11 @@ class Run:
         self.project(folder, "bridge", mounts)
         return folder
 
-    def examples(self):
-        folder = self.work / "examples"
+    def on_top(self, name):
+        folder = self.work / name
         clear(folder)
-        shutil.copytree(TOP / "examples/src", folder / "src")
-        self.project(folder, "examples", self.mounts)
+        shutil.copytree(TOP / name / "src", folder / "src")
+        self.project(folder, name, self.mounts)
         return folder
 
     def library(self):
@@ -548,7 +548,8 @@ def main(args):
             run.batch(group)
     if ALONE:
         admitted = run.last(work / "coded") | run.last(work / "library")
-        run.last(run.examples())
+        for name in ("examples", "p256"):
+            run.last(run.on_top(name))
         counts = [n for m, n in admitted.items() if m.split(".")[0] in (BASE, "coded")]
         passed = f"{sum(counts)} declarations in {len(counts)} modules of the library"
     else:
