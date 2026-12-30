@@ -20,6 +20,13 @@ pub(super) struct Rectangle {
     pub(super) height: c_int,
 }
 
+#[repr(C)]
+pub(super) struct KeymapKey {
+    pub(super) keycode: c_uint,
+    pub(super) group: c_int,
+    pub(super) level: c_int,
+}
+
 type Destroy = unsafe extern "C" fn(Ptr);
 type ClosureNotify = unsafe extern "C" fn(Ptr, Ptr);
 type AsyncReady = unsafe extern "C" fn(Ptr, Ptr, Ptr);
@@ -73,6 +80,8 @@ api! {
     loop_run: c"g_main_loop_run" (Ptr) -> ();
     loop_quit: c"g_main_loop_quit" (Ptr) -> ();
     loop_unref: c"g_main_loop_unref" (Ptr) -> ();
+    iterate: c"g_main_context_iteration" (Ptr, c_int) -> c_int;
+    offscreen_window: c"gtk_offscreen_window_new" () -> Ptr;
     window_new: c"gtk_window_new" (c_int) -> Ptr;
     window_title: c"gtk_window_set_title" (Ptr, *const c_char) -> ();
     window_size: c"gtk_window_set_default_size" (Ptr, c_int, c_int) -> ();
@@ -128,8 +137,21 @@ api! {
     accel_attach: c"gtk_window_add_accel_group" (Ptr, Ptr) -> ();
     accelerator: c"gtk_widget_add_accelerator" (Ptr, *const c_char, Ptr, c_uint, c_int, c_int) -> ();
     unicode_key: c"gdk_unicode_to_keyval" (c_uint) -> c_uint;
+    keymap: c"gdk_keymap_get_for_display" (Ptr) -> Ptr;
+    keymap_entries: c"gdk_keymap_get_entries_for_keyval" (Ptr, c_uint, *mut *mut KeymapKey, *mut c_int) -> c_int;
     event_type: c"gdk_event_get_event_type" (Ptr) -> c_int;
     event_window: c"gdk_event_get_window" (Ptr) -> Ptr;
+    event_new: c"gdk_event_new" (c_int) -> Ptr;
+    event_device: c"gdk_event_set_device" (Ptr, Ptr) -> ();
+    seat: c"gdk_display_get_default_seat" (Ptr) -> Ptr;
+    seat_pointer: c"gdk_seat_get_pointer" (Ptr) -> Ptr;
+    seat_keyboard: c"gdk_seat_get_keyboard" (Ptr) -> Ptr;
+    widget_event: c"gtk_widget_event" (Ptr, Ptr) -> c_int;
+    widget_focus: c"gtk_widget_grab_focus" (Ptr) -> ();
+    send_focus: c"gtk_widget_send_focus_change" (Ptr, Ptr) -> c_int;
+    now: c"g_get_monotonic_time" () -> i64;
+    duplicate: c"g_strdup" (*const c_char) -> *mut c_char;
+    object_ref: c"g_object_ref" (Ptr) -> Ptr;
     event_copy: c"gdk_event_copy" (Ptr) -> Ptr;
     event_free: c"gdk_event_free" (Ptr) -> ();
     signal_block: c"g_signal_handler_block" (Ptr, c_ulong) -> ();
@@ -139,6 +161,18 @@ api! {
     view_new: c"webkit_web_view_new_with_context" (Ptr) -> Ptr;
     load_uri: c"webkit_web_view_load_uri" (Ptr, *const c_char) -> ();
     zoom: c"webkit_web_view_set_zoom_level" (Ptr, f64) -> ();
+    snapshot: c"webkit_web_view_get_snapshot" (Ptr, c_int, c_int, Ptr, Option<AsyncReady>, Ptr) -> ();
+    snapshot_finish: c"webkit_web_view_get_snapshot_finish" (Ptr, Ptr, *mut Ptr) -> Ptr;
+    cancel_new: c"g_cancellable_new" () -> Ptr;
+    cancel: c"g_cancellable_cancel" (Ptr) -> ();
+    image_for_data: c"cairo_image_surface_create_for_data" (*mut u8, c_int, c_int, c_int, c_int) -> Ptr;
+    surface_destroy: c"cairo_surface_destroy" (Ptr) -> ();
+    surface_flush: c"cairo_surface_flush" (Ptr) -> ();
+    drawing_new: c"cairo_create" (Ptr) -> Ptr;
+    drawing_source: c"cairo_set_source_surface" (Ptr, Ptr, f64, f64) -> ();
+    drawing_paint: c"cairo_paint" (Ptr) -> ();
+    drawing_status: c"cairo_status" (Ptr) -> c_int;
+    drawing_destroy: c"cairo_destroy" (Ptr) -> ();
     evaluate: c"webkit_web_view_evaluate_javascript" (Ptr, *const c_char, isize, *const c_char, *const c_char, Ptr, Option<AsyncReady>, Ptr) -> ();
     user_content: c"webkit_web_view_get_user_content_manager" (Ptr) -> Ptr;
     user_scripts_clear: c"webkit_user_content_manager_remove_all_scripts" (Ptr) -> ();

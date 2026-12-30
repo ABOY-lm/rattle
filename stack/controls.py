@@ -12850,6 +12850,14 @@ CONTROLS = [
     ('ui-desktop', 'ui-desktop/src/offscreen.rs',
      '    pub fn open<A: App + \'static>(_: &Config, _: impl Fn() -> A::State + \'static) -> Result<Self, Error> {\n        Err(Error::Unsupported)', '    pub fn open<A: App + \'static>(_: &Config, _: impl Fn() -> A::State + \'static) -> Result<Self, Error> {\n        Err(Error::NoPicture)',
      'an_offscreen_app_that_cannot_open_is_an_error'),
+    ('ui-desktop', 'ui-desktop/src/lib.rs',
+     "webview::picture(&app(&config), config.size, Box::new(Told { program, first, told })).map_err(error)?",
+     "webview::picture(&app(&config), config.size, Box::new(Told { program, first, told })).map_err(|_| Error::NoPicture)?",
+     'a_picture_refuses_a_worker_thread'),
+    ('ui-desktop', 'ui-desktop/src/offscreen.rs',
+     "webview::offscreen::Offscreen::open(&crate::app(&config), config.size, program).map_err(crate::error)?",
+     "webview::offscreen::Offscreen::open(&crate::app(&config), config.size, program).map_err(|_| Error::NoPicture)?",
+     'an_offscreen_app_refuses_a_worker_thread'),
     ('ui-desktop', 'ui-desktop/src/offscreen.rs',
      "'\\n' if second => None,", "'\\n' if second && false => None,",
      'text_is_typed_as_one_key_for_each_character'),
@@ -17576,8 +17584,9 @@ IGNORED = {
               "webview::a_picture_with_no_pixels_or_too_many_is_refused",
               "webview::a_window_has_a_finite_size_and_place",
               "platform::without_a_reason_in_info_plist_nothing_is_asked", "zsh_is_asked_for_the_right_words",
-              # Linux has a real window. This control mutates only the unsupported run stub.
-              "a_window_that_cannot_open_is_an_error",
+              # Linux has a real window and pictures. These controls mutate only the unsupported stubs.
+              "a_window_that_cannot_open_is_an_error", "a_picture_that_cannot_be_taken_is_an_error",
+              "an_offscreen_app_that_cannot_open_is_an_error",
               "webview_origin_and_content_type_guards"},
 }
 

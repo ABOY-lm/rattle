@@ -1,0 +1,196 @@
+#![dialect(Rust)]
+
+//! Snapshot and offscreen input for a GTK window backed by memory.
+
+use super::{Active, App, Error, MAX_SIDE, Object, Program, Running, active, resume_panic, start};
+use super::gtk::{self, Api, Ptr};
+use std::cell::Cell;
+use std::ffi::c_int;
+use std::ptr::null_mut;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+mod input;
+
+/// Pixels in row order, straight RGBA.
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Marks the window that has finished drawing its first page.
+pub fn take(window: u64) {
+    if let Some(run) = active() {
+        if run.offscreen && run.shown(window).is_some() {
+            run.picture.set(Some(window));
+        }
+    }
+}
+
+pub fn picture(app: &App<'_>, size: (f64, f64), program: Box<dyn Program>) -> Result<Picture, Error> {
+    let view = Offscreen::open(app, size, program)?;
+    if !view.wait(&|| view.run.picture.get().is_some()) {
+        return Err(Error::NoPicture);
+    }
+    view.capture(view.run.picture.get().ok_or(Error::NoPicture)?)
+}
+
+pub struct Offscreen {
+    _active: Active,
+    run: Rc<Running>,
+    window: u64,
+    size: (usize, usize),
+    down: Option<(f64, f64)>,
+    focused: bool,
+}
+
+impl Offscreen {
+    pub fn open(app: &App<'_>, size: (f64, f64), program: Box<dyn Program>) -> Result<Self, Error> {
+        let (width, height) = size;
+        if !(1.0..=MAX_SIDE as f64).contains(&width) || !(1.0..=MAX_SIDE as f64).contains(&height) {
+            return Err(Error::NoPicture);
+        }
+        let (run, guard) = start(app, program, true)?;
+        // Opening can synchronously send Resized and stop the run before the first wait.
+        resume_panic(&run);
+        let window = run.windows.borrow().first().map_or(0, |shown| shown.number);
+        Ok(Self {
+            _active: guard, run, window, size: (width.ceil() as usize, height.ceil() as usize), down: None, focused: false,
+        })
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.run.stopping.get() && self.run.shown(self.window).is_some()
+    }
+
+    pub fn wait(&self, done: &dyn Fn() -> bool) -> bool {
+        if self.run.program.try_borrow().is_err() {
+            return false;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.is_open() && !done() && Instant::now() < deadline {
+            // SAFETY: this is the GTK thread. NULL selects its default context, and 0 polls once.
+            if unsafe { (self.run.api.iterate)(null_mut(), 0) } == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            resume_panic(&self.run);
+        }
+        self.is_open() && done()
+    }
+
+    fn capture(&self, number: u64) -> Result<Picture, Error> {
+        let shown = self.run.shown(number).ok_or(Error::NoPicture)?;
+        let api = self.run.api;
+        let result = Rc::new(Cell::new(None));
+        let request = Box::into_raw(Box::new(Capture { size: self.size, result: result.clone() }));
+        // SAFETY: the cancellable constructor gives us a full GObject reference. GTK is on the main thread.
+        let cancel = Cancel(Object { ptr: unsafe { (api.cancel_new)() }, api });
+        // SAFETY: shown owns a live view. WebKit calls captured once with this owned request. A zero region
+        // means the viewport and zero options use the page background.
+        unsafe { (api.snapshot)(shown.view, 0, 0, cancel.0.ptr, Some(captured), request.cast()) };
+        if !self.wait(&|| result_is_ready(&result)) {
+            return Err(Error::NoPicture);
+        }
+        result.take().flatten().ok_or(Error::NoPicture)
+    }
+
+    pub fn draw(&mut self, rgba: &mut [u8]) -> Result<(), Error> {
+        if !self.is_open() || rgba.len() != self.size.0 * self.size.1 * 4 {
+            return Err(Error::NoPicture);
+        }
+        rgba.copy_from_slice(&self.capture(self.window)?.rgba);
+        Ok(())
+    }
+
+    pub fn move_to(&mut self, x: f64, y: f64) {
+        if input::mouse(self, 3, x, y) && self.down.is_some() {
+            self.down = Some((x, y));
+        }
+    }
+
+    pub fn press(&mut self, x: f64, y: f64) {
+        if input::mouse(self, 4, x, y) {
+            self.down = Some((x, y));
+        }
+    }
+
+    pub fn release(&mut self, x: f64, y: f64) {
+        if !input::mouse(self, 7, x, y) {
+            if let Some((last_x, last_y)) = self.down {
+                input::mouse(self, 7, last_x, last_y);
+            }
+        }
+        self.down = None;
+    }
+
+    pub fn key(&mut self, text: &str, code: u16) {
+        input::key(self, text, code);
+    }
+}
+
+struct Cancel(Object);
+
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        // SAFETY: we own this GCancellable. Cancel is safe after completion too.
+        unsafe { (self.0.api.cancel)(self.0.ptr) };
+    }
+}
+
+type ResultCell = Cell<Option<Option<Picture>>>;
+
+fn result_is_ready(result: &ResultCell) -> bool {
+    let saved = result.take();
+    let ready = saved.is_some();
+    result.set(saved);
+    ready
+}
+
+struct Capture {
+    size: (usize, usize),
+    result: Rc<ResultCell>,
+}
+
+unsafe extern "C" fn captured(view: Ptr, result: Ptr, user: Ptr) {
+    // SAFETY: WebKit returns the Box entrusted to this completion once, with a borrowed view and result.
+    let request = unsafe { Box::from_raw(user.cast::<Capture>()) };
+    let Some(api) = gtk::loaded() else { return };
+    // SAFETY: the finish call takes this result and gives a full Cairo surface reference or NULL.
+    let surface = unsafe { (api.snapshot_finish)(view, result, null_mut()) };
+    request.result.set(Some(if surface.is_null() { None } else { pixels(api, surface, request.size) }));
+}
+
+fn pixels(api: &Api, source: Ptr, (width, height): (usize, usize)) -> Option<Picture> {
+    let mut native = vec![0u32; width * height];
+    // SAFETY: the dimensions are bounded by MAX_SIDE. The ARGB32 buffer has a word per pixel and outlives
+    // its Cairo surface. Each native drawing object is released before reading the buffer.
+    let status = unsafe {
+        let target = (api.image_for_data)(native.as_mut_ptr().cast(), 0, width as c_int, height as c_int, (width * 4) as c_int);
+        let draw = (api.drawing_new)(target);
+        (api.drawing_source)(draw, source, 0.0, 0.0);
+        (api.drawing_paint)(draw);
+        let status = (api.drawing_status)(draw);
+        (api.drawing_destroy)(draw);
+        (api.surface_flush)(target);
+        (api.surface_destroy)(target);
+        (api.surface_destroy)(source);
+        status
+    };
+    if status != 0 {
+        return None;
+    }
+    let rgba = native.into_iter().flat_map(|pixel| {
+        let [alpha, red, green, blue] = pixel.to_be_bytes();
+        let unpremultiply = |value: u8| {
+            let alpha = u32::from(alpha);
+            if alpha == 0 { 0 } else { ((u32::from(value) * 255 + alpha / 2) / alpha).min(255) as u8 }
+        };
+        [unpremultiply(red), unpremultiply(green), unpremultiply(blue), alpha]
+    }).collect();
+    Some(Picture { width, height, rgba })
+}

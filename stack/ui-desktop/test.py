@@ -124,9 +124,12 @@ def near(rows, x, y, colour):
 
 def offscreen(work, home):
     done = subprocess.run([work / "offscreen"], capture_output=True, text=True, timeout=60, env=home)
-    refused = 'ShortcutRefused { name: "go", why: Failed }'
+    refused = ('ShortcutRefused { name: "go", why: Failed }' if sys.platform == "darwin"
+               else "global shortcut unsupported")
     wanted = [
-        "drawn", "moving", "hover", refused, "typed", "clicked 3 times", "dropped", "dropped", "closed its window", "closed",
+        "drawn", "moving", "hover", *([] if sys.platform == "darwin" else ["pointer down", "pointer up at the last position"]),
+        refused, "initial text", "backspace", "delete at start", "typed", "forward delete", "clicked 3 times",
+        "dropped", "dropped", "closed its window", "closed",
     ]
     if done.returncode or done.stdout.splitlines() != wanted:
         raise SystemExit(f"offscreen: exit {done.returncode}\n{done.stdout}{done.stderr}")
@@ -164,7 +167,9 @@ def pictures(work, home):
     folder = work / "pictures"
     folder.mkdir()
     # The setting for a Mac that always shows scrollbars: the page is a little taller than the picture, and still as wide.
-    command = [work / "picture", folder, "-AppleShowScrollBars", "Always"]
+    command = [work / "picture", folder]
+    if sys.platform == "darwin":
+        command.extend(["-AppleShowScrollBars", "Always"])
     done = subprocess.run(command, capture_output=True, text=True, timeout=60, env=home)
     if done.returncode or done.stdout.splitlines()[-1:] != ["no picture of an app that stopped"]:
         raise SystemExit(f"exit {done.returncode}\n{done.stdout}{done.stderr}")
@@ -181,19 +186,21 @@ def pictures(work, home):
         near(rows, width - 1, height - 1, white)
         if not any(min(row[:400]) < 128 for row in rows[62:100]):
             raise SystemExit(f"{name}: no text under the square")
-        # macOS reads the file too, and finds the same pixels.
-        other = folder / f"{name}.bmp"
-        subprocess.run(["sips", "-s", "format", "bmp", file, "--out", other], check=True, capture_output=True)
-        bmp = other.read_bytes()
-        start, (w, h), bits = *struct.unpack("<I", bmp[10:14]), struct.unpack("<ii", bmp[18:26]), bmp[28]
-        assert (w, abs(h)) == size and bits in (24, 32), (w, h, bits)
-        line = (w * bits // 8 + 3) // 4 * 4
-        first = start if h < 0 else start + (abs(h) - 1) * line
-        b, g, r = bmp[first:first + 3]
-        near([bytes((r, g, b, 255))], 0, 0, red)
+        if sys.platform == "darwin":
+            # macOS reads the file too, and finds the same pixels.
+            other = folder / f"{name}.bmp"
+            subprocess.run(["sips", "-s", "format", "bmp", file, "--out", other], check=True, capture_output=True)
+            bmp = other.read_bytes()
+            start, (w, h), bits = *struct.unpack("<I", bmp[10:14]), struct.unpack("<ii", bmp[18:26]), bmp[28]
+            assert (w, abs(h)) == size and bits in (24, 32), (w, h, bits)
+            line = (w * bits // 8 + 3) // 4 * 4
+            first = start if h < 0 else start + (abs(h) - 1) * line
+            b, g, r = bmp[first:first + 3]
+            near([bytes((r, g, b, 255))], 0, 0, red)
     if (folder / "quarter.png").read_bytes() != (folder / "again.png").read_bytes():
         raise SystemExit("two pictures of the same state differ")
-    print("desktop pictures: four taken with no window, read back by zlib and sips")
+    readers = "zlib and sips" if sys.platform == "darwin" else "zlib"
+    print(f"desktop pictures: four taken with no window, read back by {readers}")
 
 
 # The window on Linux: WebKitGTK with a real X11 window, Openbox and XTEST, or a Wayland compositor.
@@ -218,6 +225,8 @@ def build_linux(work):
         "counter": HERE / "examples/counter.rt",
         "check_linux": HERE / "examples/check_linux.rt",
         "dialog": HERE / "examples/dialog.rt",
+        "picture": HERE / "examples/picture.rt",
+        "offscreen": HERE / "examples/offscreen.rt",
     }
     built = programs.build(work / "built", ["foreign", "foreign-gtk", "ui", "ui-state", "ui-desktop"], examples)
     for name, program in built.items():
@@ -652,6 +661,7 @@ def linux():
             env["XDG_CONFIG_HOME"] = str(config)
         if args.wayland:
             wayland(work, env)
+            pictures(work, env)
         elif args.primary_origin is not None:
             windows(work, env, args.primary_origin)
         else:
@@ -660,6 +670,8 @@ def linux():
             windows(work, env)
             native_panels(work, env)
             native_menus(work, env)
+            pictures(work, env)
+            offscreen(work, env)
             startup_errors(work, env)
 
 

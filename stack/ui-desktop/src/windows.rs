@@ -336,6 +336,11 @@ impl Windows {
         windows
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn first(&self) -> u64 {
+        self.open[0].window
+    }
+
     fn add(&mut self, window: u64, opener: Option<u64>, config: Box<Config>, host: Host) {
         let (child, position) = (config.child && opener.is_some(), config.position);
         let above = opener.filter(|_| child);

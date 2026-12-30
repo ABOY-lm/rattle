@@ -3,7 +3,12 @@
 //! GTK 3 windows with WebKitGTK 4.1 views. GTK objects and the Rust program stay on the main thread.
 
 mod gtk;
+mod image;
 mod native_menu;
+pub mod offscreen {
+    pub use super::image::Offscreen;
+}
+pub use image::{Picture, picture, take};
 pub mod panel;
 mod request;
 #[cfg(test)]
@@ -39,6 +44,8 @@ struct Running {
     panels: RefCell<panel::Panels>,
     menus: RefCell<native_menu::Menus>,
     x11: bool,
+    offscreen: bool,
+    picture: Cell<Option<u64>>,
     stopping: Cell<bool>,
     panic: Cell<Option<Panic>>,
 }
@@ -131,6 +138,26 @@ impl Drop for Active {
 }
 
 pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
+    let (run, guard) = start(app, program, false)?;
+    if !run.windows.borrow().is_empty() && !run.stopping.get() {
+        run.main_loop.run();
+    }
+    drop(guard);
+    let panic = run.panic.take();
+    drop(run);
+    if let Some(payload) = panic {
+        std::panic::resume_unwind(payload);
+    }
+    Ok(())
+}
+
+fn resume_panic(run: &Running) {
+    if let Some(payload) = run.panic.take() {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+fn start(app: &App<'_>, program: Box<dyn Program>, offscreen: bool) -> Result<(Rc<Running>, Active), Error> {
     if !gtk::is_main_thread() {
         return Err(Error::NotMainThread);
     }
@@ -156,7 +183,8 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     }
     let run = Rc::new(Running {
         api, context, main_loop: MainLoop::new(api), url, follow: app.follow, program: RefCell::new(program),
-        windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: is_x11(api), stopping: Cell::new(false), panic: Cell::new(None),
+        windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: !offscreen && is_x11(api), offscreen, picture: Cell::new(None),
+        stopping: Cell::new(false), panic: Cell::new(None),
     });
     ACTIVE.set(Some(run.clone()));
     let guard = Active;
@@ -164,16 +192,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     // SAFETY: the context is live, WebKit copies the scheme, and the callback uses no user data.
     unsafe { (api.register_scheme)(ptr, scheme.as_ptr(), request::serve, null_mut(), None) };
     run.apply();
-    if !run.windows.borrow().is_empty() && !run.stopping.get() {
-        run.main_loop.run();
-    }
-    drop(guard);
-    let panic = run.panic.take();
-    drop(run);
-    if let Some(payload) = panic {
-        std::panic::resume_unwind(payload);
-    }
-    Ok(())
+    Ok((run, guard))
 }
 
 fn is_x11(api: &Api) -> bool {
@@ -296,11 +315,11 @@ impl Running {
                 continue;
             }
             if let Act::Bar(menus) = action {
-                native_menu::set_bar(self, menus);
+                if !self.offscreen { native_menu::set_bar(self, menus); }
                 continue;
             }
             if let Act::Choose(item) = action {
-                native_menu::choose(self, number, item);
+                if !self.offscreen { native_menu::choose(self, number, item); }
                 continue;
             }
             if let Act::Open(config) = action {
@@ -312,7 +331,7 @@ impl Running {
             let Some(shown) = self.shown(number) else { continue };
             let (window, view) = (shown.window, shown.view);
             match action {
-                Act::Title(title) => {
+                Act::Title(title) if !self.offscreen => {
                     if let Ok(title) = CString::new(title) {
                         // SAFETY: window is a live GtkWindow and title is a C string copied by GTK.
                         unsafe { (self.api.window_title)(window, title.as_ptr()) };
@@ -341,47 +360,62 @@ impl Running {
         // SAFETY: GTK is initialized on this thread and context is live. GTK owns the toplevel
         // reference, and the view's floating widget reference is sunk by gtk_container_add.
         unsafe {
-            let window = (api.window_new)(0); // GTK_WINDOW_TOPLEVEL.
+            let window = if self.offscreen { (api.offscreen_window)() } else { (api.window_new)(0) };
             let view = (api.view_new)(self.context.ptr);
-            let layout = (api.box_new)(1, 0); // GTK_ORIENTATION_VERTICAL.
-            let accelerators = (api.accel_group)();
-            (api.accel_attach)(window, accelerators);
-            (api.unref)(accelerators); // The window now owns its reference.
+            let (layout, accelerators) = if self.offscreen {
+                (window, null_mut())
+            } else {
+                let layout = (api.box_new)(1, 0); // GTK_ORIENTATION_VERTICAL.
+                let accelerators = (api.accel_group)();
+                (api.accel_attach)(window, accelerators);
+                (api.unref)(accelerators); // The window now owns its reference.
+                (layout, accelerators)
+            };
             let shown = Shown {
-                number, window, view, layout, accelerators, visible: config.visible, loaded: false,
+                number, window, view, layout, accelerators, visible: config.visible && !self.offscreen, loaded: false,
                 size: None, position: None,
             };
             self.windows.borrow_mut().push(shown);
-            (api.widget_minimum)(view, minimum(config.min_size.0), minimum(config.min_size.1));
-            (api.window_title)(window, title.as_ptr());
-            (api.window_resizable)(window, config.resizable as c_int);
-            (api.window_decorated)(window, config.title_bar as c_int);
-            if let Some(parent) = config.parent.and_then(|parent| self.shown(parent)) {
-                (api.window_transient)(window, parent.window);
+            if self.offscreen {
+                (api.widget_minimum)(view, side(config.size.0), side(config.size.1));
+            } else {
+                (api.widget_minimum)(view, minimum(config.min_size.0), minimum(config.min_size.1));
+                (api.window_title)(window, title.as_ptr());
+                (api.window_resizable)(window, config.resizable as c_int);
+                (api.window_decorated)(window, config.title_bar as c_int);
+                if let Some(parent) = config.parent.and_then(|parent| self.shown(parent)) {
+                    (api.window_transient)(window, parent.window);
+                }
+                (api.connect)(window, c"delete-event".as_ptr(),
+                    transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(close_asked), null_mut(), None, 0);
+                (api.connect)(window, c"notify::has-toplevel-focus".as_ptr(),
+                    transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr), Callback>(focus_changed), null_mut(), None, 0);
             }
-            // The erased handlers have the GTK signatures of Widget::destroy and Widget::delete-event.
+            // The erased handlers have the GTK signatures of the signals that provide their arguments.
             (api.connect)(window, c"destroy".as_ptr(),
                 transmute::<unsafe extern "C" fn(Ptr, Ptr), Callback>(closed), null_mut(), None, 0);
-            (api.connect)(window, c"delete-event".as_ptr(),
-                transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(close_asked), null_mut(), None, 0);
-            // The allocation and GParamSpec arguments are borrowed from GTK. These handlers need only the widget.
+            // The allocation argument is borrowed from GTK. This handler needs only the widget.
             (api.connect)(view, c"size-allocate".as_ptr(),
                 transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr), Callback>(resized), null_mut(), None, 0);
-            (api.connect)(window, c"notify::has-toplevel-focus".as_ptr(),
-                transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr), Callback>(focus_changed), null_mut(), None, 0);
             if self.x11 {
                 (api.connect)(window, c"configure-event".as_ptr(),
                     transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(moved), null_mut(), None, 0);
             }
             request::connect_policy(api, view);
-            (api.add)(window, layout);
-            (api.box_pack)(layout, view, 1, 1, 0);
-            native_menu::connect_input(api, view);
-            native_menu::add_bar(self, shown);
-            (api.window_size)(window, side(config.size.0), side(config.size.1) + native_menu::height(self, number));
+            if self.offscreen {
+                // GtkOffscreenWindow is a GtkBin. Its child requests the snapshot size.
+                (api.add)(window, view);
+                self.appearance(shown, Some(false));
+            } else {
+                (api.add)(window, layout);
+                (api.box_pack)(layout, view, 1, 1, 0);
+                native_menu::connect_input(api, view);
+                native_menu::add_bar(self, shown);
+                (api.window_size)(window, side(config.size.0), side(config.size.1) + native_menu::height(self, number));
+                (api.show)(layout);
+            }
             (api.show)(view);
-            (api.show)(layout);
-            if config.visible {
+            if config.visible || self.offscreen {
                 (api.show)(window);
             }
         }
@@ -435,7 +469,7 @@ impl Running {
         // numeric arguments, and the GTK event handlers may run without a borrow of the window list.
         unsafe {
             match action {
-                Act::Size(width, height) => {
+                Act::Size(width, height) if !self.offscreen => {
                     (api.window_resize)(window, side(*width), side(*height) + native_menu::height(self, shown.number));
                 }
                 Act::Position(x, y) if self.x11 && x.is_finite() && y.is_finite() => {
@@ -443,7 +477,7 @@ impl Running {
                     (api.window_move)(window, place(*x).saturating_add(left), place(*y).saturating_add(top));
                 }
                 Act::Zoom(zoom) => (api.zoom)(view, *zoom),
-                Act::OnTop(on) => (api.window_on_top)(window, *on as c_int),
+                Act::OnTop(on) if !self.offscreen => (api.window_on_top)(window, *on as c_int),
                 Act::FullScreen(true) if shown.visible => (api.window_fullscreen)(window),
                 Act::FullScreen(false) if shown.visible => (api.window_unfullscreen)(window),
                 Act::Minimized(true) if shown.visible => (api.window_iconify)(window),
