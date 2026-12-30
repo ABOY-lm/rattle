@@ -43,6 +43,10 @@ impl App for Check {
                 window.set_title("X11 shortcut released");
             }
             "press" => shortcuts::press("find"),
+            "replace" => {
+                window.close();
+                ui_desktop::open::<Check>(&config(), || State { observer: false, count: 0 }).unwrap();
+            }
             "result" => match WindowEvent::read(&event) {
                 Some(WindowEvent::Shortcut { name }) => {
                     assert_eq!(name, "find");
@@ -65,24 +69,27 @@ impl App for Check {
 
     fn view(_: &State) -> Element {
         node("main", &[("data-on-ready", "ready"), ("data-on-bind", "bind"),
-            ("data-on-release", "release"), ("data-on-press", "press"),
+            ("data-on-release", "release"), ("data-on-press", "press"), ("data-on-replace", "replace"),
             ("data-on-shortcut", "result"), ("data-on-shortcut-refused", "result"),
             ("data-on-quit", "quit")], vec![])
     }
 }
 
-pub(crate) fn run(observer: bool) {
-    let config = Config::new("X11 shortcut loading").head(r#"
+fn config() -> Config {
+    Config::new("X11 shortcut loading").head(r#"
       <script>
         const report = name => globalThis.__app(name, {}, false);
         addEventListener("DOMContentLoaded", () => report("ready"));
         addEventListener("keydown", event => {
-            const command = ({r:"bind", u:"release", p:"press", q:"quit"})[event.key];
+            const command = ({r:"bind", u:"release", p:"press", n:"replace", q:"quit"})[event.key];
             if (command) report(command);
         });
       </script>
-    "#);
-    ui_desktop::run::<Check>(&config, move || State { observer, count: 0 }).unwrap();
+    "#)
+}
+
+pub(crate) fn run(observer: bool) {
+    ui_desktop::run::<Check>(&config(), move || State { observer, count: 0 }).unwrap();
     println!("shortcut run returned");
 }
 

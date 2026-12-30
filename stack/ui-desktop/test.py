@@ -699,8 +699,12 @@ def global_shortcuts(work, env):
             assert x11_window("X11 shortcut bound") == first
             send(target, "ctrl+shift+F9")
             assert x11_window("X11 shortcut heard 3") == first
-            send(first, "q")
-            finished(owner, ["shortcut 1", "shortcut 2", "shortcut 3", "shortcut run returned"])
+            send(first, "n")
+            replacement = x11_window("X11 shortcut bound")
+            send(target, "ctrl+shift+F9")
+            assert x11_window("X11 shortcut heard 1") == replacement
+            send(replacement, "q")
+            finished(owner, ["shortcut 1", "shortcut 2", "shortcut 3", "shortcut 1", "shortcut run returned"])
             send(target, "q")
             finished(other, ["shortcut run returned"])
     with openbox(), linux_app([*command, "--queue"], env) as owner:
@@ -710,7 +714,7 @@ def global_shortcuts(work, env):
         owner.stdin.write("replace\n")
         owner.stdin.flush()
         finished(owner, ["retained shortcut delivered", "shortcut queue run returned"])
-    print("X11 global shortcuts, Caps Lock, conflict, programmatic press, unregister and release on quit")
+    print("X11 global shortcuts, Caps Lock, conflict, programmatic press, unregister, last-window replacement and release on quit")
 
 
 def startup_errors(work, env):
