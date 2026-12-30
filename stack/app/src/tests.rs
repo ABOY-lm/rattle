@@ -326,12 +326,20 @@ fn a_page_that_names_a_missing_asset_is_an_error() {
     let error = page::rewrite("<p style=\"background:url('assets/&quot;\u{e9}\u{e9}\u{e9}\u{e9}.png')\">", hashes, None).unwrap_err();
     assert!(error.contains("assets/&quot;\u{e9}\u{e9}\u{e9}\u{e9}.png, which"), "{error}");
     assert!(page::rewrite("<style>@import url(assets/gone.css);</style>", hashes, None).is_err());
-    assert!(page::rewrite("<a href=\"assets/\">folder</a>", hashes, None).is_ok());
+    for folder in ["assets/", "assets/.", "assets/img/..", "/assets/img/%2e%2E#a"] {
+        let page = format!("<a href=\"{folder}\">folder</a>");
+        assert_eq!(page::rewrite(&page, hashes, None).unwrap(), page);
+    }
     // What the error names is the file that a browser would ask for.
     for (address, named) in [
         ("assets/img/../gone.png", "assets/gone.png"),
         ("assets/img/%67one.png", "assets/img/gone.png"),
         ("assets//style.css", "assets//style.css"),
+        ("assets/style.css/", "assets/style.css/"),
+        ("assets/style.css/.", "assets/style.css/"),
+        ("assets/style.css/x/..", "assets/style.css/"),
+        ("assets/style.css/x/%2e.?a", "assets/style.css/"),
+        ("assets/js/../style.css/%2e", "assets/style.css/"),
         ("assets/%zz.png", "assets/%zz.png"),
         ("assets/../logo.png?a", "assets/../logo.png"),
         ("assets/../../logo.png", "assets/../../logo.png"),

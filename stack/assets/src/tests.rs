@@ -149,6 +149,11 @@ fn a_reference_to_a_file_that_is_not_there_or_above_the_folder_is_an_error() {
         build(&source, &output),
         Err(AssetError::Missing { sheet: "a.css".into(), reference: "gone.png".into() })
     );
+    // `there.png/` is a folder to a browser, and a last `.` or `..` leaves the `/` that is before it.
+    for (n, reference) in ["there.png/", "there.png/.", "there.png/./", "there.png/x/..", "there.png/%2e?v=1", "x/../there.png/x/%2E.", ".", "x/.."].into_iter().enumerate() {
+        let (source, output) = site(&format!("folder-{n}"), &[("a.css", &format!("a{{background:url({reference})}}")), ("there.png", "x")]);
+        assert_eq!(build(&source, &output), Err(AssetError::Missing { sheet: "a.css".into(), reference: reference.into() }));
+    }
     let (source, output) = site("outside", &[("css/a.css", "a { background: url(../../up.png) }")]);
     assert_eq!(
         build(&source, &output),

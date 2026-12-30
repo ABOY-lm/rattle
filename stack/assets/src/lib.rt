@@ -335,7 +335,7 @@ pub enum Target {
     /// root of the site (`/x`), a network path (`//host/x`), or a URL with a
     /// scheme (`data:`, `https:`). Left as it is.
     Elsewhere,
-    /// The file at `path` in the folder, with the `?query` or `#fragment`
+    /// What is at `path` in the folder, a folder if it ends in `/`, with the `?query` or `#fragment`
     /// that followed it.
     File { path: String, rest: String },
 }
@@ -367,6 +367,10 @@ pub fn target(sheet: &str, reference: &str) -> Result<Target, AssetError> {
             }
             name => names.push(name),
         }
+    }
+    // A last `.` or `..` names a folder, and a browser asks for it with a `/` at its end.
+    if matches!(path.rsplit('/').next(), Some("." | "..")) {
+        names.push("");
     }
     Ok(Target::File { path: names.join("/"), rest: rest.to_owned() })
 }
