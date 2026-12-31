@@ -52,7 +52,9 @@ macro_rules! signed {
                       specs.bits.IsHighestOneAlone (specs.int.unsigned bits result) (specs.int.unsigned bits self)
                 }
             {
-                self.cast_unsigned().isolate_highest_one().cast_signed()
+                // A number that isn't 0 always has the bit.
+                let Some(bit) = NonZero::new(self.get().isolate_highest_one()) else { return self };
+                bit
             }
 
             #[inline]
