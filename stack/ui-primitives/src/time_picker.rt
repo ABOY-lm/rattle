@@ -643,6 +643,7 @@ impl TimePicker {
         node.build()
     }
 
+    /// The spin button's ID: the picker ID, a hyphen, and the segment name.
     fn segment_id(&self, segment: Segment) -> String {
         let suffix = match segment {
             Segment::Hour => "hour",
@@ -653,6 +654,7 @@ impl TimePicker {
         format!("{}-{suffix}", self.id)
     }
 
+    /// The fixed `data-part` name for styling, not the localized label.
     fn part_name(&self, segment: Segment) -> &'static str {
         match segment {
             Segment::Hour => "hour",
@@ -663,10 +665,12 @@ impl TimePicker {
     }
 }
 
+/// Cap the hour at 23 and the minute and second at 59 without carrying.
 fn clamp_time(time: Time) -> Time {
     Time::new(time.hour, time.minute, time.second)
 }
 
+/// Read nonempty ASCII digits as 0 to 255; return `None` otherwise.
 fn parse_u8(text: &str) -> Option<u8> {
     if text.is_empty() {
         return None;
@@ -678,6 +682,7 @@ fn parse_u8(text: &str) -> Option<u8> {
     if n > 255 { None } else { Some(n as u8) }
 }
 
+/// Format the decimal value, adding a leading zero to single digits.
 fn two(value: u8) -> String {
     if value < 10 {
         format!("0{value}")
