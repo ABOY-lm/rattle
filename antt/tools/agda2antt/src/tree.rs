@@ -300,10 +300,13 @@ mod tests {
         std::fs::create_dir_all(src.join("P")).unwrap();
         std::fs::write(src.join("P").join("C.antt"), "pub c : T\n").unwrap();
         assert!(lay(&src).is_err());
+        // nor is a root that is a link itself, which alone would refuse here
+        std::fs::remove_file(src.join("P.antt")).unwrap();
         symlink(&src, dir.join("linked")).unwrap();
         for end in ["", "/", "/."] {
             assert!(lay(Path::new(&format!("{}{end}", dir.join("linked").display()))).is_err());
         }
+        assert!(!src.join("P.antt").exists());
         let read = |at: &str| std::fs::read_to_string(outside.join(at)).unwrap();
         assert_eq!(read("A.antt"), "pub mod Gone\n");
         assert_eq!(read("P.antt"), "pub p : T\n");
