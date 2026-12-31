@@ -513,8 +513,8 @@ impl Definition {
         self.has_destructor
     }
 
-    /// Records that its `Drop` impl has a body of its own, or that the type comes from Rust, so no
-    /// pattern can take a value apart.
+    /// Records that its `Drop` impl has a body of its own or belongs to a Rust type, so no pattern
+    /// can take a value apart.
     pub fn note_destructor(&mut self)
         ensures {
             (self.new.variants ≡ self.old.variants)
