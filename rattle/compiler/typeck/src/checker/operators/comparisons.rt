@@ -851,6 +851,10 @@ fn is_pointer(head: Head) -> bool {
     matches!(head, Head::Pointer { .. } | Head::Function { .. })
 }
 
+/// The built-in trait a comparison operator uses: `==` and `!=` use `PartialEq`, and
+/// the ordering operators use `PartialOrd`. Callers that want the loose-comparison traits
+/// when that setting is on go through `comparison` instead; this always names the
+/// standard traits, so an impl of either trait overrides the operator.
 pub(crate) fn trait_for(op: BinaryOp) -> LangItem
     ensures { NamesTrait result }
 {
