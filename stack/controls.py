@@ -26,6 +26,7 @@ order of the list.
 import concurrent.futures
 import contextlib
 import glob
+import importlib.util
 import os
 import queue
 import re
@@ -37,6 +38,20 @@ import tempfile
 import time
 
 STACK = os.path.dirname(os.path.abspath(__file__))
+_SHARED = None
+
+
+def _shared():
+    """Load .github/scripts/subjects.py lazily so standalone copies (stack_scope.py) still import CONTROLS."""
+    global _SHARED
+    if _SHARED is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, ".github", "scripts", "subjects.py")
+        spec = importlib.util.spec_from_file_location("_stack_controls_subjects", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SHARED = module
+    return _SHARED
 
 # The tests of tls that talk to a real `openssl`. A control that names them fails where they pass on a broken
 # client or server. Other controls may break them too: only a control that names one looks at them.
@@ -59,6 +74,18 @@ LIVE_SERVER = (
 
 # (crate folder, file, exact text, replacement, the test that must fail or a tuple of them)
 CONTROLS = [
+    ("azure-blob", "azure-blob/src/shared_key.rt",
+     "ms_headers.sort_unstable();", "ms_headers.dedup();",
+     ("a_put_sends_a_block_blob_that_is_signed", "the_string_to_sign_is_that_of_the_documented_examples")),
+    ("azure-blob", "azure-blob/src/base64.rt",
+     "if bits & ((1 << held) - 1) != 0 {", "if bits == u32::MAX {",
+     "base64_takes_one_way_to_write_bytes"),
+    ("azure-blob", "azure-blob/src/store.rt",
+     """|| part == "..")""", ")",
+     "names_that_could_reach_another_blob_are_refused_before_anything_is_sent"),
+    ("azure-blob", "azure-blob/src/store.rt",
+     """{ "https" } else""", """{ "" } else""",
+     "a_link_reads_one_blob_until_its_end"),
     ("stablehlo", "stablehlo/src/ir.rt",
      'if self.shape.len() > MAX_RANK {',
      'if false {',
@@ -131,6 +158,83 @@ CONTROLS = [
      "self.gpu.finish_blas(GEMM_EX, code)",
      "status(GEMM_EX, code)?;\n        self.gpu.finish_blas(GEMM_EX, code)",
      "gemm_f16_checks_buffers_passes_cublas_arguments_and_waits"),
+    ("gpu", "gpu/src/reduction.rt",
+     "Launch::over(count, THREADS)",
+     "Launch::over(count, THREADS / 2)",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "launch.shared_bytes = THREADS * 4;",
+     "launch.shared_bytes = THREADS * 8;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "gpu.buffer::<T>(blocks as usize)?",
+     "gpu.buffer::<T>(blocks as usize + 1)?",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "count = blocks;",
+     "count = blocks - 1;",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "let arguments = [from.arg(), to.arg(), Arg::U32(*count)];",
+     "let arguments = [input.arg(), to.arg(), Arg::U32(*count)];",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) {",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) && !input.is_empty() {",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let mut count = u32::try_from(input.len()).map_err(|_| Error::TooLarge)?;",
+     "let mut count = input.len() as u32;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let waited = gpu.synchronize();\n        started?;",
+     "started?;\n        let waited = gpu.synchronize();",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "started?;\n        waited?;",
+     "waited?;\n        started?;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, h, w)",
+     "(self.set_tensor)(tensor, 1, FLOAT, n, c, h, w)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, h, w)",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, w, h)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.api.set_math_type)(conv, FMA_MATH)", "(self.api.set_math_type)(conv, 0)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "buffer.matching(elements)?;", "let _ = buffer.matching(elements);",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "if buffer.gpu.context != self.gpu.context {", "if false && buffer.gpu.context != self.gpu.context {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "if actual != expected {", "if false && actual != expected {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "status(FORWARD, dispatched).and(waited).and(freed)",
+     "let _ = (FORWARD, dispatched); waited.and(freed)",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     'let waited = result("cuCtxSynchronize", unsafe { (self.gpu.api.context_synchronize)() });',
+     'let waited = if dispatched != 0 { Ok(()) } else {\n'
+     '                result("cuCtxSynchronize", unsafe { (self.gpu.api.context_synchronize)() })\n'
+     '            };',
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "let freed = if bytes != 0 {", "let freed = if bytes != 0 && dispatched == 0 {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "outcome = outcome.and(factory.destroy(handle));",
+     "if outcome.is_ok() { outcome = factory.destroy(handle); }",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
     ("ui-native", "ui-native/src/lib.rt",
      "let fraction_units = numerator * 64;", "let fraction_units = numerator * 63;",
      ("decimals_use_integer_units_and_refuse_exponents", "media_precision_matches_both_sides_of_the_viewport")),
@@ -3905,6 +4009,12 @@ CONTROLS = [
     ("ui", "ui/src/utility.rt",
      'if prefix == "text" { "color" }', 'if prefix == "text" { "background-color" }',
      'utility::a_page_with_three_utilities_gets_exactly_their_rules'),
+    ("deploy", "deploy/src/container_apps.rt",
+     "app.memory_mb.div_ceil(512)", "(app.memory_mb / 512).max(1)",
+     "azure_gets_one_of_its_sizes_and_no_more_than_it_gives"),
+    ("deploy", "deploy/src/container_apps.rt",
+     "app.max > MAX_REPLICAS", "app.max > MAX_REPLICAS + 1",
+     "azure_gets_one_of_its_sizes_and_no_more_than_it_gives"),
     ("ui", "ui/src/i18n/plural.rt",
      "            trimmed: last(trimmed, 2),",
      "            trimmed: last(after, 2),",
@@ -13074,7 +13184,8 @@ CONTROLS = [
      "if let Ok(key) = SecretKey::from_bytes(&next().map_err(Error::Random)?) && false {",
      "a_generated_key_is_in_range_and_a_dead_source_ends"),
     ("ui-live", "ui-web/src/ui.js",
-     "export {apply, build, childSpace, inputValue, syncField};", "export {apply, build, childSpace, inputValue};",
+     "export {apply, build, childSpace, encodeEvent, inputValue, syncField};",
+     "export {apply, build, childSpace, encodeEvent, inputValue};",
      "the_client_imports_only_what_the_renderer_it_is_served_with_exports"),
     ("ui-web", "ui-web/src/lib.rs",
      "    languages::clear();\n", "    let _ = languages::clear;\n",
@@ -18089,6 +18200,48 @@ CONTROLS = [
     ("monitoring", "monitoring/src/aws.rt",
      "if points.len() > MAX_EMF_METRICS {", "if false {",
      "aws_emf_over_100_metrics_is_refused"),
+    ('google', 'google/src/lib.rt',
+     "|| project.ends_with('-') ", '',
+     'a_project_id_that_could_change_a_path_is_refused'),
+    ('google', 'google/src/lib.rt',
+     'it.get("status")', 'it.get("message")',
+     'a_database_that_is_not_there_is_an_error_and_its_message_is_left_out'),
+    ('google', 'google/src/firestore.rt',
+     ' || id == ".."', '',
+     'an_id_that_could_name_something_else_is_refused_before_anything_is_sent'),
+    ('google', 'google/src/firestore.rt',
+     'Some(other) if other == name =>', 'Some(_) =>',
+     'another_document_than_the_one_asked_for_is_not_taken'),
+    ('google', 'google/src/firestore.rt',
+     'return Ok(None);', '',
+     'a_missing_document_is_none'),
+    ('google', 'google/src/bigquery.rt',
+     'out.push_str(&format!("%{byte:02X}"));', 'out.push(byte as char);',
+     'a_job_that_is_not_finished_is_waited_for_and_every_page_is_read'),
+    ('google', 'google/src/bigquery.rt',
+     'text.bytes().all(plain) => Ok(text),', '(text.bytes().all(plain) || true) => Ok(text),',
+     'a_job_reference_that_could_change_the_path_is_refused'),
+    ('google', 'google/src/bigquery.rt',
+     'cells.len() != rows.columns.len()', 'cells.len() > rows.columns.len()',
+     'a_row_that_does_not_match_the_columns_is_refused'),
+    ('google', 'google/src/bigquery.rt',
+     'if sent == REQUESTS {', 'if sent == REQUESTS + 1 {',
+     'a_job_that_never_finishes_is_given_up'),
+    ('google', 'google/src/pubsub.rt',
+     '!starts || !id.bytes().all(plain)', "!starts || !id.bytes().all(|b| plain(b) || b == b'?' || b == b'/')",
+     'what_pubsub_would_not_take_is_refused_before_anything_is_sent'),
+    ('google', 'google/src/pubsub.rt',
+     '[Value::String(id)] => Ok(id.clone()),', '[Value::String(id), ..] => Ok(id.clone()),',
+     'an_answer_to_a_publish_without_one_id_is_refused'),
+    ('google', 'google/src/pubsub.rt',
+     '.ok_or(Error::Answer("data"))?,', '.unwrap_or_default(),',
+     'a_pulled_message_that_is_not_whole_is_refused'),
+    ('google', 'google/src/pubsub.rt',
+     'if data.is_empty() && attributes.is_empty() {', 'if false {',
+     'what_pubsub_would_not_take_is_refused_before_anything_is_sent'),
+    ('google', 'google/src/pubsub.rt',
+     'ack_id: text(entry, "ackId")?', 'ack_id: text(message, "messageId")?',
+     ('messages_are_pulled_and_acknowledged', 'a_pulled_message_that_is_not_whole_is_refused')),
 ]
 
 
@@ -18328,10 +18481,12 @@ def run(control, work, clean, package):
     source = os.path.join(work, path)
     with open(source) as f:
         text = f.read()
-    if text.count(old) != 1:
+    try:
+        mutated = _shared().replace_once(text, old, new, path)
+    except ValueError:
         return "errored: the text to change is not in %s exactly once" % path
     with open(source, "w") as f:
-        f.write(text.replace(old, new))
+        f.write(mutated)
     out = os.path.join(work, ".out")
     # With a server, the live tests of orm would fail as well, and no control names them.
     environment = {name: value for name, value in os.environ.items() if name != "ORM_POSTGRES"}
@@ -18442,12 +18597,13 @@ def main():
     bad = 0
     took = {}  # crate: the seconds of each of its controls
     end_when_told()
+    shared = _shared()
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for job in range(jobs):
             work = os.path.join(tmp, str(job), "stack")
-            shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
+            shared.copy_tree(STACK, work, (".out",))
             # (rattle.sh takes the harness from beside stack/)
-            shutil.copytree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
+            shared.copy_tree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
             copies.put(work)
         # The clean libraries, built once from the first copy.
         clean = os.path.join(tmp, "clean")

@@ -61,6 +61,74 @@ fn an_address_in_the_threads_memory_cannot_be_used_in_a_later_block() {
     assert_eq!(refused, "an address in the thread's memory that is kept or passed on");
 }
 
+#[test]
+fn a_local_address_cannot_be_used_in_a_block_placed_before_its_definition() {
+    let cases = [
+        // Forward jump to Setup, then back to Use which loads through %rd0 before Setup is translated.
+        concat!(
+            "    .local .align 8 .b8 values[8];\n",
+            "    .reg .u32 %r<1>;\n",
+            "    .reg .u64 %rd<1>;\n\n",
+            "    bra Setup;\n",
+            "Use:\n",
+            "    ld.u32 %r0, [%rd0];\n",
+            "    ret;\n",
+            "Setup:\n",
+            "    mov.u64 %rd0, values;\n",
+            "    cvta.local.u64 %rd0, %rd0;\n",
+            "    bra Use;\n",
+        ),
+        // Same order, but Use writes %rd0 as an ordinary value before Setup defines it as a local address.
+        concat!(
+            "    .local .align 8 .b8 values[8];\n",
+            "    .reg .u64 %rd<1>;\n\n",
+            "    bra Setup;\n",
+            "Use:\n",
+            "    mov.u64 %rd0, 42;\n",
+            "    ret;\n",
+            "Setup:\n",
+            "    mov.u64 %rd0, values;\n",
+            "    bra Use;\n",
+        ),
+        // Same order, using a global store through %rd0 before Setup defines it via cvta.local.
+        concat!(
+            "    .local .align 8 .b8 values[8];\n",
+            "    .reg .u32 %r<1>;\n",
+            "    .reg .u64 %rd<2>;\n\n",
+            "    bra Setup;\n",
+            "Use:\n",
+            "    st.u32 [%rd1], %r0;\n",
+            "    ret;\n",
+            "Setup:\n",
+            "    mov.u64 %rd0, values;\n",
+            "    cvta.local.u64 %rd1, %rd0;\n",
+            "    bra Use;\n",
+        ),
+        // Same order, with Setup defining a derived local address via add.u64.
+        concat!(
+            "    .local .align 8 .b8 values[8];\n",
+            "    .reg .u32 %r<1>;\n",
+            "    .reg .u64 %rd<2>;\n\n",
+            "    bra Setup;\n",
+            "Use:\n",
+            "    ld.u32 %r0, [%rd1];\n",
+            "    ret;\n",
+            "Setup:\n",
+            "    mov.u64 %rd0, values;\n",
+            "    add.u64 %rd1, %rd0, 4;\n",
+            "    bra Use;\n",
+        ),
+    ];
+    for (i, body) in cases.iter().enumerate() {
+        let refused = translate(&module(body), "k").unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            "a register that holds a value and an address in the thread's memory too",
+            "case {i}"
+        );
+    }
+}
+
 /// The device, or `None` where there is no Vulkan 1.2 device with what a kernel needs.
 fn device() -> Option<VulkanDevice> {
     match VulkanDevice::open_for_kernels() {
