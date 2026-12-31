@@ -94,17 +94,23 @@ pub fn payload_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Ter
         LangItem::Poll => "(x y : _) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y → inner (record { now = x }) (record { now = y })",
         LangItem::Option => "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })",
         LangItem::Result => "((x y : _) → left.now ≡ Ok x → right.now ≡ Ok y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ Err x → right.now ≡ Err y → error-eq (record { now = x }) (record { now = y }))",
+        LangItem::ControlFlow => "((x y : _) → left.now ≡ types.Break x → right.now ≡ types.Break y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ types.Continue x → right.now ≡ types.Continue y → continue-eq (record { now = x }) (record { now = y }))",
         _ => return None,
     };
     let location = antt::Location::new(written.file, base::Span::new(0, 0));
     let body = Term::Snippet(antt::Snippet::new(text, 0, location));
-    let body = if kind == LangItem::Result {
-        let error = Term::project(variable("E-PartialEq"), "eq-total_if").apply(variable("this-call"));
-        Term::let_in("error-eq", error, body)
-    } else {
-        body
+    let (first, body) = match kind {
+        LangItem::ControlFlow => {
+            let next = Term::project(variable("C-PartialEq"), "eq-total_if").apply(variable("this-call"));
+            ("B-PartialEq", Term::let_in("continue-eq", next, body))
+        }
+        LangItem::Result => {
+            let error = Term::project(variable("E-PartialEq"), "eq-total_if").apply(variable("this-call"));
+            ("T-PartialEq", Term::let_in("error-eq", error, body))
+        }
+        _ => ("T-PartialEq", body),
     };
-    let inner = Term::project(variable("T-PartialEq"), "eq-total_if").apply(variable("this-call"));
+    let inner = Term::project(variable(first), "eq-total_if").apply(variable("this-call"));
     let claim = Term::let_in("inner", inner, body);
     Some(Term::lambda("this-call", Term::lambda("left", Term::lambda("right", claim))))
 }

@@ -40,6 +40,7 @@ pub fn payload_eq(function: FunctionRef<'_>) -> Option<LangItem> {
             LangItem::Option => Some(LangItem::Option),
             LangItem::Poll => Some(LangItem::Poll),
             LangItem::Result => Some(LangItem::Result),
+            LangItem::ControlFlow => Some(LangItem::ControlFlow),
             _ => None,
         };
     }
@@ -66,7 +67,7 @@ impl<'w, 'a> Function<'w, 'a> {
         if summary.is_marked_total && let Some(kind) = payload_eq(self.header) {
             let location = self.written.location();
             if keyword == "defaults" {
-                let proof = if kind == LangItem::Result {
+                let proof = if matches!(kind, LangItem::Result | LangItem::ControlFlow) {
                     "record { ends = λ bounds. ((λ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y })), (λ x y _ _. ((bounds.1).0).0 (record { now = x }) (record { now = y }))); panics = λ cause. cause }"
                 } else {
                     "record { ends = λ bounds x y _ _. (bounds.0).0 (record { now = x }) (record { now = y }); panics = λ cause. cause }"
@@ -85,6 +86,14 @@ impl<'w, 'a> Function<'w, 'a> {
                         };
                         let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
                         (self.equality_bound(value, "T-PartialEq", this_call)?, clause)
+                    }
+                    // Bounds follow the generic parameters B, C, not the variant order.
+                    (LangItem::ControlFlow, [brk, cont]) => {
+                        let text = "((x y : _) → left.now ≡ types.Break x → right.now ≡ types.Break y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ types.Continue x → right.now ≡ types.Continue y → continue-eq (record { now = x }) (record { now = y }))";
+                        let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
+                        let next = self.equality_bound(cont, "C-PartialEq", this_call)?;
+                        let clause = Term::let_in("continue-eq", next, clause);
+                        (self.equality_bound(brk, "B-PartialEq", this_call)?, clause)
                     }
                     (LangItem::Result, [value, error]) => {
                         let text = "((x y : _) → left.now ≡ Ok x → right.now ≡ Ok y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ Err x → right.now ≡ Err y → error-eq (record { now = x }) (record { now = y }))";
