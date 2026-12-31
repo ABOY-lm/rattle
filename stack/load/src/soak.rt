@@ -52,7 +52,7 @@ impl ProcessMeter {
 
     /// Whether this system can be read at all.
     pub fn supported() -> bool {
-        cfg!(target_os = "linux")
+        std::env::consts::OS == "linux"
     }
 }
 

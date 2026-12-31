@@ -16,9 +16,7 @@ not been run against live endpoints.
 Endpoints must use `https://`; plain `http://` is refused unless the host is a
 loopback address (`localhost`, `127.0.0.1`, or `[::1]`) for local testing.
 
-OCI Monitoring is not included here because OCI request signing requires RSA
-signatures, which `crypto::rsa` does not yet implement; it will follow
-separately once RSA signing is available.
+OCI Monitoring is not included: its requests are signed with RSA.
 
 ## What is here
 

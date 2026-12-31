@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use core::fmt;
+use std::fmt;
 
 /// Maximum allowed tensor rank to prevent stack overflow during validation/emission.
 pub const MAX_RANK: usize = 64;

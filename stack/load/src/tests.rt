@@ -546,7 +546,7 @@ fn a_server_that_resets_the_connection_is_a_reset() {
     });
     let report = failing(address, 4, Duration::from_secs(5));
     assert_eq!((report.sent, report.answered), (4, 0));
-    if cfg!(target_os = "linux") {
+    if std::env::consts::OS == "linux" {
         only(&report, Failure::Reset, 4);
     } else {
         assert!(report.failures.keys().all(|f| matches!(f, Failure::Reset | Failure::Closed)), "{:?}", report.failures);
@@ -653,8 +653,11 @@ fn an_http_1_0_answer_ends_its_connection_unless_it_says_that_it_does_not() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 fn an_answer_before_the_whole_body_was_read_is_an_answer() {
+    // Windows drops unread data when the peer resets.
+    if std::env::consts::OS == "windows" {
+        return;
+    }
     let address = peer(|mut s| {
         s.read_exact(&mut [0; 1024]).unwrap();
         s.write_all(b"HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n").unwrap();
@@ -669,8 +672,11 @@ fn an_answer_before_the_whole_body_was_read_is_an_answer() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 fn a_connection_is_not_used_again_after_a_refused_body() {
+    // Windows drops unread data when the peer resets.
+    if std::env::consts::OS == "windows" {
+        return;
+    }
     // The body fits into the buffers of the system, so sending it works, and then the server closes.
     let address = peer(|mut s| {
         s.read_exact(&mut [0; 512]).unwrap();
