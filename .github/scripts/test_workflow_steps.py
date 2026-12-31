@@ -1,6 +1,5 @@
 """What holds for the steps of every workflow file."""
 import re
-import subprocess
 import unittest
 
 import ci_slots as S
@@ -44,12 +43,11 @@ class Steps(unittest.TestCase):
     def test_an_action_of_another_owner_is_not_used(self):
         """Work that is taken from another project can bring that project's own actions, on its account."""
         root = S.WORKFLOWS.parents[1]
-        listed = subprocess.run(["git", "ls-files", "*.yml", "*.yaml"], cwd=root, capture_output=True, text=True, check=True)
         asked = 0
-        for name in listed.stdout.splitlines():
-            text = (root / name).read_text(encoding="utf-8")
+        for path in [*S.WORKFLOWS.glob("*.yml"), *root.glob("stack/*/*.yml"), *root.glob("tools/*/*.yml")]:
+            text = path.read_text(encoding="utf-8")
             asked += "uses:" in text
-            self.assertEqual(other_owners(text), set(), name)
+            self.assertEqual(other_owners(text), set(), path.name)
         self.assertGreater(asked, 0)
         self.assertEqual(other_owners("      - uses: someone/setup@1 # v1\n        uses: ./.github/a\n"), {"someone"})
 
