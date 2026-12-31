@@ -301,7 +301,7 @@ impl<'a> TraitRef<'a> {
         parts
     }
 
-    /// The trait's own method at `index`, as a function handle.
+    /// The trait's non-final method at `index`, as a function handle; `index` counts only the methods `methods` returns.
     pub fn method(self, index: u32) -> FunctionRef<'a>
         requires { index < length self.header.now.methods }
         ensures listed { IsListedIn self.item result.item }
@@ -314,7 +314,7 @@ impl<'a> TraitRef<'a> {
             .function(self.header.methods()[index as usize])
     }
 
-    /// The trait's own methods, as function handles, in declaration order.
+    /// The trait's non-final methods, as function handles, in declaration order (final methods are excluded).
     pub fn methods(self) -> Vec<FunctionRef<'a>>
         ensures count { length result ≡ length self.header.now.methods }
         ensures members { All (λ it. IsListedIn self.item it.item) result }
@@ -327,7 +327,7 @@ impl<'a> TraitRef<'a> {
     }
 }
 
-/// A part of a trait's header, with its types and families resolved in the trait's item context.
+/// A part of a trait's header: a type name, a witness bound, or a family, with the witness and family handles resolved in the trait's item context.
 #[derive(Clone, Copy)]
 pub enum PartRef<'a> {
     Type(&'a str),
