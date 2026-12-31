@@ -191,12 +191,18 @@ CONTROLS = [
      "let mut count = input.len() as u32;",
      "reductions::whole_buffer_reductions_check_launches_and_errors"),
     ("gpu", "gpu/src/reduction.rt",
-     "let waited = gpu.synchronize();\n        started?;",
-     "started?;\n        let waited = gpu.synchronize();",
+     "if self.pending {\n            let _ = self.wait();",
+     "if false && self.pending {\n            let _ = self.wait();",
      "reductions::whole_buffer_reductions_check_launches_and_errors"),
     ("gpu", "gpu/src/reduction.rt",
-     "started?;\n        waited?;",
-     "waited?;\n        started?;",
+     "if waited.is_err() {", "if false && waited.is_err() {",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "unsafe { self.0.start(kernel, launch, &arguments, std::ptr::null_mut()) }?;",
+     "if let Err(error) = unsafe { self.0.start(kernel, launch, &arguments, std::ptr::null_mut()) } {\n"
+     "                passes.wait()?;\n"
+     "                return Err(error);\n"
+     "            }",
      "reductions::whole_buffer_reductions_check_launches_and_errors"),
     ("gpu", "gpu/src/dnn.rt",
      "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, h, w)",
