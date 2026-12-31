@@ -514,6 +514,10 @@ fn is_wildcard(target: Source<'_>) -> bool {
     matches!(target.kind(), Kind::Path(path) if is_named(path, "_"))
 }
 
+/// The declared fields of `variant` that the written field values name, paired with
+/// each field's index. It skips names the variant does not declare and reports them in
+/// written order, so a pattern may name fields or a typo, both in any order. The
+/// missing-fields error uses this to leave out the fields the pattern already wrote.
 fn fields_among<'a>(
     variant: &'a Variant,
     written: List<'_, syntax::FieldValue<'_>>,
