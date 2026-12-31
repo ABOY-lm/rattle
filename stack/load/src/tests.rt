@@ -576,10 +576,8 @@ fn a_connection_that_was_reset_says_so_and_not_that_its_timeout_was_refused() {
 
 #[test]
 fn a_port_with_nothing_behind_it_is_refused() {
-    let address = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    };
+    // Port 1 is never given out for a bind of port 0, so no other test listens there.
+    let address = "127.0.0.1:1".parse().unwrap();
     let mut c = config(address, "GET", "/ok", 1, requests(2));
     c.timeout = Duration::from_secs(10);
     only(&run(c).unwrap(), Failure::Refused, 2);
