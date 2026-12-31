@@ -1041,10 +1041,12 @@ fn a_server_error_is_returned_with_its_code() {
     assert_eq!(err.code(), Some(550), "got: {:?}", err);
 }
 
-// On Windows the reset drops what the client had not read yet.
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 #[test]
 fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    // On Windows the reset drops what the client had not read yet.
+    if std::env::consts::OS == "windows" {
+        return;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     listener.accept().unwrap().0.write_all(b"421 idle for too long\r\n").unwrap(); // and closes
@@ -1060,10 +1062,12 @@ fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
     assert_ne!(kind, std::io::ErrorKind::InvalidInput);
 }
 
-// On Windows the reset drops what the client had not read yet.
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 #[test]
 fn a_server_that_closes_with_a_421_has_not_taken_the_message() {
+    // On Windows the reset drops what the client had not read yet.
+    if std::env::consts::OS == "windows" {
+        return;
+    }
     // While the connection was idle, and after `DATA`.
     for (commands, last) in [(1, "250 hello\r\n421 idle for too long\r\n"), (4, "354 go ahead\r\n421 shutting down\r\n")] {
         for _ in 0..20 {

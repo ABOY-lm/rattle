@@ -694,10 +694,10 @@ fn the_marks_and_the_lock_that_finder_puts_on_a_file_stay_out_of_the_app() {
     let prices = dir.join("files/deep/prices.txt");
     let program_file = dir.join("shop");
     fs::copy(program(), &program_file).unwrap();
-    let run_tool = |tool: &str, args: &[&str], path: &Path| {
+    let run_tool = |tool: &str, args: &[&str], path: &std::path::Path| {
         assert!(std::process::Command::new(tool).args(args).arg(path).status().unwrap().success(), "{tool} {args:?}");
     };
-    let marks = |path: &Path| String::from_utf8(std::process::Command::new("/usr/bin/xattr").arg(path).output().unwrap().stdout).unwrap();
+    let marks = |path: &std::path::Path| String::from_utf8(std::process::Command::new("/usr/bin/xattr").arg(path).output().unwrap().stdout).unwrap();
     // "Hide extension" in Finder's window about a file: the byte 0x10 of its flags.
     let hidden = format!("{}10{}", "00".repeat(8), "00".repeat(23));
     for path in [&prices, &program_file] {

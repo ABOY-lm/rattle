@@ -882,6 +882,12 @@ fn a_get_request_gets_its_response_over_one_connection() {
     assert_eq!(out.len(), 2);
 }
 
+/// A request whose body is still to come.
+fn open_post(client: &mut Client, stream: u32) -> Frame {
+    let block = client.block(&[(":method", "POST"), (":path", "/")]);
+    Frame::Headers { stream, end_stream: false, end_headers: true, priority: None, block }
+}
+
 #[test]
 fn complete_frames_and_an_unfinished_tail_survive_every_read_size() {
     let mut bytes = start(vec![]);

@@ -122,4 +122,9 @@ fn a_close_from_a_peer_that_is_gone_ends_the_messages_and_a_ping_from_it_is_an_e
     assert_eq!(socket.recv().unwrap(), None);
     // Nothing says that this one was done.
     assert_eq!(over(client(PING, b"")).recv().unwrap_err().kind(), ErrorKind::BrokenPipe);
+    // The same for one who reads in pieces.
+    let mut socket = over([client(TEXT, b"last"), client(CLOSE, b"\x03\xE9")].concat());
+    assert!(socket.recv_piece().unwrap().unwrap().is_last());
+    assert!(socket.recv_piece().unwrap().is_none());
+    assert_eq!(over(client(PING, b"")).recv_piece().unwrap_err().kind(), ErrorKind::BrokenPipe);
 }

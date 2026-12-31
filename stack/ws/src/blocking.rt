@@ -80,8 +80,8 @@ impl<S: Read + Write> Socket<S> {
     }
 
     /// Waits for the next data message. `None` when the peer has closed and
-    /// our answer is sent or can't be (the peer is gone, say), or when the connection was closed before. In the
-    /// middle of a message that `recv_piece` is reading it is an
+    /// our answer is sent or can't be (the peer is gone, say), or when the
+    /// connection was closed before. In the middle of a message that `recv_piece` is reading it is an
     /// `InvalidInput` error and reads nothing: finish that message, or call
     /// `skip_message`.
     pub fn recv(&mut self) -> io::Result<Option<Message>> {
@@ -98,7 +98,11 @@ impl<S: Read + Write> Socket<S> {
                 Some(Event::Message(message)) => return Ok(Some(message)),
                 Some(event) => {
                     if let Some(frame) = self.connection.answer(&event) {
-                        self.write(&frame)?;
+                        let sent = self.write(&frame);
+                        // The peer has said its last, and may be gone: whatever keeps the answer from it loses nothing.
+                        if !matches!(event, Event::Close(_)) {
+                            sent?;
+                        }
                     }
                 }
                 None => self.fill()?,
@@ -160,7 +164,7 @@ impl<S: Read + Write> Socket<S> {
                     if let Some(frame) = self.connection.answer_part(&part) {
                         let sent = self.write(&frame);
                         // The peer has said its last, and may be gone: whatever keeps the answer from it loses nothing.
-                        if !matches!(event, Event::Close(_)) {
+                        if !matches!(part, Part::Close(_)) {
                             sent?;
                         }
                     }
