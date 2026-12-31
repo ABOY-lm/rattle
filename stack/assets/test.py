@@ -10,7 +10,7 @@ Drives Chrome over --remote-debugging-pipe with the standard library alone:
 3. the modules ran (each import found its hashed file through the import
    map), the imported sheet styled the page, the image loaded, and every
    request under /assets was a hashed name and was answered 200;
-4. build a folder of awkward sheets and the site's own style.css with
+4. build a folder of awkward sheets and the one in a page of ui-web with
    --minify-css: Chrome reads each minified sheet into the same rules, as
    cssText, as the sheet it came from;
 5. build every script of the repository and a script of awkward cases with
@@ -212,6 +212,8 @@ def check_scripts(tmp, out):
         shutil.copy(STACK.parent / path, scripts / name)
         names[name] = path
     (scripts / "awkward.js").write_text(SCRIPT)
+    # The script is a module: it has `for await` outside of a function, which Node 24.3 doesn't take as a sign of one.
+    (tmp / "package.json").write_text('{"type": "module"}')
     small = tmp / "small-scripts"
     subprocess.run([str(out / "assets"), "--minify-js", str(scripts), str(small)], check=True, stdout=subprocess.DEVNULL)
     hashed = json.loads((small / "assets.json").read_text())
@@ -341,7 +343,8 @@ def main():
             corpus = tmp / "corpus"
             corpus.mkdir()
             (corpus / "tricky.css").write_text(TRICKY)
-            shutil.copy(STACK.parent / "site" / "style.css", corpus / "style.css")
+            page = (STACK / "ui-web" / "examples" / "profile.html").read_text()
+            (corpus / "profile.css").write_text(page.split("<style>")[1].split("</style>")[0])
             small = tmp / "small"
             subprocess.run([str(out / "assets"), "--minify-css", str(corpus), str(small)], check=True,
                            stdout=subprocess.DEVNULL)
@@ -349,7 +352,7 @@ def main():
             rules = ("(text) => { const s = document.createElement('style'); s.textContent = text; "
                      "document.head.append(s); const r = [...s.sheet.cssRules].map((r) => r.cssText); "
                      "s.remove(); return r; }")
-            for name in ["tricky.css", "style.css"]:
+            for name in ["tricky.css", "profile.css"]:
                 before = (corpus / name).read_text()
                 after = (small / names[name]).read_text()
                 if len(after) >= len(before):
