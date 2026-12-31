@@ -1661,8 +1661,14 @@ CONTROLS = [
     ("../rattle/tests/checks/run.py", "if not graph.is_named(label):", "if False:",
      "test_crate_checks", "test_a_script_that_names_what_no_rule_makes_fails_the_run"),
     # A script that hangs leaves its programs running.
-    ("../rattle/tests/checks/run.py", "os.killpg(run.pid, signal.SIGKILL)", "run.kill()",
+    ("../rattle/tests/checks/run.py", "output open.\n            os.killpg(run.pid, signal.SIGKILL)", "output open.\n            run.kill()",
      "test_crate_checks", "test_a_script_that_hangs_ends_with_all_that_it_started"),
+    # What a script starts and leaves behind goes on until the job ends, beside the tests after it.
+    ("../rattle/tests/checks/run.py", "(ProcessLookupError):\n                os.killpg(run.pid, signal.SIGKILL)", "(ProcessLookupError):\n                pass",
+     "test_crate_checks", "test_what_a_script_leaves_running_ends_with_it"),
+    # A thread that needs a package which another one still reads finds no crate there, and leaves its test out.
+    ("../rattle/tests/checks/graph.py", "        with self.reads:\n", "        if True:\n",
+     "test_crate_checks", "test_a_package_that_another_thread_reads_is_waited_for"),
     # A job that is cancelled leaves its scripts running.
     ("../rattle/tests/checks/run.py", "for group in list(RUNNING):", "for group in []:",
      "test_crate_checks", "test_a_run_that_is_stopped_ends_its_scripts_too"),

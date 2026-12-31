@@ -101,17 +101,12 @@ const EINTR: i32 = 4;
 /// `EEXIST`, `ENOTDIR`, `EISDIR` and `ELOOP`.
 const AFTER_THE_PATH: [i32; 6] = [2, 13, 17, 20, 21, 40];
 
-// What `sigaltstack` gives a program that is on the stack, for unknown flags and for a small stack.
-const EPERM: i32 = 1;
-const EINVAL: i32 = 22;
-const ENOMEM: i32 = 12;
 /// The program is on the stack. As a flag of a new stack it changes nothing.
 const SS_ONSTACK: i32 = 1;
 /// There is no such stack.
 const SS_DISABLE: i32 = 2;
 /// `SS_AUTODISARM`, sign-extended: while a handler runs there is no such stack.
 const SS_AUTODISARM: i32 = i32::MIN;
-const SMALLEST_STACK: i32 = 2048;
 
 /// The most that Linux moves in one call is 0x7fff_f000 bytes. A longer record would need a second
 /// one, and another thread's record could come between the two.
@@ -425,16 +420,10 @@ fn change_mask(code: &mut Code) {
 /// `sigaltstack`, on the stack in the context: the first argument points to the new one, and the one
 /// as it was goes to the second. Either address may be 0. Gives the result in `rax`.
 ///
-/// The handler itself may run on that stack, where Linux would refuse every change. So Linux is only
-/// asked whether the program can use each address, which it looks at first. What such a call changes
-/// is undone when the handler returns. The change itself is then made with the program's `rsp`, which
-/// is not on that stack. The context has it too, for the handler's return.
+/// The handler itself may run on that stack, where Linux would refuse every change. So the call is made
+/// with the program's `rsp`, and only once: a second one could find the `rsp` on the new stack. What
+/// Linux took is then in the context too, for the handler's return.
 fn change_stack(code: &mut Code) {
-    code.load(RDI, RSP, FIRST_ARGUMENT);
-    code.set(RSI, 0);
-    code.system_call(SYS_SIGALTSTACK);
-    code.apply_number(CMP, RAX, 0 - EFAULT);
-    let is_unreadable = code.skip_if(EQUAL);
     code.load(R8, RBX, CONTEXT_STACK);
     code.load_32(R9, RBX, CONTEXT_STACK + STACK_FLAGS);
     code.load(R10, RBX, CONTEXT_STACK + STACK_BYTES);
@@ -458,35 +447,9 @@ fn change_stack(code: &mut Code) {
     // Linux changes `r11` in every call.
     code.copy(R15, R11);
 
-    code.load(RSI, RSP, FIRST_ARGUMENT);
-    code.apply_number(CMP, RSI, 0);
-    let is_no_new = code.skip_if(EQUAL);
-    code.load(RCX, RSI, 0);
-    code.load_32(RDX, RSI, STACK_FLAGS);
-    code.load(RDI, RSI, STACK_BYTES);
-    code.set(RAX, 0 - EPERM);
-    code.copy(RSI, R11);
-    code.apply_number(AND, RSI, SS_ONSTACK);
-    let is_on = code.skip_if(NOT_EQUAL);
-    code.set(RAX, 0 - EINVAL);
-    code.copy(RSI, RDX);
-    code.apply_number(AND, RSI, i32::MAX);
-    code.apply_number(CMP, RSI, SS_DISABLE + 1);
-    let is_unknown = code.skip_if(NOT_BELOW);
-    code.apply_number(CMP, RSI, SS_DISABLE);
-    let is_kept = code.skip_if(NOT_EQUAL);
-    code.set(RCX, 0);
-    code.set(RDI, 0);
-    let disables = code.skip();
-    code.land(is_kept);
-    code.set(RAX, 0 - ENOMEM);
-    code.apply_number(CMP, RDI, SMALLEST_STACK);
-    let is_small = code.skip_if(BELOW);
-    code.land(disables);
-    code.store(RBX, CONTEXT_STACK, RCX);
-    code.store_32(RBX, CONTEXT_STACK + STACK_FLAGS, RDX);
-    code.store(RBX, CONTEXT_STACK + STACK_BYTES, RDI);
     code.load(RDI, RSP, FIRST_ARGUMENT);
+    code.apply_number(CMP, RDI, 0);
+    let is_no_new = code.skip_if(EQUAL);
     code.set(RSI, 0);
     code.copy(R9, RSP);
     code.load(RSP, RBX, CONTEXT_RSP);
@@ -494,6 +457,21 @@ fn change_stack(code: &mut Code) {
     code.copy(RSP, R9);
     code.apply_number(CMP, RAX, 0);
     let is_refused = code.skip_if(NOT_EQUAL);
+    // Linux has read it, so the program can use the address.
+    code.load(RSI, RSP, FIRST_ARGUMENT);
+    code.load(RCX, RSI, 0);
+    code.load_32(RDX, RSI, STACK_FLAGS);
+    code.load(RDI, RSI, STACK_BYTES);
+    code.copy(RSI, RDX);
+    code.apply_number(AND, RSI, i32::MAX);
+    code.apply_number(CMP, RSI, SS_DISABLE);
+    let is_kept = code.skip_if(NOT_EQUAL);
+    code.set(RCX, 0);
+    code.set(RDI, 0);
+    code.land(is_kept);
+    code.store(RBX, CONTEXT_STACK, RCX);
+    code.store_32(RBX, CONTEXT_STACK + STACK_FLAGS, RDX);
+    code.store(RBX, CONTEXT_STACK + STACK_BYTES, RDI);
     code.land(is_no_new);
 
     code.set(RAX, 0);
@@ -509,11 +487,7 @@ fn change_stack(code: &mut Code) {
     code.store_32(RSI, STACK_FLAGS, R15);
     code.store(RSI, STACK_BYTES, R10);
     code.land(is_no_old);
-    code.land(is_unreadable);
     code.land(is_unwritable);
-    code.land(is_on);
-    code.land(is_unknown);
-    code.land(is_small);
     code.land(is_refused);
 }
 
@@ -548,6 +522,10 @@ fn unblock(code: &mut Code) {
 /// call's number. Then the handler puts the result there, as after any call.
 ///
 /// Gives the address after the handler, to land there.
+///
+/// Not handled: a signal of the program that is pending for the new thread runs its handler before the
+/// maker goes on. If that handler never returns, the maker waits for ever. It needs a `clone` of the
+/// program's own with signals let through, where `pthread_create` blocks them.
 ///
 /// A `clone` that gives no stack never comes here: it was made as `fork`, and `r15` is 0.
 fn follow_thread(code: &mut Code, selector: usize, handler: usize, restorer: usize) -> Forward {

@@ -67,6 +67,8 @@ enforcement:
   - test:.github/scripts/test_crate_checks.py::test_a_script_that_names_what_no_rule_makes_fails_the_run
   - test:.github/scripts/test_crate_checks.py::test_a_script_that_hangs_ends_with_all_that_it_started
   - test:.github/scripts/test_crate_checks.py::test_a_run_that_is_stopped_ends_its_scripts_too
+  - test:.github/scripts/test_crate_checks.py::test_what_a_script_leaves_running_ends_with_it
+  - test:.github/scripts/test_crate_checks.py::test_a_package_that_another_thread_reads_is_waited_for
   - gate:rattle/tools/tracer/tests/relay/trace_test.sh
   a-refusal-tested-with-a-broken-frame:
   - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused

@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "rattle/tests/checks"))
 
 import run as checks  # noqa: E402
+from graph import Graph  # noqa: E402
 
 # Stands in for the compiler. A crate's source is the list of its tests, and a file that is refused is its own message.
 COMPILER = """#!/usr/bin/env python3
@@ -173,6 +175,37 @@ class Checks(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("FAILED //a:said: the script ran for 1 seconds", summary)
         self.assert_ends(program)
+
+    def test_what_a_script_leaves_running_ends_with_it(self):
+        """It has an output of its own, so nothing waits for it."""
+        with tempfile.TemporaryDirectory() as folder:
+            started = Path(folder, "started")
+            left = hanging(started)
+            left["a/recorded.sh"] = f"sleep 60 > /dev/null 2>&1 &\necho $! > {started}\n"
+            status, _, summary = self.run_checks(left)
+            program = int(started.read_text())
+        self.assertEqual(status, 0, summary)
+        self.assert_ends(program)
+
+    def test_a_package_that_another_thread_reads_is_waited_for(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rattle, _ = tree(folder, {"a/BUILD.bazel": SCRIPT})
+            graph, begun, answers = Graph(rattle), threading.Event(), []
+
+            class Slow(type(rattle)):
+                """The file of the package, which is read slowly."""
+                def read_text(self, *given, **named):
+                    begun.set()
+                    time.sleep(0.2)
+                    return super().read_text(*given, **named)
+
+            graph.rattle = Slow(rattle)
+            first = threading.Thread(target=graph.read, args=["a"])
+            first.start()
+            begun.wait(30)
+            answers.append(graph.is_named("//a:tool"))
+            first.join()
+        self.assertEqual(answers, [True])
 
     def test_a_run_that_is_stopped_ends_its_scripts_too(self):
         with tempfile.TemporaryDirectory() as folder:

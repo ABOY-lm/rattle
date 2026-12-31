@@ -9,6 +9,7 @@ constant or a list comprehension there needs nothing here, and neither does a ne
 from dataclasses import dataclass
 import ast
 import re
+import threading
 
 
 @dataclass
@@ -60,6 +61,8 @@ class Graph:
     def __init__(self, rattle):
         self.rattle = rattle
         self.crates, self.tests, self.packages, self.named = {}, {}, {}, set()
+        # A package that another thread still reads is not there yet, and one can name another.
+        self.reads = threading.RLock()
 
     def path(self, label):
         package, _, name = label[2:].partition(":")
@@ -84,15 +87,16 @@ class Graph:
         return label in self.crates or label in self.named
 
     def read(self, package):
-        if package in self.packages:
-            return
-        self.packages[package] = []
-        folder = self.rattle / package
-        scope = _Scope(self, package, folder)
-        file = folder / "BUILD.bazel"
-        if file.exists():
-            # Starlark's syntax is a part of Python's.
-            exec(compile(file.read_text(), str(file), "exec"), scope)
+        with self.reads:
+            if package in self.packages:
+                return
+            self.packages[package] = []
+            folder = self.rattle / package
+            scope = _Scope(self, package, folder)
+            file = folder / "BUILD.bazel"
+            if file.exists():
+                # Starlark's syntax is a part of Python's.
+                exec(compile(file.read_text(), str(file), "exec"), scope)
 
 
 class _Scope(dict):

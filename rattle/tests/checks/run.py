@@ -122,6 +122,9 @@ def check_script(builder, test):
             run.communicate()
             raise Failure(f"the script ran for {SCRIPT_SECONDS} seconds") from None
         finally:
+            # One that the script left behind with an output of its own ends too.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(run.pid, signal.SIGKILL)
             RUNNING.discard(run.pid)
     if run.returncode:
         raise Failure(f"the script ended with {run.returncode}: {shown(said)}")

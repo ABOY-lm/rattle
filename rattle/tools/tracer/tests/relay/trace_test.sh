@@ -64,15 +64,17 @@ if python=$(type -P python3); then
 os.pread(os.open('$program', 0), 4, 77)
 faulthandler._stack_overflow()") 2> "$TEST_TMPDIR/output" && exit 1
   expect '^Fatal Python error: Segmentation fault' < "$TEST_TMPDIR/output"
-  [[ $(timeout -k 9 60 "$copy" -X faulthandler -c "import ctypes, os
+  # (the status of a program inside of a condition would be lost)
+  said=$(timeout -k 9 60 "$copy" -X faulthandler -c "import ctypes, os
 print(os.waitpid(os.posix_spawn('/bin/true', ['true'], {}), 0)[1])
 libc = ctypes.CDLL(None, use_errno=True)
 for new, old in [(8, None), (None, 8)]:
-    print(libc.sigaltstack(*map(ctypes.c_void_p, (new, old))), ctypes.get_errno())") == $'0\n-1 14\n-1 14' ]]
+    print(libc.sigaltstack(*map(ctypes.c_void_p, (new, old))), ctypes.get_errno())")
+  [[ $said == $'0\n-1 14\n-1 14' ]]
   # A new stack for the handlers counts at once, and the old one may go. A child process that
   # shares the memory starts with the flags of its maker: the code sets or clears the carry flag,
   # calls clone with CLONE_VM and SIGCHLD, and the child exits with the flag.
-  [[ $(timeout -k 9 60 "$copy" -c "import ctypes, mmap, os
+  said=$(timeout -k 9 60 "$copy" -c "import ctypes, mmap, os
 libc = ctypes.CDLL(None, use_errno=True)
 class Stack(ctypes.Structure):
     _fields_ = [('at', ctypes.c_void_p), ('flags', ctypes.c_int), ('bytes', ctypes.c_size_t)]
@@ -98,7 +100,20 @@ for carry in ['f9', 'f8']:
     at = pages(4096, 7)
     ctypes.memmove(at, code, len(code))
     child = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_long, ctypes.c_void_p)(at)(0, pages(65536, 3) + 65536)
-    print(os.waitpid(child, 0)[1])") == $'0 65536\n0 131072\n0\n2 0\n0\n256\n0' ]]
+    print(os.waitpid(child, 0)[1])")
+  [[ $said == $'0 65536\n0 131072\n0\n2 0\n0\n256\n0' ]]
+  # The new stack may be memory that the program runs on already: Linux takes it, and refuses the
+  # next change. The code makes the same call twice, and gives 256 times the first result, plus the
+  # second one.
+  said=$(timeout -k 9 60 "$copy" -c "import ctypes
+code = bytes.fromhex('4883ec18' '488d842400e0ffff' '48890424' 'c744240800000000' '48c744241000000100' '4889e7' '31f6'
+                     'b8830000000f05' '4989c0' 'b8830000000f05' '49c1e008' '4c01c0' '4883c418' 'c3')
+libc = ctypes.CDLL(None)
+libc.mmap.restype = ctypes.c_void_p
+at = libc.mmap(None, ctypes.c_size_t(4096), 7, 0x22, -1, ctypes.c_long(0))
+ctypes.memmove(at, code, len(code))
+print(ctypes.CFUNCTYPE(ctypes.c_long)(at)())")
+  [[ $said == -1 ]]
   "$copy" -c "import os
 os.pread(os.open('$program', 0), 4, 77)"
   "$tracer" calls "$TEST_TMPDIR/calls" | expect ' pread64\(.*, 4, 77\) = 4$'
