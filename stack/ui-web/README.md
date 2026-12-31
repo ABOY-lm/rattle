@@ -113,7 +113,7 @@ python3 -B stack/ui-web/test_rich_text.py
 ```
 
 The [native tests](src/tests.rs) check both frame shapes, dispatch and teardown.
-The last command also needs Chrome or Chromium. Set `CHROME` to its executable
+The last two commands also need Chrome or Chromium. Set `CHROME` to its executable
 if needed. The [browser tests](tests.js) run the compiled counter, check its DOM
 writes and exercise all six patch kinds, including focus across keyed moves. An SVG
 chart built from a frame must match the same chart parsed from the server's

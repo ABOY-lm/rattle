@@ -78,6 +78,7 @@ SOURCE = {
 TRICKY = r"""/*! license kept */
 /* a comment */ a :hover , a  b , a>b , a + b , a ~ b , *::before { color : red ; }
 .\31 23 , #x\:y , [data-x = "a b"] , [lang|=en] , a:not( .b , .c ) , a:is(.b) .c { margin : 1px -2px 0 auto }
+.cols { font-size : clamp( 22px , 3vw + 1px , 32px ) ; grid-template-columns : repeat( auto-fit , minmax( 260px , 1fr ) ) }
 a { width : calc( 100% - 2px ) ; height : calc(1px + -2px) ; margin : -1px -2px ; font : 12px/1.5 "Fira Sans" , serif }
 a { color : red !important ; transition : opacity .2s ease-in-out , transform .2s ; grid-template-areas : "a b" "c d" }
 a/* x */b , a/* x */.b { margin:1px/* x */2px }
@@ -181,13 +182,13 @@ function parse(text) {
 const positions = (key, value) =>
   ["start", "end", "loc", "range"].includes(key) ? undefined : typeof value === "bigint" ? `${value}n` : value;
 let bad = 0, same = 0, before = 0, after = 0;
-for (const [original, minified] of JSON.parse(fs.readFileSync(0, "utf8"))) {
+for (const [original, minified, name] of JSON.parse(fs.readFileSync(0, "utf8"))) {
   const a = fs.readFileSync(original, "utf8"), b = fs.readFileSync(minified, "utf8");
   before += a.length; after += b.length;
   let x, y;
-  try { x = JSON.stringify(parse(a), positions); } catch (e) { console.log(`FAIL ${original} itself: ${e.message}`); bad++; continue; }
-  try { y = JSON.stringify(parse(b), positions); } catch (e) { console.log(`FAIL ${original}: ${e.message}`); bad++; continue; }
-  if (x !== y) { console.log(`FAIL ${original}: another syntax tree`); bad++; } else same++;
+  try { x = JSON.stringify(parse(a), positions); } catch (e) { console.log(`FAIL ${name} itself: ${e.message}`); bad++; continue; }
+  try { y = JSON.stringify(parse(b), positions); } catch (e) { console.log(`FAIL ${name}: ${e.message}`); bad++; continue; }
+  if (x !== y) { console.log(`FAIL ${name}: another syntax tree`); bad++; } else same++;
 }
 console.log(JSON.stringify({ same, bad, before, after }));
 process.exit(bad ? 1 : 0);
@@ -199,23 +200,25 @@ def check_scripts(tmp, out):
     trees, and SCRIPT prints the same."""
     scripts = tmp / "scripts"
     scripts.mkdir()
-    listed = subprocess.run(["git", "ls-files", "*.js", "*.mjs", "*.cjs"], cwd=STACK.parent, check=True,
-                            capture_output=True, text=True).stdout.split()
-    names = {}
-    for path in listed:
-        if path.startswith("third_party/") or "/third_party/" in path:
+    listed = subprocess.run(["git", "ls-files", "-z", "*.js", "*.mjs", "*.cjs"], cwd=STACK.parent, check=True,
+                            capture_output=True).stdout.split(b"\0")
+    names = {"awkward.js": "the awkward script"}  # what each copy is called in a message
+    for i, raw in enumerate(listed):
+        path = os.fsdecode(raw)
+        if not path or path.startswith("third_party/") or "/third_party/" in path:
             continue
-        name = path.replace("/", "_").lstrip("._")
+        # a/b.js, a_b.js and our own awkward.js must each get a file.
+        name = f"{i}.{path.rsplit('.', 1)[-1]}"
         shutil.copy(STACK.parent / path, scripts / name)
         names[name] = path
     (scripts / "awkward.js").write_text(SCRIPT)
     small = tmp / "small-scripts"
     subprocess.run([str(out / "assets"), "--minify-js", str(scripts), str(small)], check=True, stdout=subprocess.DEVNULL)
     hashed = json.loads((small / "assets.json").read_text())
-    unchanged = [name for name in hashed if (scripts / name).read_bytes() == (small / hashed[name]).read_bytes()]
+    unchanged = [names[name] for name in hashed if (scripts / name).read_bytes() == (small / hashed[name]).read_bytes()]
     if unchanged:
         raise SystemExit(f"FAIL left as they were: {unchanged}")
-    pairs = [[str(scripts / name), str(small / hashed[name])] for name in sorted(hashed)]
+    pairs = [[str(scripts / name), str(small / hashed[name]), names[name]] for name in sorted(hashed)]
     result = subprocess.run([node(), "--expose-internals", "-e", SAME_TREE], input=json.dumps(pairs),
                             capture_output=True, text=True)
     print(result.stdout.strip().replace("\n", "\n  "))
