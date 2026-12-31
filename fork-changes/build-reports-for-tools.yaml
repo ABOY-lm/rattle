@@ -1,0 +1,5 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "rattle/tests/unproved/macro_modules.sh", "change": "edited", "why": "Read the reports of `--diagnostic-format json` (anthropics/rattle#108)"}
