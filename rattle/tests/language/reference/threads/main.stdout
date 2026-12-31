@@ -2,6 +2,7 @@
 3
 Some("worker") Some("worker")
 None
+Some("main")
 false
 false true
 woken

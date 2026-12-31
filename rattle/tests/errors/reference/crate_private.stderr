@@ -10,7 +10,7 @@ error: nothing named `hidden` is in scope
 10 |     let inside = geometry::hidden::inside();
    |                            ^^^^^^
 
-error: `Square` has no method `secret` in scope
+error[missing-method]: `Square` has no method `secret` in scope
   --> crate_private.rt:11:30
    |
 11 |     geometry::Square::new(3).secret();

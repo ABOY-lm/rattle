@@ -1,0 +1,27 @@
+operator: true
+operator: 1 comparisons, 0 complements, 1 sums
+operator_u32: true
+operator_u32: 1 comparisons, 0 complements, 1 sums
+operator_u16: true
+operator_u16: 1 comparisons, 1 complements, 1 sums
+operator_u8: true
+operator_u8: 1 comparisons, 1 complements, 1 sums
+method: true
+method: 1 comparisons, 0 complements, 2 sums
+method_u32: true
+method_u32: 1 comparisons, 0 complements, 2 sums
+mirrored: true
+mirrored: 1 comparisons, 0 complements, 1 sums
+fits: true
+fits: 1 comparisons, 0 complements, 1 sums
+fits_mirrored: true
+fits_mirrored: 1 comparisons, 0 complements, 1 sums
+turned: true
+turned: 1 comparisons, 0 complements, 2 sums
+answer: true
+answer: 1 comparisons, 0 complements, 1 sums
+complement: true
+complement: 1 comparisons, 1 complements, 1 sums
+signed: true
+signed: 1 comparisons, 1 complements, 1 sums
+declined: 0

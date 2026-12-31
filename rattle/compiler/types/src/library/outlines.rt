@@ -402,6 +402,8 @@ fn are_plain_parts(table: &Table, all: &[Part]) -> bool
     true
 }
 
+/// Whether a trait part is plain enough for `admit`: a type part is, a witness
+/// part is only when its bound names a `Bound` node in `table` that has children, and a family part is not.
 fn is_plain_part(table: &Table, part: &Part) -> bool
     ensures { result ≡ spec.is_plain_part table.now part.now }
 {
@@ -412,12 +414,16 @@ fn is_plain_part(table: &Table, part: &Part) -> bool
     }
 }
 
+/// Whether an item has the basic shape `admit` expects: its language tag, if present,
+/// matches its sort, and its table's levels are intact.
 fn is_common(item: &Item) -> bool
     ensures { result ≡ spec.is_common item.now }
 {
     suits_its_lang(item) && item.table().has_intact_levels()
 }
 
+/// Whether the item's language tag, if present, names the same sort as the item itself.
+/// An item with no language tag passes.
 fn suits_its_lang(item: &Item) -> bool
     ensures { result ≡ spec.suits_lang (sort_of item.now.kind) item.now.lang }
 {
@@ -427,6 +433,7 @@ fn suits_its_lang(item: &Item) -> bool
     }
 }
 
+/// Whether every parameter's bound, when present, names a `Bound` node in `table` that has children.
 fn are_bounds(table: &Table, all: &[Parameter]) -> bool
     ensures { result ≡ spec.are_bounds table.now all.now }
 {
@@ -438,6 +445,7 @@ fn are_bounds(table: &Table, all: &[Parameter]) -> bool
     true
 }
 
+/// Returns the bound type carried by a witness parameter, or `None` for other parameters.
 fn bound_of(parameter: &Parameter) -> Option<Ty>
     ensures { result ≡ bound_of parameter.now }
 {
@@ -447,6 +455,7 @@ fn bound_of(parameter: &Parameter) -> Option<Ty>
     }
 }
 
+/// Whether `bound` is absent, or points to a `Bound` node in `table` that exists and has children.
 fn is_bound_if_any(table: &Table, bound: Option<Ty>) -> bool
     ensures { result ≡ spec.is_bound_if_any table.now bound }
 {
@@ -458,6 +467,7 @@ fn is_bound_if_any(table: &Table, bound: Option<Ty>) -> bool
         && !table.children_at(ty).is_empty()
 }
 
+/// Whether every like entry refers to an existing kept item: its stored index is below `kept`.
 fn name_kept(likes: &[(Compact, u8)], kept: usize) -> bool
     ensures { IsTrue result → All (λ it. it.0.number < kept) likes.now }
 {
