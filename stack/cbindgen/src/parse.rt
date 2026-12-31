@@ -768,10 +768,14 @@ impl<'a> Reader<'a> {
 }
 
 impl Attributes {
+    /// Records settings from the tokens inside one `#[...]`, starting at
+    /// depth zero.
     fn add(&mut self, inside: Reader<'_>) -> Result<(), String> {
         self.add_depth(inside, 0)
     }
 
+    /// Reads recognized attributes, tracking nesting through `unsafe(...)`
+    /// and `cfg_attr(...)`. Returns an error at the nesting limit.
     fn add_depth(&mut self, mut inside: Reader<'_>, depth: usize) -> Result<(), String> {
         if depth >= MAX_DEPTH {
             return Err("attributes are nested too deeply".to_string());
@@ -839,6 +843,9 @@ impl Attributes {
     }
 }
 
+/// Collects one source file's items for a C header without compiling it.
+/// Reports tokenizing errors, unmatched brackets, or attributes nested
+/// too deeply.
 pub fn read(source: &str) -> Result<Module, String> {
     let tokens = lex::read(source)?;
     let ends = lex::pairs(&tokens)?;
