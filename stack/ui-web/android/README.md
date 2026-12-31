@@ -66,6 +66,20 @@ shown under Wireless debugging:
 
 `python3 -B stack/ui-web/test_android.py --serial HOST:PORT`
 
+To use the Windows host GPU while running the fixture from WSL, start a named
+AVD with the Windows emulator and host rendering enabled, for example:
+
+`& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd AVD_NAME -gpu host -accel on -port 5680`
+
+Then point the WSL test runner at Windows ADB and select that emulator serial:
+
+`python3 -B stack/ui-web/test_android.py --adb /mnt/c/Users/WINDOWS_USER/AppData/Local/Android/Sdk/platform-tools/adb.exe --serial emulator-5680`
+
+Replace `WINDOWS_USER` with the Windows account directory that owns the SDK.
+The runner translates APK paths for Windows ADB and reports the renderer that
+SurfaceFlinger selected. This keeps ADB operations on the selected emulator
+even when other devices are connected.
+
 If the wireless device is not paired with this computer, also pass the
 separate pairing endpoint. The test asks for the temporary pairing code
 without echoing it:

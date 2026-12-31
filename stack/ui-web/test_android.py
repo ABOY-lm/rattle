@@ -333,8 +333,26 @@ class Emulator:
                 self.log_thread.join(timeout=5)
 
 
+def adb_local_file_argument(adb, path):
+    value = str(path)
+    if os.name == "nt" or not str(adb).lower().endswith(".exe"):
+        return value
+    wslpath = shutil.which("wslpath")
+    if not wslpath:
+        raise SystemExit("using Windows adb.exe from WSL requires wslpath")
+    result = subprocess.run([wslpath, "-w", value], capture_output=True, text=True, timeout=15)
+    if result.returncode or not result.stdout.strip():
+        raise SystemExit(f"could not translate APK path for Windows adb.exe: {value}")
+    return result.stdout.strip()
+
+
 def adb_command(adb, *args, check=True, timeout=60):
-    command = [str(adb), *(str(arg) for arg in args)]
+    arguments = list(args)
+    if "install" in arguments and arguments:
+        apk = Path(arguments[-1])
+        if apk.is_file():
+            arguments[-1] = adb_local_file_argument(adb, apk)
+    command = [str(adb), *(str(arg) for arg in arguments)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     if check and result.returncode:
         raise RuntimeError(
@@ -355,6 +373,21 @@ def connected_devices(adb):
         if len(fields) >= 2:
             devices[fields[0]] = fields[1]
     return devices
+
+
+def surface_flinger_renderer(adb, serial):
+    output = adb_device_command(
+        adb, serial, "shell", "dumpsys", "SurfaceFlinger", timeout=60).stdout
+    return next((line.strip() for line in output.splitlines()
+                 if "GLES:" in line or "GL Renderer:" in line), None)
+
+
+def report_surface_flinger_renderer(adb, serial):
+    renderer = surface_flinger_renderer(adb, serial)
+    if renderer:
+        print(f"SurfaceFlinger renderer: {renderer}", flush=True)
+    else:
+        print("SurfaceFlinger did not report a GLES renderer", flush=True)
 
 
 def connect_device(adb, serial, pairing_address=None):
@@ -552,6 +585,7 @@ def physical_device_test(build, adb, serial, app_apk, test_apk):
         raise SystemExit(
             f"device Android API {api} is below this APK's minimum API {build.MIN_SDK}")
     print(f"Device Android API {api} satisfies APK minimum API {build.MIN_SDK}.")
+    report_surface_flinger_renderer(adb, serial)
 
     require_fixture_packages_absent(adb, serial)
     saved_rotation = read_rotation(adb, serial)
@@ -676,6 +710,11 @@ def self_test(build):
     assert not gpu_renderer_failed("Guest GLES Driver: Auto")
     physical_args = parse_args(["--serial", "127.0.0.1:39303"])
     assert physical_args.serial == "127.0.0.1:39303"
+    physical_args = parse_args([
+        "--adb", "/mnt/c/Users/Admin/AppData/Local/Android/Sdk/platform-tools/adb.exe",
+        "--serial", "emulator-5680"])
+    assert physical_args.adb.endswith("platform-tools/adb.exe")
+    assert physical_args.serial == "emulator-5680"
     physical_args = parse_args([
         "--serial", "127.0.0.1:39303", "--pairing-address", "127.0.0.1:40431"])
     assert physical_args.pairing_address == "127.0.0.1:40431"
@@ -827,6 +866,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial",
                         help="opt in to a specific connected Android device; for Wi-Fi use HOST:PORT")
+    parser.add_argument("--adb",
+                        help="ADB executable override (for example Windows adb.exe from WSL)")
     parser.add_argument("--pairing-address",
                         help="temporary Wireless debugging pairing endpoint; requires --serial")
     parser.add_argument("--avd", help="use an existing installed AVD by name")
@@ -863,7 +904,9 @@ def main(argv):
         self_test(build)
         return
     sdk = build.sdk_root()
-    adb = build.sdk_tool(sdk / "platform-tools", "adb")
+    adb = Path(args.adb) if args.adb else build.sdk_tool(sdk / "platform-tools", "adb")
+    if not adb.is_file():
+        raise SystemExit(f"missing Android Debug Bridge executable: {adb}")
     physical_serial = None
     if args.serial:
         adb_command(adb, "start-server", timeout=30)
@@ -935,14 +978,8 @@ def main(argv):
                 print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name} "
                       f"(GPU mode: {emulator_driver.gpu_mode})",
                       flush=True)
-                surface_flinger = emulator_driver.adb_run(
-                    "shell", "dumpsys", "SurfaceFlinger", timeout=60).stdout
-                renderer = next((line.strip() for line in surface_flinger.splitlines()
-                                 if "GLES:" in line or "GL Renderer:" in line), None)
-                if renderer:
-                    print(f"SurfaceFlinger renderer: {renderer}", flush=True)
-                else:
-                    print("SurfaceFlinger did not report a GLES renderer", flush=True)
+                report_surface_flinger_renderer(
+                    emulator_driver.adb, emulator_driver.serial)
                 for package in (APP_ID, TEST_PACKAGE):
                     emulator_driver.adb_run("uninstall", package, check=False, timeout=60)
                 emulator_driver.adb_run("install", "-r", "-t", str(app_apk), timeout=120)
