@@ -33,6 +33,13 @@ where
         × F-FnMut.post between (record { now = first }) first_key after
         × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) second first)
     }
+    ensures discarded {
+        (first_key : K) × (second_key : K) × (between : F) × (after : F)
+        × F-FnMut.post key_of (record { now = second }) second_key between
+        × F-FnMut.post between (record { now = first }) first_key after
+        × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) second first)
+        × T-Drop.dropped (cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) first second)
+    }
 {
     if K::cmp(&key_of(&second), &key_of(&first)).is_lt() { second } else { first }
 }
@@ -63,6 +70,13 @@ where
         × F-FnMut.post key_of (record { now = second }) second_key between
         × F-FnMut.post between (record { now = first }) first_key after
         × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) first second)
+    }
+    ensures discarded {
+        (first_key : K) × (second_key : K) × (between : F) × (after : F)
+        × F-FnMut.post key_of (record { now = second }) second_key between
+        × F-FnMut.post between (record { now = first }) first_key after
+        × (result ≡ cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) first second)
+        × T-Drop.dropped (cond (specs.cmp.is_lt (Some (K-Ord.cmp second_key first_key))) second first)
     }
 {
     if K::cmp(&key_of(&second), &key_of(&first)).is_lt() { first } else { second }
