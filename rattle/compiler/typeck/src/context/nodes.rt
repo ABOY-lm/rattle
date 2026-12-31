@@ -434,8 +434,8 @@ impl Context<'_> {
         &self.kept.constants
     }
 
-    /// Records an expression that is computed at compile time: a `const { .. }`, a constant's
-    /// value, or a borrow that may be promoted. These are settled later, after type checking.
+    /// Records a `const { .. }`, or a shared borrow that may be promoted to a static. What becomes
+    /// of each is settled after type checking.
     pub(crate) fn keep_constant(&mut self, expr: Expr)
         requires { HasExpr self.old expr }
         ensures { self.new ≡ self.old }
@@ -443,16 +443,16 @@ impl Context<'_> {
         self.kept.constants.push(expr);
     }
 
-    /// Calls that a method lookup made with a guessed type, so the solver must check later that
-    /// the guess still agrees with the method that was picked.
+    /// Calls whose method was found with a guessed type. Before the types that are still open get
+    /// their defaults, each is checked for a type argument that may contradict the guess.
     pub(crate) fn contested_calls(&self) -> &[Expr]
         ensures { All (HasExpr self.now) result.now }
     {
         &self.kept.contested_calls
     }
 
-    /// Notes a call whose method was chosen while a type was still a guess, so `contested_calls`
-    /// can re-check it once types are settled.
+    /// Notes a call whose method was found while a type was still a guess, for that check of
+    /// `contested_calls`. The method itself is not looked up again.
     pub(crate) fn keep_contested_call(&mut self, expr: Expr)
         requires { HasExpr self.old expr }
         ensures { self.new ≡ self.old }
@@ -477,8 +477,8 @@ impl Context<'_> {
         blocks.map(|node| node.2).collect()
     }
 
-    /// Whether the expression is a named constant or a `const { .. }` block's value, and so is
-    /// evaluated at compile time rather than at run time.
+    /// Whether the expression names a constant, or is a `const { .. }`. Such a value may still be
+    /// made again at each use, when its type is not `Copy`.
     pub(crate) fn is_constant(&self, expr: Expr) -> bool {
         self.tree.is_constant(expr)
     }
@@ -504,8 +504,8 @@ impl Context<'_> {
         &self.tree.real_witnesses
     }
 
-    /// Adds one impl of a returned hidden type and the witness it stands for. An impl is recorded
-    /// only the first time a route reaches it; later routes must agree with its associated types.
+    /// Adds one impl of a returned hidden type and the witness it stands for. An impl that has
+    /// associated types may come again with another witness, and that one has to agree on them.
     pub(crate) fn add_real_witness(&mut self, owner: ItemId, witness: Ty)
         requires { HasTy self.old witness }
         ensures { self.new ≡ self.old }
