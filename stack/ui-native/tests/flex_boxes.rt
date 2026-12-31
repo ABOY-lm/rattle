@@ -117,3 +117,74 @@ fn sample(case: usize) -> Element {
 
 /// Emits the inherited part 3 fixtures.
 pub(super) fn run(case: usize) { show_flex(sample(case), ""); }
+
+/// Emits one of the 32 flex-margin pages.
+pub(super) fn margins(case: usize) {
+    let root = match case {
+        0 => node("main", "root", "display:flex", vec![
+            node("p", "p", "width:20px;height:5px", vec![]),
+        ]),
+        1 => node("main", "root", "display:flex;flex-direction:column;width:80px", vec![
+            node("div", "a", "margin:4px 0 6px", vec![
+                node("div", "inner-a", "height:10px;margin:7px 0 9px", vec![]),
+                node("div", "inner-b", "height:5px;margin:3px 0 2px", vec![]),
+            ]),
+            node("div", "b", "height:5px;margin-top:8px", vec![]),
+        ]),
+        2 => node("main", "root", "display:flex;width:80px;height:100px;flex-direction:column;padding:5px", vec![
+            node("div", "a", "flex:none;height:30px;font-size:10px;margin:10% .5rem 1em 25%", vec![]),
+            node("div", "b", "flex:none;height:10px", vec![]),
+        ]),
+        3 => node("main", "root", "display:flex;width:20px;height:20px;align-items:end", vec![
+            node("div", "a", "flex:none;width:25px;height:30px;margin:auto", vec![]),
+            node("div", "b", "flex:none;width:0;margin:0 auto auto 0;align-self:stretch", vec![]),
+        ]),
+        4 => node("main", "root", "display:flex;width:100px;gap:10px", vec![
+            node("div", "a", "flex:0 1 80px;height:5px;margin:0 5px", vec![]),
+            node("div", "b", "flex:0 1 40px;height:5px;margin:0 10px", vec![]),
+        ]),
+        5 => node("main", "root", "display:flex;width:100px;height:40px;justify-content:end;align-items:end", vec![
+            node("div", "a", "width:10px;height:10px;margin:auto 0 auto auto", vec![]),
+            node("div", "b", "width:20px;height:10px;margin:auto auto 0 0;align-self:center", vec![]),
+        ]),
+        6 => node("main", "root", "display:flex;width:100px;height:80px", vec![
+            node("div", "a", "display:flex;width:40px;height:40px;align-items:center;min-width:0;margin:5% auto 0", vec![
+                node("div", "inner-a", "flex:1;height:8px;margin-right:1px", vec![]),
+                node("div", "inner-b", "flex:1;height:16px;margin:5% 0 0", vec![]),
+            ]),
+        ]),
+        7 => node("main", "root", "display:flex;width:5.015625px", vec![
+            node("div", "a", "flex:1;height:1px;margin-right:.015625px", vec![]),
+            node("div", "b", "flex:2;height:1px", vec![]),
+        ]),
+        8 | 9 => {
+            let width = if case == 8 { "1.015625px" } else { "1px" };
+            node("main", "root", &format!("display:flex;width:{width}"), vec![
+                node("div", "a", "width:1px;height:1px;margin-left:.015625px", vec![]),
+                node("div", "b", "width:0;height:1px", vec![]),
+            ])
+        }
+        _ => {
+            let column = case % 2 != 0;
+            let direction = if column { "column" } else { "row" };
+            let align = ["stretch", "center", "end"][case % 3];
+            let justify = ["start", "end", "space-between", "space-evenly"][(case / 3) % 4];
+            let gap = case % 5;
+            let mut items = Vec::new();
+            for index in 0..3 {
+                let before = (case + index * 3) % 7;
+                let after = if case % 4 == 0 && index == 1 { "auto".to_string() }
+                    else { format!("{}px", (case + index) % 5) };
+                let width = 8 + (case + index) % 10;
+                let height = 5 + (case * 2 + index) % 10;
+                items.push(node("div", &format!("item-{index}"), &format!(
+                    "width:{width}px;height:{height}px;margin:{before}px {after} 2px 1px"
+                ), vec![]));
+            }
+            node("main", "root", &format!(
+                "display:flex;width:100px;height:80px;flex-direction:{direction};justify-content:{justify};align-items:{align};gap:{gap}px"
+            ), items)
+        }
+    };
+    show_flex(root, "");
+}

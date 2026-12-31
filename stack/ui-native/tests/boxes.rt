@@ -94,6 +94,7 @@ fn main() {
     let mode = std::env::args().nth(1);
     match mode.as_deref() {
         Some("flex") => flex_boxes::run(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
+        Some("flex-margins") => flex_boxes::margins(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
         Some("flex-padded-shrink") => show_flex(node("main", "page", "display:flex;width:100px;gap:10px", vec![
             node("div", "first", "flex:0 1 80px;padding:0 5px", vec![]),
             node("div", "second", "flex:0 1 40px;padding:0 10px", vec![]),

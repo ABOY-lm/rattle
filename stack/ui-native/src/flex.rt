@@ -309,6 +309,7 @@ struct Item {
     max: i64,
     target: i64,
     inset: [i64; 2],
+    margin: [[Option<i64>; 2]; 2],
     grow: i64,
     shrink: i64,
     align: Align,
@@ -323,6 +324,19 @@ struct Item {
 impl Item {
     /// Selects the factor for this line’s growth or shrinkage.
     fn factor(&self, grow: bool) -> i64 { if grow { self.grow } else { self.shrink } }
+
+    /// Measures the padding, borders and fixed margins in this axis.
+    fn outer_extra(&self, axis: usize) -> i64 {
+        let [start, end] = self.margin[axis];
+        self.inset[axis] + start.unwrap_or(0) + end.unwrap_or(0)
+    }
+}
+
+/// Resolves positive free space for auto margins in whole layout units.
+fn auto_margin(space: i64, count: i64) -> Option<i64> {
+    if space <= 0 || count == 0 { return Some(0); }
+    if space % count != 0 { return None; }
+    Some(space / count)
 }
 
 /// Rounds a signed share to the nearest layout unit.
@@ -396,6 +410,8 @@ impl Plan {
             let style = child.style;
             let style_sizes = [style.width, style.height];
             let inset = style.inset(width).ok_or((Some(slot), "padding outside the layout range"))?;
+            let [top, right, bottom, left] = style.margins_at(width)
+                .ok_or((Some(slot), "margin outside the layout range"))?;
             let preferred = length(style_sizes[main], available[main]).ok_or((Some(slot), "main size outside the layout range"))?;
             let intrinsic = child.intrinsic[main];
             let preferred_basis = match style.flex.basis {
@@ -409,7 +425,7 @@ impl Plan {
             let [min, max] = style.flex.bounds(main, available[main], auto_min)
                 .ok_or((Some(slot), "unresolved automatic minimum"))?;
             items.push(Item {
-                basis, min, max, target: basis.clamp(min, max), inset,
+                basis, min, max, target: basis.clamp(min, max), inset, margin: [[left, right], [top, bottom]],
                 grow: style.flex.grow, shrink: style.flex.shrink,
                 align: style.flex.item_align.unwrap_or(props.align),
                 cross: length(style_sizes[cross], available[cross]).ok_or((Some(slot), "cross size outside the layout range"))?,
@@ -420,39 +436,55 @@ impl Plan {
                 frozen: false, violation: 0,
             });
         }
-        let inset = items.iter().map(|item: &Item| item.inset[main]).sum::<i64>();
-        let natural_main = items.iter().map(|item: &Item| item.target).sum::<i64>() + gaps + inset;
+        let extras = items.iter().map(|item: &Item| item.outer_extra(main)).sum::<i64>();
+        let natural_main = items.iter().map(|item: &Item| item.target).sum::<i64>() + gaps + extras;
         let main_size = available[main].map_or(natural_main.clamp(height_bounds[0], height_bounds[1]), |px| px.units() as i64);
-        distribute(&mut items, main_size - gaps - inset)
+        distribute(&mut items, main_size - gaps - extras)
             .ok_or((None, "fractional limit on free flex space"))?;
         let mut cross_size = available[cross].map_or(0, |px| px.units() as i64);
         if available[cross].is_none() {
             for (index, item) in items.iter().enumerate() {
                 let natural = item.cross.or(item.natural_cross)
                     .ok_or((Some(node.children[index].0), "unresolved automatic cross size"))?;
-                cross_size = cross_size.max(natural.clamp(item.cross_bounds[0], item.cross_bounds[1]) + item.inset[cross]);
+                cross_size = cross_size.max(natural.clamp(item.cross_bounds[0], item.cross_bounds[1]) + item.outer_extra(cross));
             }
             cross_size = cross_size.clamp(height_bounds[0], height_bounds[1]);
         }
-        let free = main_size - gaps - inset - items.iter().map(|item: &Item| item.target).sum::<i64>();
+        let free = main_size - gaps - extras - items.iter().map(|item: &Item| item.target).sum::<i64>();
+        let autos = items.iter().flat_map(|item: &Item| item.margin[main]).filter(|side| side.is_none()).count() as i64;
+        let share = auto_margin(free, autos).ok_or_else(|| {
+            let index = items.iter().position(|item: &Item| item.margin[main].contains(&None)).unwrap();
+            (Some(node.children[index].0), "fractional main-axis auto margin")
+        })?;
+        let free = free - share * autos;
         let count = items.len() as i64;
         let mut starts_at = 0;
         let mut children = Vec::new();
         for (index, item) in items.into_iter().enumerate() {
             let slot = node.children[index].0;
-            let stretches = item.align == Align::Stretch && item.auto_cross;
+            let [cross_start, cross_end] = item.margin[cross];
+            let cross_autos = i64::from(cross_start.is_none()) + i64::from(cross_end.is_none());
+            let stretches = item.align == Align::Stretch && item.auto_cross && cross_autos == 0;
             let natural = if stretches {
-                (cross_size - item.inset[cross]).max(0)
+                (cross_size - item.outer_extra(cross)).max(0)
             } else {
                 item.cross.or(item.natural_cross).ok_or((Some(slot), "unresolved textless cross size"))?
             };
             let cross_content = natural.clamp(item.cross_bounds[0], item.cross_bounds[1]);
+            let cross_free = cross_size - cross_content - item.outer_extra(cross);
+            let cross_offset = if cross_autos == 0 {
+                cross_start.unwrap_or(0) + item.align.offset(cross_free, 0, 1)
+            } else {
+                let share = auto_margin(cross_free, cross_autos).ok_or((Some(slot), "fractional cross-axis auto margin"))?;
+                cross_start.unwrap_or(share)
+            };
+            let [start, end] = item.margin[main].map(|side| side.unwrap_or(share));
             let mut child = Placement { pos: [0; 2], size: [0; 2] };
             child.size[main] = item.target;
             child.size[cross] = cross_content;
-            child.pos[main] = starts_at + props.justify.offset(free, index as i64, count);
-            child.pos[cross] = item.align.offset(cross_size - cross_content - item.inset[cross], 0, 1);
-            starts_at += item.target + item.inset[main] + gap;
+            child.pos[main] = starts_at + start + props.justify.offset(free, index as i64, count);
+            child.pos[cross] = cross_offset;
+            starts_at += start + item.target + item.inset[main] + end + gap;
             children.push(child);
         }
         let height = if main == 1 { main_size } else { cross_size };

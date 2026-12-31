@@ -809,10 +809,107 @@ fn unsupported_default_margin_placement_is_diagnosed() {
     ]);
     let boxes = layout(&page(&root)).unwrap();
     assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(2, 46, 96, 0));
+}
 
-    let root = node("main", "display:flex", vec![node("p", "height:5px", vec![])]);
-    let error = layout(&page(&root)).unwrap_err();
-    assert_eq!(error.diagnostics()[0].name, "flex-margin");
+#[test]
+fn default_paragraph_margins_set_a_flex_rows_height() {
+    let root = node("main", "display:flex", vec![node("p", "width:20px;height:5px", vec![])]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 37));
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 16, 20, 5));
+}
+
+#[test]
+fn fixed_flex_margins_reduce_shrink_room_without_changing_weights() {
+    let root = node("main", "display:flex;gap:10px", vec![
+        node("div", "flex:0 1 80px;height:5px;margin:0 5px", vec![]),
+        node("div", "flex:0 1 40px;height:5px;margin:0 10px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(5, 0, 40, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(70, 0, 20, 5));
+
+    let root = node("main", "display:flex", (0..2).map(|_| {
+        node("div", "flex:0 1 40px;height:5px;margin:0 10px", vec![])
+    }).collect());
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(10, 0, 30, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(60, 0, 30, 5));
+}
+
+#[test]
+fn flex_margin_percentages_use_the_containers_content_width() {
+    let root = node("main", "display:flex;flex-direction:column;width:80px;height:100px;padding:5px", vec![
+        node("div", "flex:none;height:30px;font-size:10px;margin:10% .5rem 1em 25%", vec![]),
+        node("div", "flex:none;height:10px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(25, 13, 52, 30));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(5, 53, 80, 10));
+}
+
+#[test]
+fn flex_auto_margins_take_space_before_alignment() {
+    let root = node("main", "display:flex;height:40px;justify-content:flex-end;align-items:flex-end", vec![
+        node("div", "width:10px;height:10px;margin:auto 0 auto auto", vec![]),
+        node("div", "width:20px;height:10px;margin:auto auto 0 0;align-self:center", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(35, 15, 10, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(45, 30, 20, 10));
+}
+
+#[test]
+fn flex_auto_margins_prevent_stretch_and_are_zero_on_overflow() {
+    let root = node("main", "display:flex;width:20px;height:20px;align-items:end", vec![
+        node("div", "flex:none;width:25px;height:30px;margin:auto", vec![]),
+        node("div", "flex:none;width:0;margin:0 auto auto 0;align-self:stretch", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 25, 30));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(25, 0, 0, 0));
+}
+
+#[test]
+fn flex_item_margins_do_not_collapse_with_siblings_or_children() {
+    let root = node("main", "display:flex;flex-direction:column", vec![
+        node("div", "margin:4px 0 6px", vec![
+            node("div", "height:10px;margin:7px 0 9px", vec![]),
+            node("div", "height:5px;margin:3px 0 2px", vec![]),
+        ]),
+        node("div", "height:5px;margin-top:8px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 56));
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 4, 100, 33));
+    assert_eq!(boxes.border_box(boxes.find(&[0, 0]).unwrap()), rect(0, 11, 100, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), rect(0, 30, 100, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 51, 100, 5));
+}
+
+#[test]
+fn fractional_auto_margins_are_diagnosed_at_the_item() {
+    for (css, name) in [
+        ("margin:0 auto", "fractional main-axis auto margin"),
+        ("margin:auto 0", "fractional cross-axis auto margin"),
+    ] {
+        let root = node("main", "display:flex;width:1.015625px;height:1.015625px", vec![
+            node("div", "display:none", vec![]), node("div", css, vec![]),
+        ]);
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].value, name);
+        assert_eq!(error.diagnostics()[0].at, At::Node(vec![1]));
+    }
+}
+
+#[test]
+fn a_negative_flex_margin_keeps_its_declaration_diagnostic() {
+    let root = node("main", "display:flex", vec![node("div", "", vec![])]);
+    let css = "main { height:4px } div { margin-left:-1px }";
+    let sheet = Sheet::parse(css).unwrap();
+    let error = layout(&page(&root).sheet(&sheet)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].name, "margin-left");
+    assert_eq!(error.diagnostics()[0].at, At::Sheet { sheet: 0, offset: css.find("margin-left").unwrap() });
 }
 
 #[test]
