@@ -55,6 +55,8 @@ On 32 threads (16 cores), from an empty folder, with the AnTT of this release:
 We ran on copies of the compiled files of Mathlib and of `grh/`. The clone, `lake exe cache get` and `lake build` weren't run from the public sites; grh-lean's README gives an hour on 12 cores and 16 GB for its build. The translator doesn't manage `grh-compact/`, where some proofs grow too large.
 Each thread may take up to 8 GiB for one declaration; on a small machine lower `JOBS`.
 
+`held` was run again on 26 December 2026 after the workers were told the library's names (`b6c20df67a` in this repository), on another machine: Linux x86-64, 128 cores of an AMD EPYC 7742, `JOBS=32`, CPython 3.14.2, whose default start method there is the fork server. AnTT was built from the author's repository, right after the same change there (`66ef3be1`), and Mathlib `56a00585` from source. It passed: 562,741 of 562,741, the same as in the table, in 21 minutes, largest process 25 GiB. On the same machine, the commit before it there (`8c7d1614`) wrote 4,830 modules that import themselves, and failed.
+
 ## What a pass rests on
 
 Trusted:
