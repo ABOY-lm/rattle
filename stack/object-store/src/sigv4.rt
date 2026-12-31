@@ -46,6 +46,7 @@ pub struct Credentials {
 }
 
 impl Credentials {
+    /// Keys that last, with no session token.
     pub fn new(access_key: &str, secret_key: &str) -> Credentials {
         Credentials {
             access_key: access_key.to_string(),
