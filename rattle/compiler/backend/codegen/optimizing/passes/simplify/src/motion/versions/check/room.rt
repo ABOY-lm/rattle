@@ -545,7 +545,8 @@ fn below_number(a: &Alive, plan: &Plan, w: Width, x: Reg, c: u64) -> bool
 
 /// Whether the `k`th fact in the set is the flip that keeps `x` below `high`:
 /// `high` holds some `of` with its bits turned, the width matches the flip's
-/// size, and `x` with the most of `of` stays under the flip.
+/// size, and the largest value `x` and `of` can add up to still fits the
+/// flip's size.
 fn below_flip_at(a: &Alive, plan: &Plan, k: usize, w: Width, x: Reg, high: Reg) -> bool
     requires { Fits a.now × (k < a.now.set.len) }
     ensures { T result → NotAbove (living plan.now a.now) w (Operand.Reg x) (Operand.Reg high) }
@@ -612,8 +613,8 @@ fn is_not_above(a: &Alive, plan: &Plan, w: Width, x: Operand, high: Operand) -> 
 }
 
 /// Whether `x` is plain at width `w`: a register whose room top stays below
-/// the width's highest bit, so it is never negative and unsigned and signed
-/// comparisons of it agree.
+/// the width's highest bit, so it is never negative; signed and unsigned
+/// order agree with another operand that is also never negative.
 fn is_plain(a: &Alive, plan: &Plan, w: Width, x: Operand) -> bool
     requires { Fits a.now }
     ensures { T result → Plain (living plan.now a.now) w x }
