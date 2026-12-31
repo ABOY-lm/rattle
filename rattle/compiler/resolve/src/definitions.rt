@@ -79,7 +79,8 @@ pub struct Definitions {
     pub(crate) impl_names: ImplNames,
     pub(crate) forms: Forms,
     homes: Shards<HashMap<ItemId, Home>>,
-    /// Each module with each trait that it names, or that a glob brings into it.
+    /// Each module with each trait that it names, or that a glob brings into it. With more than
+    /// `MAX_LISTED_GLOBS` globs, glob-imported traits are left out and kept in `glob_traits` instead.
     named_traits: HashSet<(ItemId, ItemId)>,
     pub(crate) crowded: Crowded,
     pub(crate) crowds: Crowds,
@@ -499,7 +500,9 @@ impl Definitions {
         }
     }
 
-    /// Each module with each trait that it names itself or that a glob brings into it.
+    /// Each module with each trait that it names itself, or that a glob brings into it when there
+    /// are at most `MAX_LISTED_GLOBS` globs. With more, the glob-imported traits are only in
+    /// `glob_traits`.
     pub(crate) fn named_traits(&self) -> &HashSet<(ItemId, ItemId)> {
         &self.named_traits
     }
@@ -572,8 +575,9 @@ impl Definitions {
             .is_some_and(|it| self.is_checked_version(it))
     }
 
-    /// Whether this impl is one of the library's checked versions: an inherent impl in `lang::rust`
-    /// for a type from outside it, or the lang impl of `f64` or a slice reference. A module whose
+    /// Whether this impl is one of the library's checked versions: an impl in `lang::rust` whose
+    /// self head is not a `lang::rust` named item (which includes trait impls for a type parameter
+    /// or an external head), or the lang impl of `f64` or a slice reference. A module whose
     /// operations are checked sees these; other modules see the unchecked versions.
     pub(crate) fn is_checked_version(&self, item: &Item) -> bool {
         // So does an inherent impl in `lang::rust` for a type from outside it.
@@ -617,9 +621,10 @@ impl Definitions {
         found
     }
 
-    /// Rebuilds the crowded tables that say which impls share a head and member name.
-    /// When the index records what was asked, it leaves `crowds` alone: an incremental build has to
-    /// read every trait that a call depends on.
+    /// Rebuilds `crowded`, which indexes inherent impls by head and member name, and `crowds`,
+    /// which indexes candidate traits for method lookup, including the traits that must always be
+    /// tried. When the index records what was asked (an incremental build), it leaves `crowds`
+    /// alone so that an incremental build reads every trait a call depends on.
     pub(crate) fn index_members(&mut self)
         ensures { self.new.items ≡ self.old.items }
     {
