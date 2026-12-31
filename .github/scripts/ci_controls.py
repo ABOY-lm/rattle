@@ -1653,6 +1653,9 @@ CONTROLS = [
     # Without the computed sources, the tests of 30 crates of the compiler are left out and nobody sees it.
     ("../rattle/tests/checks/builder.py", 'raise Failure(f"its source', 'raise Unsupported(f"its source',
      "test_crate_checks", "test_a_computed_source_that_is_not_there_fails_the_run"),
+    # A program is built from its source's full path, which its panics print and no expected text has.
+    ("../rattle/tests/checks/builder.py", "        if root.is_relative_to(self.graph.rattle):", "        if False:",
+     "test_crate_checks", "test_a_script_gets_its_programs_and_files_and_a_folder_of_its_own"),
     # The programs are built with whatever compiler is in the cache, and fail for want of a newer one.
     ("workflows/rattle-programs.yml", "          fail-on-cache-miss: true\n", "          restore-keys: compiler-Linux-\n",
      "test_compiler_key.Workflows", "test_the_programs_run_only_with_the_compiler_of_these_sources"),

@@ -35,7 +35,8 @@ elif words[0] == "build":
     missing = [it.stem for it in given if "--target" not in words and "-O3" not in words and not it.with_suffix(extension).exists()]
     if missing:
         sys.exit(f"no {extension} of {missing}")
-    output.write_text("")
+    # The program says which source the compiler was given, as a panic does.
+    output.write_text("".join(f"echo {it.partition('=')[2].partition(',')[0]}\\n" for it in words if ".rt," in it))
 else:
     output.write_text(source.read_text())
     if "--codegen-output" in words:
@@ -52,7 +53,7 @@ CRATES = {
     "library/std/BUILD.bazel": 'rattle_library(name = "std")', "library/std/src/lib.rt": "",
 }
 UNIT = 'load("//bazel:rules.bzl", "rattle_library", "rattle_test")\nrattle_library(name = "one")\nrattle_test(name = "run", crate = ":one")\n'
-# The stand-in's program is an empty file, which bash runs. The script says what it was given.
+# The stand-in's program is a file that bash runs. The script says what it was given.
 SCRIPT = """rattle_binary(name = "tool")
 sh_test(name = "said", srcs = ["recorded.sh"], args = ["$(rootpath :tool)", "$(rootpath words.txt)", "plain"], tags = ["runs_program"])
 sh_test(name = "source", srcs = ["recorded.sh"])
@@ -97,7 +98,7 @@ class Checks(unittest.TestCase):
             self.assertRegex(text, r"(?m)^FAILED +//a:run.*: FAILED  subtracts: panicked$")
 
     def test_a_script_gets_its_programs_and_files_and_a_folder_of_its_own(self):
-        said = 'bash "$1" && [ -d "$TEST_TMPDIR" ] && [ "$(cat "$2") $3" = "words plain" ] && [ -d library/core ]\n'
+        said = '[ "$(bash "$1")" = a/src/main.rt ] && [ -d "$TEST_TMPDIR" ] && [ "$(cat "$2") $3" = "words plain" ] && [ -d library/core ]\n'
         status, _, summary = self.run_checks({
             "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/recorded.sh": said, "a/words.txt": "words\n"})
         self.assertEqual(status, 0, summary)
