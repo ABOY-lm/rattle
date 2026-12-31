@@ -378,11 +378,12 @@ impl Context<'_> {
 
     // Making
 
-    /// Makes a type with this head, these lifetimes and these children, and returns it. An item
-    /// that the head names must be among the context's items, and the head must have at least
-    /// the children it requires, such as two for `Head::Array`; too few records a flaw and
-    /// returns an `Error` type. Every child must already be known to the context. An `Error`
-    /// has to be made with [`Self::leaf`], so that `has_error` sees it.
+    /// Makes a type with this head, these lifetimes and these children, and returns it. Any
+    /// item that the head names must be among the context's items, with at least the arguments
+    /// the head requires for it, and every child must already be known to the context. Fewer
+    /// children than the head minimally allows, as with `Head::Array` and its two children, is
+    /// a flaw and gives back an `Error` type. An `Error` has to be made with [`Self::leaf`],
+    /// so that `has_error` sees it.
     #[inline]
     pub(crate) fn make(&mut self, head: Head, lifetimes: &[Lifetime], children: &[Ty]) -> Ty
         requires { CanMake self.old head (length children.now) × HasTys self.old children.now }
