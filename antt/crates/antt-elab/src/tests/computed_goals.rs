@@ -4242,10 +4242,15 @@ none = (zero , zero)
 fn a_refusal_about_a_missing_field_cuts_a_monster_record_type() {
     let fields: Vec<String> = (0..150).map(|i| format!("f{i} : ℕ")).collect();
     let record = format!("record {{{}}}", fields.join(" ; "));
-    let c = check(&format!("mod _ (r : {record}) where\n  bad : ℕ\n  bad = r.zzz\n"));
+    let c = check(&format!(
+        "mod _ (r : {record}) where\n  bad : ℕ\n  bad = r.zzz\n"
+    ));
     let said = decl(&c, "bad").errors[0].words().into_owned();
     assert!(said.contains("has no field `zzz`"), "{said}");
-    assert!(said.contains("its fields are `f0`, `f1`, `f2`") && said.contains("and 110 more"), "{said}");
+    assert!(
+        said.contains("its fields are `f0`, `f1`, `f2`") && said.contains("and 110 more"),
+        "{said}"
+    );
     assert!(said.len() < 1200, "{}: {said}", said.len());
 }
 
