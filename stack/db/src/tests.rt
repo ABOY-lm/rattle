@@ -554,6 +554,22 @@ fn a_crafted_definition_that_create_table_refuses_is_refused_in_a_file_too() {
     }
 }
 
+/// A commit whose folder can't be flushed: the file has the change, so ROLLBACK must not say that it is gone.
+#[test]
+fn a_change_that_is_in_the_file_is_not_rolled_back() {
+    let path = scratch("not_flushed");
+    let mut db = Database::open(&path).unwrap();
+    db.execute("CREATE TABLE a (x INTEGER)", &[]).unwrap();
+    let mut other = Database::open(&path).unwrap();
+    other.execute("INSERT INTO a VALUES (1)", &[]).unwrap();
+    let written = file::decode(&fs::read(&path).unwrap()).unwrap();
+    let (error, not_saved) = db.take_written(written, Err(std::io::Error::other("no flush"))).unwrap_err();
+    assert!(error.contains("no flush") && error.contains("may not be durable"), "{error}");
+    assert!(not_saved.is_none(), "the transaction must be over");
+    assert_eq!(db.execute("SELECT x FROM a", &[]).unwrap().rows, vec![vec![int(1)]]);
+    let _ = fs::remove_file(&path);
+}
+
 #[test]
 fn save_recovers_from_regular_partial_file() {
     let path = scratch("preexisting_partial");

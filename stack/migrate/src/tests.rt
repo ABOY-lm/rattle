@@ -675,19 +675,14 @@ fn postgres_takes_the_table_of_no_other_role() {
         for (who, c) in [("a superuser", &mut admin), ("a member", &mut a)] {
             assert!(c.query("SELECT pg_has_role('migrate_test_b', 'MEMBER')", &[]).unwrap().get(0).unwrap().get_bool(0).unwrap().unwrap());
             let result = go(c);
-            if ran(&mut b).is_some() || !result.as_ref().is_err_and(|e| e.contains("belongs to the role migrate_test_b") && e.contains("SET ROLE")) {
+            if ran(&mut b).is_some() || !result.as_ref().is_err_and(|e| e.contains("belongs to the role migrate_test_b") && e.contains("log in as its owner")) {
                 wrong.push(format!("{which} {who}: {result:?}"));
             }
         }
-        // As the owner, the code of `b` has the rights of `b`.
-        run(&mut a, &["SET ROLE migrate_test_b"]);
-        assert_eq!(go(&mut a), Ok(1));
+        // Logged in as the owner, the code of `b` has the rights of `b` and no others.
+        assert_eq!(go(&mut b), Ok(1));
         assert_eq!(ran(&mut b).as_deref(), Some("migrate_test_b"));
-        run(&mut a, &["RESET ROLE"]);
-        // Once and for all, for every connection of `a`.
-        run(&mut admin, &["ALTER ROLE migrate_test_a SET role TO migrate_test_b"]);
-        assert_eq!(go(&mut open("migrate_test_a", "a", "migrate_test")), Ok(0));
-        run(&mut admin, &["ALTER ROLE migrate_test_a RESET role", "REVOKE migrate_test_b FROM migrate_test_a", "TRUNCATE ran", "DROP TABLE users, schema_migrations"]);
+        run(&mut admin, &["REVOKE migrate_test_b FROM migrate_test_a", "TRUNCATE ran", "DROP TABLE users, schema_migrations"]);
     }
     drop((a, b, admin));
     run(&mut root, &clear);

@@ -60,13 +60,18 @@ try {
     const bad = [location.origin + "/settings.wasm", "//" + location.host + "/settings.wasm",
         "data:application/wasm;base64,AGFzbQEAAAA=", "x/../settings.wasm", "settings.wasm?x", ""];
     const refused = [];
-    addEventListener("unhandledrejection", event => refused.push(event.reason.message));
     for (const src of bad) {
         const element = document.createElement("ui-lazy");
         element.setAttribute("src", src);
+        // The element catches its own error and tells it with an event.
+        const answer = new Promise(done => {
+            element.addEventListener("ui-error", event => done(event.detail.message), {once: true});
+            element.addEventListener("ui-ready", () => done("loaded " + src), {once: true});
+            setTimeout(() => done("no answer for " + src), 5000);
+        });
         document.body.append(element);
+        refused.push(await answer);
     }
-    await new Promise(done => setTimeout(done, 500));
     const kept = refused.filter(message => message.endsWith("not a relative path to a .wasm file"));
     if (kept.length !== bad.length) throw new Error("accepted a source: " + kept.length + " refused, " + refused);
     await fetch("result", {method: "POST", body: "passed"});

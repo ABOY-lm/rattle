@@ -100,8 +100,8 @@ WHERE c.oid OPERATOR(pg_catalog.=) pg_catalog.to_regclass($1)::pg_catalog.oid";
 ///
 /// To be a member of the owner is not enough. The other members can act as the owner too, a superuser counts as a
 /// member of every role, and since PostgreSQL 16 whoever creates a role is made a member of it: their code would run
-/// with the rights of this connection. After `SET ROLE` to the owner it has the owner's rights and no more, and the
-/// table is this role's own.
+/// with the rights of this connection. `SET ROLE` to the owner does not confine it: a trigger function of the owner runs
+/// as the owner then, and a `SET ROLE NONE` in it gives it the rights of the role that logged in. So log in as the owner.
 ///
 /// Rules, defaults and policies are the owner's alone to make. Rows are not looked at: a role that was granted
 /// `INSERT` can write them.
@@ -113,7 +113,7 @@ pub fn trusted_table(conn: &mut Connection, name: &str) -> Result<Option<String>
         None => Ok(Some(table.to_string())),
         Some(fault) => Err(Error::Untrusted(format!(
             "the table {table} {fault}, and only one of this role, the owner of the database or a superuser is \
-             trusted. Look at what it holds, then migrate as its owner (SET ROLE), make it yours \
+             trusted. Look at what it holds, then log in as its owner to migrate, make it yours \
              (ALTER TABLE ... OWNER TO), or drop it"
         ))),
     }
