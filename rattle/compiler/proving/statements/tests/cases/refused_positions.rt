@@ -73,8 +73,7 @@ pub fn f(x: u8, y: u8) -> u8
 pub fn f(x: u8) -> u8
     spec {
         λ run. partial (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ x result. result ≡ x)
-            × (partial (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ x result. result ≡ x)
-                → total (λ _ _. no_effects) (λ _ _. ⊤) (record run { has_total_bounds = false }) (λ _ x result. result ≡ x))
+            × total (λ _ _. no_effects) (λ _ _. ⊤) (record run { has_total_bounds = false }) (λ _ x result. result ≡ x)
     }
 {
     loop {}
@@ -97,7 +96,6 @@ pub fn f(x: u8) -> u8
     spec {
         λ run. partial (λ _ _. no_effects) (λ _ _. ⊤) run (λ _ _ _. ⊤)
             × ((other : _) → (other ≡ run → ⊥)
-                → partial (λ _ _. no_effects) (λ _ _. ⊤) other (λ _ x result. result ≡ x)
                 → partial (λ _ _. no_effects) (λ _ _. ⊤) other (λ _ x result. result ≡ x))
     }
 {

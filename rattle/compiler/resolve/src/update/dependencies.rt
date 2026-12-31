@@ -3,6 +3,7 @@
 
 //! Applying a change in the dependencies' interfaces.
 
+use crate::definitions::index::listing_of;
 use crate::macros::known::KnownMacro;
 use crate::names::Binding;
 use crate::update::difference::{Difference, Place, missing_bindings};
@@ -55,9 +56,9 @@ impl Definitions {
     }
 }
 
-/// Whether a trait gained or lost a method with the name of one that an impl of this crate has.
+/// Whether a trait gained or lost a method or a constant with the name of a method of this crate.
 ///
-/// Which methods only pass a call on depends on how many traits have one of that name.
+/// Which methods only pass a call on depends on how many traits have a member of that name.
 fn may_change_passing_on(definitions: &Definitions, old: &[Interface], new: &[Interface]) -> bool {
     let mut names = HashSet::new();
     for (before, after) in old.iter().zip(new.iter()) {
@@ -65,8 +66,8 @@ fn may_change_passing_on(definitions: &Definitions, old: &[Interface], new: &[In
             continue;
         }
         for &id in &different_items(before.items(), after.items()) {
-            let was = before.item(id).and_then(trait_method);
-            let is = after.item(id).and_then(trait_method);
+            let was = before.item(id).and_then(trait_member);
+            let is = after.item(id).and_then(trait_member);
             if was != is {
                 names.extend(was);
                 names.extend(is);
@@ -79,14 +80,11 @@ fn may_change_passing_on(definitions: &Definitions, old: &[Interface], new: &[In
         })
 }
 
-/// The hash of its name, if it is a method of a trait.
-fn trait_method(item: &Item) -> Option<ItemId> {
+/// The hash of its name, if it is a method or a constant of a trait.
+fn trait_member(item: &Item) -> Option<ItemId> {
     match item.kind() {
-        ItemKind::Function(signature) => {
-            signature.owner().enclosing_trait()?;
-            Some(ItemId::root(item.name()))
-        }
-        _ => None,
+        ItemKind::Impl(_) => None,
+        _ => Some(listing_of(item)?.0),
     }
 }
 

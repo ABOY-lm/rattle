@@ -480,6 +480,15 @@ fn a_forgotten_statics_id_can_go_to_another() {
         Err(Outcome::Faulted(Fault::DuplicateStatic(_)))
     ));
 
+    // Another id has two statics as well. Forgetting that one leaves the first conflict.
+    declare_static(&mut program, "OTHER", U64, Constant::Scalar(U64, 1), false);
+    declare_static(&mut program, "OTHER", U64, Constant::Scalar(U64, 2), false);
+    program.forget_static(id("OTHER"));
+    assert!(matches!(
+        computed(&mut program),
+        Err(Outcome::Faulted(Fault::DuplicateStatic(_)))
+    ));
+
     program.forget_static(id("FIVE"));
     declare_static(&mut program, "FIVE", U64, Constant::Scalar(U64, 6), false);
     assert!(matches!(computed(&mut program), Ok(6)));

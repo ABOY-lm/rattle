@@ -351,4 +351,6 @@ fn a_method_in_a_dependency_may_end_that_another_only_passes_calls_on() {
     assert_eq!(update_below(library, user, "// item", other), Some(false));
     assert_eq!(update_below(library, user, "// item", rival), None);
     assert_eq!(update_below(&library.replace("// item", rival), user, rival, ""), None);
+    let constant = "pub trait Rival { const show: u8; }";
+    assert_eq!(update_below(library, user, "// item", constant), None);
 }

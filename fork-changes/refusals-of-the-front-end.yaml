@@ -57,3 +57,8 @@ files:
   - {"path": "rattle/compiler/traits/proofs/Answers/Sizes.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}
   - {"path": "rattle/compiler/traits/proofs/Invariants/Sizes.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}
   - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}
+  - {"path": "rattle/compiler/resolve/src/update/dependencies.rt", "change": "edited", "why": "A trait's constant counts as well as its methods"}
+  - {"path": "rattle/compiler/resolve/tests/src/edits.rt", "change": "edited", "why": "The same as a test, with a constant of that name"}
+  - {"path": "rattle/compiler/interpreter/src/program.rt", "change": "edited", "why": "Every id with two statics is kept, not only the last one"}
+  - {"path": "rattle/compiler/interpreter/tests/src/generics.rt", "change": "edited", "why": "Forgetting one such id leaves the conflict of the other"}
+  - {"path": "rattle/compiler/proving/statements/tests/cases/refused_positions.rt", "change": "edited", "why": "Two cases are refused only for the call that they are about"}
