@@ -145,6 +145,8 @@ def stack_steps(files, base):
         steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rattle or bash,
                           job="stack"))
     steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], job="stack"))
+    steps.append(Step("Node.js tests", ["node", "--test", "stack/*/test_*.mjs"],
+                      missing=None if shutil.which("node") else "the JavaScript tests need Node.js", job="stack"))
     if browser := scope["stack_browser"].split():
         steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rattle or web, job="stack"))
     return steps
@@ -274,6 +276,10 @@ def main(argv):
     base = git("merge-base", main_ref, "HEAD", check=False).stdout.strip()
     # CI tests your commit merged into today's main, so judge that merge's files.
     tree = git("merge-tree", "--write-tree", "--no-messages", main_ref, "HEAD", check=False)
+    if tree.returncode not in (0, 1):  # 1 is a conflict; anything else and git could not say
+        print("check: `git merge-tree --write-tree` failed (it needs Git 2.38 or newer); git says:\n"
+              f"{tree.stderr.strip()}", file=sys.stderr)
+        return 2
     if not base or tree.returncode:
         print("check: your branch does not merge cleanly into main; merge main into it first", file=sys.stderr)
         return 1

@@ -23,8 +23,16 @@ inductive Instr
   | subImm (rd rn : Fin 32) (imm12 : Nat)
   /-- `ADD Xrd, Xrn, Xrm, LSL #amt`. -/
   | addReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ADD Xrd, Xrn, Xrm, LSR #amt`. -/
+  | addRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ADD Xrd, Xrn, Xrm, ASR #amt`. -/
+  | addRegAsr (rd rn rm : Fin 32) (amt : Nat)
   /-- `SUB Xrd, Xrn, Xrm, LSL #amt`. -/
   | subReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `SUB Xrd, Xrn, Xrm, LSR #amt`. -/
+  | subRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `SUB Xrd, Xrn, Xrm, ASR #amt`. -/
+  | subRegAsr (rd rn rm : Fin 32) (amt : Nat)
   /-- `MOVZ Xrd, #imm16, LSL #(hw * 16)`. -/
   | movZ (rd : Fin 32) (imm16 : Nat) (hw : Fin 4)
   /-- `MOVK Xrd, #imm16, LSL #(hw * 16)`. -/
@@ -57,19 +65,51 @@ inductive Instr
   | subsImm (rd rn : Fin 32) (imm12 : Nat)
   /-- `ADDS Xrd, Xrn, Xrm, LSL #amt`; sets NZCV. -/
   | addsReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ADDS Xrd, Xrn, Xrm, LSR #amt`; sets NZCV. -/
+  | addsRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ADDS Xrd, Xrn, Xrm, ASR #amt`; sets NZCV. -/
+  | addsRegAsr (rd rn rm : Fin 32) (amt : Nat)
   /-- `SUBS Xrd, Xrn, Xrm, LSL #amt`; sets NZCV. `CMP Xn, Xm` is this
   form with `rd = 31`. -/
   | subsReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `SUBS Xrd, Xrn, Xrm, LSR #amt`; sets NZCV. -/
+  | subsRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `SUBS Xrd, Xrn, Xrm, ASR #amt`; sets NZCV. -/
+  | subsRegAsr (rd rn rm : Fin 32) (amt : Nat)
   /-- `AND Xrd, Xrn, Xrm, LSL #amt`. -/
   | andReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `AND Xrd, Xrn, Xrm, LSR #amt`. -/
+  | andRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `AND Xrd, Xrn, Xrm, ASR #amt`. -/
+  | andRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `AND Xrd, Xrn, Xrm, ROR #amt`. -/
+  | andRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `ORR Xrd, Xrn, Xrm, LSL #amt`. `MOV Xd, Xm` is this form with
   `rn = 31` and `amt = 0`. -/
   | orrReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORR Xrd, Xrn, Xrm, LSR #amt`. -/
+  | orrRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORR Xrd, Xrn, Xrm, ASR #amt`. -/
+  | orrRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORR Xrd, Xrn, Xrm, ROR #amt`. -/
+  | orrRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `EOR Xrd, Xrn, Xrm, LSL #amt`. -/
   | eorReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EOR Xrd, Xrn, Xrm, LSR #amt`. -/
+  | eorRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EOR Xrd, Xrn, Xrm, ASR #amt`. -/
+  | eorRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EOR Xrd, Xrn, Xrm, ROR #amt`. -/
+  | eorRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `ANDS Xrd, Xrn, Xrm, LSL #amt`; sets N and Z from the result and
   clears C and V. `TST Xn, Xm` is this form with `rd = 31`. -/
   | andsReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ANDS Xrd, Xrn, Xrm, LSR #amt`; sets N and Z. -/
+  | andsRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ANDS Xrd, Xrn, Xrm, ASR #amt`; sets N and Z. -/
+  | andsRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ANDS Xrd, Xrn, Xrm, ROR #amt`; sets N and Z. -/
+  | andsRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `B.cond`, target `PC + imm19 * 4` with imm19 signed, taken when
   `cond` holds of NZCV (`condHolds`). -/
   | bCond (cond : Fin 16) (imm19 : Nat)
@@ -134,12 +174,36 @@ inductive Instr
   | sbcs (rd rn rm : Fin 32)
   /-- `BIC Xd, Xn, Xm, LSL #amt`. -/
   | bicReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BIC Xd, Xn, Xm, LSR #amt`. -/
+  | bicRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BIC Xd, Xn, Xm, ASR #amt`. -/
+  | bicRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BIC Xd, Xn, Xm, ROR #amt`. -/
+  | bicRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `ORN Xd, Xn, Xm, LSL #amt`. `MVN Xd, Xm` is this form with `rn = 31` and `amt = 0`. -/
   | ornReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORN Xd, Xn, Xm, LSR #amt`. -/
+  | ornRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORN Xd, Xn, Xm, ASR #amt`. -/
+  | ornRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `ORN Xd, Xn, Xm, ROR #amt`. -/
+  | ornRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `EON Xd, Xn, Xm, LSL #amt`. -/
   | eonReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EON Xd, Xn, Xm, LSR #amt`. -/
+  | eonRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EON Xd, Xn, Xm, ASR #amt`. -/
+  | eonRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EON Xd, Xn, Xm, ROR #amt`. -/
+  | eonRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `BICS Xd, Xn, Xm, LSL #amt`. Sets NZCV as `ANDS` does. -/
   | bicsReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BICS Xd, Xn, Xm, LSR #amt`. -/
+  | bicsRegLsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BICS Xd, Xn, Xm, ASR #amt`. -/
+  | bicsRegAsr (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BICS Xd, Xn, Xm, ROR #amt`. -/
+  | bicsRegRor (rd rn rm : Fin 32) (amt : Nat)
   /-- `LSLV Xd, Xn, Xm`: shifts by the low 6 bits of `Xm`, as the next three. -/
   | lslv (rd rn rm : Fin 32)
   /-- `LSRV Xd, Xn, Xm`. -/

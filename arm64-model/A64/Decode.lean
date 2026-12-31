@@ -224,7 +224,7 @@ def decodeSystem (x : Nat) : Option Instr :=
   else none
 
 /-- Decode one 32-bit instruction word. `none` means "not in this cut's
-scope", for example a shifted register with a shift other than LSL. -/
+scope", for example ADD or SUB with a ROR shift. -/
 def decode (w : BitVec 32) : Option Instr :=
   let x := w.toNat
   let f := field x
@@ -252,17 +252,26 @@ def decode (w : BitVec 32) : Option Instr :=
   -- ADR: op [31] = 0 (1 is ADRP), immlo [30:29], immhi [23:5].
   else if f 31 31 == 0 && f 28 24 == 0b10000 then
     some (.adr (register x 0) (f 23 5 * 4 + f 30 29))
-  -- Data processing, register: ADD/ADDS/SUB/SUBS, 64-bit, LSL only.
-  -- Bit [21] = 0 tells the shifted form from the extended-register form.
-  else if f 31 31 == 1 && f 28 24 == 0b01011 && f 23 22 == 0 && f 21 21 == 0 then
+  -- Data processing, shifted register: ADD/ADDS/SUB/SUBS, 64-bit. LSL,
+  -- LSR and ASR shifts; ROR is refused. Bit [21] = 0 selects this form.
+  else if f 31 31 == 1 && f 28 24 == 0b01011 && f 21 21 == 0 && f 23 22 != 3 then
     match mkFin (f 4 0) 32, mkFin (f 9 5) 32, mkFin (f 20 16) 32 with
     | some rd, some rn, some rm =>
       let amt := f 15 10
-      some (match f 30 30 == 1, f 29 29 == 1 with
-        | false, false => .addReg rd rn rm amt
-        | false, true => .addsReg rd rn rm amt
-        | true, false => .subReg rd rn rm amt
-        | true, true => .subsReg rd rn rm amt)
+      match f 30 30 == 1, f 29 29 == 1, f 23 22 with
+        | false, false, 0 => some (.addReg rd rn rm amt)
+        | false, false, 1 => some (.addRegLsr rd rn rm amt)
+        | false, false, 2 => some (.addRegAsr rd rn rm amt)
+        | false, true, 0 => some (.addsReg rd rn rm amt)
+        | false, true, 1 => some (.addsRegLsr rd rn rm amt)
+        | false, true, 2 => some (.addsRegAsr rd rn rm amt)
+        | true, false, 0 => some (.subReg rd rn rm amt)
+        | true, false, 1 => some (.subRegLsr rd rn rm amt)
+        | true, false, 2 => some (.subRegAsr rd rn rm amt)
+        | true, true, 0 => some (.subsReg rd rn rm amt)
+        | true, true, 1 => some (.subsRegLsr rd rn rm amt)
+        | true, true, 2 => some (.subsRegAsr rd rn rm amt)
+        | _, _, _ => none
     | _, _, _ => none
   -- Data processing, extended register: ADD/ADDS/SUB/SUBS, 64-bit. opt
   -- [23:22] = 00 and bit [21] = 1; imm3 [12:10] above 4 is reserved.
@@ -277,21 +286,45 @@ def decode (w : BitVec 32) : Option Instr :=
         | true, false => .subExt rd rn rm opt amt
         | true, true => .subsExt rd rn rm opt amt)
     | _, _, _, _ => none
-  -- Logical, shifted register, 64-bit, LSL only. N [21] inverts the
-  -- shifted operand. opc [30:29] picks the operation.
-  else if f 31 31 == 1 && f 28 24 == 0b01010 && f 23 22 == 0 then
+  -- Logical, shifted register, 64-bit. All four shifts.
+  else if f 31 31 == 1 && f 28 24 == 0b01010 then
     match mkFin (f 4 0) 32, mkFin (f 9 5) 32, mkFin (f 20 16) 32 with
     | some rd, some rn, some rm =>
       let amt := f 15 10
-      some (match f 21 21 == 1, f 30 29 with
-        | false, 0 => .andReg rd rn rm amt
-        | false, 1 => .orrReg rd rn rm amt
-        | false, 2 => .eorReg rd rn rm amt
-        | false, _ => .andsReg rd rn rm amt
-        | true, 0 => .bicReg rd rn rm amt
-        | true, 1 => .ornReg rd rn rm amt
-        | true, 2 => .eonReg rd rn rm amt
-        | true, _ => .bicsReg rd rn rm amt)
+      match f 21 21 == 1, f 30 29, f 23 22 with
+        | false, 0, 0 => some (.andReg rd rn rm amt)
+        | false, 0, 1 => some (.andRegLsr rd rn rm amt)
+        | false, 0, 2 => some (.andRegAsr rd rn rm amt)
+        | false, 0, 3 => some (.andRegRor rd rn rm amt)
+        | false, 1, 0 => some (.orrReg rd rn rm amt)
+        | false, 1, 1 => some (.orrRegLsr rd rn rm amt)
+        | false, 1, 2 => some (.orrRegAsr rd rn rm amt)
+        | false, 1, 3 => some (.orrRegRor rd rn rm amt)
+        | false, 2, 0 => some (.eorReg rd rn rm amt)
+        | false, 2, 1 => some (.eorRegLsr rd rn rm amt)
+        | false, 2, 2 => some (.eorRegAsr rd rn rm amt)
+        | false, 2, 3 => some (.eorRegRor rd rn rm amt)
+        | false, 3, 0 => some (.andsReg rd rn rm amt)
+        | false, 3, 1 => some (.andsRegLsr rd rn rm amt)
+        | false, 3, 2 => some (.andsRegAsr rd rn rm amt)
+        | false, 3, 3 => some (.andsRegRor rd rn rm amt)
+        | true, 0, 0 => some (.bicReg rd rn rm amt)
+        | true, 0, 1 => some (.bicRegLsr rd rn rm amt)
+        | true, 0, 2 => some (.bicRegAsr rd rn rm amt)
+        | true, 0, 3 => some (.bicRegRor rd rn rm amt)
+        | true, 1, 0 => some (.ornReg rd rn rm amt)
+        | true, 1, 1 => some (.ornRegLsr rd rn rm amt)
+        | true, 1, 2 => some (.ornRegAsr rd rn rm amt)
+        | true, 1, 3 => some (.ornRegRor rd rn rm amt)
+        | true, 2, 0 => some (.eonReg rd rn rm amt)
+        | true, 2, 1 => some (.eonRegLsr rd rn rm amt)
+        | true, 2, 2 => some (.eonRegAsr rd rn rm amt)
+        | true, 2, 3 => some (.eonRegRor rd rn rm amt)
+        | true, 3, 0 => some (.bicsReg rd rn rm amt)
+        | true, 3, 1 => some (.bicsRegLsr rd rn rm amt)
+        | true, 3, 2 => some (.bicsRegAsr rd rn rm amt)
+        | true, 3, 3 => some (.bicsRegRor rd rn rm amt)
+        | _, _, _ => none
     | _, _, _ => none
   -- Conditional branch: 01010100 in [31:24], o0 [4] = 0.
   else if f 31 24 == 0x54 && f 4 4 == 0 then

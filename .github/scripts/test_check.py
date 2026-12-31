@@ -115,6 +115,16 @@ class SameAsCi(unittest.TestCase):
         for folder in folders:
             self.assertIn((".", ["python3", "-m", "unittest", "discover", "-s", folder]), Ci(["stack/test.sh"]).commands("stack"))
 
+    def test_stack_node_tests_run_here_and_in_ci(self):
+        command = ["node", "--test", "stack/*/test_*.mjs"]
+        # With no file to run, node ends green.
+        self.assertTrue(list(ROOT.glob(command[-1])))
+        for path in ("stack/ui-live/src/live.js", "stack/ui-live/test_live.mjs"):
+            with self.subTest(path=path):
+                steps = C.steps_for([path], "BASE", "UP")
+                self.assertIn(("stack", command), [(s.job, s.cmd) for s in steps])
+                self.assertIn((".", command), Ci([path]).commands("stack"))
+
     def test_every_command_of_the_build_job_runs_here(self):
         here = words(C.antt_steps([]))
         for cmd in ("cargo build --release -p antt -p antt-core", "antt_std_check.py", "first_proof.py"):
@@ -223,7 +233,8 @@ class Report(unittest.TestCase):
         self.assertEqual(many[:32], [*(f"FAIL: {n}" for n in range(30)), "(60 more lines like these)", "(the last 40 of 130 lines)"])
         self.assertEqual(many[32:], ["end"] * 40)
 
-    def run_main(self, codes, *argv, files="docs/a.md", conflict=0, heads=("0123456789ab",), statuses=("",)):
+    def run_main(self, codes, *argv, files="docs/a.md", conflict=0, heads=("0123456789ab",), statuses=("",),
+                 error=""):
         said, self.ran = [], []
         answers = {"merge-base": "b" * 40, "merge-tree": "t" * 40, "diff": files + "\n", "rev-list": "0"}
         heads, statuses = list(heads), list(statuses)
@@ -233,7 +244,7 @@ class Report(unittest.TestCase):
 
         def git(*a, check=True):
             out = take(heads) if a[0] == "rev-parse" else take(statuses) if a[0] == "status" else answers[a[0]]
-            return mock.Mock(stdout=out, returncode=conflict if a[0] == "merge-tree" else 0)
+            return mock.Mock(stdout=out, stderr=error, returncode=conflict if a[0] == "merge-tree" else 0)
 
         def run(step):
             self.ran.append(step.name)
@@ -266,6 +277,17 @@ class Report(unittest.TestCase):
         for argv in ([], ["--before-ci"]):
             code, said = self.run_main(0, *argv, conflict=1)
             self.assertEqual((code, self.ran, pr_box.named(said)), (1, [], []), argv)
+            self.assertIn("does not merge cleanly into main", said)
+
+    def test_a_git_that_refuses_the_option_is_not_called_a_conflict(self):
+        # What a Git older than 2.38 answers: its usage, and exit status 129.
+        usage = "usage: git merge-tree <base-tree> <branch1> <branch2>"
+        for argv in ([], ["--before-ci"]):
+            code, said = self.run_main(0, *argv, conflict=129, error=usage + "\n")
+            self.assertEqual((code, self.ran, pr_box.named(said)), (2, [], []), argv)
+            self.assertIn("Git 2.38 or newer", said)
+            self.assertIn(usage, said)
+            self.assertNotIn("does not merge cleanly", said)
 
     def test_no_line_after_a_failure_or_a_quick_run(self):
         code, said = self.run_main(1)

@@ -109,4 +109,36 @@ theorem fnmaddSingleRoundTrip : decode (encode (.fnmadd false 31 30 29 4)) =
 theorem fcmpeRoundTrip : decode (encode (.fcmpe true 1 2)) = some (.fcmpe true 1 2) := by decide
 theorem fcselRoundTrip : decode (encode (.fcsel true 1 2 3 0)) = some (.fcsel true 1 2 3 0) := by decide
 
+theorem addRegLsrRoundTrip : decode (encode (.addRegLsr 1 2 3 4)) = some (.addRegLsr 1 2 3 4) := by decide
+theorem addRegAsrRoundTrip : decode (encode (.addRegAsr 1 2 3 4)) = some (.addRegAsr 1 2 3 4) := by decide
+theorem subRegLsrRoundTrip : decode (encode (.subRegLsr 1 2 3 4)) = some (.subRegLsr 1 2 3 4) := by decide
+theorem subRegAsrRoundTrip : decode (encode (.subRegAsr 1 2 3 4)) = some (.subRegAsr 1 2 3 4) := by decide
+theorem addsRegLsrRoundTrip : decode (encode (.addsRegLsr 1 2 3 4)) = some (.addsRegLsr 1 2 3 4) := by decide
+theorem addsRegAsrRoundTrip : decode (encode (.addsRegAsr 1 2 3 4)) = some (.addsRegAsr 1 2 3 4) := by decide
+theorem subsRegLsrRoundTrip : decode (encode (.subsRegLsr 1 2 3 4)) = some (.subsRegLsr 1 2 3 4) := by decide
+theorem subsRegAsrRoundTrip : decode (encode (.subsRegAsr 1 2 3 4)) = some (.subsRegAsr 1 2 3 4) := by decide
+theorem andRegLsrRoundTrip : decode (encode (.andRegLsr 1 2 3 4)) = some (.andRegLsr 1 2 3 4) := by decide
+theorem andRegAsrRoundTrip : decode (encode (.andRegAsr 1 2 3 4)) = some (.andRegAsr 1 2 3 4) := by decide
+theorem andRegRorRoundTrip : decode (encode (.andRegRor 1 2 3 4)) = some (.andRegRor 1 2 3 4) := by decide
+theorem orrRegLsrRoundTrip : decode (encode (.orrRegLsr 1 2 3 4)) = some (.orrRegLsr 1 2 3 4) := by decide
+theorem orrRegAsrRoundTrip : decode (encode (.orrRegAsr 1 2 3 4)) = some (.orrRegAsr 1 2 3 4) := by decide
+theorem orrRegRorRoundTrip : decode (encode (.orrRegRor 1 2 3 4)) = some (.orrRegRor 1 2 3 4) := by decide
+theorem eorRegLsrRoundTrip : decode (encode (.eorRegLsr 1 2 3 4)) = some (.eorRegLsr 1 2 3 4) := by decide
+theorem eorRegAsrRoundTrip : decode (encode (.eorRegAsr 1 2 3 4)) = some (.eorRegAsr 1 2 3 4) := by decide
+theorem eorRegRorRoundTrip : decode (encode (.eorRegRor 1 2 3 4)) = some (.eorRegRor 1 2 3 4) := by decide
+theorem andsRegLsrRoundTrip : decode (encode (.andsRegLsr 1 2 3 4)) = some (.andsRegLsr 1 2 3 4) := by decide
+theorem andsRegAsrRoundTrip : decode (encode (.andsRegAsr 1 2 3 4)) = some (.andsRegAsr 1 2 3 4) := by decide
+theorem andsRegRorRoundTrip : decode (encode (.andsRegRor 1 2 3 4)) = some (.andsRegRor 1 2 3 4) := by decide
+theorem bicRegLsrRoundTrip : decode (encode (.bicRegLsr 1 2 3 4)) = some (.bicRegLsr 1 2 3 4) := by decide
+theorem bicRegAsrRoundTrip : decode (encode (.bicRegAsr 1 2 3 4)) = some (.bicRegAsr 1 2 3 4) := by decide
+theorem bicRegRorRoundTrip : decode (encode (.bicRegRor 1 2 3 4)) = some (.bicRegRor 1 2 3 4) := by decide
+theorem ornRegLsrRoundTrip : decode (encode (.ornRegLsr 1 2 3 4)) = some (.ornRegLsr 1 2 3 4) := by decide
+theorem ornRegAsrRoundTrip : decode (encode (.ornRegAsr 1 2 3 4)) = some (.ornRegAsr 1 2 3 4) := by decide
+theorem ornRegRorRoundTrip : decode (encode (.ornRegRor 1 2 3 4)) = some (.ornRegRor 1 2 3 4) := by decide
+theorem eonRegLsrRoundTrip : decode (encode (.eonRegLsr 1 2 3 4)) = some (.eonRegLsr 1 2 3 4) := by decide
+theorem eonRegAsrRoundTrip : decode (encode (.eonRegAsr 1 2 3 4)) = some (.eonRegAsr 1 2 3 4) := by decide
+theorem eonRegRorRoundTrip : decode (encode (.eonRegRor 1 2 3 4)) = some (.eonRegRor 1 2 3 4) := by decide
+theorem bicsRegLsrRoundTrip : decode (encode (.bicsRegLsr 1 2 3 4)) = some (.bicsRegLsr 1 2 3 4) := by decide
+theorem bicsRegAsrRoundTrip : decode (encode (.bicsRegAsr 1 2 3 4)) = some (.bicsRegAsr 1 2 3 4) := by decide
+theorem bicsRegRorRoundTrip : decode (encode (.bicsRegRor 1 2 3 4)) = some (.bicsRegRor 1 2 3 4) := by decide
 end A64Test

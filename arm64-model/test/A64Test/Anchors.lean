@@ -106,6 +106,28 @@ theorem eonRegDecodes : decode 0xCA25FC83 = some (.eonReg 3 4 5 63) := by decide
 theorem bicsRegAnchor : encode (.bicsReg 6 7 8 3) = 0xEA280CE6 := by decide
 theorem bicsRegDecodes : decode 0xEA280CE6 = some (.bicsReg 6 7 8 3) := by decide
 
+-- and x0, x1, x2, lsr #3
+theorem andLsrAnchor : encode (.andRegLsr 0 1 2 3) = 0x8A420C20 := by decide
+theorem andLsrDecodes : decode 0x8A420C20 = some (.andRegLsr 0 1 2 3) := by decide
+-- bic x0, x1, x2, lsr #3
+theorem bicLsrAnchor : encode (.bicRegLsr 0 1 2 3) = 0x8A620C20 := by decide
+theorem bicLsrDecodes : decode 0x8A620C20 = some (.bicRegLsr 0 1 2 3) := by decide
+-- eon x0, x1, x2, asr #4
+theorem eonAsrAnchor : encode (.eonRegAsr 0 1 2 4) = 0xCAA21020 := by decide
+theorem eonAsrDecodes : decode 0xCAA21020 = some (.eonRegAsr 0 1 2 4) := by decide
+-- bics x0, x1, x2, ror #5
+theorem bicsRorAnchor : encode (.bicsRegRor 0 1 2 5) = 0xEAE21420 := by decide
+theorem bicsRorDecodes : decode 0xEAE21420 = some (.bicsRegRor 0 1 2 5) := by decide
+-- subs x0, x1, x2, asr #1
+theorem subsAsrAnchor : encode (.subsRegAsr 0 1 2 1) = 0xEB820420 := by decide
+theorem subsAsrDecodes : decode 0xEB820420 = some (.subsRegAsr 0 1 2 1) := by decide
+-- add x0, x1, x2, lsr #3
+theorem addLsrAnchor : encode (.addRegLsr 0 1 2 3) = 0x8B420C20 := by decide
+theorem addLsrDecodes : decode 0x8B420C20 = some (.addRegLsr 0 1 2 3) := by decide
+-- orn x0, x1, x2, lsr #3
+theorem ornLsrAnchor : encode (.ornRegLsr 0 1 2 3) = 0xAA620C20 := by decide
+theorem ornLsrDecodes : decode 0xAA620C20 = some (.ornRegLsr 0 1 2 3) := by decide
+
 theorem bEqAnchor : encode (.bCond 0 0) = 0x54000000 := by decide -- b.eq .
 theorem bEqDecodes : decode 0x54000000 = some (.bCond 0 0) := by decide
 theorem bNeAnchor : encode (.bCond 1 2) = 0x54000041 := by decide -- b.ne .+8

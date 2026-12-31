@@ -57,8 +57,20 @@ def encode (i : Instr) : BitVec 32 :=
   | .addReg rd rn rm amt =>
     BitVec.ofNat 32 (0x8B000000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
       ||| (rn.val <<< 5) ||| rd.val)
+  | .addRegLsr rd rn rm amt =>
+    BitVec.ofNat 32 (0x8B400000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
+      ||| (rn.val <<< 5) ||| rd.val)
+  | .addRegAsr rd rn rm amt =>
+    BitVec.ofNat 32 (0x8B800000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
+      ||| (rn.val <<< 5) ||| rd.val)
   | .subReg rd rn rm amt =>
     BitVec.ofNat 32 (0xCB000000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
+      ||| (rn.val <<< 5) ||| rd.val)
+  | .subRegLsr rd rn rm amt =>
+    BitVec.ofNat 32 (0xCB400000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
+      ||| (rn.val <<< 5) ||| rd.val)
+  | .subRegAsr rd rn rm amt =>
+    BitVec.ofNat 32 (0xCB800000 ||| (rm.val <<< 16) ||| ((amt &&& 0x3F) <<< 10)
       ||| (rn.val <<< 5) ||| rd.val)
   | .movZ rd imm hw =>
     BitVec.ofNat 32 (0xD2800000 ||| ((imm &&& 0xFFFF) <<< 5) ||| (hw.val <<< 21) ||| rd.val)
@@ -82,11 +94,27 @@ def encode (i : Instr) : BitVec 32 :=
   | .subsImm rd rn imm =>
     BitVec.ofNat 32 (0xF1000000 ||| ((imm &&& 0xFFF) <<< 10) ||| (rn.val <<< 5) ||| rd.val)
   | .addsReg rd rn rm amt => regForm 0xAB000000 rd rn rm amt
+  | .addsRegLsr rd rn rm amt => regForm 0xAB400000 rd rn rm amt
+  | .addsRegAsr rd rn rm amt => regForm 0xAB800000 rd rn rm amt
   | .subsReg rd rn rm amt => regForm 0xEB000000 rd rn rm amt
+  | .subsRegLsr rd rn rm amt => regForm 0xEB400000 rd rn rm amt
+  | .subsRegAsr rd rn rm amt => regForm 0xEB800000 rd rn rm amt
   | .andReg rd rn rm amt => regForm 0x8A000000 rd rn rm amt
+  | .andRegLsr rd rn rm amt => regForm 0x8A400000 rd rn rm amt
+  | .andRegAsr rd rn rm amt => regForm 0x8A800000 rd rn rm amt
+  | .andRegRor rd rn rm amt => regForm 0x8AC00000 rd rn rm amt
   | .orrReg rd rn rm amt => regForm 0xAA000000 rd rn rm amt
+  | .orrRegLsr rd rn rm amt => regForm 0xAA400000 rd rn rm amt
+  | .orrRegAsr rd rn rm amt => regForm 0xAA800000 rd rn rm amt
+  | .orrRegRor rd rn rm amt => regForm 0xAAC00000 rd rn rm amt
   | .eorReg rd rn rm amt => regForm 0xCA000000 rd rn rm amt
+  | .eorRegLsr rd rn rm amt => regForm 0xCA400000 rd rn rm amt
+  | .eorRegAsr rd rn rm amt => regForm 0xCA800000 rd rn rm amt
+  | .eorRegRor rd rn rm amt => regForm 0xCAC00000 rd rn rm amt
   | .andsReg rd rn rm amt => regForm 0xEA000000 rd rn rm amt
+  | .andsRegLsr rd rn rm amt => regForm 0xEA400000 rd rn rm amt
+  | .andsRegAsr rd rn rm amt => regForm 0xEA800000 rd rn rm amt
+  | .andsRegRor rd rn rm amt => regForm 0xEAC00000 rd rn rm amt
   | .bCond cond imm => BitVec.ofNat 32 (0x54000000 ||| ((imm &&& 0x7FFFF) <<< 5) ||| cond.val)
   | .cbz rt imm => BitVec.ofNat 32 (0xB4000000 ||| ((imm &&& 0x7FFFF) <<< 5) ||| rt.val)
   | .cbnz rt imm => BitVec.ofNat 32 (0xB5000000 ||| ((imm &&& 0x7FFFF) <<< 5) ||| rt.val)
@@ -113,9 +141,21 @@ def encode (i : Instr) : BitVec 32 :=
   | .adr rd imm => BitVec.ofNat 32 (0x10000000 ||| ((imm &&& 3) <<< 29)
       ||| (((imm >>> 2) &&& 0x7FFFF) <<< 5) ||| rd.val)
   | .bicReg rd rn rm amt => regForm 0x8A200000 rd rn rm amt
+  | .bicRegLsr rd rn rm amt => regForm 0x8A600000 rd rn rm amt
+  | .bicRegAsr rd rn rm amt => regForm 0x8AA00000 rd rn rm amt
+  | .bicRegRor rd rn rm amt => regForm 0x8AE00000 rd rn rm amt
   | .ornReg rd rn rm amt => regForm 0xAA200000 rd rn rm amt
+  | .ornRegLsr rd rn rm amt => regForm 0xAA600000 rd rn rm amt
+  | .ornRegAsr rd rn rm amt => regForm 0xAAA00000 rd rn rm amt
+  | .ornRegRor rd rn rm amt => regForm 0xAAE00000 rd rn rm amt
   | .eonReg rd rn rm amt => regForm 0xCA200000 rd rn rm amt
+  | .eonRegLsr rd rn rm amt => regForm 0xCA600000 rd rn rm amt
+  | .eonRegAsr rd rn rm amt => regForm 0xCAA00000 rd rn rm amt
+  | .eonRegRor rd rn rm amt => regForm 0xCAE00000 rd rn rm amt
   | .bicsReg rd rn rm amt => regForm 0xEA200000 rd rn rm amt
+  | .bicsRegLsr rd rn rm amt => regForm 0xEA600000 rd rn rm amt
+  | .bicsRegAsr rd rn rm amt => regForm 0xEAA00000 rd rn rm amt
+  | .bicsRegRor rd rn rm amt => regForm 0xEAE00000 rd rn rm amt
   | .adc rd rn rm => regForm 0x9A000000 rd rn rm 0
   | .adcs rd rn rm => regForm 0xBA000000 rd rn rm 0
   | .sbc rd rn rm => regForm 0xDA000000 rd rn rm 0

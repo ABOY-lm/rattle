@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod keyed_cell;
+mod keyed_ref_cell;
 mod lazy_cell;
 mod once_cell;
 mod plain_cell;
@@ -9,6 +10,7 @@ mod ref_cell;
 mod traits;
 
 pub use keyed_cell::{HasKey, KeyedCell, Seen};
+pub use keyed_ref_cell::KeyedRefCell;
 pub use lazy_cell::LazyCell;
 pub use once_cell::OnceCell;
 pub use plain_cell::Cell;
