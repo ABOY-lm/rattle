@@ -406,7 +406,8 @@ impl Closure {
         self.is_name
     }
 
-    /// Its type: a function's or constant's declared type, or the closure type of a closure or `async` block.
+    /// Its type: a function's own signature, the closure type of a closure or `async` block, or a zero-argument
+    /// function type returning a constant's or static's value.
     pub fn ty(&self) -> Ty
         ensures { result ≡ self.now.ty }
     {
