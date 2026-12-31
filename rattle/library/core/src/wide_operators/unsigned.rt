@@ -4,6 +4,7 @@
 
 //! Those of `u128`.
 
+/// `a + b`; it fails past the largest `u128`.
 #[inline]
 #[track_caller]
 pub const fn add(a: u128, b: u128) -> u128
@@ -17,6 +18,7 @@ pub const fn add(a: u128, b: u128) -> u128
     result
 }
 
+/// `a - b`; it fails below zero.
 #[inline]
 #[track_caller]
 pub const fn sub(a: u128, b: u128) -> u128
@@ -29,6 +31,7 @@ pub const fn sub(a: u128, b: u128) -> u128
     a - b
 }
 
+/// `a * b`; it fails past the largest `u128`.
 #[inline]
 #[track_caller]
 pub const fn mul(a: u128, b: u128) -> u128
@@ -39,6 +42,7 @@ pub const fn mul(a: u128, b: u128) -> u128
     product
 }
 
+/// `a / b`, rounded down; it fails if `b` is zero.
 #[inline]
 #[track_caller]
 pub const fn div(a: u128, b: u128) -> u128
@@ -51,6 +55,7 @@ pub const fn div(a: u128, b: u128) -> u128
     a / b
 }
 
+/// What `a / b` leaves; it fails if `b` is zero.
 #[inline]
 #[track_caller]
 pub const fn rem(a: u128, b: u128) -> u128
@@ -63,6 +68,7 @@ pub const fn rem(a: u128, b: u128) -> u128
     a % b
 }
 
+/// `a << b`; it fails if `b` is 128 or more.
 #[inline]
 #[track_caller]
 pub const fn shl(a: u128, b: u64) -> u128
@@ -75,6 +81,7 @@ pub const fn shl(a: u128, b: u64) -> u128
     a << b
 }
 
+/// `a >> b`; it fails if `b` is 128 or more.
 #[inline]
 #[track_caller]
 pub const fn shr(a: u128, b: u64) -> u128

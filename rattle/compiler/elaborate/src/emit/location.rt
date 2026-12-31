@@ -51,6 +51,7 @@ impl Locations {
         Some(self.all.get(found.ok()?)?.1)
     }
 
+    /// Whether the span has a location to pass.
     pub(crate) fn has(&self, span: Span) -> bool {
         self.at(span).is_some()
     }
