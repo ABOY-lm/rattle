@@ -61,6 +61,8 @@ pub struct Store {
 }
 
 impl Store {
+    /// A client for the container that `config` names, with the default options of `client`. An endpoint, account or
+    /// container that the service would not take is refused here, before anything is sent.
     pub fn new(config: Config) -> Result<Store, Error> {
         Store::with_options(config, Options::default())
     }
