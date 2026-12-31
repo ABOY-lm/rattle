@@ -524,7 +524,8 @@ impl<'a> FunctionRef<'a> {
         }
     }
 
-    /// Where this function is defined: a module, a trait method, an impl method, or a trait final function.
+    /// This function's ownership classification (module, trait method, impl method, or trait final function).
+    /// For synthesized readers this can differ from source location; some impl-constant readers are classified as module-owned.
     /// `OwnerRef::Final` means the trait owns a `final fn` or a synthesized trait-constant reader; no impl can override it.
     pub fn owner(self) -> OwnerRef<'a>
         ensures { ReadsOwner self.item self.signature.now.owner result }
@@ -538,7 +539,7 @@ impl<'a> FunctionRef<'a> {
     }
 }
 
-/// Where a function or method is defined.
+/// Ownership classification for a function or method.
 #[derive(Clone, Copy)]
 pub enum OwnerRef<'a> {
     Module,
