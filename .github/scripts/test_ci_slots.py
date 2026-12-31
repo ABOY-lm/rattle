@@ -584,6 +584,50 @@ class Pump(unittest.TestCase):
             S.pump("o/r", False, now=NOW, api=api)
         self.assertEqual(asked, [])
 
+    def test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for(self):
+        asked = []
+
+        def left(n):
+            def api(path, check=True):
+                asked.append(path)
+                return {"resources": {"core": {"remaining": n}}} if n is not None else None
+            return api
+
+        limits = {"spare_requests": 500}
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = [S.spares_requests(*case) for case in (
+                ("workflow_run", limits, left(500)), ("workflow_run", limits, left(499)),
+                ("workflow_run", limits, left(None)))]
+            self.assertEqual((got, set(asked)), ([True, False, False], {"rate_limit"}))
+            asked.clear()
+            self.assertTrue(S.spares_requests("schedule", limits, left(0)))
+        self.assertEqual(asked, [])
+
+    def test_the_pump_reads_no_files_of_a_head_that_something_else_holds(self):
+        gate = dict(done(1, "failure", sha="a"), run_started_at="2026-12-20T00:00:00Z")
+        red = dict(done(2, "failure", sha="a"), path=".github/workflows/x86-run.yml",
+                   updated_at="2026-12-20T01:00:00Z", event="pull_request")
+        read = []
+
+        def api(path, *args, check=True):
+            read.append(path)
+            if "/pulls?" in path:
+                return [pr(1, "a")]
+            if "/pulls/" in path:
+                return {"mergeable": True, "head": {"sha": "a"}}
+            if "/jobs" in path:
+                return {"jobs": [dict(name="run", conclusion="failure", status="completed", runner_name="r", html_url="u")]}
+            if "trusted-base.yml" in path:
+                return {"workflow_runs": [gate] if path.endswith("&page=1") else []}
+            if "head_sha=a&" in path:
+                return {"workflow_runs": [red]}
+            return {"workflow_runs": [red] if "runs?event=pull_request" in path and path.endswith("&page=1") else []}
+
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(S, "load_budget", lambda text: (L, KINDS)):
+            S.pump("o/r", True, now=NOW, api=api)
+        self.assertTrue([path for path in read if "head_sha=a&" in path])
+        self.assertEqual([path for path in read if "/files" in path], [])
+
     def test_the_pump_rechecks_when_the_paths_no_longer_need_landing(self):
         gate = dict(done(1, "failure", sha="a"), run_started_at="2026-12-20T00:00:00Z")
         other = dict(done(2, "success", sha="a"), path=".github/workflows/x86-run.yml",
