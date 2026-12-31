@@ -214,6 +214,12 @@ pub fn wrapped<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(Wrap(r)
 // The second bound names a type that the first one leaves open.
 async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
 pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> { relay(s, u) }
+
+// A bound that leaves a type open may have a lifetime of the `async fn`, which that type lives for (#1379).
+async fn visit<'a, C>(c: &'a C) where &'a C: IntoIterator { let _ = c; }
+async fn add<'a, T: core::ops::Add<&'a T> + Drop>(t: T, u: &'a T) { let _ = t; let _ = u; }
+pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: IntoIterator { visit(c) }
+pub fn added<'a, T: core::ops::Add<&'a T> + Drop>(t: T, u: &'a T) -> impl Future<Output = ()> + 'a { add(t, u) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
@@ -235,6 +241,7 @@ impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
 async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
 async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
 async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
+async fn visit<'a, C>(c: &'a C) where &'a C: IntoIterator { let _ = c; }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
@@ -242,6 +249,7 @@ pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a
 pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x ensures { ⊥ } { borrow(t) }
 pub fn taken(s: u8) -> impl Future<Output = ()> ensures { ⊥ } { accept(s) }
 pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> ensures { ⊥ } { relay(s, u) }
+pub fn visited<'a, C>(c: &'a C) -> impl Future<Output = ()> + 'a where &'a C: IntoIterator ensures { ⊥ } { visit(c) }
 
 // `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
 pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
@@ -250,11 +258,11 @@ END
 proving_step contracts app "${source[@]}"
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' > "$work/Lib.antt"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 8 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 8 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 9 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 9 ]; then
   cat "$work/errors"
   exit 1
 fi
-for name in both parted joined waited lent taken relayed stored_again; do
+for name in both parted joined waited lent taken relayed visited stored_again; do
   grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
 done
 
