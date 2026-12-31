@@ -2342,13 +2342,70 @@ mod protocol {
     }
 
     #[test]
+    fn empty_changes_advance_the_version_without_changing_sync() {
+        let mut server = Server::new(&[&Stub]);
+        server.handle(init());
+        let opened = server.handle(open(URI, "bad"));
+        let same = server.handle(change(URI, 2, json!([])));
+        assert_eq!(same.len(), 1);
+        assert_eq!(same[0]["params"]["version"], 2);
+        assert_eq!(
+            same[0]["params"]["diagnostics"],
+            opened[0]["params"]["diagnostics"]
+        );
+        assert!(
+            server
+                .handle(change(URI, 2, json!([{"text":"use"}])))
+                .is_empty()
+        );
+        let good = server.handle(change(URI, 3, json!([edit((0, 0), (0, 3), "def")])));
+        assert_eq!(good[0]["params"]["diagnostics"], json!([]));
+
+        let mut missing = change(URI, 4, json!([]));
+        missing["params"]
+            .as_object_mut()
+            .unwrap()
+            .remove("contentChanges");
+        assert!(server.handle(missing).is_empty());
+        assert!(server.handle(change(URI, 5, json!([]))).is_empty());
+        assert!(
+            server
+                .handle(change(URI, 5, json!([{"text":"use"}])))
+                .is_empty()
+        );
+        assert_eq!(
+            server.handle(ask(URI, "hover", 1, 0, 1))[0]["error"]["code"],
+            -32801
+        );
+        let restored = server.handle(change(URI, 6, json!([{"text":"use"}])));
+        assert_eq!(restored[0]["params"]["version"], 6);
+    }
+
+    #[test]
+    fn edit_columns_past_the_line_end_clamp_before_crlf() {
+        let mut server = Server::new(&[&Stub]);
+        server.handle(init());
+        server.handle(open(URI, "🌊bad\r\nuse"));
+        let mut replace = edit((0, 2), (0, 99), "def");
+        replace["rangeLength"] = json!(3);
+        let insert = edit((0, 99), (0, i32::MAX as u32), "!");
+        let reply = server.handle(change(URI, 2, json!([replace, insert])));
+        assert_eq!(reply.len(), 1);
+        let formatted = server.handle(ask(URI, "formatting", 1, 0, 0));
+        assert_eq!(formatted[0]["result"][0]["newText"], "🌊def!\nuse\n");
+    }
+
+    #[test]
     fn invalid_edit_batches_are_atomic_and_require_resync() {
         let mut wrong_length = edit((0, 0), (0, 2), "x");
         wrong_length["rangeLength"] = json!(1);
+        let mut past_end = edit((0, 2), (0, 99), "x");
+        past_end["rangeLength"] = json!(97);
         for bad in [
+            past_end,
             edit((0, 1), (0, 2), "bad"),
             edit((0, 0), (0, 1), "bad"),
-            edit((0, 7), (0, 7), "bad"),
+            edit((0, 7), (0, 1 << 31), "bad"),
             edit((1, 0), (1, 0), "bad"),
             edit((0, 5), (0, 2), "bad"),
             edit((0, 0), (u32::MAX, 0), "bad"),
@@ -2377,7 +2434,7 @@ mod protocol {
 
     #[test]
     fn resync_requires_a_full_text_newer_than_every_received_edit() {
-        for rejected in [json!([edit((0, 7), (0, 9), "")]), json!([]), Value::Null] {
+        for rejected in [json!([edit((0, 7), (1, 9), "")]), json!({}), Value::Null] {
             let mut server = Server::new(&[&Stub]);
             server.handle(init());
             server.handle(open(URI, "use"));
@@ -2468,7 +2525,7 @@ mod protocol {
     fn resync_never_labels_the_last_complete_diagnostics_with_a_rejected_version() {
         let (mut server, dir, text) = importing_session("resync", std::time::Duration::ZERO);
         std::fs::write(dir.join("A.antt"), "two lines").unwrap();
-        let rejected = change(URI, 5, json!([{"text":"use"}, edit((0, 10), (0, 11), "")]));
+        let rejected = change(URI, 5, json!([{"text":"use"}, edit((0, 10), (1, 11), "")]));
         assert!(server.handle(rejected).is_empty());
         let waiting = server.handle(hover_request());
         assert_eq!(waiting.len(), 1);
@@ -2500,7 +2557,7 @@ mod protocol {
                 .len(),
             2
         );
-        server.handle(change(URI, 5, json!([edit((0, 9), (0, 9), "")])));
+        server.handle(change(URI, 5, json!([edit((1, 0), (1, 0), "")])));
         let good = server.handle(search());
         let found = good[0]["result"].as_array().unwrap();
         assert_eq!(found.len(), 1);
@@ -2808,7 +2865,7 @@ mod protocol {
         let (out, _) = session(&[
             init(),
             open(URI, "def  "),
-            change(URI, 2, json!([edit((0, 99), (0, 99), "bad")])),
+            change(URI, 2, json!([edit((1, 0), (1, 0), "bad")])),
             ask(URI, "formatting", 1, 0, 0),
             change(URI, 3, json!([{"text":"use  "}])),
             ask(URI, "formatting", 2, 0, 0),
@@ -3284,7 +3341,7 @@ mod protocol {
         let (out, _) = session(&[
             init(),
             open(URI, "def use"),
-            change(URI, 2, json!([edit((0, 3), (0, 30), "")])),
+            change(URI, 2, json!([edit((0, 3), (1, 30), "")])),
             refs(URI, 4, true),
             ask(URI, "completion", 5, 0, 4),
             ask(URI, "inlayHint", 6, 0, 0),
@@ -3397,7 +3454,7 @@ mod protocol {
     }
 
     #[test]
-    fn inlay_ranges_clamp_past_eol_but_edits_must_be_exact() {
+    fn inlay_ranges_and_edits_clamp_past_eol_and_reject_split_surrogates() {
         let front = Proof(std::cell::Cell::new(0));
         let fronts: [&dyn FrontEnd; 1] = [&front];
         let mut server = Server::new(&fronts);
@@ -3420,7 +3477,10 @@ mod protocol {
             -32602,
             "split surrogate"
         );
-        server.handle(change(URI, 2, json!([edit((0, 3), (0, 99), "")])));
+        let reply = server.handle(change(URI, 2, json!([edit((0, 3), (0, 99), "")])));
+        assert_eq!(reply[0]["params"]["version"], 2);
+        assert!(server.handle(hints(3))[0]["result"].is_array());
+        server.handle(change(URI, 3, json!([edit((0, 1), (0, 2), "")])));
         assert_eq!(server.handle(hints(3))[0]["error"]["code"], -32801);
     }
 

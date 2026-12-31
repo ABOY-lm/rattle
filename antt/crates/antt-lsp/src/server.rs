@@ -167,6 +167,10 @@ fn integer(value: &Value) -> Option<i32> {
 /// Each range refers to the result of all earlier edits in this notification.
 /// Apply to a private copy, analyze and publish only once for the entire version.
 fn apply_changes(original: &LineIndex<'_>, changes: &[Value]) -> Option<String> {
+    // Even an empty batch advances the version of an in-sync document.
+    if changes.is_empty() {
+        return Some(original.text().to_owned());
+    }
     let mut text: Option<String> = None;
     for change in changes {
         let replacement = change["text"].as_str()?;
@@ -365,13 +369,10 @@ impl<'f> Server<'f> {
                 doc.version = version;
                 let needs_full_text = doc.needs_full_text;
                 doc.needs_full_text = true;
-                let Some(changes) = params["contentChanges"]
-                    .as_array()
-                    .filter(|c| !c.is_empty())
-                else {
+                let Some(changes) = params["contentChanges"].as_array() else {
                     return Vec::new();
                 };
-                if needs_full_text && changes[0].get("range").is_some() {
+                if needs_full_text && changes.first().is_none_or(|c| c.get("range").is_some()) {
                     return Vec::new();
                 }
                 let Some(text) = apply_changes(&doc.index, changes) else {
@@ -648,15 +649,10 @@ impl<'f> Server<'f> {
         let (Ok(line), Ok(character)) = (u32::try_from(line), u32::try_from(character)) else {
             return Ok(None);
         };
-        let idx = &doc.index;
-        let last = idx.line_of(idx.text().len());
-        if line as usize > last || character > i32::MAX as u32 {
-            return Ok(None);
-        }
-        let at = idx.offset(line, character);
-        // A position in the middle of a surrogate pair would round forward
-        // onto an unrelated token. A column past EOL may still round back.
-        Ok((idx.position(at).1 <= character).then_some(at as u32))
+        Ok(doc
+            .index
+            .protocol_offset(line, character)
+            .map(|at| at as u32))
     }
 
     /// The tokens, in the protocol's relative encoding: five integers per token (line delta,

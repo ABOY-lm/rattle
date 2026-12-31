@@ -19,7 +19,9 @@ server now answers for both of AnTT's file formats:
   document while the file declaring the name has unsaved edits or is open under several URIs.
   Jumps to that declaration from another file also wait until one saved copy remains or all copies close.
   The editor sends changes in order, with increasing document versions. Each range uses UTF-16 columns
-  in the text after the preceding change. If an edit is invalid, the server keeps the last complete
+  in the text after the preceding change. A column past the line end means the end of that line.
+  A missing line or a split surrogate pair is invalid. An empty change list advances the version
+  without changing the text or restoring sync. If an edit is invalid, the server keeps the last complete
   version but withholds positions for that document, including its workspace symbols.
   Send the full text with a version newer than every change already sent, or close and reopen
   the document. An unversioned save cannot restore sync. Diagnostics carry the version they describe.

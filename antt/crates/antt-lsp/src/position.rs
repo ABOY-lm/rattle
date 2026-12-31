@@ -137,13 +137,20 @@ impl<'a> LineIndex<'a> {
         end
     }
 
-    /// Edits must round-trip exactly. Clamping a bad range or rounding a split
-    /// surrogate pair could replace text other than what the editor specified.
+    /// LSP positions past the line end refer to that end. A split surrogate
+    /// rounds forward instead, so reject it for requests and edits alike.
+    pub(crate) fn protocol_offset(&self, line: u32, character: u32) -> Option<usize> {
+        if line as usize >= self.starts.len() || character > i32::MAX as u32 {
+            return None;
+        }
+        let at = self.offset(line, character);
+        (self.position(at).1 <= character).then_some(at)
+    }
+
     pub(crate) fn edit_offset(&self, pos: &Value) -> Option<usize> {
         let line = u32::try_from(pos["line"].as_u64()?).ok()?;
         let character = u32::try_from(pos["character"].as_u64()?).ok()?;
-        let at = self.offset(line, character);
-        (self.position(at) == (line, character)).then_some(at)
+        self.protocol_offset(line, character)
     }
 
     /// The byte range of line `line`, without its newline.
