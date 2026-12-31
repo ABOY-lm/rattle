@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! Security headers: fields that tell a browser to be stricter with an answer.
 //!
 //! Owns: `Config`, which builds a `Security` layer, and the checks of the
@@ -5,7 +7,7 @@
 //! (that is the server's or the proxy's job), and writing a content security
 //! policy for the app, which only the app can do.
 //!
-//! The properties it keeps, tested in `security/tests.rs`:
+//! The properties it keeps, tested in `security/tests.rt`:
 //! - `Config::new()` adds `X-Content-Type-Options: nosniff` (Fetch standard),
 //!   `X-Frame-Options: DENY` (RFC 7034) and
 //!   `Referrer-Policy: strict-origin-when-cross-origin` (W3C Referrer Policy),

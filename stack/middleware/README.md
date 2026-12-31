@@ -119,7 +119,7 @@ let router = Stack::new().layer(security).router(router);   // first, so every l
 | `Strict-Transport-Security` | Only with `strict_transport(age)` or `strict_transport_with_subdomains(age)`, because a browser remembers it |
 | `Content-Security-Policy` | Only with `content_security_policy(p)`: what a page may load is the app's to say |
 
-A header that the handler set itself is left as it is, so one route can differ. `build` refuses a value that cannot be sent. The layer does not see what the server answers by itself: a request that it cannot read, or a handler that panics. Tests: `src/security/tests.rs`.
+A header that the handler set itself is left as it is, so one route can differ. `build` refuses a value that cannot be sent. The layer does not see what the server answers by itself: a request that it cannot read, or a handler that panics. Tests: `src/security/tests.rt`.
 
 ## A time limit for a handler: left out
 

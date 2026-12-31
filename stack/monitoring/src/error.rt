@@ -125,6 +125,7 @@ fn unescape(text: &str) -> String {
     out
 }
 
+/// The character that the entity `name` stands for: one of the five of XML, or a number.
 fn character(name: &str) -> Option<char> {
     match name {
         "lt" => Some('<'),

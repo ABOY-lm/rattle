@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! The properties that `security` claims: the layer on a handler called
 //! directly, and on a whole router over an in-memory stream.
 

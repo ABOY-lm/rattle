@@ -1,8 +1,11 @@
 // Copyright 2026 Rattle Foundation contributors
 // SPDX-License-Identifier: Apache-2.0
-//! What the `ui` command does with its words. `main.rs` gives it the process's own streams.
+
+#![dialect(Rust)]
+
+//! What the `ui` command does with its words. `main.rt` gives it the process's own streams.
 //!
-//! The properties it keeps, tested in `tests/command.rs`: standard input is read only for a command that takes it,
+//! The properties it keeps, tested in `tests/command.rt`: standard input is read only for a command that takes it,
 //! so `ui --help` and a mistake answer at once; a word that a command does not take is an error and is not passed
 //! over; a reader that has gone, as in `ui lint *.rs | head -1`, is no error and changes no exit status.
 
@@ -10,6 +13,7 @@ use crate::render::shown_name;
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
+/// How the command is called.
 pub const USAGE: &str = "\
 usage: ui [html] < page.html      HTML as `markup!` source
        ui fmt < page.rs           a Rust file with every `markup!` laid out

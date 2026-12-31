@@ -216,6 +216,7 @@ impl Connection {
         members.ok_or_else(|| self.protocol_error("SMEMBERS expected a collection of bulk strings"))
     }
 
+    /// The integer that a command answers with.
     fn reply_integer(&mut self, args: &[&[u8]], what: &'static str) -> Result<i64, Error> {
         match self.command(args)? {
             Value::Integer(n) => Ok(n),
