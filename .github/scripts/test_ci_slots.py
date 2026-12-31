@@ -223,10 +223,14 @@ class Pump(unittest.TestCase):
         def held(id, file="install.yml", **kw):
             return dict(done(id, "failure", sha="a", **kw), path=f".github/workflows/{file}")
 
-        def started(*failed, jobs=box, right=True, head="a", **facts):
+        reads = []
+
+        def started(*finished, jobs=box, right=True, head="a", **facts):
             asked = []
+            reads.clear()
 
             def api(path, *args, check=True):
+                reads.append(path)
                 if "-X" in args:
                     return asked.append(path) or {}
                 if "/pulls?" in path:
@@ -235,7 +239,8 @@ class Pump(unittest.TestCase):
                     return {"mergeable": True, "head": {"sha": head}}
                 if "/jobs?" in path:
                     return {"jobs": jobs}
-                return {"workflow_runs": list(failed) if "status=failure" in path and path.endswith("&page=1") else []}
+                return {"workflow_runs": list(finished) if "/actions/runs?event=pull_request" in path
+                        and path.endswith("&page=1") else []}
 
             with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(S, "load_budget", lambda text: (L, KINDS)), \
                     mock.patch.object(S, "box_open", return_value=right) as box_open:
@@ -248,7 +253,11 @@ class Pump(unittest.TestCase):
 
         self.assertEqual(started(held(2), held(3, "platforms.yml")), again(2, 3))
         self.assertEqual(started(held(2), held(4)), again(4))  # the newest of a workflow
+        self.assertEqual(started(held(2), dict(held(4), conclusion="success")), [])
+        self.assertEqual(started(), [])
+        idle = len(reads)
         self.assertEqual(started(held(2), right=False), [])
+        self.assertEqual(len(reads), idle)  # a run that has to wait costs no request beyond its description
         self.assertEqual(started(held(2), jobs=FAILED), [])
         self.assertEqual(started(held(2), draft=True), [])
         self.assertEqual(started(held(2), head="b"), [])  # it would cancel the run of the new head

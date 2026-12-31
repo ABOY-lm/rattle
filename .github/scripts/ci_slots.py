@@ -356,19 +356,20 @@ def waiting(prs: list[dict], runs: list[dict], limits: dict) -> list[dict]:
     return out
 
 
-def boxed(prs: list[dict], failed: list[dict], limits: dict) -> list[dict]:
+def boxed(prs: list[dict], finished: list[dict], limits: dict) -> list[dict]:
     """The runs of other workflows that pr_box.py may have stopped: at the head of each open pull request that is not
-    a draft, the newest failed run of each workflow. The tests have a line of their own (waiting), and an edited
-    description starts trusted-base by itself. What failed is read from the jobs later (why_stopped)."""
+    a draft, the newest finished run of each workflow, if it failed. The tests have a line of their own (waiting), and
+    an edited description starts trusted-base by itself. What failed is read from the jobs later (why_stopped)."""
     newest: dict[tuple[str, str], dict] = {}
-    for run in failed:
+    for run in finished:
         key = run["head_sha"], red_runs.file_of(run)
-        if key[1] not in REQUIRED and (key not in newest or run["id"] > newest[key]["id"]):
+        if run["event"] == "pull_request" and key[1] not in REQUIRED \
+                and (key not in newest or run["id"] > newest[key]["id"]):
             newest[key] = run
     number_of = {pr["head"]["sha"]: pr["number"] for pr in prs if not parked(pr)}
     return [{"run": run, "pr": number_of[sha], "who": pusher(run), "what": name}
             for (sha, name), run in newest.items()
-            if sha in number_of and run.get("run_attempt", 1) < limits["max_attempts"]]
+            if sha in number_of and run["conclusion"] == "failure" and run.get("run_attempt", 1) < limits["max_attempts"]]
 
 
 def turned(cands: list[dict], now: dt.datetime, reads: int) -> list[dict]:
@@ -633,15 +634,17 @@ def pump(repo: str, dry_run: bool, now: dt.datetime | None = None, api=None) -> 
         return [run for page in pages for run in (api(f"repos/{repo}/actions/{query}&per_page=100&page={page}", check=False)
                                                   or {}).get("workflow_runs", [])]
 
-    stopped = boxed(prs, listed("runs?event=pull_request&status=failure"), limits)
+    gates = listed("workflows/trusted-base.yml/runs?status=completed")
+    others = listed("runs?event=pull_request&status=completed") + listed("runs?event=workflow_dispatch&status=completed", (1,))
+
+    # The runs come from the list that is read for trusted-base anyway: all our workflows share GitHub's requests.
+    stopped = boxed(prs, others, limits)
     started = 0
     for c in turned(stopped, now, limits["max_job_reads"])[:limits["max_job_reads"]]:
         if started < limits["max_starts"] and box_is_right(c["pr"], c["run"].get("created_at")) \
                 and why_stopped(jobs_of(c["run"]["id"])) == "box" and start(c):
             started += 1
 
-    gates = listed("workflows/trusted-base.yml/runs?status=completed")
-    others = listed("runs?event=pull_request&status=completed") + listed("runs?event=workflow_dispatch&status=completed", (1,))
     needed = {}
     by_head = {pr["head"]["sha"]: pr["number"] for pr in prs}
 

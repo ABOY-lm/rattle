@@ -1285,7 +1285,11 @@ CONTROLS = [
     (S, 'return pr_box.problem(pr) is None and pr_box.waits(pr) is None', 'return True',
      "test_ci_slots", "test_a_run_held_by_the_box_starts_once_the_description_is_right"),
     # The runs of other workflows that the box stopped wait for the merge bot's pass on the clock, which may be hours away.
-    (S, 'boxed(prs, listed("runs?event=pull_request&status=failure"), limits)', "[]",
+    (S, "boxed(prs, others, limits)", "[]",
+     "test_ci_slots", "test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped"),
+    # The pump reads the jobs of every held run on each pass, line or no line, and spends the requests of the checks.
+    (S, 'and box_is_right(c["pr"], c["run"].get("created_at")) \\\n                and why_stopped(jobs_of(c["run"]["id"])) == "box" and start(c)',
+     'and why_stopped(jobs_of(c["run"]["id"])) == "box" \\\n                and box_is_right(c["pr"], c["run"].get("created_at")) and start(c)',
      "test_ci_slots", "test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped"),
     # The pump starts a run of another workflow again whatever failed in it.
     (S, 'and why_stopped(jobs_of(c["run"]["id"])) == "box" and start(c)', "and start(c)",
