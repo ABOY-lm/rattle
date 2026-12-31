@@ -45,7 +45,7 @@ In AnTT:
 - **`refuses_made_thread`, `refuses_another_call`**: `WriteFile` can't have made a thread, and a call can't return with the reply of a later call of the same thread. `allows_child` says that a thread which the call makes may begin before the call returns.
 - **`meddled_starts`, `meddled_returns`, `meddled_count`**: if another thread writes over the count of `WriteFile` during the call, the statement still allows the call, and does not promise the count: the thread reads 0xFF where the reply says 2.
 
-The Lean files were built by hand with Lean 4.33.1. CI builds only `win-user` in `win-model`, so it does not notice if they break.
+CI builds the Lean files, and plants a function that need not give `rdi` back: a proof has to refuse it.
 
 ## Checks
 
