@@ -84,7 +84,7 @@ READS = {
     "test_merge_queue": ("GC.yaml",),
     "test_merge_tier": ("tools/maintainer/merge_tier.py",),
     "test_mistakes": ("MISTAKES.yaml",),
-    "test_model_checks": ("arm64-model/", "ptx-model/", "win-model/"),
+    "test_model_checks": ("arm64-model/", "ptx-model/", "win-model/", "x86-model/"),
     "test_model_hardware": ("arm64-model/", "x86-model/"),
     "test_named_scripts": ("*",),
     "test_naming": ("*",),
@@ -279,15 +279,19 @@ def run_one(module, root=ROOT, reads=None):
 
 
 def run(asked, root=ROOT, reads=None, say=print, one=run_one):
-    """Runs the modules side by side and says how each ended, in their order; the names of those that failed."""
-    failed = []
+    """Runs the modules side by side and says how each ended, in their order; the names of those that failed.
+    What a failed one said comes after the list: tools/check.py shows the end of a long output."""
+    failed, why = [], []
     with ThreadPoolExecutor(AT_ONCE) as pool:
         for module, (passed, said, took) in zip(asked, pool.map(lambda m: one(m, root, reads), asked)):
             if passed:
                 say(f"ok       {module} ({took:.0f} s)")
             else:
                 failed.append(module)
-                say(f"FAILED   {module}\n{said}")
+                why.append(f"{module} said:\n{said}")
+                say(f"FAILED   {module}")
+    for text in why:
+        say(text)
     return failed
 
 

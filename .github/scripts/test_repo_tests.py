@@ -199,7 +199,12 @@ class Run(unittest.TestCase):
 
         said = []
         self.assertEqual(R.run(["test_a", "test_b"], say=said.append, one=one), ["test_b"])
-        self.assertEqual(said, ["ok       test_a (1 s)", "FAILED   test_b\ntest_b said"])
+        self.assertEqual(said, ["ok       test_a (1 s)", "FAILED   test_b", "test_b said:\ntest_b said"])
+
+    def test_why_a_module_failed_comes_after_the_list(self):
+        said = []
+        R.run(["test_a", "test_b"], say=said.append, one=lambda module, root, reads: (module != "test_a", "the reason", 1.0))
+        self.assertEqual(said, ["FAILED   test_a", "ok       test_b (1 s)", "test_a said:\nthe reason"])
 
     def main(self, *argv, failed=()):
         ran, said = [], io.StringIO()
