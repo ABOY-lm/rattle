@@ -195,15 +195,16 @@ try {{
     print("counter, forms, patches, SVG, SVG integration points, nested dispatch, hydration, text boundaries, early edits, custom elements, scripts, replaced snippets, console logs, JavaScript interop, every standard event, touch gestures, notifications, geolocation, the browser's languages, the window's size and preferences, timers and waiting handlers passed")
 
 
-def compare_native_boxes(chrome, html, rows):
+def compare_native_boxes(chrome, css, html, rows, width):
     """Compare every content and border edge against Chrome in CSS pixels."""
     chrome.page("Emulation.setDeviceMetricsOverride", {
-        "width": 400, "height": 600, "deviceScaleFactor": 1, "mobile": False,
+        "width": width, "height": 600, "deviceScaleFactor": 1, "mobile": False,
     })
     frame = chrome.page("Page.getFrameTree")["frameTree"]["frame"]["id"]
     chrome.page("Page.setDocumentContent", {
         "frameId": frame,
-        "html": '<!doctype html><body style="margin:0;overflow:hidden">' + html + "</body>",
+        "html": '<!doctype html><head><style>body{margin:0;overflow:hidden}</style><style>'
+        + css + '</style></head><body>' + html + "</body>",
     })
     visible = chrome.evaluate("[...document.body.querySelectorAll('*')].filter(n => n.getClientRects().length).length")
     if visible != len(rows):
@@ -229,14 +230,30 @@ def run_native_boxes(directory):
     version = subprocess.check_output([chrome_browser(), "--version"], text=True)
     if BOX_CHROME not in version:
         raise SystemExit(f"Expected Chrome {BOX_CHROME}, found {version.strip()}")
-    source = HERE.parent / "ui-native/tests/boxes.rt"
-    driver = build_programs(directory / "out", ["ui", "ui-native"], {"boxes": source})["boxes"]
+    tests = HERE.parent / "ui-native/tests"
+    programs = build_programs(directory / "out", ["ui", "ui-native", "ui-primitives"], {
+        "boxes": tests / "boxes.rt",
+        "corpus": tests / "corpus.rt",
+    })
+    subprocess.run([programs["corpus"]], check=True)
     chrome = Chrome(directory / "profile")
     try:
-        for args in [[], ["tiny"], ["large"]]:
-            output = subprocess.check_output([driver, *args], text=True)
-            html, rows = output.split("\n\x1e\n", 1)
-            compare_native_boxes(chrome, html, rows.splitlines())
+        cases = [(400, []), (768, ["sheet"]), (400, ["tiny"]), (400, ["large"]),
+                 (400, ["media-precision"]), (400, ["percent-rounding"]), (400, ["em-rounding"]),
+                 (400, ["s-flag"]), (400, ["attribute-replacement"])]
+        cases.extend((400, [mode]) for mode in (
+            "sheet-semicolon", "sheet-block-tokens", "sheet-quotes", "sheet-comment",
+            "sheet-unclosed-comment", "sheet-comment-after-escape", "sheet-escaped-property",
+            "sheet-html-comment", "sheet-comment-token-selector", "sheet-unclosed",
+            "sheet-important", "sheet-after-broken-rule", "sheet-nested-media",
+            "sheet-unclosed-media", "sheet-at-rule-in-style",
+            "sheet-long-fraction", "font-default-small", "font-default-code", "font-author-size",
+        ))
+        for width, args in cases:
+            output = subprocess.check_output([programs["boxes"], *args], text=True, encoding="utf-8")
+            page, rows = output.split("\n\x1e\n", 1)
+            css, html = page.split("\n", 1)
+            compare_native_boxes(chrome, css, html, rows.splitlines(), width)
     finally:
         chrome.close()
 

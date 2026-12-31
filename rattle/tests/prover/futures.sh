@@ -50,3 +50,40 @@ echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
+
+# Cross-crate async fn holding an Fn/FnMut/FnOnce-bounded future.
+cat > "$work/dep.rs" << 'END'
+async fn id_fn<F: Fn()>(f: F) -> u32 {
+    let _ = f;
+    1
+}
+async fn id_fn_mut<F: FnMut()>(f: F) -> u32 {
+    let _ = f;
+    2
+}
+async fn id_fn_once<F: FnOnce()>(f: F) -> u32 {
+    let _ = f;
+    3
+}
+pub fn one() {}
+pub async fn read(x: u32) -> u32 {
+    x + id_fn(one).await
+}
+pub async fn read_closure(x: u32) -> u32 {
+    let y = x;
+    x + id_fn_mut(move || { let _ = y; }).await + id_fn_once(|| {}).await
+}
+END
+cat > "$work/caller.rs" << 'END'
+pub fn f() {
+    let _made = dep::read(1);
+    let _made_closure = dep::read_closure(2);
+}
+END
+step interface dep --interface "$work/core.interface" "$work/dep.rs"
+proving_step contracts dep --interface "$work/core.interface" --contracts "$work/core.contracts" "$work/dep.rs"
+proving_step theorem dep --interface "$work/core.interface" --contracts "$work/core.contracts" --contracts "$work/dep.contracts" "$work/dep.rs"
+proving_step contracts caller --interface "$work/core.interface" --interface "$work/dep.interface" --contracts "$work/core.contracts" --contracts "$work/dep.contracts" "$work/caller.rs"
+proving_step theorem caller --interface "$work/core.interface" --interface "$work/dep.interface" --contracts "$work/core.contracts" --contracts "$work/dep.contracts" --contracts "$work/caller.contracts" "$work/caller.rs"
+proving_step typing dep --contracts "$work/core.contracts" "$work/dep.theorem"
+proving_step typing caller --contracts "$work/core.contracts" --contracts "$work/dep.contracts" "$work/caller.theorem"
