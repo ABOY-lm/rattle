@@ -6,16 +6,21 @@
 
 use core::cmp::Ordering;
 
-ghost { from Rattle.core.specs.Traits.Cmp use Equal };
+ghost { from Rattle.core.specs.Traits.Cmp use Equal, Less };
 
 pub fn compare_again_if_tied(first: Ordering, used: &mut bool) -> Ordering
     ensures skipped { first ≢ Equal → used.new ≡ used.old }
     ensures decided { first ≢ Equal → result ≡ first }
+    ensures tied { first ≡ Equal → (used.new ≡ true) × (result ≡ Less) }
 {
-    first.then_with(move || {
-        *used = true;
-        Ordering::Less
-    })
+    first.then_with(
+        move || -> Ordering
+            ensures { (used.new ≡ true) × (result ≡ Less) }
+        {
+            *used = true;
+            Ordering::Less
+        },
+    )
 }
 
 pub fn each_case() -> bool
