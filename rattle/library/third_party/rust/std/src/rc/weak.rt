@@ -63,6 +63,7 @@ impl<T> Weak<T> {
         Weak(unsafe { intrinsics::retype(intrinsics::with_addr(0 as *const u8, !0)) })
     }
 
+    /// A weak pointer to an allocated inner block.
     pub(super) fn from_inner(inner: NonNull<ArcInner<T>>) -> Weak<T> {
         Weak(inner)
     }
