@@ -453,7 +453,8 @@ impl Exprs {
         ))
     }
 
-    /// The first field of `record`, or `None` if it is not a record. Fields hidden with `leave_out` are skipped.
+    /// The first field of `record`, or `None` if it is not a record or has no fields. Fields hidden with
+    /// `leave_out` are skipped.
     pub(crate) fn first_field<'a>(&'a self, record: Expr<'a>) -> Option<Field<'a>> {
         match self.node(record) {
             Node::Record(_, first) => first,
