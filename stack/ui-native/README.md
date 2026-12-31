@@ -81,6 +81,10 @@ selector is also diagnosed. A single
 pixel boundaries representable in 1/64 px. The active range includes one
 layout unit beyond the stated boundary, as in the pinned Chrome.
 
+Matching has a budget of 1,000,000 steps for a layout, and `limit` is
+diagnosed once it is spent. A test is a step, and so are 64 bytes of the
+attributes that it reads.
+
 Sheets refuse HTML comment tokens, unclosed blocks and at-rules other than
 top-level media queries. Separated sheet comments preserve source offsets.
 Comments inside parentheses or between adjacent tokens are refused.

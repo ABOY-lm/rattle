@@ -637,3 +637,22 @@ fn hidden_modes_and_display_overrides_are_diagnosed() {
         .attr("style", "display:block").unwrap());
     assert_eq!(layout(&page(&root)).unwrap_err().diagnostics()[0].kind, Kind::Declaration);
 }
+
+/// Checks that a long attribute value costs more of the matching budget than a short one.
+#[test]
+fn long_attribute_values_use_up_the_matching_budget() {
+    for (name, css) in [("class", ".b div{height:1px}"), ("id", "#b div{height:1px}"),
+                        ("data-v", "[data-v*=\"b\" i] div{height:1px}")] {
+        for (bytes, refused) in [(1, false), (64_000, true)] {
+            let children = (0..1_100).map(|_| node("div", "", vec![])).collect::<Vec<Element>>();
+            let root = Element::node(Node::new("main").unwrap().attr(name, &"a".repeat(bytes)).unwrap()
+                .with_children(children).unwrap());
+            let sheet = Sheet::parse(css).unwrap();
+            let result = layout(&page(&root).sheet(&sheet));
+            assert_eq!(result.is_err(), refused, "{name}, {bytes} bytes");
+            if let Err(error) = result {
+                assert_eq!(error.diagnostics()[0].kind, Kind::Limit, "{name}");
+            }
+        }
+    }
+}

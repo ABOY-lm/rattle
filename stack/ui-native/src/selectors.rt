@@ -253,38 +253,43 @@ fn attr_matches(actual: &str, op: &str, want: &str) -> bool {
     }
 }
 
-/// Reads the value Chrome sees after parsing the renderer's HTML.
-fn attr<'a>(node: &'a Node, name: &str) -> Option<Cow<'a, str>> {
+/// Reads the value Chrome sees after parsing the renderer's HTML. The inner option is `None` without the
+/// attribute, the outer one once the budget is spent: 64 bytes to read or compare count as one step.
+fn attr<'a>(node: &'a Node, name: &str, want: usize, budget: &mut usize) -> Option<Option<Cow<'a, str>>> {
+    let mut bytes = want;
     for (key, value) in node.attrs() {
+        bytes += 1 + name.len();
         if key.eq_ignore_ascii_case(name) {
+            *budget = budget.checked_sub((bytes + value.len()) / 64)?;
             // ui::render::escape_attr replaces NUL. Its character references
             // for other escaped characters decode back to the original value.
-            return Some(if value.contains('\0') {
+            return Some(Some(if value.contains('\0') {
                 Cow::Owned(value.replace('\0', "\u{fffd}"))
             } else {
                 Cow::Borrowed(value.as_str())
-            });
+            }));
         }
     }
-    None
+    *budget = budget.checked_sub(bytes / 64)?;
+    Some(None)
 }
 
 impl Compound {
     /// Checks every test in the compound on the same element.
-    pub(super) fn matches(&self, node: &Node, first: bool, last: bool,
-                          cost: usize, budget: &mut usize) -> Option<bool> {
+    pub(super) fn matches(&self, node: &Node, first: bool, last: bool, budget: &mut usize) -> Option<bool> {
         *budget = budget.checked_sub(1)?;
         for test in &self.tests {
-            *budget = budget.checked_sub(cost)?;
+            *budget = budget.checked_sub(1)?;
             let matched = match test {
                 Test::Tag(tag) => node.tag().eq_ignore_ascii_case(tag),
-                Test::Id(id) => attr(node, "id").as_deref() == Some(id.as_str()),
-                Test::Class(class) => attr(node, "class").as_deref().is_some_and(|classes: &str| {
+                Test::Id(id) => attr(node, "id", id.len(), budget)?.as_deref() == Some(id.as_str()),
+                Test::Class(class) => attr(node, "class", class.len(), budget)?.as_deref().is_some_and(|classes: &str| {
                     classes.split(css_space).any(|word: &str| word == class)
                 }),
                 Test::Attr(name, condition) => {
                     let default_insensitive = html_insensitive(name);
-                    attr(node, name).as_deref().is_some_and(|value: &str| match condition {
+                    let length = condition.as_ref().map_or(0, |(_, want, _)| want.len());
+                    attr(node, name, length, budget)?.as_deref().is_some_and(|value: &str| match condition {
                         None => true,
                         Some((op, want, insensitive)) if *insensitive || default_insensitive => {
                             attr_matches(&value.to_ascii_lowercase(), op, &want.to_ascii_lowercase())
@@ -332,7 +337,7 @@ impl Selector {
     /// Matches one compound and the required preceding steps.
     fn at(&self, part: usize, ancestors: &[Visit<'_>], node: Visit<'_>, budget: &mut usize) -> Option<bool> {
         let test = &self.parts[part];
-        if !test.matches(node.node, node.first, node.last, 1, budget)? {
+        if !test.matches(node.node, node.first, node.last, budget)? {
             return Some(false);
         }
         if part == 0 { return Some(true); }
