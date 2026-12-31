@@ -2,9 +2,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 from PTXEmitted.ElementwiseState use Expr, World, address, eval-expr, gpu-index, in-range
-from PTXEmitted.ElementwiseState.Expr use input, sum
+from PTXEmitted.ElementwiseState.Expr use input, param, product, sum
 from PTXEmitted.ElementwiseStep use Abi
-from PTXEmitted.Emitted use Env, Instr, Thread, action, set
+from PTXEmitted.Emitted use Env, Floats, Instr, Thread, action, set
 from PTXEmitted.Emitted.Act use load, next, store
 use PTXEmitted.EmittedVectorAdd as Vector
 from PTXEmitted.EmittedVectorAdd use Config, Mem, Point, accessible
@@ -92,23 +92,33 @@ grid-cell l q slot point capacity =
     let linear : gpu-index (environment l q) ≡ index l q = kernel-index-exact g q point capacity in
     rw (linear, byte-offset (index l q) (index-fits g q point capacity)) refl
 
-abbrev pub value-at : {F : Type 0} → (F → F → F) → Launch F → ℕ → Expr → F
-value-at add l i (input slot) = l.memory (cell l slot i)
-value-at add l i (sum x y) = add (value-at add l i x) (value-at add l i y)
+abbrev pub value-at : {F : Type 0} → Floats F → Launch F → ℕ → Expr → F
+value-at floats l i (input slot) = l.memory (cell l slot i)
+value-at floats l i (sum x y) = floats.add (value-at floats l i x) (value-at floats l i y)
+value-at floats l i (product x y) = floats.mul (value-at floats l i x) (value-at floats l i y)
+value-at floats l i (param slot) = floats.param slot
 
-abbrev pub world : {F : Type 0} → (F → F → F) → Launch F → Point → World F
-world add l q = record { env = environment l q; add = add; initial = l.memory 0; memory = l.memory }
+abbrev pub world : {F : Type 0} → Floats F → Launch F → Point → World F
+world floats l q = record {
+  env = environment l q;
+  floats = floats;
+  initial = l.memory 0;
+  memory = l.memory;
+}
 
-pub grid-value : {F : Type 0} (add : F → F → F) (l : Launch F) (q : Point)
+pub grid-value : {F : Type 0} (floats : Floats F) (l : Launch F) (q : Point)
     → PointIn l q
     → l.blocks * l.threads ≤ 4294967296
-    → (expr : Expr) → eval-expr (world add l q) expr ≡ value-at add l (index l q) expr
-grid-value add l q inside fits (input slot) = ap l.memory (grid-cell l q slot inside fits)
-grid-value add l q inside fits (sum a b) =
-    ap₂ add (grid-value add l q inside fits a) (grid-value add l q inside fits b)
+    → (expr : Expr) → eval-expr (world floats l q) expr ≡ value-at floats l (index l q) expr
+grid-value floats l q inside fits (input slot) = ap l.memory (grid-cell l q slot inside fits)
+grid-value floats l q inside fits (sum a b) =
+    ap₂ floats.add (grid-value floats l q inside fits a) (grid-value floats l q inside fits b)
+grid-value floats l q inside fits (product a b) =
+    ap₂ floats.mul (grid-value floats l q inside fits a) (grid-value floats l q inside fits b)
+grid-value floats l q inside fits (param slot) = refl
 
 abbrev pub tick : {F : Type 0}
-    → (F → F → F)
+    → Floats F
     → List Instr
     → ℕ
     → Env
@@ -116,8 +126,8 @@ abbrev pub tick : {F : Type 0}
     → Thread F
     → Mem F
     → Option (Thread F × Mem F × Option Access)
-tick add code bytes env valid t m =
-    cond t.halted (some (t, m, none)) (elim (action add code bytes env t) [
+tick floats code bytes env valid t m =
+    cond t.halted (some (t, m, none)) (elim (action floats code bytes env t) [
       | some (next s) ↦ some (s, m, none)
       | some (load x k) ↦ cond (accessible valid x) (some (k (m x), m, some (reads x))) none
       | some (store x v s) ↦ cond (accessible valid x) (some (s, set m x v, some (writes x))) none
@@ -125,7 +135,7 @@ tick add code bytes env valid t m =
     ])
 
 abbrev pub turn : {F : Type 0}
-    → (F → F → F)
+    → Floats F
     → List Instr
     → Abi
     → Launch F
@@ -133,9 +143,9 @@ abbrev pub turn : {F : Type 0}
     → Point
     → Config F
     → Option (Config F)
-turn add code abi l valid q s =
+turn floats code abi l valid q s =
     let i = index l q in
-    elim (tick add code abi.private-bytes (environment l q) valid (s.locals i) s.mem) [
+    elim (tick floats code abi.private-bytes (environment l q) valid (s.locals i) s.mem) [
       | none ↦ none
       | some r ↦
           some
@@ -143,7 +153,7 @@ turn add code abi l valid q s =
     ]
 
 abbrev pub run : {F : Type 0}
-    → (F → F → F)
+    → Floats F
     → List Instr
     → Abi
     → Launch F
@@ -151,31 +161,31 @@ abbrev pub run : {F : Type 0}
     → List Point
     → Config F
     → Option (Config F)
-run add code abi l valid [] s = some s
-run add code abi l valid (q ∷ rest) s = elim (turn add code abi l valid q s) [
+run floats code abi l valid [] s = some s
+run floats code abi l valid (q ∷ rest) s = elim (turn floats code abi l valid q s) [
   | none ↦ none
-  | some updated ↦ run add code abi l valid rest updated
+  | some updated ↦ run floats code abi l valid rest updated
 ]
 
 pub vector-run :
-    {F : Type 0} (add : F → F → F) (code : List Instr) (abi : Abi) (l : Vector.Launch) (m : Mem F)
+    {F : Type 0} (floats : Floats F) (code : List Instr) (abi : Abi) (l : Vector.Launch) (m : Mem F)
     (valid : ℕ → Bool) (order : List Point) (s : Config F)
     → abi.private-bytes ≡ Vector.values-bytes
-    → run add code abi (from-vector-add l m) valid order s ≡ Vector.run add code l valid order s
-vector-run add code abi l m valid [] s bytes = refl
-vector-run add code abi l m valid (q ∷ rest) s bytes =
+    → run floats code abi (from-vector-add l m) valid order s ≡ Vector.run floats code l valid order s
+vector-run floats code abi l m valid [] s bytes = refl
+vector-run floats code abi l m valid (q ∷ rest) s bytes =
     let continue : Option (Config _) → Option (Config _) = λ result. elim result [
       | none ↦ none
-      | some t ↦ run add code abi (from-vector-add l m) valid rest t
+      | some t ↦ run floats code abi (from-vector-add l m) valid rest t
     ] in
-    let agree : turn add code abi (from-vector-add l m) valid q s
-        ≡ Vector.turn add code l valid q s =
+    let agree : turn floats code abi (from-vector-add l m) valid q s
+        ≡ Vector.turn floats code l valid q s =
       rw bytes refl in
     ap continue agree
-    ∙ elim (Vector.turn add code l valid q s)
+    ∙ elim (Vector.turn floats code l valid q s)
         as (λ result.
           continue result
-          ≡ elim result [ none ↦ none | some t ↦ Vector.run add code l valid rest t ]) [
+          ≡ elim result [ none ↦ none | some t ↦ Vector.run floats code l valid rest t ]) [
             | none ↦ refl
-            | some t ↦ vector-run add code abi l m valid rest t bytes
+            | some t ↦ vector-run floats code abi l m valid rest t bytes
           ]

@@ -149,7 +149,9 @@ instructions with immediate store visibility. [Emitted vector add](EMITTED.md)
 
 `ElementwiseCheck.check` takes decoded instructions and an ABI declaring the
 pointer slots, the length slot and the size of the private frame. It follows
-the two forward paths from the unsigned index guard. It recognizes the flat
+the two forward paths from the unsigned index guard. Later guards that repeat
+this comparison take the same side, and every read comes before the store.
+It recognizes the flat
 grid index and addresses of the form base plus four times that index. The
 certificate records the input slots in load order, the output slot, its
 stored expression and program counter, and both path lengths including `ret`.
@@ -171,16 +173,17 @@ AnTT subset. Lean's listing guards compare decoded instructions, parameter
 types and private frame size with the two saved AnTT listings.
 
 From `emitted/`, run `antt check --no-cache src/ElementwiseExamples.antt`
-for the second listing, an equivalent recomputation of the store index, and
-the seven refused listings. The examples reject a lane-only store index,
+for the second listing, an equivalent recomputation of the store index, a
+store into an input array, and the seven refused listings. The examples reject a lane-only store index,
 a reversed guard, repeated or pre-guard stores, an uninitialized register,
-a backward branch and a write to a slot used as input.
+a backward branch and a read after the store.
 
 `schedules` proves that every finite in-grid schedule runs without failed
 turns or conflicting accesses, records each output write once at most and
 preserves cells outside the launched output. It requires at most 2³² threads,
-a 32-bit length, aligned and mapped cells, and an output disjoint from all
-input cells. Input buffers may coincide. `schedules-no-wrap` also requires
+a 32-bit length and aligned and mapped cells. No thread may write a cell that
+another thread reads, so an output array is one of the inputs or shares no
+cell with them. Input buffers may coincide. `schedules-no-wrap` also requires
 each accessed buffer's cells to fit in the 64-bit address space.
 
 `schedules-by-path` ensures that all threads return if each gets at least its
@@ -194,6 +197,14 @@ original modular-address statements. The public theorems in
 `EmittedVectorAddProof.antt` call those specializations. The
 `vector_add_again` examples check a paused thread with a common input buffer,
 an untouched sentinel and an overlap ruled out by `Separate`.
+
+`ElementwiseSaxpy.antt` does the same for the saved `saxpy`, which reads
+`y[i]` and then writes `a * x[i] + y[i]` over it. `saxpy-every-order` allows
+`x` and `y` to be one array or to share no cell, and 50 turns for each thread
+suffice. Its last example shifts `y` by one cell, where the result depends on
+the order. The two float operations and `a` come from `Floats`, and the
+theorem holds for any choice of them. How `mul.rn.f32` and `add.rn.f32` round
+is not part of it.
 
 ## Native computation and semantic limits
 

@@ -3,14 +3,15 @@
 
 use PTXEmitted.ElementwiseCheck as Checker
 from PTXEmitted.ElementwiseCheck use
-    Accepted, Certificate, Replay, check, check-sound, read-slots, stores, trace-shape
+    Accepted, Certificate, Replay, check, check-sound, read-slots, reads-first, rest-ordered, stores,
+    trace-order, trace-shape
 from PTXEmitted.ElementwiseCheck.Replay use finished, guarded, loaded, silent, stored
 from PTXEmitted.ElementwiseLaunch use
     InGrid, Launch, PointIn, cell, geometry, grid-cell, grid-guard, grid-value, index, run, tick,
     turn, value-at, world
 from PTXEmitted.ElementwiseState use World, address, eval-expr, in-range
 from PTXEmitted.ElementwiseStep use Abi
-from PTXEmitted.Emitted use Instr, Thread, set
+from PTXEmitted.Emitted use Floats, Instr, Thread, set
 from PTXEmitted.EmittedVectorAdd use Config, Mem, Point, accessible, aligned, start
 from PTXEmitted.EmittedVectorAddProof.Arithmetic use cell-inj, index-bound, index-cover, point-inj
 from PTXEmitted.EmittedVectorAddStatement use FreshWrite, reads, turn-count, turn-credit, writes
@@ -53,12 +54,15 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) where
       → (i : ℕ) → i < limit
       → l.param64 slot + (i + 1) * 4 ≤ 18446744073709551616
 
+  -- No thread writes a cell that another thread reads. A thread may write a cell
+  -- that it has read itself, so an output array may be one of the inputs.
   abbrev pub Separate : Type 0
   Separate =
       (slot : ℕ)
       → Memᴰ slot cert.inputs
       → (i j : ℕ) → i < limit
       → j < limit
+      → i ≢ j
       → cell l cert.output.slot i ≢ cell l slot j
 
   abbrev pub Outside : ℕ → Type 0
@@ -96,7 +100,7 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) where
       → {a : Access} → AccessAt j a
       → i ≢ j
       → cell l cert.output.slot i ≢ a.cell
-  apart-from-output sep fits i j hi (input-cell slot member hj) apart = sep slot member i j hi hj
+  apart-from-output sep fits i j hi (input-cell slot member hj) apart = sep slot member i j hi hj apart
   apart-from-output sep fits i j hi (output-cell hj) apart =
       λ same. apart (cell-inj (l.param64 cert.output.slot) i j (omega fits) (omega fits) same)
 
@@ -141,7 +145,7 @@ mod _ {F : Type 0} (abi : Abi) (code : List Instr) (w : World F) where
           → Memᴰ st (stores (ev ∷ rest))
           → accessible valid (address w.env st.slot) ≡ true)
       → (next : Thread F) × Pending rest next
-        × (tick w.add code abi.private-bytes w.env valid s m
+        × (tick w.floats code abi.private-bytes w.env valid s m
             ≡ some (next, step-memory w ev m, step-access w ev))
   move valid m (finished {t} running halted action) readable writable =
       (t, done halted, rw (action, running) refl)
@@ -158,7 +162,7 @@ mod _ {F : Type 0} (abi : Abi) (code : List Instr) (w : World F) where
       rw (action, running, writable (record { pc = s.pc; slot = slot; expr = expr }) (head refl))
         refl)
 
-mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → F → F)
+mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (floats : Floats F)
     (code : List Instr) where
   abbrev pub below : ℕ → Type 0
   below i = i < l.param32 abi.length-slot
@@ -169,28 +173,43 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
   abbrev pub Stored : List Event → ℕ → Type 0
   Stored log i = Memᴰ (written i) log
 
+  -- No thread has written x yet.
+  abbrev Untouched : List Event → ℕ → Type 0
+  Untouched log x = (j : ℕ) → Stored log j → x ≢ cell l cert.output.slot j
+
+  stored-in : (log : List Event) (j : ℕ)
+      → Footprint l abi cert log
+      → Stored log j
+      → below j × (j < l.blocks * l.threads)
+  stored-in log j facts member =
+      let (q, inside, indexed, access) = event-origin l abi cert facts member in
+      ((output-origin l abi cert j access refl).0,
+        subst (λ k. k < l.blocks * l.threads) indexed (index-bound (geometry l 0 omega) q inside))
+
   record ProgressAt (i : ℕ) (rs : List ℕ) (ws : List Checker.Store) (log : List Event)
       : Type 0 where
     inputs : (slot : ℕ) → Memᴰ slot rs → below i × Memᴰ slot cert.inputs
     outputs : (ws ≡ []) ⊎ (below i × (ws ≡ [ cert.output ]))
     seen : Stored log i ↔ (below i × (ws ≡ []))
+    before : (slot : ℕ) → Memᴰ slot rs → ws ≡ [ cert.output ]
 
   abbrev Progress : ℕ → List Checker.Event → List Event → Type 0
   Progress i es log = ProgressAt i (read-slots es) (stores es) log
 
   record Ready (q : Point) (es : List Checker.Event) (s : Thread F) (log : List Event)
       : Type 0 where
-    pending : Pending abi code (world add l q) es s
+    pending : Pending abi code (world floats l q) es s
     progress : Progress (index l q) es log
+    ordered : reads-first es
 
   record Invariant (s : Config F) : Type 0 where
     left : ℕ → List Checker.Event
     locals : (q : Point) → PointIn l q → Ready q (left (index l q)) (s.locals (index l q)) s.events
     log : Footprint l abi cert s.events
-    frame : (x : ℕ) → Outside l abi cert x → s.mem x ≡ l.memory x
+    frame : (x : ℕ) → Untouched s.events x → s.mem x ≡ l.memory x
     values : (i : ℕ)
         → Stored s.events i
-        → s.mem (cell l cert.output.slot i) ≡ value-at add l i cert.output.expr
+        → s.mem (cell l cert.output.slot i) ≡ value-at floats l i cert.output.expr
 
   abbrev initial-events : Accepted abi code cert → ℕ → List Checker.Event
   initial-events accepted i =
@@ -206,13 +225,13 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
         select q (ltb (index l q) (l.param32 abi.length-slot)) refl
           (grid-guard l abi q fits inside capacity);
     log = tt;
-    frame = λ x outside. refl;
+    frame = λ x away. refl;
     values = λ i member. absurd (not-nil member);
   }
     where
       select : (q : Point) (bit : Bool)
           → ltb (index l q) (l.param32 abi.length-slot) ≡ bit
-          → in-range abi.length-slot (world add l q).env ≡ bit
+          → in-range abi.length-slot (world floats l q).env ≡ bit
           → Ready q
               (cond bit accepted.active-events accepted.inactive-events)
               ((start l.memory).locals (index l q))
@@ -222,25 +241,31 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
           let (reads, writes, _, _, _, _) =
             trace-shape accepted.active-events accepted.inactive-events cert accepted.shape in
           record {
-            pending = following (accepted.active-replay F (world add l q) guard);
+            pending = following (accepted.active-replay F (world floats l q) guard);
             progress = record {
               inputs = λ slot member. (active, subst (Memᴰ slot) reads member);
               outputs = inr (active, writes);
               seen = (λ member. absurd (not-nil member),
                   λ after. absurd (cons≢nil (sym writes ∙ after.1)));
+              before = λ slot member. writes;
             };
+            ordered =
+                (trace-order accepted.active-events accepted.inactive-events cert accepted.shape).0;
           }
       select q false test guard =
           let (_, _, _, reads, writes, _) =
             trace-shape accepted.active-events accepted.inactive-events cert accepted.shape in
           record {
-            pending = following (accepted.inactive-replay F (world add l q) guard);
+            pending = following (accepted.inactive-replay F (world floats l q) guard);
             progress = record {
               inputs = λ slot member. absurd (not-nil (subst (Memᴰ slot) reads member));
               outputs = inl writes;
               seen = (λ member. absurd (not-nil member),
                   λ after. absurd (false≢true (sym test ∙ (ltb-eq-true_iff _ _).1 after.0)));
+              before = λ slot member. absurd (not-nil (subst (Memᴰ slot) reads member));
             };
+            ordered =
+                (trace-order accepted.active-events accepted.inactive-events cert accepted.shape).1;
           }
 
   abbrev update : Config F → ℕ → Thread F → Mem F → List Event → Config F
@@ -281,7 +306,9 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
                   outputs = old.progress.outputs;
                   seen = (λ m. old.progress.seen.0 (keep.1 m),
                       λ after. keep.0 (old.progress.seen.1 after));
+                  before = old.progress.before;
                 };
+                ordered = old.ordered;
               })
       ]
 
@@ -318,16 +345,20 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
       → l.blocks * l.threads ≤ 4294967296
       → (s : Config F) → Invariant s
       → (q : Point) → PointIn l q
+      → (Stored s.events (index l q) → ⊥)
       → (slot : ℕ) → below (index l q)
       → Memᴰ slot cert.inputs
-      → (accessible valid (address (world add l q).env slot) ≡ true)
-        × (s.mem (address (world add l q).env slot) ≡ l.memory (address (world add l q).env slot))
-  readable valid al mapped sep capacity s h q inside slot small member =
+      → (accessible valid (address (world floats l q).env slot) ≡ true)
+        × (s.mem (address (world floats l q).env slot) ≡ l.memory (address (world floats l q).env slot))
+  readable valid al mapped sep capacity s h q inside unwritten slot small member =
       let i = index l q in
       let x = cell l slot i in
       rw (grid-cell l q slot inside capacity)
         (rw (mapped slot (tail member) i small, al slot (tail member) i small) refl,
-          h.frame x λ j hj launched equal. sep slot member j i hj small (sym equal))
+          h.frame x λ j m equal. elim (ℕ_discrete j i) [
+            | yes same ↦ unwritten (subst (Stored s.events) same m)
+            | no diff ↦ sep slot member j i (stored-in s.events j h.log m).0 small diff (sym equal)
+          ])
 
   only-store : {i : ℕ} {st : Checker.Store} {rest : List Checker.Store}
       → ((st ∷ rest ≡ []) ⊎ (below i × (st ∷ rest ≡ [ cert.output ])))
@@ -340,9 +371,9 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
     progress : Progress (index l q) es log
     retained : (j : ℕ) → j ≢ index l q → Stored s.events j ↔ Stored log j
     footprint : Footprint l abi cert log
-    frame : (x : ℕ) → Outside l abi cert x → m x ≡ l.memory x
+    frame : (x : ℕ) → Untouched log x → m x ≡ l.memory x
     values :
-        (j : ℕ) → Stored log j → m (cell l cert.output.slot j) ≡ value-at add l j cert.output.expr
+        (j : ℕ) → Stored log j → m (cell l cert.output.slot j) ≡ value-at floats l j cert.output.expr
 
   unchanged : (s : Config F) (h : Invariant s) (q : Point) {rest : List Checker.Event}
       → Progress (index l q) rest s.events
@@ -359,13 +390,14 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
       → l.param32 abi.length-slot < 4294967296
       → l.blocks * l.threads ≤ 4294967296
       → (e : Checker.Event) {rest : List Checker.Event} → Progress (index l q) (e ∷ rest) s.events
+      → reads-first (e ∷ rest)
       → Changes s q rest
-          (step-memory (world add l q) e s.mem)
-          (log-access (index l q) (step-access (world add l q) e) s.events)
-  change s h q inside fits capacity Checker.Event.quiet {rest} p = unchanged s h q {rest = rest} p
-  change s h q inside fits capacity Checker.Event.guard {rest} p = unchanged s h q {rest = rest} p
-  change s h q inside fits capacity Checker.Event.stop {rest} p = unchanged s h q {rest = rest} p
-  change s h q inside fits capacity (Checker.Event.read slot) p =
+          (step-memory (world floats l q) e s.mem)
+          (log-access (index l q) (step-access (world floats l q) e) s.events)
+  change s h q inside fits capacity Checker.Event.quiet {rest} p _ = unchanged s h q {rest = rest} p
+  change s h q inside fits capacity Checker.Event.guard {rest} p _ = unchanged s h q {rest = rest} p
+  change s h q inside fits capacity Checker.Event.stop {rest} p _ = unchanged s h q {rest = rest} p
+  change s h q inside fits capacity (Checker.Event.read slot) p _ =
       let i = index l q in
       let x = cell l slot i in
       let (small, from-slot) = p.inputs slot (head refl) in
@@ -375,21 +407,22 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
           inputs = λ k member. p.inputs k (tail member);
           outputs = p.outputs;
           seen = (λ m. p.seen.0 ((keep i).1 m), λ after. (keep i).0 (p.seen.1 after));
+          before = λ k member. p.before k (tail member);
         };
         retained = λ j _. keep j;
         footprint = ((q, inside, refl, AccessAt.input-cell slot from-slot small),
             λ flag. absurd (false≢true flag), h.log);
-        frame = h.frame;
+        frame = λ y away. h.frame y λ j m. away j ((keep j).0 m);
         values = λ j m. h.values j ((keep j).1 m);
       })
-  change s h q inside fits capacity (Checker.Event.write pc slot expr) p =
+  change s h q inside fits capacity (Checker.Event.write pc slot expr) p ordered =
       let i = index l q in
       let x = cell l cert.output.slot i in
-      let v = value-at add l i cert.output.expr in
+      let v = value-at floats l i cert.output.expr in
       let (small, exact, remaining) = only-store p.outputs in
       let addr = grid-cell l q slot inside capacity ∙ ap (λ st. cell l st.slot i) exact in
       let value =
-        grid-value add l q inside capacity expr ∙ ap (λ st. value-at add l i st.expr) exact in
+        grid-value floats l q inside capacity expr ∙ ap (λ st. value-at floats l i st.expr) exact in
       let absent : Stored s.events i → ⊥ = λ m. cons≢nil (p.seen.0 m).1 in
       rw (addr, value)
         (record {
@@ -397,18 +430,18 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
             inputs = p.inputs;
             outputs = inl remaining;
             seen = (λ _. (small, remaining), λ _. head refl);
+            before = λ k member. absurd (not-nil (subst (Memᴰ k) ordered.0 member));
           };
           retained = retain-write s.events i;
           footprint =
               ((q, inside, refl, AccessAt.output-cell small), fresh s.events i h.log absent, h.log);
-          frame = λ y outside.
-              set-away s.mem x y v (outside i small (index-bound (geometry l 0 omega) q inside))
-              ∙ h.frame y outside;
+          frame = λ y away.
+              set-away s.mem x y v (away i (head refl)) ∙ h.frame y λ j m. away j (tail m);
           values = λ j member. elim (ℕ_discrete j i) [
             | yes same ↦
                 subst
                   (λ k.
-                    set s.mem x v (cell l cert.output.slot k) ≡ value-at add l k cert.output.expr)
+                    set s.mem x v (cell l cert.output.slot k) ≡ value-at floats l k cert.output.expr)
                   (sym same) (set-at s.mem x v)
             | no apart ↦
                 let older = (retain-write s.events i j apart).1 member in
@@ -423,7 +456,7 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
 
   abbrev TurnOK : (ℕ → Bool) → (s : Config F) → Invariant s → Point → Type 0
   TurnOK valid s h q =
-      (after : Config F) × (turn add code abi l valid q s ≡ some after)
+      (after : Config F) × (turn floats code abi l valid q s ≡ some after)
       × (proof : Invariant after) × ((p : Point)
           → PointIn l p
           → length (proof.left (index l p))
@@ -439,22 +472,23 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
       → TurnOK valid s h q
   advance valid al mapped sep s h q inside fits capacity =
       let current = h.locals q inside in
-      step (h.left (index l q)) current.pending current.progress refl
+      step (h.left (index l q)) current.pending current.progress current.ordered refl
     where
       i : ℕ
       i = index l q
 
       finish : (e : Checker.Event) (rest : List Checker.Event) (t : Thread F)
           → Progress i (e ∷ rest) s.events
-          → Pending abi code (world add l q) rest t
+          → reads-first (e ∷ rest)
+          → Pending abi code (world floats l q) rest t
           → length rest ≡ length (h.left i) - 1
-          → tick add code abi.private-bytes (world add l q).env valid (s.locals i) s.mem
-            ≡ some (t, step-memory (world add l q) e s.mem, step-access (world add l q) e)
+          → tick floats code abi.private-bytes (world floats l q).env valid (s.locals i) s.mem
+            ≡ some (t, step-memory (world floats l q) e s.mem, step-access (world floats l q) e)
           → TurnOK valid s h q
-      finish e rest t p remaining spent ok =
-          let next = change s h q inside fits capacity e p in
-          let memory = step-memory (world add l q) e s.mem in
-          let log = log-access i (step-access (world add l q) e) s.events in
+      finish e rest t p ordered remaining spent ok =
+          let next = change s h q inside fits capacity e p ordered in
+          let memory = step-memory (world floats l q) e s.mem in
+          let log = log-access i (step-access (world floats l q) e) s.events in
           (update s i t memory log, rw ok refl,
             record {
               left = set h.left i rest;
@@ -463,7 +497,12 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
               values = next.values;
               locals =
                   replace s h q inside capacity rest t log
-                    (record { pending = remaining; progress = next.progress }) next.retained;
+                    (record {
+                      pending = remaining;
+                      progress = next.progress;
+                      ordered = rest-ordered e rest ordered;
+                    })
+                    next.retained;
             },
             λ r within. elim (ℕ_discrete (index l r) i) [
               | yes same ↦
@@ -482,18 +521,19 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
             ])
 
       step : (es : List Checker.Event)
-          → Pending abi code (world add l q) es (s.locals i)
+          → Pending abi code (world floats l q) es (s.locals i)
           → Progress i es s.events
+          → reads-first es
           → h.left i ≡ es
           → TurnOK valid s h q
-      step [] (done halted) p chosen =
-          finish Checker.Event.quiet [] (s.locals i) p (done halted) (rw chosen refl)
+      step [] (done halted) p _ chosen =
+          finish Checker.Event.quiet [] (s.locals i) p tt (done halted) (rw chosen refl)
             (rw halted refl)
-      step [] (following replay) p chosen = elim replay [ ]
-      step (e ∷ rest) (following replay) p chosen =
+      step [] (following replay) p _ chosen = elim replay [ ]
+      step (e ∷ rest) (following replay) p ordered chosen =
           let permit-write : (st : Checker.Store)
               → Memᴰ st (stores (e ∷ rest))
-              → accessible valid (address (world add l q).env st.slot) ≡ true =
+              → accessible valid (address (world floats l q).env st.slot) ≡ true =
             λ st member. elim p.outputs [
               | inl empty ↦ absurd (not-nil (subst (Memᴰ st) empty member))
               | inr (small, exact) ↦ elim (cases_cons (subst (Memᴰ st) exact member)) [
@@ -506,12 +546,14 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
               ]
             ] in
           let (next, remain, act) =
-            move abi code (world add l q) valid s.mem replay
+            move abi code (world floats l q) valid s.mem replay
               (λ slot member.
                 let src = p.inputs slot member in
-                readable valid al mapped sep capacity s h q inside slot src.0 src.1)
+                readable valid al mapped sep capacity s h q inside
+                  (λ m. cons≢nil (sym (p.before slot member) ∙ (p.seen.0 m).1))
+                  slot src.0 src.1)
               permit-write in
-          finish e rest next p remain (omega (ap length chosen)) act
+          finish e rest next p ordered remain (omega (ap length chosen)) act
 
   checked-run : (valid : ℕ → Bool)
       → Aligned l abi cert
@@ -520,7 +562,7 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
       → (fits : l.param32 abi.length-slot < 4294967296) → l.blocks * l.threads ≤ 4294967296
       → (order : List Point) → InGrid order l
       → (s : Config F) (h : Invariant s)
-      → (final : Config F) × (run add code abi l valid order s ≡ some final)
+      → (final : Config F) × (run floats code abi l valid order s ≡ some final)
         × (g : Invariant final) × ((q : Point)
             → PointIn l q
             → length (g.left (index l q))
@@ -539,12 +581,12 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
               sub-add-eq (length (h.left (index l p))) (turn-credit (geometry l 0 omega) p q)
                 (turn-count (geometry l 0 omega) p rest)))
 
-  halted : (q : Point) (s : Thread F) → Pending abi code (world add l q) [] s → s.halted ≡ true
+  halted : (q : Point) (s : Thread F) → Pending abi code (world floats l q) [] s → s.halted ≡ true
   halted q s (done stopped) = stopped
   halted q s (following replay) = elim replay [ ]
 
   emptied : (q : Point) {es : List Checker.Event} {s : Thread F}
-      → Pending abi code (world add l q) es s
+      → Pending abi code (world floats l q) es s
       → s.halted ≡ true
       → es ≡ []
   emptied q (done stopped) h = refl
@@ -584,12 +626,12 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
 
   abbrev pub CorrectAt : Config F → ℕ → Type 0
   CorrectAt final i =
-      (final.mem (cell l cert.output.slot i) ≡ value-at add l i cert.output.expr)
+      (final.mem (cell l cert.output.slot i) ≡ value-at floats l i cert.output.expr)
       × Stored final.events i
 
   pub record Scheduled (valid : ℕ → Bool) (order : List Point) : Type 0 where
     pub final : Config F
-    pub execution : run add code abi l valid order (start l.memory) ≡ some final
+    pub execution : run floats code abi l valid order (start l.memory) ≡ some final
     pub no-conflicts : NoConflicts final.events
     pub footprint : Footprint l abi cert final.events
     pub frame : (x : ℕ) → Outside l abi cert x → final.mem x ≡ l.memory x
@@ -625,14 +667,16 @@ mod _ {F : Type 0} (l : Launch F) (abi : Abi) (cert : Certificate) (add : F → 
         let empty =
           (length-eq-zero_iff (end.left i)).0 (debit q inside ∙ sub-eq-zero_of_le credited) in
         halted q (final.locals i) (
-          subst (λ es. Pending abi code (world add l q) es (final.locals i)) empty
+          subst (λ es. Pending abi code (world floats l q) es (final.locals i)) empty
             (end.locals q inside).pending) in
       (record {
         final = final;
         execution = runs;
         no-conflicts = conflict-free l abi cert sep fits final.events end.log;
         footprint = end.log;
-        frame = end.frame;
+        frame = λ x outside. end.frame x λ j m.
+            let (small, launched) = stored-in final.events j end.log m in
+            outside j small launched;
         halts = λ enough. finish (path-turns-from-uniform order enough);
         output = λ all i active-index launched.
             let (q, inside, exact) = index-cover (geometry l 0 omega) i launched in

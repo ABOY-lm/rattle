@@ -6,6 +6,7 @@ use PTXEmitted.ElementwiseLaunch as FamilyLaunch
 use PTXEmitted.ElementwiseSchedule as Family
 from PTXEmitted.ElementwiseState.Expr use input, sum
 from PTXEmitted.ElementwiseStep use Abi
+from PTXEmitted.Emitted use Floats
 use PTXEmitted.EmittedVectorAdd as Vector
 from PTXEmitted.EmittedVectorAdd use emitted-code, values-bytes
 from PTXEmitted.EmittedVectorAddProof.Arithmetic use cell-aligned
@@ -21,7 +22,12 @@ from std.Option use bind, pbind, some
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 abbrev pub vector-abi : Abi
-vector-abi = record { pointer = λ slot. ltb slot 3; length-slot = 3; private-bytes = values-bytes }
+vector-abi = record {
+  pointer = λ slot. ltb slot 3;
+  float = λ _. false;
+  length-slot = 3;
+  private-bytes = values-bytes;
+}
 
 abbrev vector-result : Certificate
 vector-result = record {
@@ -68,7 +74,7 @@ legacy-grid l m [] _ = tt
 legacy-grid l m (q ∷ rest) (inside, tail-grid) = (inside, legacy-grid l m rest tail-grid)
 
 vector-schedule :
-    (F : Type 0) (add : F → F → F) (l : Vector.Launch) (m : Vector.Mem F) (valid : ℕ → Bool)
+    (F : Type 0) (floats : Floats F) (l : Vector.Launch) (m : Vector.Mem F) (valid : ℕ → Bool)
     (order : List Vector.Point)
     → Legacy.Aligned l
     → Legacy.Separate l
@@ -77,10 +83,10 @@ vector-schedule :
     → Legacy.InGrid order l
     → Family.Scheduled
         (FamilyLaunch.from-vector-add l m)
-        vector-abi vector-result add emitted-code valid order
-vector-schedule F add l m valid order aligned apart mapped capacity grid =
+        vector-abi vector-result floats emitted-code valid order
+vector-schedule F floats l m valid order aligned apart mapped capacity grid =
     let family = FamilyLaunch.from-vector-add l m in
-    Family.schedules family vector-abi vector-result add emitted-code vector-add-accepted valid
+    Family.schedules family vector-abi vector-result floats emitted-code vector-add-accepted valid
       order (legacy-grid l m order grid) capacity l.n-fits
       (λ slot member i small.
         three-slots (λ k. Vector.aligned (FamilyLaunch.cell family k i) ≡ true) member
@@ -89,7 +95,7 @@ vector-schedule F add l m valid order aligned apart mapped capacity grid =
       (λ slot member i small.
         let (a, b, output) = mapped i small in
         three-slots (λ k. valid (FamilyLaunch.cell family k i) ≡ true) member output a b)
-      λ slot member i j hi hj. elim (cases_cons member) [
+      λ slot member i j hi hj _. elim (cases_cons member) [
         | inl first ↦ rw first (apart i j hi hj).0
         | inr rest ↦ elim (cases_cons rest) [
           | inl second ↦ rw second (apart i j hi hj).1
@@ -98,21 +104,21 @@ vector-schedule F add l m valid order aligned apart mapped capacity grid =
       ]
 
 pub vector-every-order : Legacy.EveryOrder
-vector-every-order F add l m valid order al separate holds capacity grid =
-    let proof = vector-schedule F add l m valid order al separate holds capacity grid in
+vector-every-order F floats l m valid order al separate holds capacity grid =
+    let proof = vector-schedule F floats l m valid order al separate holds capacity grid in
     let execution =
       sym (
-        FamilyLaunch.vector-run add emitted-code vector-abi l m valid order (Vector.start m)
+        FamilyLaunch.vector-run floats emitted-code vector-abi l m valid order (Vector.start m)
           refl) in
     (proof.final, execution ∙ proof.execution, proof.no-conflicts,
       legacy-events l m proof.final.events proof.footprint, proof.output, proof.frame)
 
 pub vector-every-order-finishes : Legacy.EveryOrderFinishes
-vector-every-order-finishes F add l m valid order al separate holds capacity grid enough =
-    let proof = vector-schedule F add l m valid order al separate holds capacity grid in
+vector-every-order-finishes F floats l m valid order al separate holds capacity grid enough =
+    let proof = vector-schedule F floats l m valid order al separate holds capacity grid in
     let execution =
       sym (
-        FamilyLaunch.vector-run add emitted-code vector-abi l m valid order (Vector.start m)
+        FamilyLaunch.vector-run floats emitted-code vector-abi l m valid order (Vector.start m)
           refl) in
     let halted = proof.halts enough in
     (proof.final, execution ∙ proof.execution, halted, proof.output halted)
