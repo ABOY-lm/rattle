@@ -98,6 +98,7 @@ impl Promoting {
         }
     }
 
+    /// Whether each plain borrowed constant of this function gets a static, as a raw pointer may lead to it.
     pub(crate) fn keeps_all(&self) -> bool {
         self.keeps_all
     }
