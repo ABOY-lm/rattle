@@ -1639,8 +1639,11 @@ CONTROLS = [
     ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
      "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
     # A unit test of a crate that fails leaves the job green.
-    ("../rattle/tests/checks/run.py", "    if run.returncode:\n", "    if run.returncode > 1:\n",
+    ("../rattle/tests/checks/run.py", "    if run.returncode:\n        raise Failure(\"", "    if run.returncode > 1:\n        raise Failure(\"",
      "test_crate_checks", "test_a_failed_function_is_named_and_fails_the_run"),
+    # A script that fails leaves the job green.
+    ("../rattle/tests/checks/run.py", '    if run.returncode:\n        raise Failure(f"the script', '    if run.returncode > 3:\n        raise Failure(f"the script',
+     "test_crate_checks", "test_a_script_that_fails_fails_the_run"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),

@@ -1,10 +1,11 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""run.py [--jobs N] [--summary FILE] COMPILER CACHE [PATTERN...]: runs each errors_test and rattle_test with no Bazel.
+"""run.py [--jobs N] [--summary FILE] COMPILER CACHE [PATTERN...]: runs each errors_test, rattle_test and sh_test with no Bazel.
 
 An errors_test compiles a file that has to fail, and compares what the compiler prints. A rattle_test runs each #[test]
-function of a crate in a process of its own, through bazel/run_tests.sh as Bazel does. The tests are those that the
+function of a crate in a process of its own, through bazel/run_tests.sh as Bazel does. An sh_test is a script. The programs
+that its arguments name are built for it, and one without the tag runs_program is left out. The tests are those that the
 BUILD.bazel files name in the packages that a PATTERN names, like compiler/syntax/tests or tests/... (all, if none is given).
 
 Nothing is proved: the program_test rule and the proofs have lanes of their own. CACHE keeps what is built. Each failure is
@@ -14,9 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
 import difflib
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 from builder import Builder, Failure, level_words, shown
@@ -25,6 +28,7 @@ from graph import Crate, Unsupported, absolute
 RATTLE = Path(__file__).resolve().parents[2]
 PATTERNS = ["compiler/...", "examples/...", "library/...", "tests/...", "tools/..."]
 SECONDS = 60
+SCRIPT_SECONDS = 300
 
 
 def check_errors(builder, test):
@@ -83,7 +87,35 @@ def check_unit_tests(builder, test):
     return sum(it.startswith("ok ") for it in lines)
 
 
-CHECKS = {"errors_test": check_errors, "rattle_test": check_unit_tests}
+def check_script(builder, test):
+    """A script runs as Bazel runs it, from the root of the tree, with each $(rootpath ...) as a program or as a file."""
+    given, package, graph = test.attributes, test.package, builder.graph
+    if "runs_program" not in given.get("tags", []):
+        raise Unsupported("it runs no program that a build made")
+    words = []
+    for word in given.get("args", []):
+        named = re.fullmatch(r"\$\(rootpath (.+)\)", word)
+        if not named:
+            words.append(word)
+            continue
+        label = absolute(named[1], package)
+        file = graph.path(label)
+        if not file.is_file():
+            file = builder.program(builder.crate(label), level_words(graph.crate(label).attributes))
+        words.append(str(file))
+    script = graph.path(absolute(given["srcs"][0], package))
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            run = subprocess.run(["bash", str(script), *words], cwd=graph.rattle, env=os.environ | {"TEST_TMPDIR": scratch},
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=SCRIPT_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise Failure(f"the script ran for {SCRIPT_SECONDS} seconds") from None
+    if run.returncode:
+        raise Failure(f"the script ended with {run.returncode}: {shown(run.stdout)}")
+    return 1
+
+
+CHECKS = {"errors_test": check_errors, "rattle_test": check_unit_tests, "sh_test": check_script}
 
 
 def outcome(builder, test):

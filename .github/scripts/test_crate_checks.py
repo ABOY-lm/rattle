@@ -52,6 +52,11 @@ CRATES = {
     "library/std/BUILD.bazel": 'rattle_library(name = "std")', "library/std/src/lib.rt": "",
 }
 UNIT = 'load("//bazel:rules.bzl", "rattle_library", "rattle_test")\nrattle_library(name = "one")\nrattle_test(name = "run", crate = ":one")\n'
+# The stand-in's program is an empty file, which bash runs. The script says what it was given.
+SCRIPT = """rattle_binary(name = "tool")
+sh_test(name = "said", srcs = ["said.sh"], args = ["$(rootpath :tool)", "$(rootpath words.txt)", "plain"], tags = ["runs_program"])
+sh_test(name = "source", srcs = ["said.sh"])
+"""
 ERRORS = '[errors_test(name = name + "_test", src = name + ".rt", expected = name + ".stderr") for name in ["first", "second"]]\n'
 
 
@@ -75,7 +80,7 @@ class Checks(unittest.TestCase):
             "a/BUILD.bazel": UNIT, "a/src/lib.rt": "ok      adds\nok      subtracts\n",
             "b/BUILD.bazel": ERRORS, "b/first.rt": "error 1", "b/first.stderr": "error 1", "b/second.rt": "error 2", "b/second.stderr": "error 2"})
         self.assertEqual(status, 0, summary)
-        self.assertIn("errors_test: 2 of 2 passed (2 tests in them), rattle_test: 1 of 1 passed (2 tests in them)", summary)
+        self.assertIn("errors_test: 2 of 2 passed (2 tests in them), rattle_test: 1 of 1 passed (2 tests in them), sh_test: 0 of 0 passed (0 tests in them)", summary)
 
     def test_each_crate_has_the_code_that_a_build_links(self):
         for level in ("", ", baseline = True", ", o3 = True"):
@@ -90,6 +95,20 @@ class Checks(unittest.TestCase):
         self.assertEqual(status, 1)
         for text in (said, summary):
             self.assertRegex(text, r"(?m)^FAILED +//a:run.*: FAILED  subtracts: panicked$")
+
+    def test_a_script_gets_its_programs_and_files_and_a_folder_of_its_own(self):
+        said = 'bash "$1" && [ -d "$TEST_TMPDIR" ] && [ "$(cat "$2") $3" = "words plain" ] && [ -d library/core ]\n'
+        status, _, summary = self.run_checks({
+            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/said.sh": said, "a/words.txt": "words\n"})
+        self.assertEqual(status, 0, summary)
+        self.assertIn("sh_test: 1 of 2 passed (1 tests in them)", summary)
+        self.assertIn("skipped //a:source: it runs no program that a build made", summary)
+
+    def test_a_script_that_fails_fails_the_run(self):
+        status, _, summary = self.run_checks({
+            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/said.sh": "echo two; exit 3\n", "a/words.txt": "words\n"})
+        self.assertEqual(status, 1)
+        self.assertIn("FAILED //a:said: the script ended with 3: two", summary)
 
     def test_a_message_with_a_line_too_many_fails_the_run(self):
         status, _, summary = self.run_checks({
