@@ -1342,8 +1342,6 @@ pub fn at(&self, index: usize) -> &T
 
 شكرًا لـ [GitHub](https://github.com) و[CodeRabbit](https://www.coderabbit.ai) و[Latchkey](https://latchkey.dev) على دعم Open Rattle.
 
-<a href="https://latchkey.dev/open-source?utm_source=oss-badge"><img src="https://raw.githubusercontent.com/latchkey-dev/badges/main/latchkey-open-source-badge.png" alt="Latchkey Open Source Program" height="28"></a>
-
 ## الرخصة
 
 Copyright 2026 Anthropic PBC
