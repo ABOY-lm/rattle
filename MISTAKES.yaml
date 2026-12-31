@@ -11,6 +11,7 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-change-of-a-body-that-no-caller-was-told-of:
   - test:rattle/compiler/driver/tests/src/edits.rt::a_caller_follows_whether_a_method_passes_its_calls_on
+  - test:rattle/compiler/resolve/tests/src/edits.rt::a_method_in_a_dependency_may_end_that_another_only_passes_calls_on
   - test:rattle/compiler/interpreter/tests/src/generics.rt::a_forgotten_statics_id_can_go_to_another
   a-check-ahead-of-its-workflow:
   - test:.github/scripts/test_check.py::test_the_workflow_that_installs_the_tools_says_so
@@ -611,7 +612,7 @@ lessons:
     guards: [.github/scripts/test_source_build.py, a planted bug in ci_controls.py]
   a-change-of-a-body-that-no-caller-was-told-of:
     cause: "A taken change let a call go past an impl whose method only passes the call on, and kept that as a fact of the crate. The editor's quick path compares headers and not bodies, so an edit of such a body changed the fact and no caller was checked again. A second taken change tries a function twice, and the statics of the first try stayed in the program that computes the second. Both were read by CodeRabbit before the merge."
-    prevention: "A fact read from a body belongs in what an edit compares, with a test that saves both forms in one session and compares each with a clean build. A step that starts again clears each place its first try wrote to, the kept results of the interpreter too. A test of the compiler is compiled and run on its own machine before it is pushed: the first form of this one named a method that did not exist, and rested on types that a crate without a library does not have."
+    prevention: "A fact read from a body belongs in what an edit compares, with a test that saves both forms in one session and compares each with a clean build. What the fact rests on in a dependency belongs there too. A step that starts again clears each place its first try wrote to, the kept results of the interpreter too. A test of the compiler is compiled and run on its own machine before it is pushed: the first form of this one named a method that did not exist, and rested on types that a crate without a library does not have."
     guards: ["edits.rt compares the session with a clean build after each save", "generics.rt of the interpreter takes one id twice"]
   a-check-ahead-of-its-workflow:
     cause: 'tools/check.py failed each step whose tool a runner lacks, and the same change made check-branch.yml install that tool. That workflow is started on main, so main''s older file ran the newer check.py, and every branch check was red. Its tests passed where the tool was installed.'

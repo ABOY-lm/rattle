@@ -51,3 +51,6 @@ files:
   - {"path": "rattle/compiler/driver/tests/src/edits.rt", "change": "edited", "why": "An edit in the editor reaches a caller that went past an impl, tested over a small library"}
   - {"path": "rattle/compiler/resolve/src/update/added.rt", "change": "edited", "why": "A new trait may have a method of the same name as one that only passes calls on"}
   - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants/promotion/pointers.rt", "change": "edited", "why": "A pointer that another crate's type shows counts, although another field is hidden"}
+  - {"path": "rattle/compiler/resolve/src/update/dependencies.rt", "change": "edited", "why": "A trait's new method in a dependency may end that a method only passes calls on"}
+  - {"path": "rattle/compiler/resolve/tests/src/edits.rt", "change": "edited", "why": "The same as a test, with a method of that name and one of another"}

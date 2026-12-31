@@ -5,6 +5,8 @@
 
 #![dialect(Rust)]
 
+use views::View;
+
 const ONE: u64 = 42;
 const MANY: [u64; 4] = [1, 2, 3, 4];
 
@@ -62,6 +64,12 @@ fn by_closure() -> *const u64 {
     make()
 }
 
+/// Nothing here is a pointer by itself: the other crate's type shows one in a field.
+#[inline(never)]
+fn by_view() -> View {
+    View::new(&MANY)
+}
+
 /// Computing the constant needs another crate's type, and this crate has no `const_eval`. So it isn't kept, and the function still compiles.
 #[inline(never)]
 fn beside_a_pointer() -> bool {
@@ -111,6 +119,10 @@ fn main() {
     show("literal", by_literal());
     show("field", by_field());
     show("closure", by_closure());
+    let view = by_view();
+    if view.is_set() {
+        show("view", view.at as *const u64);
+    }
     println!("beside: {}", beside_a_pointer());
     println!("again: {}", after_a_second_try());
 }
