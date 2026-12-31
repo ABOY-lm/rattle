@@ -65,6 +65,7 @@ impl Store {
         Store::with_options(config, Options::default())
     }
 
+    /// The same with options of `client`: the roots to trust, the time limit and the size limit.
     pub fn with_options(mut config: Config, options: Options) -> Result<Store, Error> {
         while config.endpoint.ends_with('/') {
             config.endpoint.pop();
@@ -173,6 +174,7 @@ impl Store {
         Ok(self.send("HEAD", blob, b"", "", now)?.headers)
     }
 
+    /// Deletes a blob. A blob that is not there is an error of the service.
     pub fn delete(&self, blob: &str, now: i64) -> Result<(), Error> {
         self.send("DELETE", blob, b"", "", now)?;
         Ok(())
@@ -217,6 +219,7 @@ pub fn encode(text: &str, path: bool) -> String {
     out
 }
 
+/// Refuses a time that the date formats of the service cannot write.
 fn check_time(seconds: i64) -> Result<(), Error> {
     if (0..=LAST).contains(&seconds) { Ok(()) } else { Err(Error::BadTime("before 1970 or after the year 9999")) }
 }
@@ -236,6 +239,7 @@ fn check_container(name: &str) -> Result<(), Error> {
     }
 }
 
+/// Refuses a blob name that a server or a proxy could read as another one.
 fn check_blob(name: &str) -> Result<(), Error> {
     if name.len() > MAX_NAME {
         return Err(Error::TooLarge("the name of a blob"));

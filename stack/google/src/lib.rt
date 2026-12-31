@@ -71,6 +71,7 @@ impl Google {
         self
     }
 
+    /// The ID of the project.
     pub fn project(&self) -> &str {
         &self.project
     }

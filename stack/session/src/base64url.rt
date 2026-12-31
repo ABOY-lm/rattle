@@ -34,6 +34,7 @@ pub fn encoded_len(n: usize) -> usize {
     }
 }
 
+/// `bytes` in base64url, without padding.
 pub fn encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(encoded_len(bytes.len()));
     for group in bytes.chunks(3) {
@@ -49,6 +50,7 @@ fn sextet(c: u8) -> Option<u32> {
     VALUES.get(usize::from(c)).filter(|&&v| v < 64).map(|&v| u32::from(v))
 }
 
+/// Reads base64url without padding, and refuses every other way to write the same bytes.
 pub fn decode(text: &str) -> Result<Vec<u8>, NotCanonical> {
     let text = text.as_bytes();
     // One leftover character carries 6 bits, which is not a whole byte.

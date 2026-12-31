@@ -16,6 +16,7 @@ const VALUES: [u8; 256] = {
     table
 };
 
+/// The six bits that `c` stands for, or `None` if it is not in the alphabet.
 fn value(c: u8) -> Option<u32> {
     VALUES.get(usize::from(c)).filter(|&&v| v < 64).map(|&v| u32::from(v))
 }

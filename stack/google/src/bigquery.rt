@@ -16,6 +16,7 @@ const REQUESTS: usize = 60;
 /// The rows that are read at most.
 const ROWS: usize = 10_000;
 
+/// The value of a named parameter, with its type in GoogleSQL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Parameter {
     String(String),
@@ -31,6 +32,7 @@ pub struct Rows {
     pub rows: Vec<Vec<Option<String>>>,
 }
 
+/// One entry of `queryParameters`, refused if its name could not be written after an `@`.
 fn parameter(name: &str, value: &Parameter) -> Result<Value, Error> {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
     if name.is_empty() || !name.bytes().all(plain) {

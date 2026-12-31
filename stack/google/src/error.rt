@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+/// Why a call gave no result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     /// Refused before anything was sent.

@@ -8,6 +8,7 @@ use json::Value;
 
 const SERVICE: &str = "firestore";
 
+/// The value of a field, of the three types that are read and written here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Field {
     String(String),
@@ -33,12 +34,14 @@ fn root(google: &Google) -> String {
     format!("projects/{}/databases/(default)/documents", google.project())
 }
 
+/// The full name of a document, which its path and the answers of the service use.
 fn name(google: &Google, collection: &str, id: &str) -> Result<String, Error> {
     check_id(collection)?;
     check_id(id)?;
     Ok(format!("{}/{collection}/{id}", root(google)))
 }
 
+/// The fields of a document as the service takes them, each with its type.
 fn write(document: &Document) -> Result<Value, Error> {
     let mut fields: Vec<(String, Value)> = Vec::with_capacity(document.len());
     let mut names = std::collections::BTreeSet::new();
@@ -57,6 +60,7 @@ fn write(document: &Document) -> Result<Value, Error> {
     Ok(Value::Object(fields.into()))
 }
 
+/// The fields of a document that the service sent.
 fn read(found: &Value) -> Result<Document, Error> {
     // A document with no field has no `fields` member.
     let Some(fields) = found.get("fields") else {

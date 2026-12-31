@@ -62,6 +62,7 @@ pub fn create_subscription(google: &Google, subscription: &str, topic: &str, ack
     google.call(SERVICE, "PUT", &path, Some(&body)).map(|_| ())
 }
 
+/// Deletes the subscription, with the messages that it still holds.
 pub fn delete_subscription(google: &Google, subscription: &str) -> Result<(), Error> {
     let path = format!("/v1/{}", name(google, "subscriptions", subscription)?);
     google.call(SERVICE, "DELETE", &path, None).map(|_| ())
@@ -115,6 +116,7 @@ pub fn pull(google: &Google, subscription: &str, max: u32) -> Result<Vec<Message
     }
 }
 
+/// One entry of the answer to a pull, refused if any part of it is missing.
 fn received(entry: &Value) -> Result<Message, Error> {
     let message = entry.get("message").ok_or(Error::Answer("message"))?;
     let text = |of: &Value, field: &'static str| {
