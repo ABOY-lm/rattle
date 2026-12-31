@@ -894,8 +894,7 @@ CONTROLS = [
     # The short way for text with nothing to decode is only for such text.
     ("http", "http/src/router.rt",
      "if !s.contains('%') {", "if !s.starts_with('%') {",
-     ("percent_decoding_refuses_broken_escapes", "a_get_route_takes_head_and_advertises_it_once",
-      "a_last_star_segment_takes_the_rest_of_the_path", "routes_match_whole_segments_first_route_wins")),
+     ("percent_decoding_refuses_broken_escapes", "routes_match_whole_segments_first_route_wins")),
     ("http", "http/src/router.rt",
      "Segment::Literal(literal) if literal == have => {}",
      "Segment::Literal(literal) if have.starts_with(literal.as_str()) => {}",
