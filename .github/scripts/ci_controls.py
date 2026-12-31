@@ -1485,12 +1485,19 @@ CONTROLS = [
                                   "test_the_library_may_be_split_between_two_machines",
                                   "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A commit that changes proved code keeps the proof run of before it.
-    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
+    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(with_code(changed, tree_of(parent), tree_of(commit)))[0]", "return True",
      "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
+                                     "test_a_proof_from_before_a_commit_of_comments_alone_counts",
                                      "test_a_proof_from_before_a_commit_that_no_proof_reads_counts")),
     ("scripts/review_hold.py", "if len(parents) == 1 and untouched and untouched(parents[0], heads[-1]):",
      "if len(parents) == 1 and untouched:",
      "test_review_hold.Merged", "test_a_commit_of_its_own_counts_only_when_the_caller_says_it_matters_not"),
+    # A line in a string is taken for a comment, so a change of what a program says would ask for no proof.
+    ("scripts/landing_proofs.py", '|"(?:[^"\\\\]|\\\\.)*"|', '|"|',
+     "test_landing_proofs.Comments", "test_what_only_looks_like_a_comment_is_code"),
+    ("scripts/landing_proofs.py", "code_of(before) == code_of(after)", "True",
+     "test_landing_proofs.Verdict", ("test_a_change_of_comments_alone_asks_for_no_proof",
+                                     "test_a_proof_from_before_a_commit_of_comments_alone_counts")),
     # The command for a fork's commit is one that the workflow refuses.
     ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
      "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
