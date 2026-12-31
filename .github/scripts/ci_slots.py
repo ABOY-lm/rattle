@@ -435,6 +435,24 @@ def lanes(prs: list[dict], tests: list[dict], long_runs: list[dict], tests_wait:
     return cands[:max(0, free)]
 
 
+def landing_needed(repo: str, number: int, api) -> bool:
+    """Whether this pull request's files need the landing gate; unreadable files need it."""
+    for page in range(1, 31):
+        files = api(f"repos/{repo}/pulls/{number}/files?per_page=100&page={page}", check=False)
+        if not isinstance(files, list):
+            return True
+        if red_runs.needs_landing(
+            path
+            for f in files
+            for path in (f.get("filename"), f.get("previous_filename"))
+            if path
+        ):
+            return True
+        if len(files) < 100:
+            return False
+    return True
+
+
 def ask_again(prs: list[dict], gates: list[dict], others: list[dict], holds, limits: dict) -> list[dict]:
     """The runs of trusted-base to start again: another run at the pull request's head ended after it began, and what
     red_runs.py says now does not go with its verdict.
@@ -578,6 +596,10 @@ def pump(repo: str, dry_run: bool, now: dt.datetime | None = None, api=None) -> 
         f"{len(cands)} ended without a verdict or failed, started {len(starts)}")
     pending.difference_update(c["run"]["id"] for c in starts)
     for c in lanes(prs, tests, long_runs, bool(pending), limits):
+        fresh = api(f"repos/{repo}/pulls/{c['pr']}", check=False)
+        if ((fresh or {}).get("head") or {}).get("sha") != c["run"]["head_sha"]:
+            log(f"pump: not starting the long job of #{c['pr']}: the pull request moved")
+            continue
         log(f"pump: starting the long job of #{c['pr']} ({c['who']}), run {c['run']['id']}")
         post(f"repos/{repo}/actions/runs/{c['run']['id']}/rerun")
 
@@ -587,7 +609,23 @@ def pump(repo: str, dry_run: bool, now: dt.datetime | None = None, api=None) -> 
 
     gates = listed("workflows/trusted-base.yml/runs?status=completed")
     others = listed("runs?event=pull_request&status=completed") + listed("runs?event=workflow_dispatch&status=completed", (1,))
-    for run in ask_again(prs, gates, others, lambda sha: red_runs.main([repo, sha], lambda path: [api(path)]), limits):
+    needed = {}
+    by_head = {pr["head"]["sha"]: pr["number"] for pr in prs}
+
+    def holds(sha):
+        number = by_head.get(sha)
+        if number is None:
+            return red_runs.main([repo, sha], lambda path: [api(path)])
+        if number not in needed:
+            needed[number] = landing_needed(repo, number, api)
+        return red_runs.main([repo, sha], lambda path: [api(path)], require_landing=needed[number])
+
+    for run in ask_again(prs, gates, others, holds, limits):
+        number = by_head.get(run["head_sha"])
+        fresh = api(f"repos/{repo}/pulls/{number}", check=False) if number is not None else None
+        if number is None or ((fresh or {}).get("head") or {}).get("sha") != run["head_sha"]:
+            log(f"pump: not starting trusted-base again for {run['head_sha'][:9]}: the pull request moved")
+            continue
         log(f"pump: starting trusted-base again at {run['head_sha'][:9]}, run {run['id']}: the other runs there have ended")
         post(f"repos/{repo}/actions/runs/{run['id']}/rerun")
     main_runs = (api(f"repos/{repo}/actions/workflows/{TESTS}/runs?branch=main&per_page=30", check=False)
