@@ -169,6 +169,13 @@ pub fn listed<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a
 pub fn counted<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { list(i.enumerate()) }
 pub fn ended<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = Option<&'a u8>> + 'a { last(i) }
 pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { wait(last(i)) }
+
+// Two of them side by side each keep their own.
+async fn pull<I: Iterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
+pub fn separate<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'b, u16>)
+    -> impl Future<Output = Option<(&'a u8, &'b u16)>> + 'a { pull(x.zip(y)) }
+pub fn reversed<'a, 'b: 'a>(x: core::slice::Iter<'a, u8>, y: core::slice::Iter<'b, u16>)
+    -> impl Future<Output = Option<(&'b u16, &'a u8)>> + 'a { pull(y.zip(x)) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
