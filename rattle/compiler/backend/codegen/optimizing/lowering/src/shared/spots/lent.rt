@@ -225,8 +225,10 @@ pub(super) fn keep_if_quiet(lent: &mut Vec<Loan>, statement: &Statement<'_>)
     }
 }
 
-/// How the statement uses a lent local, if it does at all: a load or store through its register,
-/// a copy, or an extract. `None` also if the place of a load or store can't be read here.
+/// How the statement uses a lent local, if it does at all: a load that points the local's
+/// register at the address of its source place, a store that writes the local's value to the
+/// address of its destination place, a copy of its value, or an extract of a part of it. `None`
+/// also if the place of a load or store can't be read here.
 pub(super) fn usage<'a>(
     pass: &Lowering<'_>,
     shared: &Shared,
