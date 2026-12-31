@@ -561,12 +561,16 @@ impl Encode for Item {
 }
 
 /// How widely an item is visible: to all, or within a module and those inside it.
-/// For a closure's item the scope is the function or static that holds it.
+/// The scope is not always a module: a closure's item and a promoted static name the
+/// function or static that encloses them, and an opaque type's hidden field names the
+/// type's own ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
     Public,
-    /// In this module and those inside it. For a closure's item, the function or
-    /// static that holds the closure; `enclosing_function` reads this ID.
+    /// In this module and those inside it. The ID can also name the function or
+    /// static that encloses a closure's item or a promoted static, or an opaque
+    /// type's own ID for its hidden field. `enclosing_function` reads the scope
+    /// of a closure's item.
     Within(ItemId),
 }
 
