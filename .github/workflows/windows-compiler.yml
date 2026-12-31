@@ -1,8 +1,8 @@
 # The compiler as a Windows program (#291). It takes both systems: Linux writes the
 # source of the functions that the Rust half exports, Windows builds that half as a
 # DLL, Linux builds rattle.exe with the compiler it has, and Windows runs the two
-# together. The checks are those of rattle/tests/windows/{compiler,build,self-build,std},
-# which people run by hand otherwise.
+# together. The checks are those of rattle/tests/windows/{compiler,build,self-build},
+# which people run by hand otherwise, and the tests of std's Windows part.
 #
 # bootstrap.yml calls it once a week, when it has just built the compiler from
 # source. The files that rattle.exe writes are compared with those of the Linux
@@ -172,12 +172,12 @@ jobs:
       - name: The tests of std's Windows part
         if: ${{ !cancelled() }}
         shell: bash
-        run: bash rattle/tests/windows/std/run.sh built/build "$RUNNER_TEMP/std"
+        run: bash rattle/tests/unproved/std_windows.sh --on-windows built/build "$RUNNER_TEMP/std"
       - name: They see a planted fault
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          if bash rattle/tests/windows/std/run.sh built/build "$RUNNER_TEMP/std-planted" --plant > planted.txt; then
+          if bash rattle/tests/unproved/std_windows.sh --on-windows built/build "$RUNNER_TEMP/std-planted" --plant > planted.txt; then
             echo "::error::the planted fault went unseen"; exit 1
           fi
           cat planted.txt

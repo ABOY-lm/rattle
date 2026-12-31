@@ -573,7 +573,7 @@ enforcement:
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
   windows-tests-compiled-and-never-run:
-  - gate:rattle/tests/windows/std/run.sh
+  - gate:rattle/tests/unproved/std_windows.sh
   workflow-group-not-stopped:
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
   workflow-lint-only-in-ci:
@@ -1214,7 +1214,7 @@ lessons:
   windows-tests-compiled-and-never-run:
     cause: "On 31 Dec 2026 a change of std's Windows dup2 was read and its bootstrap run had passed, but its new tests had run nowhere: std_windows.sh only compiles them on Linux, bootstrap.yml skips even that, and the programs wait for a person with a Windows machine. The tell was a comment in the test script: Nothing here runs them."
     prevention: "A test that needs another system runs in a workflow on that system, with a planted fault that the workflow must see. Before naming a run as proof of a change, look for the change's own test in the run's log."
-    guards: ["rattle/tests/windows/std/run.sh, called by .github/workflows/windows-compiler.yml, which also asks that a planted fault is seen"]
+    guards: ["rattle/tests/unproved/std_windows.sh --on-windows, called by .github/workflows/windows-compiler.yml, which also asks that a planted fault is seen"]
   workflow-group-not-stopped:
     cause: stack-cloud.yml (#206) was added with no entry in pr-closed.yml, and x86-run.yml (fd21adf04) with no concurrency group at all, so test_pr_closed.py failed the repo checks on main
     prevention: Give every workflow that runs on pull requests a concurrency group that keeps one run per pull request; no list is kept in pr-closed.yml any more, since ci-sweep.yml cancels a closed pull request's runs of every workflow
