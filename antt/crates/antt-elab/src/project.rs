@@ -398,7 +398,7 @@ fn resolved(p: &Path) -> PathBuf {
 }
 
 /// Whether `e` says that nothing lies at a path, and not that the system could not look.
-fn nothing_is_there(e: &std::io::Error) -> bool {
+pub(crate) fn nothing_is_there(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     matches!(e.kind(), NotFound | NotADirectory)
 }
