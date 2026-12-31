@@ -130,6 +130,7 @@ const STACK_BYTES: i32 = 16;
 /// In the order of a call's arguments: `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.
 const CONTEXT_ARGUMENTS: [i32; 6] = [104, 112, 136, 56, 40, 48];
 const CONTEXT_RIP: i32 = 168;
+const CONTEXT_FLAGS: i32 = 176;
 /// The context has these in this order, 8 bytes each, from `CONTEXT_FIRST` on.
 const CONTEXT_REGISTERS: [Register; 11] = [R8, R9, R10, R11, R12, R13, R14, R15, RDI, RSI, RBP];
 const CONTEXT_FIRST: i32 = 40;
@@ -426,7 +427,8 @@ fn change_mask(code: &mut Code) {
 ///
 /// The handler itself may run on that stack, where Linux would refuse every change. So Linux is only
 /// asked whether the program can use each address, which it looks at first. What such a call changes
-/// is undone when the handler returns.
+/// is undone when the handler returns. The change itself is then made with the program's `rsp`, which
+/// is not on that stack. The context has it too, for the handler's return.
 fn change_stack(code: &mut Code) {
     code.load(RDI, RSP, FIRST_ARGUMENT);
     code.set(RSI, 0);
@@ -453,6 +455,8 @@ fn change_stack(code: &mut Code) {
     let has_stack = code.skip_if(NOT_EQUAL);
     code.apply_number(OR, R11, SS_DISABLE);
     code.land(has_stack);
+    // Linux changes `r11` in every call.
+    code.copy(R15, R11);
 
     code.load(RSI, RSP, FIRST_ARGUMENT);
     code.apply_number(CMP, RSI, 0);
@@ -482,14 +486,20 @@ fn change_stack(code: &mut Code) {
     code.store(RBX, CONTEXT_STACK, RCX);
     code.store_32(RBX, CONTEXT_STACK + STACK_FLAGS, RDX);
     code.store(RBX, CONTEXT_STACK + STACK_BYTES, RDI);
+    code.load(RDI, RSP, FIRST_ARGUMENT);
+    code.set(RSI, 0);
+    code.copy(R9, RSP);
+    code.load(RSP, RBX, CONTEXT_RSP);
+    code.system_call(SYS_SIGALTSTACK);
+    code.copy(RSP, R9);
+    code.apply_number(CMP, RAX, 0);
+    let is_refused = code.skip_if(NOT_EQUAL);
     code.land(is_no_new);
 
     code.set(RAX, 0);
     code.load(RSI, RSP, SECOND_ARGUMENT);
     code.apply_number(CMP, RSI, 0);
     let is_no_old = code.skip_if(EQUAL);
-    // Linux changes `r11` in every call.
-    code.copy(R15, R11);
     code.set(RDI, 0);
     code.system_call(SYS_SIGALTSTACK);
     code.apply_number(CMP, RAX, 0);
@@ -504,6 +514,7 @@ fn change_stack(code: &mut Code) {
     code.land(is_on);
     code.land(is_unknown);
     code.land(is_small);
+    code.land(is_refused);
 }
 
 /// Gives the program's signals their way for the call in `r12`, unless it makes a process or a thread.
@@ -531,7 +542,7 @@ fn unblock(code: &mut Code) {
 /// The new thread gets 0, and every register that the handler had: `rbx` is its maker's context,
 /// which it can read since it shares the memory. It has Linux hand over its calls, takes its
 /// maker's signal mask, and goes on as the program with the program's registers, on its own
-/// stack. Its last two steps need no register: they are on its stack.
+/// stack. Its last three steps need no register: they are on its stack.
 ///
 /// The maker waits for the thread to put 0 where the context has `rax`, which until then is the
 /// call's number. Then the handler puts the result there, as after any call.
@@ -572,6 +583,8 @@ fn follow_thread(code: &mut Code, selector: usize, handler: usize, restorer: usi
     code.push(&[RAX]);
     code.load(RAX, RBX, CONTEXT_RBX);
     code.push(&[RAX]);
+    code.load(RAX, RBX, CONTEXT_FLAGS);
+    code.push(&[RAX]);
     for index in 0..CONTEXT_REGISTERS.len() {
         code.load(CONTEXT_REGISTERS[index], RBX, CONTEXT_FIRST + 8 * index as i32);
     }
@@ -580,6 +593,7 @@ fn follow_thread(code: &mut Code, selector: usize, handler: usize, restorer: usi
     // The program's result, and the word that lets the maker go on.
     code.set(RAX, 0);
     code.store(RBX, CONTEXT_RAX, RAX);
+    code.pop_flags();
     code.pop(&[RBX]);
     code.ret();
 
@@ -604,7 +618,8 @@ fn follow_thread(code: &mut Code, selector: usize, handler: usize, restorer: usi
 /// has Linux hand over its calls, and its record gets its own id. Gives the address after the
 /// handler, to land there.
 ///
-/// Not handled: `clone` and `clone3` that give a child process a stack of its own aren't followed:
+/// Not handled: `clone` and `clone3` that give a child process a stack of its own, and memory of
+/// its own, aren't followed:
 /// the child has no frame there. Send them to `follow_thread` if a program does that.
 fn follow_child(code: &mut Code, selector: usize, handler: usize, restorer: usize) -> Forward {
     code.apply_number(CMP, RAX, 0);

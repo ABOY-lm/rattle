@@ -232,6 +232,11 @@ impl Code {
         }
     }
 
+    /// Takes the flags from the stack.
+    pub fn pop_flags(&mut self) {
+        self.raw(&[0x9d]);
+    }
+
     fn on_stack(&mut self, opcode: u8, register: Register) {
         if register.0 >= 8 {
             self.raw(&[0x41]);

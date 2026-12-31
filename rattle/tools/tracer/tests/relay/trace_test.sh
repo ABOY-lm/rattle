@@ -69,6 +69,36 @@ print(os.waitpid(os.posix_spawn('/bin/true', ['true'], {}), 0)[1])
 libc = ctypes.CDLL(None, use_errno=True)
 for new, old in [(8, None), (None, 8)]:
     print(libc.sigaltstack(*map(ctypes.c_void_p, (new, old))), ctypes.get_errno())") == $'0\n-1 14\n-1 14' ]]
+  # A new stack for the handlers counts at once, and the old one may go. A child process that
+  # shares the memory starts with the flags of its maker: the code sets or clears the carry flag,
+  # calls clone with CLONE_VM and SIGCHLD, and the child exits with the flag.
+  [[ $(timeout -k 9 60 "$copy" -c "import ctypes, mmap, os
+libc = ctypes.CDLL(None, use_errno=True)
+class Stack(ctypes.Structure):
+    _fields_ = [('at', ctypes.c_void_p), ('flags', ctypes.c_int), ('bytes', ctypes.c_size_t)]
+def change(at, flags, size):
+    old = Stack()
+    libc.sigaltstack(ctypes.byref(Stack(at, flags, size)), None)
+    libc.sigaltstack(None, ctypes.byref(old))
+    print(old.flags, old.bytes)
+libc.mmap.restype = ctypes.c_void_p
+def pages(size, prot):
+    none = ctypes.c_void_p(None)
+    return libc.mmap(none, ctypes.c_size_t(size), prot, 0x22, -1, ctypes.c_long(0))
+def give_back(at, size):
+    print(libc.munmap(ctypes.c_void_p(at), ctypes.c_size_t(size)))
+small, large = pages(65536, 3), pages(131072, 3)
+change(small, 0, 65536)
+change(large, 0, 131072)
+give_back(small, 65536)
+change(None, 2, 0)
+give_back(large, 131072)
+for carry in ['f9', 'f8']:
+    code = bytes.fromhex(carry + 'b838000000bf110100000f050f92c185c0750a0fb6f9b83c0000000f05c3')
+    at = pages(4096, 7)
+    ctypes.memmove(at, code, len(code))
+    child = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_long, ctypes.c_void_p)(at)(0, pages(65536, 3) + 65536)
+    print(os.waitpid(child, 0)[1])") == $'0 65536\n0 131072\n0\n2 0\n0\n256\n0' ]]
   "$copy" -c "import os
 os.pread(os.open('$program', 0), 4, 77)"
   "$tracer" calls "$TEST_TMPDIR/calls" | expect ' pread64\(.*, 4, 77\) = 4$'
