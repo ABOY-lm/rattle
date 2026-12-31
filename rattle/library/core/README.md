@@ -1,3 +1,4 @@
+<!-- Modified by the Rattle Foundation contributors, 2026. -->
 # core
 
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
@@ -150,7 +151,7 @@ A crate's `default_tactic` is `auto` or one of the sets that add to it.
 - `call_once` takes its closure by value. A `dyn` lists the private `object::shim::FnOnce` instead, whose only impl moves the closure out of its box.
 - `TryFrom` doesn't follow from `From`, though each integer has it for every other, and each scalar for itself.
 - Slices and trait objects are structs of two words, since there are no unsized types. So a type that acts as a slice or as text has `DerefSlice` or `DerefStr`, and an `Index` can't give either. One that acts as a `dyn` or a path has `DerefUnsized`, whose `lends` may say what it gives, and `DerefUnsizedMut` lends a `&mut dyn`. A pointer coerces to its form for a `dyn` by `FromSized`, and for a slice by `FromArray`.
-- `AsRef<str>`, `AsRef<[T]>` and `AsMut<[T]>` are traits of their own: `AsStr`, `AsSlice` and `AsMutSlice`. Only the first two have contracts.
+- `AsRef<str>`, `AsRef<[T]>` and `AsMut<[T]>` are traits of their own: `AsStr`, `AsSlice` and `AsMutSlice`. An `AsMutSlice` impl's `as_mut_gives` says what the slice holds, and `writes_back` says what the owner gets back when the borrow ends.
 - `as_deref` looks through the library's pointers and guards, by `option::ToTarget`. Any other `Deref` needs an impl of that, or `.as_ref().map(|it| &**it)`.
 - A written `Into` can't overlap the one that a `From` gives.
 - An impl of a comparison or of `Hash` owes the function that it computes, and that function's laws. This crate's functions are in `specs/Impls/` or beside their code, and `proofs/Impls/` has all their laws, from the lemmas in `specs/Lemmas/`. A derive does both, where [statements' README](../../compiler/proving/statements/README.md) says that it can.
