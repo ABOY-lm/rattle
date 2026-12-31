@@ -1,0 +1,5 @@
+files:
+  - {"path": "antt/crates/antt-elab/src/session/entry.rs", "change": "edited", "why": "Behind a module's path nothing that a host lends is read (row E278), by Rishi Jindal"}
+  - {"path": "antt/fixtures/surface/reject/core.antt", "change": "edited", "why": "Fixtures for eight errors of names in scope, by Farouk Umar"}
+  - {"path": "antt/fixtures/surface/reject/opaque/ABundleIsNoTerm.antt", "change": "edited", "why": "Fixtures for eight errors of names in scope, by Farouk Umar"}
+  - {"path": "antt/fixtures/surface/reject/records.antt", "change": "edited", "why": "Fixtures for eight errors of names in scope, by Farouk Umar"}
