@@ -98,5 +98,30 @@ class Verdict(unittest.TestCase):
         return said.getvalue().splitlines()
 
 
+class OfTheStack(unittest.TestCase):
+    def slips(self, row, code="fn add() { one }\n#[test]\nfn adds() {}\n"):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = pathlib.Path(tmp, "stack/sum/src")
+            crate.mkdir(parents=True)
+            (crate / "lib.rt").write_text(code, "utf-8")
+            (crate.parents[1] / "controls.py").write_text(f'ALL = ("adds",)\nCONTROLS = [\n    {row},\n]\n', "utf-8")
+            return C.stack_slips(pathlib.Path(tmp))
+
+    def test_a_planted_bug_of_the_stack_names_a_test_of_its_crate(self):
+        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("tests::adds", "?adds", *ALL) + ALL)'), [])
+        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("adds", "?tests::adds_twice"))'),
+                         ["stack/sum has no test tests::adds_twice, which a planted bug of sum/src/lib.rt names"])
+
+    def test_a_planted_bug_of_the_stack_changes_a_text_that_is_there_once(self):
+        row = '("sum", "sum/src/lib.rt", "one", "two", "adds")'
+        self.assertIn("2 times", str(self.slips(row, "fn adds() { one + one }")))
+        self.assertIn("0 times", str(self.slips(row, "fn adds() {}")))
+        self.assertIn("0 times", str(self.slips('("sum", "sum/src/gone.rt", "one", "two", "adds")')))
+
+    def test_a_row_that_runs_something_is_not_read(self):
+        with self.assertRaises(ValueError):
+            self.slips('("sum", "sum/src/lib.rt", "one", "two", print("adds"))')
+
+
 if __name__ == "__main__":
     unittest.main()
