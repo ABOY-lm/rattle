@@ -68,7 +68,6 @@ enforcement:
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-report-for-tools-named-places-of-another-text:
-  - test:rattle/tests/unproved/macro_modules.sh
   - gate:rattle/tests/unproved/macro_modules.sh
   a-rule-rested-on-a-step-that-is-skipped:
   - test:.github/scripts/test_floor_docs.py::test_a_rule_held_only_by_a_step_that_needs_a_secret_is_refused
