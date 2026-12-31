@@ -114,11 +114,54 @@ fn contains_word_dot(line: &str, word: &str) -> bool {
     false
 }
 
-/// Reports whether `trimmed` imports or accesses the `time` module rather than a plain `time` variable.
+/// Reports whether `word(` appears as a call whose callee starts on a word boundary.
+fn contains_word_call(line: &str, word: &str) -> bool {
+    let mut start = 0;
+    while let Some(offset) = line.get(start..).and_then(|rest| rest.find(word)) {
+        let at = start + offset;
+        let end = at + word.len();
+        let before_ok = line.get(..at).and_then(|p| p.chars().next_back()).map_or(true, |c| !is_ident_char(c));
+        let after_ok = line
+            .get(end..)
+            .and_then(|s| s.trim_start().chars().next())
+            .is_some_and(|c| c == '(');
+        if before_ok && after_ok {
+            return true;
+        }
+        start = at + 1;
+    }
+    false
+}
+
+/// Reports whether `trimmed` imports, accesses, or calls `time` rather than using a plain variable.
 fn has_time_module_ref(trimmed: &str) -> bool {
     contains_word_dot(trimmed, "time")
+        || contains_word_call(trimmed, "time")
         || (trimmed.starts_with("import ") && contains_word(trimmed, "time"))
         || trimmed.starts_with("from time ")
+}
+
+/// Reports whether `trimmed` begins a Python `for`, `async for`, or `while` loop statement.
+fn starts_with_loop_keyword(trimmed: &str) -> bool {
+    let has_loop_delim = |rest: &str| {
+        rest.chars()
+            .next()
+            .is_some_and(|ch| ch.is_whitespace() || ch == '(')
+    };
+    if let Some(rest) = trimmed.strip_prefix("async ") {
+        let inner = rest.trim_start();
+        if let Some(after) = inner.strip_prefix("for") {
+            return has_loop_delim(after);
+        }
+        return false;
+    }
+    if let Some(after) = trimmed.strip_prefix("for") {
+        return has_loop_delim(after);
+    }
+    if let Some(after) = trimmed.strip_prefix("while") {
+        return has_loop_delim(after);
+    }
+    false
 }
 
 /// Advances quote state across ordinary or triple-quoted Python literals.
@@ -128,7 +171,11 @@ fn advance_quote(bytes: &[u8], i: usize, quote: &mut Option<(u8, usize)>) -> Opt
     let b = bytes[i];
     if let Some((q, qlen)) = *quote {
         if b == b'\\' && i + 1 < bytes.len() {
-            return Some(i + 2);
+            let mut next = i + 2;
+            while next < bytes.len() && (bytes[next] & 0xC0) == 0x80 {
+                next += 1;
+            }
+            return Some(next);
         }
         if qlen == 3 && i + 2 < bytes.len() && bytes[i] == q && bytes[i + 1] == q && bytes[i + 2] == q {
             *quote = None;
@@ -168,11 +215,12 @@ fn strip_python_comment(line: &str) -> &str {
     line
 }
 
-/// Active string or f-string replacement-field frame tracked across Python lines.
+/// Active string, f-string expression, or format-spec frame tracked across Python lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MaskFrame {
     Text { quote: u8, triple: bool, is_fstring: bool },
-    Expr { brace_depth: usize },
+    Expr { brace_depth: usize, paren_depth: usize },
+    FormatSpec,
 }
 
 /// Stack of active string and f-string expression frames during lexical masking.
@@ -221,9 +269,11 @@ fn mask_python_strings_and_comments(line: &str, state: &mut MaskState) -> String
         if let Some(MaskFrame::Text { quote, triple, is_fstring }) = state.frames.last().copied() {
             if b == b'\\' {
                 if i + 1 < bytes.len() {
-                    out.push_str("  ");
-                    i += 2;
-                    continue;
+                    if let Some(ch) = line.get(i + 1..).and_then(|rest| rest.chars().next()) {
+                        out.push_str("  ");
+                        i += 1 + ch.len_utf8();
+                        continue;
+                    }
                 }
                 out.push(' ');
                 continued = true;
@@ -237,7 +287,7 @@ fn mask_python_strings_and_comments(line: &str, state: &mut MaskState) -> String
                     continue;
                 }
                 out.push(' ');
-                state.frames.push(MaskFrame::Expr { brace_depth: 0 });
+                state.frames.push(MaskFrame::Expr { brace_depth: 0, paren_depth: 0 });
                 i += 1;
                 continue;
             }
@@ -266,10 +316,50 @@ fn mask_python_strings_and_comments(line: &str, state: &mut MaskState) -> String
             }
             continue;
         }
-        if let Some(MaskFrame::Expr { brace_depth }) = state.frames.last_mut() {
+        if matches!(state.frames.last(), Some(MaskFrame::FormatSpec)) {
+            if b == b'{' {
+                out.push(' ');
+                state.frames.push(MaskFrame::Expr { brace_depth: 0, paren_depth: 0 });
+                i += 1;
+                continue;
+            }
+            if b == b'}' {
+                out.push(' ');
+                state.frames.pop();
+                i += 1;
+                continue;
+            }
+            if let Some(ch) = line.get(i..).and_then(|rest| rest.chars().next()) {
+                out.push(' ');
+                i += ch.len_utf8();
+            } else {
+                break;
+            }
+            continue;
+        }
+        if let Some(MaskFrame::Expr { brace_depth, paren_depth }) = state.frames.last_mut() {
+            if b == b'(' || b == b'[' {
+                *paren_depth += 1;
+                out.push(b as char);
+                i += 1;
+                continue;
+            }
+            if b == b')' || b == b']' {
+                *paren_depth = paren_depth.saturating_sub(1);
+                out.push(b as char);
+                i += 1;
+                continue;
+            }
             if b == b'{' {
                 *brace_depth += 1;
                 out.push('{');
+                i += 1;
+                continue;
+            }
+            if b == b':' && *brace_depth == 0 && *paren_depth == 0 && bytes.get(i + 1) != Some(&b'=') {
+                state.frames.pop();
+                state.frames.push(MaskFrame::FormatSpec);
+                out.push(' ');
                 i += 1;
                 continue;
             }
@@ -538,7 +628,7 @@ fn scan_body_line(
         push_unique(risks, Risk::Raises);
     }
     let is_loop_header =
-        bracket_depth_before == 0 && pending_loop_indent.is_none() && (contains_word(trimmed, "for") || contains_word(trimmed, "while"));
+        bracket_depth_before == 0 && pending_loop_indent.is_none() && starts_with_loop_keyword(trimmed);
     if is_loop_header && (trimmed.contains('+') || trimmed.contains('*') || trimmed.contains("range")) {
         push_unique(risks, Risk::NumericLoop);
     }
@@ -553,7 +643,7 @@ fn scan_body_line(
     } else if is_loop_header {
         if bracket_depth_after == 0 && trimmed.ends_with(':') {
             loop_indents.push(indent);
-        } else {
+        } else if bracket_depth_after > 0 || !trimmed.contains(':') {
             *pending_loop_indent = Some(indent);
         }
     }

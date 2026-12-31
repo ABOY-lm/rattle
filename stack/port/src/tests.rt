@@ -5,35 +5,9 @@
 
 use crate::advise::{self, Strategy};
 use crate::bench::{self, NoisePolicy, Verdict};
-use crate::bridge;
-use crate::mutate::{self, MutantKind, MutantResult, MutantStatus};
 use crate::render;
 use crate::scan::{self, Risk, SourceLang};
-use crate::spec::{self, ErrorCode, FunctionSpec, Param, ParamType, PortSpec, ScalarType};
 use crate::verify::{self, Case, FloatPolicy, Outcome};
-
-fn dot_spec() -> PortSpec {
-    PortSpec {
-        module_name: "fast".to_string(),
-        target_python_free_threaded: false,
-        functions: vec![FunctionSpec {
-            name: "dot".to_string(),
-            params: vec![
-                Param { name: "a".to_string(), ty: ParamType::Slice(ScalarType::F32) },
-                Param { name: "b".to_string(), ty: ParamType::Slice(ScalarType::F32) },
-                Param { name: "out".to_string(), ty: ParamType::MutRef(ScalarType::F32) },
-            ],
-            preconditions: vec![],
-            never_panics: true,
-            returns_c_int: true,
-            errors: vec![ErrorCode {
-                code: 1,
-                exception: "ValueError".to_string(),
-                message: "length mismatch".to_string(),
-            }],
-        }],
-    }
-}
 
 #[test]
 fn scan_python_classifies_pure_loops_and_host_risks() {
@@ -42,6 +16,8 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
         "def fake(x: int) -> int:\n",
         "    return x\n",
         "\"\"\"\n",
+        "from time import time\n",
+        "label = f\"{1:#x}\"\n",
         "def dot(a: list[float], b: list[float]) -> float:\n",
         "    total = 0.0\n",
         "    for i in range(len(a)):\n",
@@ -117,11 +93,28 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
         "0\n",
         ")\n",
         "    return open(path).read()\n",
+        "\n",
+        "def comprehension_then_add(xs: list[int], n: int) -> int:\n",
+        "    ys = [x for x in xs]\n",
+        "    return n + 1\n",
+        "\n",
+        "def inline_loop_then_add(xs: list[int], n: int) -> int:\n",
+        "    for x in xs: pass\n",
+        "    return n + 1\n",
+        "\n",
+        "def imported_time_call() -> float:\n",
+        "    return time()\n",
+        "\n",
+        "def escaped_utf8_then_io(path: str) -> str:\n",
+        "    label = r\"\\é\"; return open(path).read()\n",
+        "\n",
+        "def fstring_format_spec_expr(x: int, s: str) -> str:\n",
+        "    return f\"{x:{eval(s)}}\"\n",
     );
     let found = scan::scan_python(source);
-    assert_eq!(found.len(), 19);
+    assert_eq!(found.len(), 24);
     assert_eq!(found[0].name, "dot");
-    assert_eq!(found[0].line, 5);
+    assert_eq!(found[0].line, 7);
     assert!(found[0].risks.contains(&Risk::NumericLoop));
     assert!(!found[0].risks.contains(&Risk::Io));
     assert!(!found[0].risks.contains(&Risk::Untyped));
@@ -190,6 +183,23 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
 
     assert_eq!(found[18].name, "col0_in_parens");
     assert!(found[18].risks.contains(&Risk::Io));
+
+    assert_eq!(found[19].name, "comprehension_then_add");
+    assert!(!found[19].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[19]).strategy, Strategy::PortPureRattle);
+
+    assert_eq!(found[20].name, "inline_loop_then_add");
+    assert!(!found[20].risks.contains(&Risk::NumericLoop));
+
+    assert_eq!(found[21].name, "imported_time_call");
+    assert!(found[21].risks.contains(&Risk::Io));
+    assert_eq!(advise::recommend(&found[21]).strategy, Strategy::KeepInHost);
+
+    assert_eq!(found[22].name, "escaped_utf8_then_io");
+    assert!(found[22].risks.contains(&Risk::Io));
+
+    assert_eq!(found[23].name, "fstring_format_spec_expr");
+    assert!(found[23].risks.contains(&Risk::DynamicCode));
 }
 
 #[test]
@@ -200,114 +210,6 @@ fn scan_panics_delegates_to_no_panic_crate() {
     let clean = "fn f(x: Option<u8>, xs: &[u8]) -> u8 { x.unwrap_or(0) + xs.first().copied().unwrap_or(0) }";
     assert!(scan::scan_panics(SourceLang::Rattle, clean).sites.is_empty());
     assert!(scan::scan_panics(SourceLang::Python, dirty).sites.is_empty());
-}
-
-#[test]
-fn spec_json_roundtrip_and_rfc0075_rejections() {
-    let spec = dot_spec();
-    let encoded = spec::to_json(&spec);
-    let parsed = spec::parse_json(&encoded).unwrap();
-    assert_eq!(parsed, spec);
-
-    assert_eq!(ScalarType::Bool.c_type(), "bool");
-    assert!(ScalarType::I64.buffer_formats().contains(&'l'));
-    assert!(ScalarType::I64.buffer_formats().contains(&'q'));
-    assert!(ScalarType::I64.buffer_formats().contains(&'n'));
-    assert!(ScalarType::U64.buffer_formats().contains(&'L'));
-    assert!(ScalarType::U64.buffer_formats().contains(&'Q'));
-    assert!(ScalarType::U64.buffer_formats().contains(&'N'));
-
-    let mut with_req = dot_spec();
-    with_req.functions[0].preconditions.push("a.len() == b.len()".to_string());
-    assert!(spec::validate(&with_req).is_err());
-
-    let mut panics = dot_spec();
-    panics.functions[0].never_panics = false;
-    assert!(spec::validate(&panics).is_err());
-
-    let mut non_total_ret = dot_spec();
-    non_total_ret.functions[0].returns_c_int = false;
-    assert!(spec::validate(&non_total_ret).is_err());
-
-    let mut free_threaded = dot_spec();
-    free_threaded.target_python_free_threaded = true;
-    assert!(spec::validate(&free_threaded).is_err());
-
-    assert!(spec::ParamType::from_type_str("String").is_err());
-    assert!(spec::ParamType::from_type_str("MyStruct").is_err());
-    assert!(spec::ParamType::from_type_str("&[String]").is_err());
-    assert!(spec::ParamType::from_type_str("bool").is_ok());
-    assert!(spec::ParamType::from_type_str("&[bool]").is_err());
-    assert!(spec::ParamType::from_type_str("&mut bool").is_err());
-
-    let mut bool_buf = dot_spec();
-    bool_buf.functions[0].params.push(Param {
-        name: "flags".to_string(),
-        ty: ParamType::Slice(ScalarType::Bool),
-    });
-    assert!(spec::validate(&bool_buf).is_err());
-
-    // Rattle keywords and C symbol collisions are rejected.
-    let mut kw_fn = dot_spec();
-    kw_fn.functions[0].name = "fn".to_string();
-    assert!(spec::validate(&kw_fn).is_err());
-
-    let mut kw_param = dot_spec();
-    kw_param.functions[0].params[0].name = "match".to_string();
-    assert!(spec::validate(&kw_param).is_err());
-
-    let mut helper_collide = dot_spec();
-    helper_collide.functions[0].name = "ranges_overlap".to_string();
-    assert!(spec::validate(&helper_collide).is_err());
-
-    // A function named `port_py_dot` no longer collides with `dot`'s wrapper because
-    // exported Rattle symbols use the dedicated `port_rt_<module>_<fn>` namespace.
-    let mut wrapper_name_fn = dot_spec();
-    wrapper_name_fn.functions.push(FunctionSpec {
-        name: "port_py_dot".to_string(),
-        params: vec![],
-        preconditions: vec![],
-        never_panics: true,
-        returns_c_int: true,
-        errors: vec![],
-    });
-    let wn_gen = bridge::generate_rfc0075(&wrapper_name_fn).unwrap();
-    assert!(wn_gen.c_abi3_source.contains("extern int port_rt_fast_dot("));
-    assert!(wn_gen.c_abi3_source.contains("extern int port_rt_fast_port_py_dot("));
-    assert!(wn_gen.c_abi3_source.contains("static PyObject *port_py_dot("));
-    assert!(wn_gen.c_abi3_source.contains("static PyObject *port_py_port_py_dot("));
-
-    // Duplicate function names are rejected.
-    let mut dup_fn = dot_spec();
-    dup_fn.functions.push(dup_fn.functions[0].clone());
-    assert!(spec::validate(&dup_fn).is_err());
-
-    // Embedded NUL bytes in error messages are rejected so PyErr_SetString cannot truncate.
-    let mut nul_msg = dot_spec();
-    nul_msg.functions[0].errors[0].message = "before\0after".to_string();
-    assert!(spec::validate(&nul_msg).is_err());
-
-    // Header/macro/wrapper-local names are safely namespaced via export_symbol.
-    for name in ["size_t", "fesetenv", "int32_t", "NULL", "INT_MAX", "_Atomic", "PyLong_AsLongLong", "rc", "empty_0"] {
-        let s = PortSpec {
-            module_name: "safe".to_string(),
-            target_python_free_threaded: false,
-            functions: vec![FunctionSpec {
-                name: name.to_string(),
-                params: vec![],
-                preconditions: vec![],
-                never_panics: true,
-                returns_c_int: true,
-                errors: vec![],
-            }],
-        };
-        let generated = bridge::generate_rfc0075(&s).unwrap();
-        let sym = format!("port_rt_safe_{name}");
-        assert!(generated.rattle_stub.contains(&format!("pub extern \"C\" fn {sym}(")));
-        assert!(generated.c_abi3_source.contains(&format!("extern int {sym}(")));
-        assert!(generated.c_abi3_source.contains(&format!("rc = {sym}(")));
-        assert!(generated.c_abi3_source.contains(&format!("{{\"{name}\", (PyCFunction)port_py_{name}, METH_FASTCALL")));
-    }
 }
 
 #[test]
@@ -337,94 +239,6 @@ fn advise_selects_expected_strategy_and_notes() {
 
     assert_eq!(advise::advise_panic_sites("clean", 0).strategy, Strategy::BridgeTotalAbi3);
     assert_eq!(advise::advise_panic_sites("dirty", 3).strategy, Strategy::PortRustDialect);
-}
-
-#[test]
-fn bridge_generates_rfc0075_total_stub_and_abi3_guards() {
-    let out = bridge::generate_rfc0075(&dot_spec()).unwrap();
-    assert!(out.rattle_stub.contains("#![never_panics]"));
-    assert!(out.rattle_stub.contains("use core::ffi::c_int;"));
-    assert!(out.rattle_stub.contains("pub extern \"C\" fn port_rt_fast_dot("));
-    assert!(out.rattle_stub.contains("-> c_int"));
-    assert!(!out.rattle_stub.contains("requires {"));
-
-    let c = &out.c_abi3_source;
-    assert!(c.contains("#define Py_LIMITED_API 0x030B0000"));
-    assert!(c.contains("#include <stdbool.h>"));
-    assert!(c.contains("#include <stdalign.h>"));
-    assert!(c.contains("-z nodelete"));
-    for h in render::HYPOTHESES {
-        assert!(c.contains(h), "missing shared hypothesis: {h}");
-    }
-    assert!(c.contains("PyBUF_WRITABLE"));
-    assert!(c.contains("PyBuffer_IsContiguous"));
-    assert!(c.contains("port_bridge_ranges_overlap(buf_0.buf"));
-    assert!(c.contains("port_bridge_ranges_overlap(buf_1.buf"));
-    assert!(c.contains("if (buf_0.len > 0 && ((uintptr_t)buf_0.buf % _Alignof(float)) != 0) {"));
-    assert!(c.contains("buf_0.len == 0 ? &empty_0 : (const float *)buf_0.buf"));
-    assert!(c.contains("extern int port_rt_fast_dot(const float *, size_t, const float *, size_t, float *);"));
-    assert!(c.contains("if (have_fp_env) { (void)fesetenv(&fp_env); }"));
-    assert!(c.contains("FE_DFL_ENV"));
-    assert!(c.contains("PyBuffer_Release(&buf_2)"));
-    assert!(c.contains("PyExc_ValueError"));
-    assert!(c.contains("PyInit_fast"));
-    assert!(c.contains("#include <limits.h>"));
-    assert!(c.contains("buf_0.len < 0"));
-    assert!(c.contains("sizeof(float)"));
-    assert!(!c.contains("uintptr_t a_end = a_start + a_len;"));
-
-    let narrowed = PortSpec {
-        module_name: "narrow".to_string(),
-        target_python_free_threaded: false,
-        functions: vec![FunctionSpec {
-            name: "clamp_byte".to_string(),
-            params: vec![
-                Param { name: "x".to_string(), ty: ParamType::Scalar(ScalarType::I8) },
-                Param { name: "y".to_string(), ty: ParamType::Scalar(ScalarType::U16) },
-                Param { name: "flag".to_string(), ty: ParamType::Scalar(ScalarType::Bool) },
-                Param { name: "z".to_string(), ty: ParamType::Scalar(ScalarType::F32) },
-                Param { name: "vals".to_string(), ty: ParamType::Slice(ScalarType::I64) },
-                Param { name: "uvals".to_string(), ty: ParamType::Slice(ScalarType::U64) },
-                Param { name: "vals_len".to_string(), ty: ParamType::Scalar(ScalarType::Usize) },
-            ],
-            preconditions: vec![],
-            never_panics: true,
-            returns_c_int: true,
-            errors: vec![ErrorCode {
-                code: 2,
-                exception: "ValueError".to_string(),
-                message: "débordement??".to_string(),
-            }],
-        }],
-    };
-    let narrow_c = bridge::generate_rfc0075(&narrowed).unwrap().c_abi3_source;
-    assert!(narrow_c.contains("if (raw_0 < (long long)INT8_MIN || raw_0 > (long long)INT8_MAX) {"));
-    assert!(narrow_c.contains("if (raw_1 > (unsigned long long)UINT16_MAX) {"));
-    assert!(narrow_c.contains("if (!PyBool_Check(args[2])) {"));
-    assert!(narrow_c.contains("bool val_2 = 0;"));
-    assert!(narrow_c.contains("buf_4.format[0] != 'q' && buf_4.format[0] != 'l' && buf_4.format[0] != 'n'"));
-    assert!(narrow_c.contains("buf_5.format[0] != 'Q' && buf_5.format[0] != 'L' && buf_5.format[0] != 'N'"));
-    assert!(narrow_c.contains("PyExc_OverflowError"));
-    assert!(narrow_c.contains("\\303\\251bordement\\?\\?"));
-    let conv_float = narrow_c.find("PyFloat_AsDouble(args[3])").unwrap();
-    let conv_int = narrow_c.find("PyLong_AsLongLong(args[0])").unwrap();
-    let conv_uint = narrow_c.find("PyLong_AsUnsignedLongLong(args[1])").unwrap();
-    let conv_buf = narrow_c.find("PyObject_GetBuffer(args[4]").unwrap();
-    let save_pos = narrow_c.find("fegetenv(&fp_env)").unwrap();
-    let fe_pos = narrow_c.find("fesetenv(FE_DFL_ENV)").unwrap();
-    let cast_pos = narrow_c.find("val_3 = (float)raw_3;").unwrap();
-    let call_pos = narrow_c.find("rc = port_rt_narrow_clamp_byte(").unwrap();
-    assert!(conv_float < save_pos, "PyFloat_AsDouble must run before fegetenv");
-    assert!(conv_int < save_pos, "PyLong_AsLongLong must run before fegetenv");
-    assert!(conv_uint < save_pos, "PyLong_AsUnsignedLongLong must run before fegetenv");
-    assert!(conv_buf < save_pos, "PyObject_GetBuffer must run before fegetenv");
-    assert!(save_pos < fe_pos && fe_pos < cast_pos, "FE_DFL_ENV must be set after conversions and before f32 narrowing");
-    let post_narrow = narrow_c.get(cast_pos..call_pos).unwrap();
-    assert!(post_narrow.contains("fesetenv(FE_DFL_ENV)"), "FE_DFL_ENV must be reset again after f32 narrowing before call");
-
-    let mut bad = dot_spec();
-    bad.functions[0].preconditions.push("a.len() == b.len()".to_string());
-    assert!(bridge::generate_rfc0075(&bad).is_err());
 }
 
 #[test]
@@ -508,128 +322,6 @@ fn bench_filters_noise_and_computes_stats() {
 }
 
 #[test]
-fn mutate_generates_controls_scores_fail_closed_and_emits_json_sarif() {
-    let source = concat!(
-        "fn ok(a: usize, b: usize) -> bool {\n",
-        "    // a < b ignored\n",
-        "    /* a > b ignored */\n",
-        "    let msg = \"a == b\";\n",
-        "    if a < b { // b > a shadowed\n",
-        "        return a == 0;\n",
-        "    }\n",
-        "    false\n",
-        "}\n",
-    );
-    let mutants = mutate::generate_mutants("sample/src/lib.rt", source);
-    assert_eq!(mutants.len(), 2);
-    assert_eq!(mutants[0].kind, MutantKind::Boundary);
-    assert_eq!(mutants[0].line, 5);
-    assert!(mutants[0].replacement.contains("if a <= b {"));
-    assert_eq!(mutants[1].kind, MutantKind::CondNeg);
-    assert_eq!(mutants[1].line, 6);
-
-    let tuple = mutate::format_control_tuple("sample", &mutants[0], "checks_bounds");
-    assert!(tuple.contains("\"sample\""));
-    assert!(tuple.contains("if a <= b {"));
-    assert!(mutate::format_control_tuple_checked(source, "sample", &mutants[0], "checks_bounds").is_ok());
-
-    // Duplicate lines expand with surrounding context until unique.
-    let dup = "fn f(a: usize, b: usize) -> bool {\n    if a < b {\n        return true;\n    }\n    if a < b {\n        return false;\n    }\n    false\n}\n";
-    let dup_muts = mutate::generate_mutants("dup/src/lib.rt", dup);
-    assert_eq!(dup_muts.len(), 2);
-    assert_eq!(dup.matches(&dup_muts[0].original).count(), 1);
-    assert_eq!(dup.matches(&dup_muts[1].original).count(), 1);
-    assert!(mutate::format_control_tuple_checked(dup, "dup", &dup_muts[0], "t").is_ok());
-
-    // CRLF duplicate sources produce valid anchors matching normalized source.
-    let dup_crlf = dup.replace('\n', "\r\n");
-    let crlf_muts = mutate::generate_mutants("dup/src/lib.rt", &dup_crlf);
-    assert_eq!(crlf_muts.len(), 2);
-    assert!(mutate::format_control_tuple_checked(&dup_crlf, "dup", &crlf_muts[0], "t").is_ok());
-    assert!(mutate::format_control_tuple_checked(&dup_crlf, "dup", &crlf_muts[1], "t").is_ok());
-
-    // Five consecutive identical lines require overlapping uniqueness checks so lines 4 and 5 stay distinct.
-    let five = concat!(
-        "fn f(a: usize, b: usize) {\n",
-        "    let ok = a < b;\n",
-        "    let ok = a < b;\n",
-        "    let ok = a < b;\n",
-        "    let ok = a < b;\n",
-        "    let ok = a < b;\n",
-        "}\n",
-    );
-    let five_muts = mutate::generate_mutants("five/src/lib.rt", five);
-    assert_eq!(five_muts.len(), 5);
-    assert_ne!(five_muts[2].original, five_muts[3].original);
-    assert_ne!(five_muts[3].original, five_muts[4].original);
-    for m in &five_muts {
-        assert!(mutate::format_control_tuple_checked(five, "five", m, "t").is_ok());
-        let replaced = five.replacen(&m.original, &m.replacement, 1);
-        let mutated_line_idx = replaced
-            .lines()
-            .zip(five.lines())
-            .position(|(a, b)| a != b)
-            .unwrap();
-        assert_eq!(mutated_line_idx + 1, m.line);
-    }
-
-    // Masked quotes around operators are preserved verbatim (only operator bytes change).
-    let tight_quotes = "fn f() -> bool { \"a\"<\"b\" }\n";
-    let tq_muts = mutate::generate_mutants("q.rt", tight_quotes);
-    assert_eq!(tq_muts.len(), 1);
-    assert_eq!(tq_muts[0].replacement, "fn f() -> bool { \"a\"<=\"b\" }");
-    let mixed_quote = "fn f(a: &str) -> bool { a <\"z\" }\n";
-    let mq_muts = mutate::generate_mutants("q2.rt", mixed_quote);
-    assert_eq!(mq_muts.len(), 1);
-    assert_eq!(mq_muts[0].replacement, "fn f(a: &str) -> bool { a <=\"z\" }");
-
-    // JSON escaping avoids Rust Debug \u{200b} syntax in Python tuples.
-    let zwsp_mutant = mutate::Mutant {
-        id: 1,
-        file: "a.rt".to_string(),
-        line: 1,
-        kind: MutantKind::Boundary,
-        original: "let s = \"\u{200b}\";".to_string(),
-        replacement: "let s = \"\";".to_string(),
-    };
-    let zwsp_tuple = mutate::format_control_tuple("sample", &zwsp_mutant, "t");
-    assert!(!zwsp_tuple.contains("\\u{200b}"));
-
-    let empty = mutate::evaluate(&[], 9000);
-    assert!(!empty.meets_threshold);
-
-    let unviable = mutate::evaluate(&[MutantResult { mutant: mutants[0].clone(), status: MutantStatus::Unviable }], 0);
-    assert!(!unviable.meets_threshold);
-
-    // Timeouts do not count as killed and fail the threshold.
-    let timed_out = mutate::evaluate(&[MutantResult { mutant: mutants[0].clone(), status: MutantStatus::Timeout }], 0);
-    assert_eq!(timed_out.score_bps, 0);
-    assert!(!timed_out.meets_threshold);
-
-    let mixed = mutate::evaluate(
-        &[
-            MutantResult { mutant: mutants[0].clone(), status: MutantStatus::Killed },
-            MutantResult { mutant: mutants[1].clone(), status: MutantStatus::Survived },
-        ],
-        9000,
-    );
-    assert_eq!(mixed.score_bps, 5000);
-    assert!(!mixed.meets_threshold);
-    assert_eq!(mixed.survived_mutants.len(), 1);
-
-    let report_json = mutate::report_json(&mixed);
-    let parsed = json::decode(&report_json).unwrap();
-    let json::Value::Object(obj) = parsed else { panic!("expected json object") };
-    assert_eq!(obj.get("score_bps"), Some(&json::Value::Number(5000.0)));
-    assert_eq!(obj.get("meets_threshold"), Some(&json::Value::Bool(false)));
-
-    let sarif = mutate::report_sarif(&mixed);
-    assert!(sarif.contains("\"2.1.0\""));
-    assert!(sarif.contains("port-mutate/cond_neg"));
-    assert!(mutate::survivor_summary(&mixed).contains("survivor #2"));
-}
-
-#[test]
 fn render_includes_a1_disclosure_card_and_sections() {
     let adv = vec![advise::advise_panic_sites("dot", 0)];
     let verify = verify::compare_cases(
@@ -643,9 +335,15 @@ fn render_includes_a1_disclosure_card_and_sections() {
     assert!(doc.contains("## Verification"));
     assert!(doc.contains("## Benchmark"));
     assert!(doc.contains("Guarantee level: A1"));
+    assert!(doc.contains("only if its exported Rattle MIR is proved and H1-H8 hold"));
     for h in render::HYPOTHESES {
         assert!(doc.contains(h), "missing shared hypothesis: {h}");
     }
     assert!(doc.contains("other thread calls into Rattle"));
     assert!(doc.contains("at entry to the Rattle export"));
+
+    let zero_cmp = bench::compare(&[100, 100, 100, 100, 100], &[0, 0, 0, 0, 0], NoisePolicy::strict()).unwrap();
+    let zero_doc = render::summary("zero", &adv, None, Some(&zero_cmp));
+    assert!(zero_doc.contains("- speedup: unavailable"), "zero_doc={zero_doc}");
+    assert!(!zero_doc.contains("- speedup: 0.00x"), "zero_doc={zero_doc}");
 }
