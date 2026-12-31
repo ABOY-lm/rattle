@@ -31,7 +31,7 @@ The same calls take a `postgres::Connection`.
 
 Each point has a test in `src/tests.rt`, and the guards have controls in `stack/controls.py`.
 
-- **The list is checked before anything runs.** Versions must rise strictly (no repeat, no step back), start at 1, and each migration needs a name and at least one statement. A quote or comment that never closes, a `BEGIN` or `COMMIT` and the other cases below are found in every migration of the list first, so a typo in migration 9 stops a run that would have applied 3 to 5.
+- **The list is checked before anything runs.** A version is 1 or more, and versions must rise strictly (no repeat, no step back). The first need not be 1, and numbers may be skipped. Each migration needs a name and at least one statement. A quote or comment that never closes, a `BEGIN` or `COMMIT` and the other cases below are found in every migration of the list first, so a typo in migration 9 stops a run that would have applied 3 to 5.
 - **The table** `schema_migrations` holds `version`, `name`, `checksum` and `applied_at` (seconds since 1970). It is made when it is missing.
 - **One migration, one transaction.** Its statements and its row in the table commit together. When a statement fails, everything of that migration is undone, the earlier ones stay, `apply` stops and says `migration N failed: ...`. A migration must not start or end a transaction itself.
 - **An edit after the fact is refused.** When a migration that ran has other SQL now, `apply` says `migration N was changed after it ran` and runs nothing. Renaming it is fine; only the SQL counts. The checksum ignores a Windows checkout's `\r\n`, so the same file on two systems is the same migration.
