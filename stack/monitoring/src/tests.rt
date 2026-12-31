@@ -636,6 +636,8 @@ fn a_refusal_has_the_name_that_the_service_gives_it() {
         (403, r#"{"__type":"N\u0430me"}"#, "Nme", ""),
         (400, r#"{"__type":"x.y#Not_Found.Here:http://internal.amazon.com/coral/x.y/#z"}"#, "Not_Found.Here", ""),
         (403, "<Code>Bad\n\u{1b}[1mName</Code>", "Bad1mName", ""),
+        (400, "<Message>&lt;b&gt; &quot;R&amp;D&quot; isn&apos;t &#233;&#xE9; here</Message>", "", "<b> \"R&D\" isn't \u{e9}\u{e9} here"),
+        (400, "<Message>&amp;lt; a & b; &no; &; &#; &#x110000; &#xD800; &lt</Message>", "", "&lt; a & b; &no; &; &#; &#x110000; &#xD800; &lt"),
         (502, "<html>", "", ""),
         (502, "<Code>cut", "", ""),
     ] {
