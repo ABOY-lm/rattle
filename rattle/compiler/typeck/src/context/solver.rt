@@ -213,7 +213,7 @@ impl Context<'_> {
 
     /// If just one assumption fits `bound` and its bound has a parameter (or a closure or async
     /// block), makes the bound fit it whatever impls exist. That is a guess, so call this only while
-    /// nothing else has heard of the bound's unknowns; it does nothing when the subject is an
+    /// nothing else has heard of the bound's unknowns; it does nothing when the subject contains an
     /// unknown or a rule or override exists.
     #[inline]
     pub(crate) fn follow_assumption(&mut self, bound: Ty)
@@ -223,9 +223,9 @@ impl Context<'_> {
         self.solver.follow_assumption(&mut self.inference, bound);
     }
 
-    /// Reports whether a goal about `ty` could lead to one that an assumption fits: true when
-    /// some contestable assumption has no parameter, or `ty` contains a parameter, closure or
-    /// async block itself.
+    /// Reports whether a goal about `ty` could lead to one that an assumption fits: true when some
+    /// contestable assumption has no parameter, closure or async block, or `ty` contains one
+    /// itself.
     #[inline]
     pub(crate) fn may_reach_assumption(&self, ty: Ty) -> bool
         requires { HasTy self.now ty }
