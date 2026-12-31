@@ -284,7 +284,6 @@ F:	/.github/scripts/pr_box.py
 F:	/.github/scripts/build_site.sh
 F:	/.github/scripts/fork_table.py
 F:	/.github/scripts/support_matrix.py
-F:	/.github/scripts/table_svg.py
 F:	/.github/scripts/functionality_checklist.py
 F:	/.github/scripts/subjects.py
 F:	/.github/scripts/indexnow.py

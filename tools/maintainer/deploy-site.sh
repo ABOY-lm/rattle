@@ -17,7 +17,7 @@ trap 'rm -rf "$build"' EXIT
 # These scripts run with the owner's logins: each is owner-only in CODEOWNERS, and they come from the commit,
 # alone in a folder of their own, not from the checkout, which boxed code may write.
 mkdir "$build/run"
-git archive "$rev" tools/site-stats/numbers.json .github/scripts/{build_site.sh,fork_table.py,support_matrix.py,table_svg.py,functionality_checklist.py,subjects.py,indexnow.py} | tar -x -C "$build/run"
+git archive "$rev" tools/site-stats/numbers.json .github/scripts/{build_site.sh,fork_table.py,support_matrix.py,functionality_checklist.py,subjects.py,indexnow.py} | tar -x -C "$build/run"
 "$build/run/.github/scripts/build_site.sh" "$build/site" "$rev"
 # wrangler reads .env, wrangler.toml and functions/ from the folder it starts in, and an .env could send the
 # login elsewhere: start it in one that holds none.
