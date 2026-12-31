@@ -519,6 +519,7 @@ impl Names {
         self.root
     }
 
+    /// Returns the crate's explicit prelude module, if one has been set.
     pub(crate) fn prelude(&self) -> Option<ItemId> {
         self.prelude
     }
@@ -533,6 +534,8 @@ impl Names {
         self.push_shared_from(0, parent, out);
     }
 
+    /// Appends shared bindings for `parent` from libraries at `first` and later, only when that
+    /// library still provides the active binding for the key.
     fn push_shared_from<'a>(&'a self, first: usize, parent: ItemId, out: &mut Vec<&'a Binding>) {
         for number in first..self.libraries.len() {
             for &key in self.libraries[number].keys_by_parent.get(parent) {
@@ -548,6 +551,7 @@ impl Names {
         self.all_from(0)
     }
 
+    /// Returns the binding for `key` if its current source is shared library `library`.
     fn if_from(&self, library: usize, key: ItemId) -> Option<&Binding> {
         match self.index.find(key)? {
             Place::Shared(it) if it.library == library => Some(it.binding()),
@@ -555,14 +559,17 @@ impl Names {
         }
     }
 
+    /// Returns all recorded glob imports as `(module, from, visibility)` entries.
     pub(crate) fn globs(&self) -> &[Opened] {
         &self.globs
     }
 
+    /// Returns the parent module recorded for `module`, if any.
     pub(crate) fn parent(&self, module: ItemId) -> Option<ItemId> {
         Some(self.modules.get(&module)?.0)
     }
 
+    /// Reports whether `module` is a block scope rather than a named module.
     #[inline]
     pub(crate) fn is_block(&self, module: ItemId) -> bool {
         !self.blocks.is_empty() && self.blocks.contains(&module)
@@ -591,6 +598,7 @@ impl Names {
         Some(self.named_module(self.parent(module)?))
     }
 
+    /// Records, for each block, the impl it belongs to so `impl_around` can find it later.
     pub(crate) fn add_impls_around(&mut self, blocks: &[(ItemId, ItemId)]) {
         for &(block, id) in blocks {
             self.impls_around.insert(block, id);
@@ -608,10 +616,13 @@ impl Names {
         None
     }
 
+    /// Returns the full path recorded for `module`, if this name table knows it.
     pub(crate) fn path_of(&self, module: ItemId) -> Option<&FullName> {
         Some(&self.modules.get(&module)?.1)
     }
 
+    /// Looks up `name` in `namespace` under `parent`, returning it only when the found binding
+    /// belongs to the same parent, namespace, and name.
     #[inline(always)]
     pub(crate) fn get(&self, parent: ItemId, name: &str, namespace: Namespace) -> Option<&Binding> {
         let found = self.with_key(namespace.mark(key_to_find(parent, name)))?;
@@ -622,6 +633,7 @@ impl Names {
         }
     }
 
+    /// Looks up a binding by its namespace-marked key in shared or own bindings.
     #[inline(always)]
     fn with_key(&self, key: ItemId) -> Option<&Binding> {
         match self.index.find(key)? {
