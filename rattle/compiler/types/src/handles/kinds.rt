@@ -524,8 +524,8 @@ impl<'a> FunctionRef<'a> {
         }
     }
 
-    /// The module, trait, or impl this function is written in.
-    /// `OwnerRef::Final` means the trait of a `final fn`, which no impl can override.
+    /// Where this function is defined: a module, a trait method, an impl method, or a trait final function.
+    /// `OwnerRef::Final` means the trait owns a `final fn` or a synthesized trait-constant reader; no impl can override it.
     pub fn owner(self) -> OwnerRef<'a>
         ensures { ReadsOwner self.item self.signature.now.owner result }
     {
@@ -545,5 +545,6 @@ pub enum OwnerRef<'a> {
     /// A trait method, with its index in the trait.
     Trait(TraitRef<'a>, u32),
     Impl(ImplRef<'a>),
+    /// The trait that owns a `final fn` or a synthesized trait-constant reader.
     Final(TraitRef<'a>),
 }
