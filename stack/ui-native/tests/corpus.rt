@@ -24,22 +24,27 @@ fn main() {
         ("tabs", Tabs::new("account", &[("Profile", false)]).view("Account", vec![Element::text("Profile")]), false),
     ];
     let total = views.len();
-    let mut accepted = 0;
-    for (name, view, expected) in views {
-        let page = Element::node(Node::new("main").unwrap().attr("class", "block p-1 md:p-2 bg-blue focus:bg-red")
-            .unwrap().child(view.unwrap()).unwrap());
-        let sheet = Sheet::parse(&utility::sheet(&page)).unwrap();
-        let result = layout(&Page::new(&page, Px::whole(768), Px::whole(600)).sheet(&sheet));
-        assert_eq!(result.is_ok(), expected, "{name}: {result:?}");
-        match result {
-            Ok(boxes) => {
-                let root = boxes.find(&[]).unwrap();
-                assert_eq!(boxes.content_box(root).x, Px::whole(8), "{name}");
-                accepted += 1;
-                println!("{name}: accepted");
+    for (mode, classes) in [
+        ("block", "block p-1 md:p-2 bg-blue focus:bg-red"),
+        ("flex", "flex p-1 md:p-2 bg-blue focus:bg-red"),
+    ] {
+        let mut accepted = 0;
+        for (name, view, expected) in &views {
+            let page = Element::node(Node::new("main").unwrap().attr("class", classes)
+                .unwrap().child(view.as_ref().unwrap().clone()).unwrap());
+            let sheet = Sheet::parse(&utility::sheet(&page)).unwrap();
+            let result = layout(&Page::new(&page, Px::whole(768), Px::whole(600)).sheet(&sheet));
+            assert_eq!(result.is_ok(), *expected, "{mode} {name}: {result:?}");
+            match result {
+                Ok(boxes) => {
+                    let root = boxes.find(&[]).unwrap();
+                    assert_eq!(boxes.content_box(root).x, Px::whole(8), "{mode} {name}");
+                    accepted += 1;
+                    println!("{mode} {name}: accepted");
+                }
+                Err(error) => println!("{mode} {name}: {:?}", error.diagnostics()[0].kind),
             }
-            Err(error) => println!("{name}: {:?}", error.diagnostics()[0].kind),
         }
+        println!("{accepted} of {total} ui-primitives views accepted with a {mode} wrapper");
     }
-    println!("{accepted} of {total} ui-primitives views accepted");
 }
