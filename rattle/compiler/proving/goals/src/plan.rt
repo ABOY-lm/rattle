@@ -608,8 +608,9 @@ impl<'a> Plan<'a> {
         self.takes_and_drops(&ids)
     }
 
-    /// Returns `true` if the given callees collectively both acquire a lock and perform a releasing drop.
-    /// Used to detect when a guard is taken and then dropped in the same call chain.
+    /// Returns `true` if the given callees include at least one that acquires a lock and at least one
+    /// that either performs a releasing drop or binds an account. The two conditions can be met by
+    /// different callees; call order is not checked.
     fn takes_and_drops(&self, ids: &[ItemId]) -> bool {
         let (mut takes, mut drops) = (false, false);
         for id in ids {
@@ -622,7 +623,9 @@ impl<'a> Plan<'a> {
         takes && drops
     }
 
-    /// Returns `true` if the callee is a function that releases a lock.
+    /// Returns `true` if the callee's summary marks it as releasing a lock (via `releases_a_lock`).
+    /// This is distinct from `is_releasing_drop` or `binds_account`, which are handled by
+    /// `takes_and_drops` for the drop side of a guard.
     fn is_a_release(&self, id: ItemId) -> bool {
         matches!(self.callee(id), Some(callee) if callee.releases_a_lock())
     }
@@ -730,8 +733,11 @@ impl<'a> Plan<'a> {
         self.markers.get(&id)?.hidden_copy
     }
 
-    /// Returns the item reference if it has a statement, `None` if it is unstated.
-    /// Unstated items are those whose crate provides no summary for them.
+    /// Returns the item reference from `closed` if the item is stated, `None` otherwise.
+    /// An item is unstated if it is in `self.unstated` (its crate provides no summary) or if
+    /// `closed.find(id)` returns `None` (the ID is not present in the closed items, which can
+    /// happen for hidden types from other crates). The two reasons are distinct: `unstated`
+    /// tracks a crate-level decision, while `closed.find` is a lookup in the current type table.
     pub(crate) fn stated(&self, id: ItemId) -> Option<ItemRef<'a>> {
         if self.unstated.contains(&id) {
             None
