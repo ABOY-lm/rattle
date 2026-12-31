@@ -54,6 +54,8 @@ enforcement:
   a-proof-was-judged-by-an-old-main:
   - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
   - gate:.github/scripts/ci_controls.py
+  a-release-refused-after-its-approval:
+  - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-rule-rested-on-a-step-that-is-skipped:
   - test:.github/scripts/test_floor_docs.py::test_a_rule_held_only_by_a_step_that_needs_a_secret_is_refused
   a-ruling-waited-without-an-issue:
@@ -640,6 +642,10 @@ lessons:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
     guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-release-refused-after-its-approval:
+    cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
+    prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
+    guards: [tools/install/test_install.py DraftTest]
   a-rule-rested-on-a-step-that-is-skipped:
     cause: 'OPERATIONS.yaml named as the only check of a rule a workflow step that needs a secret. The secret is not set, so the step published nothing and was green on every run.'
     prevention: 'A rule needs at least one check that runs without a secret.'
