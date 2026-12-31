@@ -175,16 +175,19 @@ fn threads_shelve_bodies_and_take_them_back() {
 #[test]
 fn malformed_varints_and_huge_wire_counts_are_refused() {
     let kernel = Kernel::open();
+    // Each frame is whole but for its varint, so that only the varint can be what is refused.
     // 11-byte LEB128 varint (exceeds u64 max 10 bytes) as built-in id
     let mut eleven = vec![0];
     eleven.extend([0x80; 10]);
     eleven.push(0x01);
+    eleven.extend_from_slice(b"\x0aPrim.Fiber");
     assert_eq!(ask(&kernel, &eleven), 255);
 
     // 10-byte LEB128 varint with 10th byte = 2 (overflows u64)
     let mut overflow = vec![0];
     overflow.extend([0x80; 9]);
     overflow.push(0x02);
+    overflow.extend_from_slice(b"\x0aPrim.Fiber");
     assert_eq!(ask(&kernel, &overflow), 255);
 
     // Built-in with huge claimed text length (must refuse without huge allocation)

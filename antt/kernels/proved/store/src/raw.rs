@@ -206,7 +206,7 @@ mod windows {
     }
 
     /// `munmap`, and each allocation that it asked Windows to take back, with the answer: a test sees that way
-    /// what went, without a `VirtualQuery` afterwards that races with another thread.
+    /// what went, without a `VirtualQuery` afterward that races with another thread.
     #[cfg(test)]
     pub(super) unsafe fn munmap_seen(at: usize, len: usize) -> (i32, Vec<(usize, i32)>) {
         let mut released = Vec::new();
