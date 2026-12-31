@@ -664,7 +664,8 @@ impl Tables {
         self.last_callee = value;
     }
 
-    /// The origin most recently yielded by `next_found` during the current origin search.
+    /// The origin most recently yielded by `next_found`. Before the first `next_found` in a new
+    /// search, this is still the previous search's result.
     #[inline]
     pub fn found(&self) -> OriginId
         ensures { HasOrigin self.now result }
@@ -712,7 +713,8 @@ impl Tables {
         self.search = value;
     }
 
-    /// The range of named origins, covering `'static` and the function signature's lifetimes.
+    /// The range of named origins, covering `'static` and the function signature's lifetimes once
+    /// `end_named_origins` has set the boundary. Empty after `new` or `clear`.
     #[inline]
     pub fn named_origins(&self) -> IdRange<key::Origin>
         ensures { result.end ≤ self.now.origins }
