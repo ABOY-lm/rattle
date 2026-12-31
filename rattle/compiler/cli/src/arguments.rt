@@ -201,7 +201,8 @@ option of theorem, and of verdict with no --image:
 
 `ulimit -s` sets the size of the main thread's stack, and of each thread that names no size. If it
 exceeds memory and swap, the main thread may use all of those, and the others get --stack-size. If
-Linux refuses a size, all get --stack-size or less. An executable that runs out of stack, even as it
+Linux refuses a size, all get --stack-size or less. On Windows, which has no `ulimit`, all get
+--stack-size, at least 256 KiB, and Windows commits that much memory for each. An executable that runs out of stack, even as it
 starts, or of table space stops with SIGTRAP and no message, unless memory runs out first. If
 `ulimit -v` or `ulimit -d` is less than the table space, Linux kills it with SIGSEGV.";
 
