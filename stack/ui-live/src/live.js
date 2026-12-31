@@ -112,7 +112,7 @@ export function connect(host, url, {retry = 1000} = {}) {
                 own: target.id || (target.name && formId(target)),
             });
         }
-        const focused = host.ownerDocument.activeElement;
+        const focused = host.getRootNode().activeElement;
         host.replaceChildren(build(host.ownerDocument, tree, childSpace(host)));
         for (const [old, {queued, steps, own, of, event, count}] of drafts) {
             const now = marked(old.localName, of);
@@ -124,7 +124,7 @@ export function connect(host, url, {retry = 1000} = {}) {
             else target.value = old.value;
             if (old === focused) {
                 target.focus();
-                if (old.selectionStart != null) target.setSelectionRange(old.selectionStart, old.selectionEnd);
+                if (old.selectionStart != null) target.setSelectionRange(old.selectionStart, old.selectionEnd, old.selectionDirection);
             }
             queue.push({...queued, target});
         }

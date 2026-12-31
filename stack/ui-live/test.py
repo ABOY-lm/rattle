@@ -91,12 +91,13 @@ try {
     type("name", "Evel");
     socket.close();
     type("name", "Evelyn");
-    before.setSelectionRange(2, 3);
+    before.setSelectionRange(2, 3, "backward");
     field("alerts").click();
     lost = false;
     await until(() => field("name") !== before, "the view of the new connection");
     check(field("name").value === "Evelyn", "the draft is in the new view: " + field("name").value);
-    check(document.activeElement === field("name") && field("name").selectionStart === 2, "the caret stays");
+    check(document.activeElement === field("name") && field("name").selectionStart === 2 &&
+          field("name").selectionDirection === "backward", "the caret stays, at the same end of the selection");
     await until(() => shown() === "alerts=true name=Evelyn locked=false", "both drafts reach the server");
     check(field("name").value === "Evelyn" && field("alerts").checked, "both fields show them");
     result = "passed";

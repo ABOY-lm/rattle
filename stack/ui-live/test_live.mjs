@@ -267,7 +267,9 @@ function editing(kind) {
     const listeners = new Map();
     const page = {
         nodeType: 1,
-        ownerDocument: {get activeElement() { return globalThis.__active ?? null; }},
+        // The page is in a shadow tree: for the document, the element that holds the tree has the focus.
+        ownerDocument: {activeElement: {}},
+        getRootNode: () => ({activeElement: globalThis.__active ?? null}),
         addEventListener: (type, listener) => listeners.set(type, listener),
         removeEventListener() {},
         contains: (node) => node?.parentNode?.parentNode === page,
