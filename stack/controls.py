@@ -18231,7 +18231,7 @@ CONTROLS = [
     ('bindgen', 'bindgen/src/parse.rt', 'if suffixes.len() > MAX_SUFFIXES {', 'if suffixes.len() > MAX_SUFFIXES * 1_000_000 {', 'a_type_of_a_million_pointers_is_refused_not_walked'),
     ('docs', 'docs/src/page.rt', 'for (i, c) in here.char_indices().take(most) {', 'for (i, c) in here.char_indices().take(most * 1_000_000) {', 'a_text_of_a_million_open_brackets_is_not_read_a_million_times'),
     ('crypto', 'crypto/src/rsa.rt', '    if em == expected { Ok(()) }', '    if em[em.len() - t_len..] == expected[expected.len() - t_len..] { Ok(()) }', 'wycheproof_pkcs1_v15_vectors'),
-    ('image', 'image/src/png.rt', 'b"acTL" => return', 'b"acTX" => return', 'an_unknown_critical_chunk_is_unsupported_and_an_unknown_ancillary_one_is_skipped'),
+    ('image', 'image/src/png.rt', 'b"acTL" => return', 'b"acTX" => return', 'samples_as_the_file_has_them_are_not_read_from_an_animated_picture'),
     ('rpc', 'rpc/src/form.rt', 'path.starts_with(\'/\') && !path.starts_with("//")', "path.starts_with('/')", 'a_plain_post_goes_back_and_a_form_from_elsewhere_never_runs'),
     ('https', 'https/src/lib.rt', 'let _ = self.socket.set_read_timeout(Some(time_left(deadline)?));', 'let _ = self.socket.set_read_timeout(Some(time_left(deadline).unwrap_or(Duration::from_millis(100))));', 'accept_gives_up_at_its_deadline_even_when_the_client_says_nothing'),
     ('lsp', 'lsp/src/lookup.rt', 'if !c.is_whitespace() || at + c.len_utf8() > indent {', 'if !c.is_whitespace() || at + c.len_utf8() > indent + 100 {', 'hover_over_a_declaration_with_wide_blanks_does_not_cut_one'),
