@@ -257,8 +257,9 @@ impl Context<'_> {
 
     /// Appends a slice of statements to the tree and returns the run covering them.
     ///
-    /// The items must already belong to this context; use a `Filling` instead when statements
-    /// are produced one at a time.
+    /// Any nodes referenced by the statements must already be valid in this context; the
+    /// statements themselves may be newly constructed. Use a `Filling` instead when
+    /// statements are produced one at a time.
     pub(crate) fn add_statements(&mut self, items: &[Statement]) -> Run
         requires { All (HasStatement self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.statements result }
@@ -268,8 +269,9 @@ impl Context<'_> {
 
     /// Appends a slice of match arms to the tree and returns the run covering them.
     ///
-    /// The arms must already belong to this context; use a `Filling` instead when arms are
-    /// produced one at a time.
+    /// Any nodes referenced by the arms must already be valid in this context; the arms
+    /// themselves may be newly constructed. Use a `Filling` instead when arms are produced
+    /// one at a time.
     pub(crate) fn add_arms(&mut self, items: &[Arm]) -> Run
         requires { All (HasArm self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.arms result }
@@ -279,8 +281,9 @@ impl Context<'_> {
 
     /// Appends a slice of named subpatterns to the tree and returns the run covering them.
     ///
-    /// Each item pairs a field/index with its pattern. The items must already belong to this
-    /// context; use a `Filling` instead when subpatterns are produced one at a time.
+    /// Each item pairs a field/index with its pattern. The referenced patterns must already
+    /// be valid in this context; the pairs themselves may be newly constructed. Use a
+    /// `Filling` instead when subpatterns are produced one at a time.
     pub(crate) fn add_subpatterns(&mut self, items: &[(u32, Pattern)]) -> Run
         requires { All (HasSubpattern self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.subpatterns result }
