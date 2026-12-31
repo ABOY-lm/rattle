@@ -216,56 +216,6 @@ class Pump(unittest.TestCase):
         with mock.patch.object(pr_box, "read", mock.Mock(side_effect=ValueError)), mock.patch.object(S, "log"):
             self.assertFalse(S.box_open("o/r", 7))
 
-    def test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped(self):
-        box = [{"name": "the author ran the checks", "conclusion": "failure", "runner_name": "r",
-                "steps": [{"name": S.BOX_STEP, "conclusion": "failure"}]}]
-
-        def held(id, file="install.yml", **kw):
-            return dict(done(id, "failure", sha="a", **kw), path=f".github/workflows/{file}")
-
-        reads = []
-
-        def started(*finished, jobs=box, right=True, head="a", **facts):
-            asked = []
-            reads.clear()
-
-            def api(path, *args, check=True):
-                reads.append(path)
-                if "-X" in args:
-                    return asked.append(path) or {}
-                if "/pulls?" in path:
-                    return [pr(1, "a", **facts)]
-                if "/pulls/" in path:
-                    return {"mergeable": True, "head": {"sha": head}}
-                if "/jobs?" in path:
-                    return {"jobs": jobs}
-                return {"workflow_runs": list(finished) if "/actions/runs?event=pull_request" in path
-                        and path.endswith("&page=1") else []}
-
-            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(S, "load_budget", lambda text: (L, KINDS)), \
-                    mock.patch.object(S, "box_open", return_value=right) as box_open:
-                S.pump("o/r", False, now=NOW, api=api)
-            self.assertLessEqual(box_open.call_count, 1)  # one question for all the runs of a push
-            return asked
-
-        def again(*ids):
-            return [f"repos/o/r/actions/runs/{n}/rerun-failed-jobs" for n in ids]
-
-        self.assertEqual(started(held(2), held(3, "platforms.yml")), again(2, 3))
-        self.assertEqual(started(held(2), held(4)), again(4))  # the newest of a workflow
-        self.assertEqual(started(held(2), dict(held(4), conclusion="success")), [])
-        self.assertEqual(started(), [])
-        idle = len(reads)
-        self.assertEqual(started(held(2), right=False), [])
-        self.assertEqual(len(reads), idle)  # a run that has to wait costs no request beyond its description
-        self.assertEqual(started(held(2), jobs=FAILED), [])
-        self.assertEqual(started(held(2), draft=True), [])
-        self.assertEqual(started(held(2), head="b"), [])  # it would cancel the run of the new head
-        self.assertEqual(started(held(2, attempt=L["max_attempts"])), [])
-        self.assertEqual(started(held(2, "antt.yml"), held(3, "trusted-base.yml")), [])  # started elsewhere
-        many = [held(n, f"w{n}.yml") for n in range(2, 2 + L["max_starts"] + 1)]
-        self.assertEqual(len(started(*many)), L["max_starts"])
-
     def test_box_open_checks_policy_at_the_runs_frozen_base(self):
         import base64
         import pr_box
@@ -407,7 +357,7 @@ class Pump(unittest.TestCase):
 
             def api(path, *args, check=True):
                 if "/pulls/" in path:
-                    return {"mergeable": True}
+                    return {"mergeable": True, "head": {"sha": "f"}}
                 if "/pulls?" in path:
                     return [pr(9, "f")]
                 if "/jobs?" in path:
@@ -438,7 +388,8 @@ class Pump(unittest.TestCase):
                 asked.append(int(path.split("/")[-2]))
                 return None if asked[-1] in refused else {}
             if "/pulls/" in path:
-                return {"mergeable": int(path.split("/")[-1]) not in conflicting}
+                number = int(path.split("/")[-1])
+                return {"mergeable": number not in conflicting, "head": {"sha": f"s{number}"}}
             if "/pulls?" in path:
                 return prs
             if "/jobs?" in path:
@@ -739,6 +690,75 @@ class Pump(unittest.TestCase):
         self.assertIsNone(need([dict(self.main_run(5, "failure"), run_attempt=5)]))
         # One run of main at a time.
         self.assertIsNone(need([self.main_run(2, None, status="queued"), self.main_run(1, "cancelled")]))
+
+
+class HeldByTheBox(Quiet):
+    """The runs of the other workflows that stopped at the box, and what one pass of the pump starts of them."""
+
+    BOX = [{"name": "the author ran the checks", "conclusion": "failure", "runner_name": "r",
+            "steps": [{"name": S.BOX_STEP, "conclusion": "failure"}]}]
+    READS = {"mergeable": True, "head": {"sha": "a"}}
+
+    def held(self, id, file="install.yml", **facts):
+        return {**done(id, "failure", sha="a"), "path": f".github/workflows/{file}", **facts}
+
+    def started(self, *runs, jobs=BOX, right=True, fresh=READS, **facts):
+        """The runs at the head of one pull request that the pump starts again. self.asked: all that it asked."""
+        posts, self.asked = [], []
+
+        def api(path, *args, check=True):
+            self.asked.append(path)
+            if "-X" in args:
+                self.assertTrue(path.endswith("/rerun-failed-jobs"), path)
+                return posts.append(int(path.split("/")[-2])) or {}
+            if "/pulls?" in path:
+                return [pr(1, "a", **facts)]
+            if "/pulls/" in path:
+                return fresh
+            if "/jobs?" in path:
+                return {"jobs": jobs}
+            if "/actions/runs?event=pull_request" in path and path.endswith("&page=1"):
+                return {"workflow_runs": [r for r in runs if "status=completed" not in path or r["status"] == "completed"]}
+            return {"workflow_runs": []}
+
+        with mock.patch.object(S, "load_budget", lambda text: (L, KINDS)), \
+                mock.patch.object(S, "box_open", return_value=right) as box_open:
+            S.pump("o/r", False, now=NOW, api=api)
+        self.assertLessEqual(box_open.call_count, 1)  # one question for all the runs of a push
+        return posts
+
+    def test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped(self):
+        held, started = self.held, self.started
+        self.assertEqual(started(held(2), held(3, "platforms.yml")), [2, 3])
+        self.assertEqual(started(held(2), held(4)), [4])  # the newest of a workflow
+        self.assertEqual(started(held(2), held(4, conclusion="success")), [])
+        self.assertEqual(started(held(2), jobs=FAILED), [])
+        self.assertEqual(started(held(2), draft=True), [])
+        self.assertEqual(started(held(2, run_attempt=L["max_attempts"])), [])
+        self.assertEqual(started(held(2, "antt.yml"), held(3, "trusted-base.yml")), [])  # started elsewhere
+        many = [held(n, f"w{n}.yml") for n in range(2, 2 + L["max_starts"] + 1)]
+        self.assertEqual(len(started(*many)), L["max_starts"])
+
+    def test_a_held_run_that_has_to_wait_costs_no_request_beyond_its_description(self):
+        self.assertEqual(self.started(), [])
+        idle = self.asked
+        self.assertEqual(self.started(self.held(2), right=False), [])
+        self.assertEqual(self.asked, idle)
+
+    def test_a_skipped_run_does_not_hide_the_one_the_box_stopped(self):
+        # Any label but its own starts a run of platforms.yml whose jobs are all skipped.
+        self.assertEqual(self.started(self.held(2), self.held(4, conclusion="skipped")), [2])
+
+    def test_a_held_run_stays_while_a_newer_one_of_its_workflow_goes(self):
+        # Both are in one concurrency group, so the old run would cancel the new one.
+        for status in ("queued", "in_progress", "waiting"):
+            newer = self.held(4, status=status, conclusion=None)
+            self.assertEqual(self.started(self.held(2), newer), [], status)
+            self.assertEqual(self.started(self.held(2, "platforms.yml"), newer), [2], status)
+
+    def test_no_run_is_started_unless_its_pull_request_is_read_and_still_there(self):
+        self.assertEqual(self.started(self.held(2), fresh=None), [])
+        self.assertEqual(self.started(self.held(2), fresh={"mergeable": True, "head": {"sha": "b"}}), [])
 
 
 class Alarm(Quiet):
