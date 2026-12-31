@@ -17,6 +17,7 @@ where
     ensures discarded {
         (order : specs.cmp.Ordering)
         × F-FnOnce.post compare (record { now = first }, record { now = second }) order
+        × (result ≡ specs.results.lesser order first second)
         × T-Drop.dropped (specs.results.greater order first second)
     }
 {
@@ -47,6 +48,7 @@ where
     ensures discarded {
         (order : specs.cmp.Ordering)
         × F-FnOnce.post compare (record { now = first }, record { now = second }) order
+        × (result ≡ specs.results.greater order first second)
         × T-Drop.dropped (specs.results.lesser order first second)
     }
 {
