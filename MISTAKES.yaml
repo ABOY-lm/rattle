@@ -61,6 +61,8 @@ enforcement:
   a-proof-was-judged-by-an-old-main:
   - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
   - gate:.github/scripts/ci_controls.py
+  a-refusal-tested-with-a-broken-frame:
+  - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-rule-rested-on-a-step-that-is-skipped:
@@ -416,6 +418,9 @@ enforcement:
   readme-table-scrolls-sideways:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
+  readme-tables-lost-their-colours-as-text:
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_shows_its_share_in_colour
+  - test:.github/scripts/test_support_matrix.py::test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
@@ -672,6 +677,10 @@ lessons:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
     guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-refusal-tested-with-a-broken-frame:
+    cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
+    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
+    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused]
   a-release-refused-after-its-approval:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
@@ -1056,6 +1065,10 @@ lessons:
     cause: The README's support tables were wide Markdown tables, and GitHub gives any table wider than its page a sideways scroll bar (46 of 50 on a phone, two on a desktop); a test forbade the drawings that would have fitted
     prevention: 'The owner lifted the ban on 31 Dec 2026: README tables are text, so they can be translated and indexed; a wide one may scroll. The site keeps its tables to its width'
     guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
+  readme-tables-lost-their-colours-as-text:
+    cause: When the README's drawings became Markdown, two of its tables kept no colour, the others one small dot in a cell, and GitHub squeezed every wide column to its longest word, because nobody looked at the page as GitHub shows it
+    prevention: Every count in a README table starts with a bar of coloured squares, words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
+    guards: [.github/scripts/test_support_matrix.py colour and one-line tests]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'
     prevention: After changing a token, an instruction, a limit or the parser's item parts, run rattle/reference/mounts/generate.sh and commit what it writes; the repo checks job and tools/check.py run it with --check
