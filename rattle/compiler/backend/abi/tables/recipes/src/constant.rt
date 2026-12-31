@@ -561,7 +561,7 @@ fn check_run(shape: &Shape, size: u64, run: Run) -> Result<(), Error>
     Ok(())
 }
 
-/// Whether the variant is in the run: a tagged one carries its own tag, and one
+/// Whether the variant agrees with the run: a tagged one carries its own tag, and one
 /// without a tag needs none.
 fn is_in_run(shape: &Shape, size: u64, run: Run, variant: u32) -> bool
     requires { IsWidth size }
