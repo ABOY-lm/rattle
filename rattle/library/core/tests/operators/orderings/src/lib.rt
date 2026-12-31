@@ -1,9 +1,22 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! The tests of an `Ordering` that allow a tie.
 
 use core::cmp::Ordering;
+
+ghost { from Rattle.core.specs.Traits.Cmp use Equal };
+
+pub fn compare_again_if_tied(first: Ordering, used: &mut bool) -> Ordering
+    ensures skipped { first ≢ Equal → used.new ≡ used.old }
+    ensures decided { first ≢ Equal → result ≡ first }
+{
+    first.then_with(move || {
+        *used = true;
+        Ordering::Less
+    })
+}
 
 pub fn each_case() -> bool
     ensures { result ≡ true }
