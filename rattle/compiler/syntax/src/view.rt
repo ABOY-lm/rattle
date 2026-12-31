@@ -641,7 +641,8 @@ impl<'a> Ident<'a> {
     }
 }
 
-/// A piece of antt text, without its braces.
+/// A bracketed token-tree node viewed as its inner text, without the surrounding delimiters.
+/// The delimiters may be parentheses, brackets, or braces.
 #[derive(Clone, Copy)]
 pub struct Term<'a> {
     node: Subtree<'a>,
@@ -668,7 +669,7 @@ impl<'a> View<'a> for Term<'a> {
 impl<'a> Term<'a> {
     ghost { from Rattle.syntax.specs.Views use between_braces, term_of };
 
-    /// Returns the underlying braces-delimited subtree that this term view wraps.
+    /// Returns the underlying bracketed subtree (parentheses, brackets, or braces) that this term view wraps.
     #[inline(always)]
     fn node(self) -> Subtree<'a>
         ensures { (result ≡ self.node) × Plays result Role.braces }
@@ -676,7 +677,7 @@ impl<'a> Term<'a> {
         self.node
     }
 
-    /// Returns the source span covering the term's contents, excluding the surrounding braces.
+    /// Returns the source span covering the term's contents, excluding the surrounding delimiters.
     #[inline]
     pub fn span(self) -> Span {
         let braced = self.node().span();
@@ -686,7 +687,7 @@ impl<'a> Term<'a> {
         )
     }
 
-    /// Returns the term's contents as source text, excluding the surrounding braces.
+    /// Returns the term's contents as source text, excluding the surrounding delimiters.
     #[inline]
     pub fn as_str(self) -> &'a str
         ensures { result.now ≡ between_braces (term_of self) }
