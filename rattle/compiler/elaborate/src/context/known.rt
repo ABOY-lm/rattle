@@ -585,8 +585,8 @@ impl<'a> Known<'a> {
 
     /// Finds a witness that `ty` implements the trait `trait_id`.
     /// This is for a type with no unknowns and a trait with no other arguments.
-    /// Returns `None` when no witness is found; for a type that already holds an
-    /// error it returns the error type instead.
+    /// Returns a solved witness when one is found; if the search does not yield a
+    /// solved witness and `ty` already holds an error, it returns the error type.
     pub fn witness(&mut self, trait_id: ItemId, ty: Ty) -> Option<Ty>
         requires { HasTrait self.old trait_id × HasTy self.old ty }
         ensures { Extends self.old self.new × HasAnyTy self.new result }
