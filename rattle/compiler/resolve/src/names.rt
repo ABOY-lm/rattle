@@ -632,8 +632,9 @@ impl Names {
 
     /// Reports whether `module` is allowed to see a binding with `visibility`.
     ///
-    /// Public visibility is always allowed. A restricted visibility is allowed only when `module`
-    /// is the visibility's scope or one of its descendant modules.
+    /// Public visibility is always allowed. A restriction to the crate root is also allowed for any
+    /// `module`. Other restricted visibility is allowed only when `module` is that scope or one of
+    /// its descendant modules.
     #[inline(always)]
     pub(crate) fn can_see(&self, module: ItemId, visibility: Visibility) -> bool {
         let Visibility::Within(outer) = visibility else {
@@ -655,8 +656,10 @@ impl Names {
 
     /// Resolves `name` as a module that can appear at the start of a type path.
     ///
-    /// Handles the special names `::`, `crate`, `self`, and `super`, and falls back to an extern
-    /// crate with that name. Returns `None` when `name` does not name such a module.
+    /// Handles the special names `crate`, `self`, and `super`. For `::`, it returns the crate root
+    /// in modules that start at the root (pre-2018), and the `ALL_CRATES` marker otherwise. It also
+    /// falls back to an extern crate with that name. Returns `None` when `name` does not name such a
+    /// module.
     #[inline(always)]
     fn outer_module(&self, module: ItemId, name: &str) -> Option<ItemId> {
         match name {
