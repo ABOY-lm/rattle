@@ -1779,7 +1779,8 @@ def apply(base, rel, old, new):
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 
 
-# What a control's copy of the repository holds: these folders and files, and every Python file of stack/.
+# What a control's copy of the repository holds: these folders and files, every Python file of stack/, and the
+# Node.js tests of its crates (test_check.py asks that each command which names test files finds one).
 # A control can read nothing else, so a change to anything else turns none of them (repo_tests.py scope).
 WORLD_FOLDERS = (
     ".github/",
@@ -1798,9 +1799,13 @@ WORLD_FILES = (
 )
 
 
+NODE_TEST = re.compile(r"stack/[^/]+/test_[^/]+\.mjs")
+
+
 def in_world(path):
     """Whether a control's copy holds the file of this path in the repository."""
-    return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (path.startswith("stack/") and path.endswith(".py"))
+    return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (
+        path.startswith("stack/") and path.endswith(".py")) or bool(NODE_TEST.fullmatch(path))
 
 
 def world(base, root=ROOT):
@@ -1808,7 +1813,8 @@ def world(base, root=ROOT):
     root = pathlib.Path(root)
     for folder in WORLD_FOLDERS:
         shutil.copytree(root / folder, base / folder, ignore=shutil.ignore_patterns("__pycache__"))
-    for source in [root / name for name in WORLD_FILES] + sorted((root / "stack").rglob("*.py")):
+    for source in [root / name for name in WORLD_FILES] + sorted(
+            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs")]):
         copy = base / source.relative_to(root)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, copy)

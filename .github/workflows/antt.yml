@@ -231,6 +231,9 @@ jobs:
       - name: The tests of cargo rattle
         if: strategy.job-index == 0
         run: python3 -B -m unittest discover -s stack/cargo-rattle/tests
+      - name: The Node.js tests of stack
+        if: strategy.job-index == 0
+        run: node --test "stack/*/test_*.mjs"
       # The pinned one, as in the job stack-rattle. With none the step fails.
       - name: The Rattle compiler that builds the planted bugs
         if: needs.changes.outputs.stack_controls == 'true'
