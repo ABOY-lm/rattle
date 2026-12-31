@@ -490,9 +490,10 @@ impl<'src> Checker<'src> {
     }
 
     /// Finishes `place op= value` once both operands are checked. An overloaded operator calls its
-    /// trait method with `&mut place`; a `Moved` field goes through `assign_to_moved`; otherwise it
-    /// builds the assignment. When the right operand was read through a `&` and evaluating it may
-    /// move `place`, it re-borrows `place` first.
+    /// trait method with `&mut place`. If `place` is the value of a `Moved` field, a path goes
+    /// through `assign_to_moved` and any other field is rejected with `UnalignedPart`. Otherwise it
+    /// builds the assignment; when the right operand was read through a `&` and evaluating it may
+    /// change which place is found, it re-borrows `place` first.
     fn assign_after_right(&mut self, applied: Applied, operation: Operation, value: Expr) -> Expr
         requires { HasApplied self.old.cx applied × HasExpr self.old.cx value }
         ensures { Builds self.old.cx self.new.cx result }
@@ -645,8 +646,9 @@ impl<'src> Checker<'src> {
     }
 
     /// Builds the conversion of an already-checked `operand` to `to`. Most cases are a coercion,
-    /// with special cases: scalars and pointers go through `usize` when needed, castable enums
-    /// become their discriminant, and a reference to an array goes through a pointer to the array.
+    /// with special cases: scalars and pointers go through `usize` when needed, an enum with an
+    /// integer target becomes its discriminant, and a reference to an array cast to a pointer to
+    /// its element goes through a pointer to the array (a pointer to the whole array is a coercion).
     fn cast_operand(&mut self, span: Span, operand: Expr, to: Ty) -> Expr
         requires { HasExpr self.old.cx operand × HasTy self.old.cx to }
         ensures { Builds self.old.cx self.new.cx result }
