@@ -513,7 +513,7 @@ pub(super) fn input_list(parser: &mut Parser<'_>)
     inputs(parser, MAX_FILE_BYTES);
 }
 
-/// Parses function inputs in a list, stopping at the closing paren or when `limit` is exhausted.
+/// Parses function inputs in a list, stopping at the closing paren or end of input, or when `limit` is exhausted.
 pub(super) fn inputs(parser: &mut Parser<'_>, limit: u32)
     ensures { Begins (inputs_up_to limit) (rounds limit 5 parser.old) parser.old parser.new }
 {
@@ -576,7 +576,7 @@ pub(super) fn binder(parser: &mut Parser<'_>)
     parser.close(start, Form::List);
 }
 
-/// Parses a comma-separated list of lifetimes until a closing angle bracket.
+/// Parses a comma-separated list of lifetimes until a closing angle bracket or end of input.
 fn lifetimes(parser: &mut Parser<'_>)
     ensures { Parses lifetimes parser.old parser.new }
 {
