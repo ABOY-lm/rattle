@@ -572,7 +572,8 @@ impl Names {
         Some(self.modules.get(&module)?.0)
     }
 
-    /// Reports whether `module` is a block inside a function body rather than a named module.
+    /// Reports whether `module` is a block inside a function body or a constant or static value,
+    /// rather than a named module.
     #[inline]
     pub(crate) fn is_block(&self, module: ItemId) -> bool {
         !self.blocks.is_empty() && self.blocks.contains(&module)
