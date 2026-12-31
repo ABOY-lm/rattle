@@ -210,6 +210,10 @@ pub fn taken(s: u8) -> impl Future<Output = ()> { accept(s) }
 pub fn above(s: u8) -> impl Future<Output = ()> { accept_all(s) }
 pub fn sliced(r: u8) -> impl Future<Output = ()> { count(r) }
 pub fn wrapped<R: Rows + Drop>(r: R) -> impl Future<Output = ()> { count(Wrap(r)) }
+
+// The second bound names a type that the first one leaves open.
+async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
+pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> { relay(s, u) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
@@ -230,12 +234,14 @@ pub trait Takes<A> { type Out; }
 impl<'x> Takes<&'x u8> for u8 { type Out = &'x u8; }
 async fn borrow<T: Lend + Drop>(t: T) { let _ = t; }
 async fn accept<S: for<'x> Takes<&'x u8> + Drop>(s: S) { let _ = s; }
+async fn relay<S, U>(s: S, u: U) where S: for<'x> Takes<&'x u8> + Drop, U: for<'x> Takes<<S as Takes<&'x u8>>::Out> + Drop { let _ = (s, u); }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
 pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a ensures { ⊥ } { wait(last(i)) }
 pub fn lent<'x, T: Lend>(t: &'x T) -> impl Future<Output = ()> + 'x where T: 'x ensures { ⊥ } { borrow(t) }
 pub fn taken(s: u8) -> impl Future<Output = ()> ensures { ⊥ } { accept(s) }
+pub fn relayed(s: u8, u: u8) -> impl Future<Output = ()> ensures { ⊥ } { relay(s, u) }
 
 // `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
 pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
@@ -243,11 +249,11 @@ pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a ensures 
 END
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 7 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 7 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 8 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 8 ]; then
   cat "$work/errors"
   exit 1
 fi
-for name in both parted joined waited lent taken stored_again; do
+for name in both parted joined waited lent taken relayed stored_again; do
   grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
 done
 

@@ -128,23 +128,26 @@ impl<'a> Values<'a> {
     }
 
     /// As in the statement, the witness of a `for<..>` bound that leaves a type open has that type's own lifetimes.
+    /// A later bound may name that type, so it is evaluated with the witnesses that this has already changed.
     pub fn open_witnesses(
         &mut self,
         item: ItemRef<'a>,
         at: &Arguments<'a>,
     ) -> Result<Arguments<'a>, Error> {
-        let (mut opened, mut outer) = (at.clone(), at.clone());
+        let mut opened = at.clone();
         for (index, parameter) in item.parameters().into_iter().enumerate() {
             if let ParameterRef::Witness(bound) = parameter {
-                outer.taken = lifetimes_taken(bound);
-                if !outer.taken.is_empty()
-                    && let Some(witness) = opened.values.get_mut(index)
-                    && let Some(wanted) = self.wanted_for(witness, bound, &outer)?
+                opened.taken = lifetimes_taken(bound);
+                if !opened.taken.is_empty()
+                    && let Some(witness) = opened.values.get(index)
+                    && let Some(wanted) = self.wanted_for(witness, bound, &opened)?
                 {
-                    *witness = stack::run(self, Task::Fitted(wanted))?;
+                    let fitted = stack::run(self, Task::Fitted(wanted))?;
+                    *opened.values.get_mut(index).ok_or(Error::NoPlace)? = fitted;
                 }
             }
         }
+        opened.taken = at.taken.clone();
         Ok(opened)
     }
 
