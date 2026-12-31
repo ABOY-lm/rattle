@@ -11,3 +11,4 @@ files:
   - {"path": "antt/docs/native-extensions.md", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
   - {"path": "antt/crates/antt-elab/src/tests/mod.rs", "change": "edited", "why": "The test extension answers as the others do, with a result"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "A partial comparison of one's own owes its laws too"}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "The list of what still needs a proof names a condition that the crate states itself with ensures."}
