@@ -86,6 +86,20 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.said_by(rows, run),
                          ["caught  test_a.test_one", "caught  test_b.test_two", "ci-controls: 2 of 2 caught"])
 
+    def test_apply_requires_the_text_exactly_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            target = base / ".github" / "scripts" / "a.py"
+            target.parent.mkdir(parents=True)
+            for text in ("x = 0\n", "x = 1\nx = 1\n"):
+                target.write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaises(SystemExit) as ended:
+                    C.apply(base, "scripts/a.py", "x = 1", "x = 2")
+                self.assertIn("ci-controls:", str(ended.exception))
+            target.write_text("x = 1\n", encoding="utf-8")
+            C.apply(base, "scripts/a.py", "x = 1", "x = 2")
+            self.assertEqual(target.read_text(encoding="utf-8"), "x = 2\n")
+
     def test_a_table_with_no_planted_fault_fails(self):
         with self.assertRaises(SystemExit) as ended:
             self.said_by([], lambda control: (set(), set()))
