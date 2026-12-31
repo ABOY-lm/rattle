@@ -1,0 +1,11 @@
+-- expect: reject [NotStructural] f
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+-- The call is one step larger than the argument.
+data ℕ : Type 0 where
+  zero : ℕ
+  suc : ℕ → ℕ
+
+abbrev f : ℕ → ℕ
+f zero = zero
+f n = f (suc n)

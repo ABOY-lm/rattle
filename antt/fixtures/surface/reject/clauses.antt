@@ -251,3 +251,9 @@ mod WhereNotStructural
 mod WhereOuterNotInScope
 mod WhetherAnIndexIsAVariableIsAskedUpToConversion
 mod WrittenDischargeNamesInhabitedBinder
+mod ACallAtTheValueThatWasTakenApart
+mod ACallBehindALetOfTheArgument
+mod ACallThatGrowsInACatchAll
+mod ACallThatShrinksOneArgumentAndGrowsTheOther
+mod ACallThatSwapsItsTwoArguments
+mod TwoFunctionsThatCallEachOtherWithoutShrinking
