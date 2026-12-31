@@ -337,7 +337,9 @@ check_gpu_borrow() {
     echo "the host could read the output before the stream waited"
     return 1
   fi
-  grep -Fxq 'error: this is borrowed while it is mutably borrowed' "$dir/error" || { cat "$dir/error"; return 1; }
+  # The pinned compiler omits the code that newer compilers print.
+  local message='this is borrowed while it is mutably borrowed'
+  grep -Fxq -e "error: $message" -e "error[borrow-conflict]: $message" "$dir/error" || { cat "$dir/error"; return 1; }
 }
 
 run_crate() {
@@ -408,9 +410,10 @@ done
 direct=
 for spec in "${CRATES[@]}"; do
   IFS=: read -r folder name deps <<< "$spec"
+  [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ] || continue
   if [ -n "${want// /}" ]; then
     [[ $want == *" $folder "* ]] && direct+=" $name"
-  elif [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ]; then
+  else
     direct+=" $name"
   fi
 done
