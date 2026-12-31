@@ -45,6 +45,7 @@ impl Streams<'_> {
         }
     }
 
+    /// All of standard input as text, or the exit status if it can't be read.
     fn read(&mut self) -> Result<String, i32> {
         let mut text = String::new();
         match self.input.read_to_string(&mut text) {
@@ -73,6 +74,7 @@ pub fn run(words: &[String], mut streams: Streams<'_>) -> i32 {
     done.unwrap_or_else(|status| status)
 }
 
+/// `ui html`: standard input as `markup!` source, and what it could not translate.
 fn html(streams: &mut Streams<'_>) -> Result<i32, i32> {
     let translation = crate::html::to_markup(&streams.read()?);
     let mut status = streams.answer(&translation.code, 0);
@@ -82,6 +84,7 @@ fn html(streams: &mut Streams<'_>) -> Result<i32, i32> {
     Ok(status)
 }
 
+/// `ui fmt`: standard input with every `markup!` laid out.
 fn fmt(streams: &mut Streams<'_>) -> Result<i32, i32> {
     let formatted = crate::format::format(&streams.read()?);
     let mut status = streams.answer(&formatted.text, 0);
@@ -91,6 +94,7 @@ fn fmt(streams: &mut Streams<'_>) -> Result<i32, i32> {
     Ok(status)
 }
 
+/// `ui lint`: the findings in the files, or in standard input without files.
 fn lint(files: &[&str], streams: &mut Streams<'_>) -> Result<i32, i32> {
     if files.is_empty() {
         let report = crate::lint::report("<stdin>", &streams.read()?);
@@ -106,6 +110,7 @@ fn lint(files: &[&str], streams: &mut Streams<'_>) -> Result<i32, i32> {
     Ok(status)
 }
 
+/// `ui component-registry`: lists the components, or adds one to a project.
 fn component_registry(words: &[&str], streams: &mut Streams<'_>) -> i32 {
     let answer = match words {
         ["list", registry] => crate::registry::list(Path::new(registry))
