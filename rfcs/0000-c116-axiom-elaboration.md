@@ -83,7 +83,7 @@ Implementation requirements (tracked and patched privately per `#1612` before pu
 
 ### What counts as choice-sensitive (`C`)
 
-Because an `unfolding` line can open a definition that is otherwise sealed (`f.@unfolding`, see `antt/crates/antt-elab/src/by_need.rs:13,125-140`), each declaration `d` carries **two separate bits** — **`type_choice_sensitive(d)`** and **`body_choice_sensitive(d)`** — plus a **required** provenance witness `(kind, span, optional_dep)` whenever either bit is `true`:
+Because an `unfolding` line can open a definition that is otherwise sealed (`f.@unfolding`, see `antt/crates/antt-elab/src/by_need.rs:13,125-138`), each declaration `d` carries **two separate bits** — **`type_choice_sensitive(d)`** and **`body_choice_sensitive(d)`** — plus a **required** provenance witness `(kind, span, optional_dep)` whenever either bit is `true`:
 
 1. **Direct trigger during elaboration of `d`'s type (`type_choice_sensitive`) or body (`body_choice_sensitive`):**
    - A tactic filled a goal or premise where a **data** value or unforced instance was chosen (`grind`, `grind_qf`, `search`, `simp`, `rw`, `rw⁻¹`, `grw`, `cc`, `omega`, `hlevel`, `assumption`, `reify`, or a plug-in tactic). Under the v1 default, this applies to all tactic-filled terms including purely propositional (`IsProp`) proofs that hit no bound; see Unresolved Question #1 for a possible future exemption.
@@ -98,7 +98,7 @@ Because an `unfolding` line can open a definition that is otherwise sealed (`f.@
 ### How the checker records and persists it
 
 - Add two compact per-item flags (`type_choice_sensitive`, `body_choice_sensitive`) to declaration rows (`Declared` in `antt-tree`/`antt-elab`), defaulting to clean (`false`) for core `.core.antt` primitives, with a **required** provenance record for each flag that is `true` (clean declarations carry no provenance entry).
-- Persist both bits — and the required provenance record for every `true` mark — in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `docs/packaging.md` §4.3a).
+- Persist both bits — and the required provenance record for every `true` mark — in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `antt/docs/packaging.md` §4.3a).
 - **Missing mark fails closed (format version bump + row validation):** an artifact or interface written before these marks existed — or produced by a tool that does not record them — is **refused by its format version**. In addition, readers **must validate every applicable declaration row** even when the format version matches, refusing the artifact or interface if either `type_choice_sensitive` or `body_choice_sensitive` is absent or if a `true` mark lacks its provenance record (never reading a missing field as clean).
 - **Cache reuse must depend on taint reads:** every `type_choice_sensitive` and `body_choice_sensitive` mark consulted during checking — including marks reached transitively through `unfolding` cones — must be recorded in the checker's reuse reads alongside the elaborated type/body terms. A taint-only change (even when the elaborated term is unchanged) must invalidate every dependent cached record and force a recheck so a cached `axiom` can never skip `ChoiceSensitiveAxiomCone`; when all recorded marks and terms are unchanged, cache reuse remains allowed.
 - For **linked interfaces vs. sources**: because both bits are part of the checked interface summary and recorded in reuse reads, a downstream module checking against an `.iantt` interface enforces the exact same axiom cone rule as checking against source — without needing the upstream proof body.
@@ -113,20 +113,20 @@ Because an `unfolding` line can open a definition that is otherwise sealed (`f.@
 
 1. **Private fixes (Layer 2):** Fix the live limit-drop sites coordinated privately via GitHub Security Advisories, each with a failing regression test.
 2. **PR (Layer 1):** Add `in_axiom_statement` guard in `decl.rs` rejecting tactics, `unfold … in`, and synthesized instance searches in `axiom` signatures, with one test per case.
-3. **PR (Layer 3a):** Add `choice_sensitive` taint flag + provenance tracking in `antt-refiner` / `antt-tactics` and enforce it at `axiom` declarations (in-memory, single-crate).
+3. **PR (Layer 3a):** Add `type_choice_sensitive` / `body_choice_sensitive` taint flags + provenance tracking in `antt-refiner` / `antt-tactics` and enforce them at `axiom` declarations (in-memory, single-crate).
 4. **PR (Layer 3b):** Persist `type_choice_sensitive` / `body_choice_sensitive` (and required provenance) in `.oantt` / `.iantt` artifacts (`antt-formats` envelope), record taint reads in cache reuse dependencies, and add interface-vs-source parity plus warm-cache taint-only invalidation tests.
 5. **PR (Docs):** Update `antt/docs/soundness-record.md` (`C116`), `rattle/docs/THREAT_MODEL.md`, and `antt/docs/elaborator/codes/`.
 
 # Soundness and the trusted base
 
 - **What stops being trusted:** Implicit assumptions that kernel limits inside unification/clause batching are harmlessly retried, and that definitions opened beneath an `axiom` contain only deterministic, limit-independent terms.
-- **What becomes trusted:** Nothing new enters the kernel's trusted base (`kernels/judge` and `kernels/proved` are unchanged). The taint flag lives in the elaborator and artifact envelope (already trusted for elaborating surface syntax to kernel terms and for cache integrity per `antt/docs/what-accepted-says.md`).
+- **What becomes trusted:** Nothing new enters the kernel's trusted base (`kernels/judge` and `kernels/proved` are unchanged). The taint flags live in the elaborator and artifact envelope (already trusted for elaborating surface syntax to kernel terms and for cache integrity per `antt/docs/what-accepted-says.md`).
 - **Why this cannot make a false proof pass:** Every layer strictly *rejects* inputs that were previously accepted (monotonic restriction). It adds no admission path, weakens no kernel rule, and never skips a kernel check.
 - **Threat model update:** Update `rattle/docs/THREAT_MODEL.md` alongside Layers 1 and 3 to record the narrowed `C116` surface (noting remaining host-level ordering items outside this RFC, such as lent files/libraries in another order).
 
 # Drawbacks
 
-- **Artifact format bump:** Persisting `choice_sensitive` in `.oantt` / `.iantt` requires a one-time format version bump and cache invalidation.
+- **Artifact format bump:** Persisting `type_choice_sensitive` / `body_choice_sensitive` in `.oantt` / `.iantt` requires a one-time format version bump and cache invalidation.
 - **Potential false positives in Layer 3:** A definition marked `abbrev` or `unfoldable` that uses a deterministic proof tactic (for instance, `rw` proving an irrelevant `IsProp` field inside a record constructor) could taint an `axiom` that mentions the record type unless `IsProp` erasure or a narrow allowlist is supported.
 - **Does not by itself solve host ordering:** As `soundness-record.md:18` notes, lent files/libraries supplied in different orders by a host remain a separate front-end/host concern.
 
@@ -144,7 +144,7 @@ Because an `unfolding` line can open a definition that is otherwise sealed (`f.@
 # Prior art
 
 - **Lean 4:** Forbids `sorry`/tactics directly inside `axiom` declarations (axioms have only a type, never a proof body), and tracks axiom usage transitively via kernel constants (`#print axioms`). However, Lean still allows tactics inside type expressions and `abbrev`s via `by`, which can produce limit- or order-sensitive definitions beneath an axiom — the exact gap Layer 3 closes.
-- **Agda:** Restricts `postulate` to type signatures (no clauses), while still allowing instance search (`{{...}}`) and reflection macros inside types; `--safe` restricts unsafe features transitively across modules via interface flags (closely analogous to Layer 3's persisted `choice_sensitive` bit).
+- **Agda:** Restricts `postulate` to type signatures (no clauses), while still allowing instance search (`{{...}}`) and reflection macros inside types; `--safe` restricts unsafe features transitively across modules via interface flags (closely analogous to Layer 3's persisted `type_choice_sensitive` / `body_choice_sensitive` bits).
 - **Coq / Rocq:** `Axiom` / `Parameter` declarations take types without proof scripts, and the kernel checks terms independently of `Ltac`, though `Ltac` terms/typeclass resolution inside a definition unfolded by an `Axiom` type can similarly shift meaning across resolution order.
 - **F* / Verus:** Distinguish pure spec/ghost contexts from SMT-dependent proofs and track effect/totality qualifiers transitively across module interfaces — the same compositional design pattern used in Layer 3.
 
@@ -163,3 +163,4 @@ Because an `unfolding` line can open a definition that is otherwise sealed (`f.@
 - 2026-12-31: narrowed summary wording from "closes" to "narrows" `C116` (host ordering remains outside scope), filled in `RFC PR: #8991`, split Layer 3 taint into `type_choice_sensitive` and `body_choice_sensitive` (since `unfolding` can open a sealed definition via `f.@unfolding`), and specified that artifacts missing these marks are refused by format version bump.
 - 2026-12-31: aligned the v1 `IsProp` proof-body wording with Unresolved Question #1 (all tactic-filled terms are marked in v1 by default), required provenance persistence whenever a mark is `true`, and required per-row validation that both marks are present even when the format version matches.
 - 2026-12-31: required cache reuse reads to include every `type_choice_sensitive` / `body_choice_sensitive` mark read directly or transitively through `unfolding` cones so a taint-only edit invalidates cached dependent axioms (while unchanged marks still allow reuse).
+- 2026-12-31: aligned remaining single-flag wording (`type_choice_sensitive` / `body_choice_sensitive`) and normalized `antt/docs/packaging.md` and `by_need.rs:13,125-138` citations.
