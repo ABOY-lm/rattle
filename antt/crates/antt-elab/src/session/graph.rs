@@ -1504,7 +1504,10 @@ impl DepGraph {
                 None => reports[at].passes_whole.clone(),
             };
             let public_below = |whole: &str, report: &ModuleReport| {
-                let own = report.name.strip_prefix(whole).and_then(|it| it.strip_prefix('.'));
+                let own = report
+                    .name
+                    .strip_prefix(whole)
+                    .and_then(|it| it.strip_prefix('.'));
                 // (nameable from outside `whole`: no `mod` line on the way down from it is private)
                 own.is_some()
                     && (self.tree.private_to(&report.name))

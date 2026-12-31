@@ -201,7 +201,9 @@ pub(super) fn close_over_whole_passes(reports: &mut [ModuleReport], from: usize)
             continue;
         }
         let own = std::mem::take(&mut reports[at].rests_on);
-        reports[at].rests_on_as_written.get_or_insert_with(|| own.clone());
+        reports[at]
+            .rests_on_as_written
+            .get_or_insert_with(|| own.clone());
         reports[at].rests_on = {
             let mut all = own;
             all.extend(more);

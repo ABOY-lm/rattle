@@ -725,7 +725,12 @@ fn a_row_that_is_passed_on_is_read_where_it_lies() {
 fn listed_in(laid: &Laid, library: &str) -> Vec<(String, Vec<String>, crate::session::Verdict)> {
     let file = laid.0.join(library).join(PROJECT_FILE);
     let project = Project::read(&file).expect("read");
-    let at = laid.0.join(library).join("src").canonicalize().expect("there");
+    let at = laid
+        .0
+        .join(library)
+        .join("src")
+        .canonicalize()
+        .expect("there");
     let dir = laid.0.join("cache");
     antt_terms::with_large_stack(move |stack| {
         let opts = CheckOptions {
@@ -748,7 +753,10 @@ fn listed_in(laid: &Laid, library: &str) -> Vec<(String, Vec<String>, crate::ses
 fn a_module_that_passes_another_on_lists_its_axioms() {
     let laid = Laid::new("passes-on");
     laid.write("q/antt-project.json", r#"{"name": "q"}"#);
-    laid.write("r/antt-project.json", r#"{"name": "r", "mounts": {"q": "../q"}}"#);
+    laid.write(
+        "r/antt-project.json",
+        r#"{"name": "r", "mounts": {"q": "../q"}}"#,
+    );
     laid.text("q/Lib", "pub mod Bad\n");
     laid.text("q/Bad", "axiom pub a : ⊥\n");
     laid.text("r/Lib", "pub mod Face\npub mod Back\n");
@@ -770,8 +778,14 @@ fn a_module_that_passes_another_on_lists_its_axioms() {
 fn a_facade_over_two_libraries_lists_the_axioms_of_the_third() {
     let laid = Laid::new("passes-on-two");
     laid.write("q/antt-project.json", r#"{"name": "q"}"#);
-    laid.write("r/antt-project.json", r#"{"name": "r", "mounts": {"q": "../q"}}"#);
-    laid.write("s/antt-project.json", r#"{"name": "s", "mounts": {"r": "../r"}}"#);
+    laid.write(
+        "r/antt-project.json",
+        r#"{"name": "r", "mounts": {"q": "../q"}}"#,
+    );
+    laid.write(
+        "s/antt-project.json",
+        r#"{"name": "s", "mounts": {"r": "../r"}}"#,
+    );
     laid.text("q/Lib", "pub mod Bad\n");
     laid.text("q/Bad", "axiom pub a : ⊥\n");
     laid.text("r/Lib", "pub mod Face\n");

@@ -2662,8 +2662,9 @@ impl<'a> Checking<'a, '_> {
                     handles: (m.artifact.as_ref())
                         .map_or_else(Vec::new, |file| file.head().handles().to_vec()),
                     rests_on,
-                    passes_whole: (m.artifact.as_ref())
-                        .map_or_else(Vec::new, |file| rests::whole_modules_of(file.head().passes())),
+                    passes_whole: (m.artifact.as_ref()).map_or_else(Vec::new, |file| {
+                        rests::whole_modules_of(file.head().passes())
+                    }),
                     rests_on_as_written: None,
                     asked_for: false,
                     not_accepted: Vec::new(),

@@ -4544,7 +4544,12 @@ impl<'t> Entry<'t> {
             reason = "what it tells are the public module rows of this entry's own table: the check records them as the module's imports, and a checked file's head states the same rows as its passes lines; settle_lists reads them again from the nodes and closes the list over the reports of the run on each load, so a saved list is never older than the modules it names (test: a_facade_names_what_its_whole_module_has_now_when_only_that_module_was_checked_again)"
         )]
         let passes = exports.modules_passed_on_whole();
-        let rests_on = super::rests::with_what_is_passed_on_whole(&self.imported, &self.module, rests_on, &passes);
+        let rests_on = super::rests::with_what_is_passed_on_whole(
+            &self.imported,
+            &self.module,
+            rests_on,
+            &passes,
+        );
         super::audit_what_came_on_trust(&self.admit.globals, &self.admit.table);
         let (all, from) = (&self.admit.decls, &self.reports_from);
         let upto = from.iter().skip(1).copied().chain([all.len()]);
