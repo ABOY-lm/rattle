@@ -46,6 +46,25 @@ expect ' exit_group\(0\) += \?$' ' \+\+\+ exited with 0 \+\+\+$' < "$TEST_TMPDIR
 printf '%b' "$(sed -nE 's/^.* write\(1, "([^"]*)".*$/\1/p' "$TEST_TMPDIR/lines" | tr -d '\n')" |
   cmp - "$TEST_TMPDIR/expected"
 "$tracer" calls "$trace" && exit 1
+
+# A signal ends a call that waits.
+"$tracer" record "$(type -P sleep)" "$copy" "$TEST_TMPDIR/calls"
+status=0
+timeout -k 9 1 "$copy" 60 || status=$?
+[[ $status == 124 ]]
+# An error that comes after the path was read leaves it in the record.
+"$tracer" record "$(type -P cat)" "$copy" "$TEST_TMPDIR/calls"
+"$copy" "$TEST_TMPDIR/missing" 2> "$TEST_TMPDIR/output" && exit 1
+"$tracer" calls "$TEST_TMPDIR/calls" | expect ' openat\(.*missing.* = -2$'
+# A program keeps the stack that it gives its handlers, and a read at an offset shows the offset.
+if python=$(type -P python3); then
+  "$tracer" record "$python" "$copy" "$TEST_TMPDIR/calls"
+  (ulimit -c 0; "$copy" -X faulthandler -c "import faulthandler, os
+os.pread(os.open('$program', 0), 4, 77)
+faulthandler._stack_overflow()") 2> "$TEST_TMPDIR/output" && exit 1
+  expect '^Fatal Python error: Segmentation fault' < "$TEST_TMPDIR/output"
+  "$tracer" calls "$TEST_TMPDIR/calls" | expect ' pread64\(.*, 4, 77\) = 4$'
+fi
 "$tracer" record "$trace" "$copy" "$TEST_TMPDIR/calls" && exit 1
 
 "$tracer" report "$program" && exit 1

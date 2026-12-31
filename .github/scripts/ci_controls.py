@@ -1647,6 +1647,12 @@ CONTROLS = [
     # A script that fails leaves the job green.
     ("../rattle/tests/checks/run.py", '    if run.returncode:\n        raise Failure(f"the script', '    if run.returncode > 3:\n        raise Failure(f"the script',
      "test_crate_checks", "test_a_script_that_fails_fails_the_run"),
+    # A misspelled file in a test's arguments is a test that is left out, and nobody sees it.
+    ("../rattle/tests/checks/run.py", "if not graph.is_named(label):", "if False:",
+     "test_crate_checks", "test_a_script_that_names_what_no_rule_makes_fails_the_run"),
+    # A script that hangs leaves its programs running.
+    ("../rattle/tests/checks/run.py", "os.killpg(run.pid, signal.SIGKILL)", "run.kill()",
+     "test_crate_checks", "test_a_script_that_hangs_ends_with_all_that_it_started"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),

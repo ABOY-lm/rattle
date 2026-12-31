@@ -15,8 +15,12 @@
 //! where the program's call would have returned. The maker waits until it has, since the context
 //! is gone once the maker's handler returns.
 //!
+//! The handler starts with every signal but its own blocked. It makes the call under the program's
+//! mask, so that a signal ends a `pause` and a program that takes this one's place gets the mask.
+//!
 //! Some calls it answers without making them. What a handler does to the signal mask is undone
-//! when it returns, so a change of the mask is made to the mask that Linux saved in the context.
+//! when it returns, so a change of the mask is made to the mask that Linux saved in the context. So
+//! is a change of the thread's alternate stack, which Linux puts back from there too.
 //! `SIGSYS` is never blocked, since Linux would end the program at its next call. And the program
 //! keeps neither its own action for `SIGSYS` nor a way to close the file of calls.
 
@@ -50,6 +54,7 @@ const SYS_EXIT: i32 = 60;
 const SYS_PRCTL: i32 = 157;
 const SYS_GETTID: i32 = 186;
 const SYS_EXIT_GROUP: i32 = 231;
+const SYS_SIGALTSTACK: i32 = 131;
 const SYS_OPENAT: i32 = 257;
 const SYS_DUP3: i32 = 292;
 const SYS_EXECVEAT: i32 = 322;
@@ -85,11 +90,36 @@ const ACTION_BYTES: i32 = 32;
 /// What a call gives for a buffer that the program can't read.
 const EFAULT: i32 = 14;
 
+/// Errors of `openat` that Linux gives only once it has read the whole path: `ENOENT`, `EACCES`,
+/// `EEXIST`, `ENOTDIR`, `EISDIR` and `ELOOP`.
+const AFTER_THE_PATH: [i32; 6] = [2, 13, 17, 20, 21, 40];
+
+// What `sigaltstack` gives a program that is on the stack, for unknown flags and for a small stack.
+const EPERM: i32 = 1;
+const EINVAL: i32 = 22;
+const ENOMEM: i32 = 12;
+/// The program is on the stack. As a flag of a new stack it changes nothing.
+const SS_ONSTACK: i32 = 1;
+/// There is no such stack.
+const SS_DISABLE: i32 = 2;
+/// `SS_AUTODISARM`, sign-extended: while a handler runs there is no such stack.
+const SS_AUTODISARM: i32 = i32::MIN;
+const SMALLEST_STACK: i32 = 2048;
+
+/// The most that Linux moves in one call is 0x7fff_f000 bytes. A longer record would need a second
+/// one, and another thread's record could come between the two.
+const LONGEST_PAYLOAD: i32 = 0x7fff_f000 - HEADER_WORDS as i32 * 8;
+
 /// No path that Linux takes is longer, with its zero byte.
 const PATH_BYTES: i32 = 4096;
 
 // Offsets into the context that a handler gets, of the registers that the program had.
 const CONTEXT_RAX: i32 = 144;
+const CONTEXT_RSP: i32 = 160;
+// The thread's alternate stack, as `sigaltstack` has it: an address, flags and a size.
+const CONTEXT_STACK: i32 = 16;
+const STACK_FLAGS: i32 = 8;
+const STACK_BYTES: i32 = 16;
 /// In the order of a call's arguments: `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.
 const CONTEXT_ARGUMENTS: [i32; 6] = [104, 112, 136, 56, 40, 48];
 const CONTEXT_RIP: i32 = 168;
@@ -110,6 +140,7 @@ const NUMBER: i32 = 8;
 const FIRST_ARGUMENT: i32 = 16;
 const SECOND_ARGUMENT: i32 = 24;
 const THIRD_ARGUMENT: i32 = 32;
+const FOURTH_ARGUMENT: i32 = 40;
 const RESULT: i32 = 64;
 const PAYLOAD_BYTES: i32 = 72;
 const RECORD_BYTES: i32 = HEADER_WORDS as i32 * 8;
@@ -189,6 +220,10 @@ pub fn emit(code: &mut Code, selector: usize) -> Handler {
 
     code.apply_number(CMP, R12, SYS_RT_SIGPROCMASK);
     let is_no_mask = code.skip_if(NOT_EQUAL);
+    // Linux knows sets of one size, and refuses the call for any other.
+    code.load(RAX, RSP, FOURTH_ARGUMENT);
+    code.apply_number(CMP, RAX, MASK_BYTES);
+    let is_missized = code.skip_if(NOT_EQUAL);
     // With a set and a first argument that is none of the three, Linux refuses the call, so it
     // changes nothing and is made like any other, for Linux's own error. The first argument is
     // 32 bits and compared as unsigned. Without a set, Linux doesn't look at it.
@@ -203,6 +238,15 @@ pub fn emit(code: &mut Code, selector: usize) -> Handler {
     let is_mask = code.skip();
     code.land(is_no_mask);
     code.land(is_refused);
+    code.land(is_missized);
+
+    code.apply_number(CMP, R12, SYS_SIGALTSTACK);
+    let is_no_stack = code.skip_if(NOT_EQUAL);
+    change_stack(code);
+    code.store(RSP, RESULT, RAX);
+    code.store(RBX, CONTEXT_RAX, RAX);
+    let is_stack = code.skip();
+    code.land(is_no_stack);
 
     // The program gets no action of its own for `SIGSYS`.
     // Where it asks for the action that there was, it is given nothing.
@@ -219,6 +263,7 @@ pub fn emit(code: &mut Code, selector: usize) -> Handler {
     code.land(is_no_action);
     code.land(is_other_signal);
 
+    unblock(code);
     for index in 0..ARGUMENTS.len() {
         code.load(ARGUMENTS[index], RSP, FIRST_ARGUMENT + 8 * index as i32);
     }
@@ -282,6 +327,7 @@ pub fn emit(code: &mut Code, selector: usize) -> Handler {
     let end = follow_child(code, selector, restorer);
     payload(code);
     code.land(is_answered);
+    code.land(is_stack);
     code.store(RSP, PAYLOAD_BYTES, R14);
     write_record(code);
     code.set_sum(RSP, RSP, FRAME_BYTES);
@@ -364,6 +410,95 @@ fn change_mask(code: &mut Code) {
     let is_no_old = code.skip_if(EQUAL);
     code.store(RDX, 0, RAX);
     code.land(is_no_old);
+}
+
+/// `sigaltstack`, on the stack in the context: the first argument points to the new one, and the one
+/// as it was goes to the second. Either address may be 0. Gives the result in `rax`.
+///
+/// The handler itself may run on that stack, where Linux would refuse every change.
+fn change_stack(code: &mut Code) {
+    code.load(R8, RBX, CONTEXT_STACK);
+    code.load_32(R9, RBX, CONTEXT_STACK + STACK_FLAGS);
+    code.load(R10, RBX, CONTEXT_STACK + STACK_BYTES);
+    // The flags that the program sees are in `r11`. It is on the stack if its `rsp` is above the
+    // first address and at most at the end, where each distance is compared as unsigned.
+    code.copy(R11, R9);
+    code.apply_number(AND, R11, SS_AUTODISARM);
+    let disarms = code.skip_if(NOT_EQUAL);
+    code.load(RAX, RBX, CONTEXT_RSP);
+    code.apply(SUB, RAX, R8);
+    code.apply_number(SUB, RAX, 1);
+    code.apply(CMP, RAX, R10);
+    let is_off = code.skip_if(NOT_BELOW);
+    code.apply_number(OR, R11, SS_ONSTACK);
+    code.land(disarms);
+    code.land(is_off);
+    code.apply_number(CMP, R10, 0);
+    let has_stack = code.skip_if(NOT_EQUAL);
+    code.apply_number(OR, R11, SS_DISABLE);
+    code.land(has_stack);
+
+    code.load(RSI, RSP, FIRST_ARGUMENT);
+    code.apply_number(CMP, RSI, 0);
+    let is_no_new = code.skip_if(EQUAL);
+    code.load(RCX, RSI, 0);
+    code.load_32(RDX, RSI, STACK_FLAGS);
+    code.load(RDI, RSI, STACK_BYTES);
+    code.set(RAX, 0 - EPERM);
+    code.copy(RSI, R11);
+    code.apply_number(AND, RSI, SS_ONSTACK);
+    let is_on = code.skip_if(NOT_EQUAL);
+    code.set(RAX, 0 - EINVAL);
+    code.copy(RSI, RDX);
+    code.apply_number(AND, RSI, i32::MAX);
+    code.apply_number(CMP, RSI, SS_DISABLE + 1);
+    let is_unknown = code.skip_if(NOT_BELOW);
+    code.apply_number(CMP, RSI, SS_DISABLE);
+    let is_kept = code.skip_if(NOT_EQUAL);
+    code.set(RCX, 0);
+    code.set(RDI, 0);
+    let disables = code.skip();
+    code.land(is_kept);
+    code.set(RAX, 0 - ENOMEM);
+    code.apply_number(CMP, RDI, SMALLEST_STACK);
+    let is_small = code.skip_if(BELOW);
+    code.land(disables);
+    code.store(RBX, CONTEXT_STACK, RCX);
+    code.store_32(RBX, CONTEXT_STACK + STACK_FLAGS, RDX);
+    code.store(RBX, CONTEXT_STACK + STACK_BYTES, RDI);
+    code.land(is_no_new);
+
+    code.set(RAX, 0);
+    code.load(RSI, RSP, SECOND_ARGUMENT);
+    code.apply_number(CMP, RSI, 0);
+    let is_no_old = code.skip_if(EQUAL);
+    code.store(RSI, 0, R8);
+    code.store_32(RSI, STACK_FLAGS, R11);
+    code.store(RSI, STACK_BYTES, R10);
+    code.land(is_no_old);
+    code.land(is_on);
+    code.land(is_unknown);
+    code.land(is_small);
+}
+
+/// Gives the program's signals their way for the call in `r12`, unless it makes a process or a thread.
+///
+/// Those start with every signal blocked: a handler of the program would run there before Linux
+/// hands over the new one's calls. They get the program's mask when they go on as the program.
+fn unblock(code: &mut Code) {
+    let mut makes = Vec::new();
+    for call in [SYS_CLONE, SYS_FORK, SYS_VFORK, SYS_CLONE3] {
+        code.apply_number(CMP, R12, call);
+        makes.push(code.skip_if(EQUAL));
+    }
+    code.set(RDI, SIG_SETMASK);
+    code.set_sum(RSI, RBX, CONTEXT_MASK);
+    code.set(RDX, 0);
+    code.set(R10, MASK_BYTES);
+    code.system_call(SYS_RT_SIGPROCMASK);
+    for jump in makes {
+        code.land(jump);
+    }
 }
 
 /// After a call that makes a thread, which `r15` says, and whose result is in `rax`.
@@ -501,11 +636,19 @@ fn payload(code: &mut Code) {
     code.land(is_no_write);
     code.land(unreadable);
 
-    // An opened path: up to its zero byte. Linux read it, unless the call failed.
+    // An opened path: up to its zero byte. Linux read it, unless the call failed before that.
     code.apply_number(CMP, R12, SYS_OPENAT);
     let is_no_path = code.skip_if(NOT_EQUAL);
+    let mut are_read = Vec::new();
+    for error in AFTER_THE_PATH {
+        code.apply_number(CMP, RAX, 0 - error);
+        are_read.push(code.skip_if(EQUAL));
+    }
     code.apply_number(CMP, RAX, 0);
     let failed = code.skip_if(LESS);
+    for jump in are_read {
+        code.land(jump);
+    }
     code.load(RDX, RSP, SECOND_ARGUMENT);
     code.set_sum(RCX, RDX, PATH_BYTES);
     let scan = code.here();
@@ -527,6 +670,10 @@ fn payload(code: &mut Code) {
     let is_empty = code.skip_if(EQUAL);
     code.load(R13, RSP, SECOND_ARGUMENT);
     code.land(is_empty);
+    code.apply_number(CMP, R14, LONGEST_PAYLOAD);
+    let fits = code.skip_if(BELOW);
+    code.set(R14, LONGEST_PAYLOAD);
+    code.land(fits);
 }
 
 /// Writes the record and then the payload, which is `r14` bytes at `r13`. The file appends, so

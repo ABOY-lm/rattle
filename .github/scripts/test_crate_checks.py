@@ -2,8 +2,10 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -110,6 +112,35 @@ class Checks(unittest.TestCase):
             "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/recorded.sh": "echo two; exit 3\n", "a/words.txt": "words\n"})
         self.assertEqual(status, 1)
         self.assertIn("FAILED //a:said: the script ended with 3: two", summary)
+
+    def test_a_script_that_names_what_no_rule_makes_fails_the_run(self):
+        """It is a typing error, and as a test that is skipped it would go unseen."""
+        files = {"a/src/main.rt": "", "a/recorded.sh": "true\n", "a/words.txt": "words\n"}
+        status, _, summary = self.run_checks(files | {"a/BUILD.bazel": SCRIPT.replace("rootpath words", "rootpath wrods")})
+        self.assertEqual(status, 1)
+        self.assertIn("FAILED //a:said: //a:wrods.txt is no file, and no rule makes it", summary)
+        made = 'genrule(name = "wrods.txt")\n'
+        status, _, summary = self.run_checks(files | {
+            "a/BUILD.bazel": made + SCRIPT.replace("rootpath words", "rootpath wrods"), "b/BUILD.bazel": UNIT, "b/src/lib.rt": "ok      adds\n"})
+        self.assertEqual(status, 0, summary)
+        self.assertIn("skipped //a:said: ", summary)
+
+    def test_a_script_that_hangs_ends_with_all_that_it_started(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("run.SCRIPT_SECONDS", 1):
+            began = time.monotonic()
+            status, _, summary = self.run_checks({
+                "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/words.txt": "words\n",
+                "a/recorded.sh": f"sleep 30 &\necho $! > {folder}/started\nwait\n"})
+            self.assertLess(time.monotonic() - began, 20)
+            started = int(Path(folder, "started").read_text())
+        self.assertEqual(status, 1)
+        self.assertIn("FAILED //a:said: the script ran for 1 seconds", summary)
+        # Whoever adopts it may take a moment to collect it.
+        for _ in range(100):
+            if subprocess.run(["ps", "-o", "stat=", "-p", str(started)], capture_output=True, text=True).stdout.strip()[:1] in ("", "Z"):
+                return
+            time.sleep(0.05)
+        self.fail("what the script started still runs")
 
     def test_a_message_with_a_line_too_many_fails_the_run(self):
         status, _, summary = self.run_checks({

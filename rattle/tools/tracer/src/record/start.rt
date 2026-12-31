@@ -9,7 +9,7 @@
 use super::handler::{CALLS_FILE, Handler};
 use crate::calls::MAGIC;
 use crate::instrument::code::{
-    CMP, Code, LESS, NOT_EQUAL, R8, R10, R11, RAX, RCX, RDI, RDX, RSI, RSP, Register,
+    CMP, Code, EQUAL, LESS, NOT_EQUAL, R8, R10, R11, RAX, RCX, RDI, RDX, RSI, RSP, Register,
 };
 
 const SYS_WRITE: i32 = 1;
@@ -25,8 +25,8 @@ const OPEN_FLAGS: i32 = 0x8_0641;
 const O_CLOEXEC: i32 = 0x8_0000;
 
 const SIGSYS: i32 = 31;
-/// `SA_SIGINFO`, `SA_RESTORER` and `SA_NODEFER`.
-const ACTION_FLAGS: i32 = 0x4400_0004;
+/// `SA_SIGINFO`, `SA_RESTORER`, `SA_ONSTACK` and `SA_NODEFER`.
+const ACTION_FLAGS: i32 = 0x4c00_0004;
 /// As 64 bits it has every bit but `SIGSYS`'s, which is bit 30.
 const EVERY_OTHER_SIGNAL: i32 = -0x4000_0001;
 const MASK_BYTES: i32 = 8;
@@ -75,6 +75,9 @@ pub fn emit(
     code.system_call(SYS_OPEN);
     code.apply_number(CMP, RAX, 0);
     code.jump_if(LESS, unopened);
+    // Where every lower number is taken, the file has its place already.
+    code.apply_number(CMP, RAX, CALLS_FILE);
+    let is_there = code.skip_if(EQUAL);
     // The program may use any low number.
     code.copy(R8, RAX);
     code.copy(RDI, RAX);
@@ -85,6 +88,7 @@ pub fn emit(
     code.jump_if(LESS, unopened);
     code.copy(RDI, R8);
     code.system_call(SYS_CLOSE);
+    code.land(is_there);
 
     code.set(RDI, CALLS_FILE);
     code.set_address(RSI, magic);

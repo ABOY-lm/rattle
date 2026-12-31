@@ -17,6 +17,7 @@ import argparse
 import difflib
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -101,17 +102,23 @@ def check_script(builder, test):
         label = absolute(named[1], package)
         file = graph.path(label)
         if not file.is_file():
+            if not graph.is_named(label):
+                raise Failure(f"{label} is no file, and no rule makes it")
             file = builder.program(builder.crate(label), level_words(graph.crate(label).attributes))
         words.append(str(file))
     script = graph.path(absolute(given["srcs"][0], package))
     with tempfile.TemporaryDirectory() as scratch:
+        run = subprocess.Popen(["bash", str(script), *words], cwd=graph.rattle, env=os.environ | {"TEST_TMPDIR": scratch},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            run = subprocess.run(["bash", str(script), *words], cwd=graph.rattle, env=os.environ | {"TEST_TMPDIR": scratch},
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=SCRIPT_SECONDS)
+            said, _ = run.communicate(timeout=SCRIPT_SECONDS)
         except subprocess.TimeoutExpired:
+            # A program that hangs would outlive the script, and it holds the script's output open.
+            os.killpg(run.pid, signal.SIGKILL)
+            run.communicate()
             raise Failure(f"the script ran for {SCRIPT_SECONDS} seconds") from None
     if run.returncode:
-        raise Failure(f"the script ended with {run.returncode}: {shown(run.stdout)}")
+        raise Failure(f"the script ended with {run.returncode}: {shown(said)}")
     return 1
 
 

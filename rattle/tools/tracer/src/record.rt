@@ -20,6 +20,10 @@ pub fn record(file: &mut Vec<u8>, calls: &str) -> Result<(), String> {
     let mut code = Code::new(executable.code_address(PAGE_BYTES));
     let handler = handler::emit(&mut code, selector);
     let start = start::emit(&mut code, calls, &handler, selector, executable.entry);
+    // The start jumps to the program's entry, and a jump reaches 2 GiB.
+    if executable.entry.abs_diff(code.here()) >= 1 << 31 {
+        return Err(String::from("the program is too large: its entry is over 2 GiB from its end"));
+    }
     executable.extend(file, PAGE_BYTES, code.bytes(), start);
     Ok(())
 }

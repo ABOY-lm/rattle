@@ -59,7 +59,7 @@ class Graph:
 
     def __init__(self, rattle):
         self.rattle = rattle
-        self.crates, self.tests, self.packages = {}, {}, {}
+        self.crates, self.tests, self.packages, self.named = {}, {}, {}, set()
 
     def path(self, label):
         package, _, name = label[2:].partition(":")
@@ -77,6 +77,11 @@ class Graph:
         if label not in self.crates:
             raise Unsupported(f"needs {label}, which is no rattle crate")
         return self.crates[label]
+
+    def is_named(self, label):
+        """Whether a rule of the label's package makes it."""
+        self.read(label[2:].partition(":")[0])
+        return label in self.crates or label in self.named
 
     def read(self, package):
         if package in self.packages:
@@ -110,7 +115,7 @@ class _Scope(dict):
     def __missing__(self, name):
         if name.startswith("__") or name in self["__builtins__"]:
             raise KeyError(name)
-        return lambda *_, **attributes: self.test(name, attributes) or ""
+        return lambda *given, **attributes: self.test(name, attributes | {"name": attributes.get("name") or "".join(given[:1])}) or ""
 
     def load(self, file, *names, **renamed):
         """Binds the constants that a .bzl file gives. Its functions are the rules below, or none that this script has."""
@@ -131,6 +136,7 @@ class _Scope(dict):
 
     def test(self, kind, attributes):
         name = attributes.get("name")
+        self.graph.named.add(self.label(name))
         if name and kind.endswith("_test"):
             self.graph.tests[self.label(name)] = Test(self.label(name), kind, attributes)
             self.graph.packages[self.package].append(self.label(name))

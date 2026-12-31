@@ -93,7 +93,7 @@ The file has every call that the program makes from its entry on, in every threa
 
 The copy asks Linux, 5.11 or later, to hand it each system call as a `SIGSYS` signal, and its handler makes the call and writes the record. Some lines differ from `strace`'s:
 
-- `rt_sigprocmask`, `rt_sigreturn` and an `rt_sigaction` for `SIGSYS` are answered and not made. An `rt_sigprocmask` that gives a set and a first argument other than 0, 1 or 2 is made, and shows the error that Linux gives it. `rt_sigreturn` shows the result 0, where `strace` shows `?`.
+- `rt_sigprocmask`, `sigaltstack`, `rt_sigreturn` and an `rt_sigaction` for `SIGSYS` are answered and not made. An `rt_sigprocmask` that Linux refuses, for a set of another size than 8 bytes or a first argument other than 0, 1 or 2, is made and shows Linux's error. `rt_sigreturn` shows the result 0, where `strace` shows `?`.
 - `vfork` is made as `fork`, and still shows as `vfork`. So is a `clone` that shares its maker's memory and gives no stack, which Go makes to start a program: it shows with the flags that the program gave.
 - A call that makes a process shows twice: in the parent, and in the child with its own id and the result 0. A call that makes a thread shows once, in its maker.
 - `execve` and `execveat` show before they are made, with the result 0. One that fails shows again, with its error.
@@ -110,6 +110,9 @@ What it doesn't record, or gets wrong:
 
 - **The calls of a program that this one starts with `execve` aren't recorded.** Nothing follows the `execve` line from that process.
 - The loader's calls come before the entry of a dynamically linked program, so they aren't recorded. For `cat` they are 33 of about 53 lines. Nor is a call that Linux answers without a system call, such as some reads of the clock, which `strace` misses too.
+- A thread needs some free stack for each call, for the frame of a signal and the handler's own: up to 12 KB with the largest registers. The handler uses the alternate stack of a thread that has one, so that stack needs as much more.
+- The payload of a call that moved over 2 GiB less a page is cut there. Linux moves no more in one `write` either.
+- A program whose entry is over 2 GiB from the end of its addresses is refused.
 - A program that needs `SIGSYS` for itself, such as a seccomp sandbox, can't be recorded.
 - Don't time the copy: it takes a signal for every call. Use `instrument` for that.
 - If the program can't read all of a `write`'s buffer, the record may say that more bytes follow than do. `calls` then fails, or misreads the file from there.
