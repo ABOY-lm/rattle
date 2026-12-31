@@ -24,7 +24,10 @@ pub fn requested() -> Option<u64> {
     u64::from_str_radix(&argument, 16).ok()
 }
 
+/// A test's result, which `status` turns into the exit status the harness ends with.
 pub trait Outcome {
+    /// The exit status this result turns into: `PASSED` when the test passed,
+    /// `RETURNED_AN_ERROR` when it did not.
     fn status(self) -> u8;
 }
 
