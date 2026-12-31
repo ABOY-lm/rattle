@@ -65,6 +65,12 @@ class Client {
         this.send({method, params});
     }
 
+    // Ends the program at once, without the farewell, and with no report.
+    abort() {
+        this.onEnd = null;
+        this.child.kill();
+    }
+
     async stop() {
         this.onEnd = null;
         const late = setTimeout(() => this.child.kill(), FAREWELL);

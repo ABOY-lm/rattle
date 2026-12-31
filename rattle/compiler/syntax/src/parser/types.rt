@@ -480,6 +480,7 @@ fn impl_type(parser: &mut Parser<'_>)
     parser.later(&[Task::BoundList, Task::Close(start, Form::ImplType)]);
 }
 
+/// Parses a function type, including any binder, `unsafe`/`extern` qualifiers, generic level arguments, inputs, and return type.
 fn fn_type(parser: &mut Parser<'_>)
     ensures { Begins fn_type (rank 2) parser.old parser.new }
 {
@@ -502,6 +503,7 @@ fn fn_type(parser: &mut Parser<'_>)
     }
 }
 
+/// Parses a parenthesized function parameter list and wraps it as a `List` node.
 pub(super) fn input_list(parser: &mut Parser<'_>)
     ensures { Begins input_list (rank 1) parser.old parser.new }
 {
@@ -511,6 +513,7 @@ pub(super) fn input_list(parser: &mut Parser<'_>)
     inputs(parser, MAX_FILE_BYTES);
 }
 
+/// Parses function inputs in a list, stopping at the closing paren or end of input, or when `limit` is exhausted.
 pub(super) fn inputs(parser: &mut Parser<'_>, limit: u32)
     ensures { Begins (inputs_up_to limit) (rounds limit 5 parser.old) parser.old parser.new }
 {
@@ -520,6 +523,7 @@ pub(super) fn inputs(parser: &mut Parser<'_>, limit: u32)
     }
 }
 
+/// Parses one function type input, skipping an optional `name:` label before scheduling its type.
 fn fn_input(parser: &mut Parser<'_>)
     ensures { Begins fn_input (2 * rank 4) parser.old parser.new }
 {
@@ -530,12 +534,14 @@ fn fn_input(parser: &mut Parser<'_>)
     parser.later(&[Task::Type]);
 }
 
+/// Whether the next tokens form a named function input (`name:` or `_:`).
 fn at_input_name(parser: &Parser<'_>) -> bool
     ensures { result ≡ passes at_input_name parser.now }
 {
     (parser.at(Identifier) || parser.at(Underscore)) && parser.second_is(Colon)
 }
 
+/// Parses an optional `->` return type, or records an absent node when there is none.
 pub(super) fn result_type(parser: &mut Parser<'_>)
     ensures { Begins result_type (rank 0) parser.old parser.new }
 {
@@ -546,6 +552,7 @@ pub(super) fn result_type(parser: &mut Parser<'_>)
     }
 }
 
+/// Parses an optional `:` type annotation, or records an absent node when there is none.
 pub(super) fn annotation(parser: &mut Parser<'_>)
     ensures { Begins annotation (rank 0) parser.old parser.new }
 {
@@ -569,6 +576,7 @@ pub(super) fn binder(parser: &mut Parser<'_>)
     parser.close(start, Form::List);
 }
 
+/// Parses a comma-separated list of lifetimes until a closing angle bracket or end of input.
 fn lifetimes(parser: &mut Parser<'_>)
     ensures { Parses lifetimes parser.old parser.new }
 {
@@ -582,6 +590,7 @@ fn lifetimes(parser: &mut Parser<'_>)
     parser.fail(Error::TooLong);
 }
 
+/// Parses a `+`-separated bound list and wraps it as a `List` node.
 pub(super) fn bound_list(parser: &mut Parser<'_>)
     ensures { Begins bound_list (rank 12) parser.old parser.new }
 {
@@ -590,6 +599,7 @@ pub(super) fn bound_list(parser: &mut Parser<'_>)
     bounds(parser, MAX_FILE_BYTES);
 }
 
+/// Parses the first bound and any following bounds when the current token can start a bound.
 pub(super) fn bounds(parser: &mut Parser<'_>, limit: u32)
     ensures { Begins (bounds_up_to limit) (rank 5) parser.old parser.new }
 {
