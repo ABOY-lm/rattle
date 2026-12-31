@@ -426,11 +426,11 @@ fn a_quoted_display_name_is_encoded_without_its_syntax() {
     let text = String::from_utf8(msg.build().unwrap()).unwrap();
     let expected = "To: =?UTF-8?B?TcO8bGxlciwgSsO2cmc=?= <j@example.com>,\r\n =?UTF-8?B?SsO2cmc=?= <jorg@example.com>\r\n";
     assert!(text.contains(expected), "got: {text}");
-    // Without them this name would be a second address.
+    // Without them this name would be a second address. The U+00A0 is no white
+    // space of RFC 5322, but a character of a name that touches the quotes.
     let mut msg = basic_message();
     msg.from = "\"Jane <eve@example.org>\"\u{a0}<j@example.com>".to_string();
-    let text = String::from_utf8(msg.build().unwrap()).unwrap();
-    assert!(text.contains("From: \"Jane <eve@example.org>\" <j@example.com>\r\n"), "got: {text}");
+    assert!(matches!(msg.build(), Err(MessageError::Address { header: "From", .. })));
 }
 
 #[test]
