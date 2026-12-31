@@ -40,3 +40,6 @@ files:
   - {"path": "rattle/compiler/mir/specs/Internal/Grammar.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
   - {"path": "rattle/compiler/lower/proofs/Answers/Statics.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
   - {"path": "rattle/compiler/backend/build/theory/tests/lemmas/TwoCrates.antt", "change": "edited", "why": "Proofs follow the new used field on MIR statics (#1816)"}
+  - {"path": "rattle/bootstrap/recheck/types/mir-types.antt", "change": "edited", "why": "Add used field to Static in mir-types (#1816)"}
+  - {"path": "rattle/compiler/mir/proofs/Answers/Item.antt", "change": "edited", "why": "Add Pack proof for Static used field (#1816)"}
+  - {"path": "rattle/compiler/mir/specs/Internal/Shapes.antt", "change": "edited", "why": "Add used field to Static shape (#1816)"}

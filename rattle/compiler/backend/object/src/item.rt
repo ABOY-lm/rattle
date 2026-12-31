@@ -165,6 +165,7 @@ pub fn foreign_id(name: &str) -> ItemId
 pub struct Definition {
     declaration: Declaration,
     contents: Contents,
+    /// The section this definition is placed in, if any.
     section: Option<Name>,
 }
 
@@ -187,6 +188,7 @@ impl Definition {
         }
     }
 
+    /// Sets the section this definition is placed in.
     pub fn with_section(mut self, section: Option<Name>) -> Self
         ensures { result.declaration ≡ self.declaration }
         ensures { result.contents ≡ self.contents }
@@ -195,6 +197,7 @@ impl Definition {
         self
     }
 
+    /// The section this definition is placed in, if any.
     #[inline]
     pub fn section(&self) -> Option<&Name> {
         self.section.as_ref()
