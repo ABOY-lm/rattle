@@ -1230,7 +1230,7 @@ CONTROLS = [
      ("a_handler_that_says_close_has_the_last_word_and_says_it_once",
       "asynch::a_handler_that_says_close_has_the_last_word_and_says_it_once")),
     ("server", "server/src/lib.rs",
-     "response.headers().iter().any(", "response.headers().iter().filter(|(name, _)| name.eq_ignore_ascii_case(\"connection\")).take(1).any(",
+     "response.headers().iter().any(|(name, value)| {", "response.headers().iter().filter(|(name, _)| name.eq_ignore_ascii_case(\"connection\")).take(1).any(|(name, value)| {",
      ("a_handler_that_says_close_has_the_last_word_and_says_it_once",
       "asynch::a_handler_that_says_close_has_the_last_word_and_says_it_once")),
     ("server", "server/src/lib.rs",
