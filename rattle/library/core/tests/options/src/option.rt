@@ -159,6 +159,22 @@ fn filter(item: Option<u8>) -> Option<u8>
     )
 }
 
+fn take_if(item: &mut Option<u8>) -> Option<u8>
+    ensures { result ≡ elim item.old [ Some n ↦ cond (ltb n 7) (Some (n / 2)) None | None ↦ None ] }
+    ensures { item.new ≡ elim item.old [ Some n ↦ cond (ltb n 7) None (Some (n / 2)) | None ↦ None ] }
+{
+    item.take_if(
+        |n: &mut u8| -> bool
+            ensures { n.new ≡ n.old / 2 }
+            ensures { result ≡ ltb n.old 7 }
+        {
+            let takes = *n < 7;
+            *n /= 2;
+            takes
+        },
+    )
+}
+
 fn copied(item: &Option<u8>) -> Option<u8>
     ensures { result ≡ item.now }
 {
@@ -206,6 +222,12 @@ fn map_or_drops<'a>(n: &'a mut u8, other: &'a mut u8)
     ensures { other.new ≡ other.old }
 {
     Some(n).map_or(other, |n| n);
+}
+
+fn take_if_drops<F: FnMut(&mut u8) -> bool + Unconditional>(f: &mut F)
+    ensures { f.new ≡ f.old }
+{
+    None::<u8>.take_if(f);
 }
 
 fn map_drops<F: FnMut(u8) -> u8 + Unconditional>(f: &mut F)

@@ -601,6 +601,7 @@ impl<'a> Enum<'a> {
     }
 }
 
+/// One variant of an enum, as written: its attributes, name, fields and optional discriminant.
 #[derive(Clone, Copy)]
 pub struct Variant<'a> {
     attributes: List<'a, Attribute<'a>>,
@@ -610,24 +611,31 @@ pub struct Variant<'a> {
 }
 
 impl<'a> Variant<'a> {
+    /// The attributes written on this variant; the resolver reads `#[default]` and `#[non_exhaustive]`
+    /// here.
     pub fn attributes(self) -> List<'a, Attribute<'a>>
         ensures { result ≡ self.attributes }
     {
         self.attributes
     }
 
+    /// The variant's name, as written.
     pub fn name(self) -> Ident<'a>
         ensures { result ≡ self.name }
     {
         self.name
     }
 
+    /// The variant's fields: `Fields::Unit` for a bare variant, `Fields::Tuple` for `Name(..)` and
+    /// `Fields::Named` for `Name { .. }`.
     pub fn fields(self) -> Fields<'a>
         ensures { result ≡ self.fields }
     {
         self.fields
     }
 
+    /// The discriminant expression written after `=`, if any. It is only an expression here; a later
+    /// pass evaluates it in the enum's `repr`, or as an `isize` without one.
     pub fn discriminant(self) -> Option<Expr<'a>>
         ensures { result ≡ self.discriminant }
     {
@@ -656,6 +664,8 @@ impl<'a> View<'a> for Variant<'a> {
     }
 }
 
+/// A trait declaration: its header (name, generics, supertraits and predicates) and the items
+/// written in its body.
 #[derive(Clone, Copy)]
 pub struct Trait<'a> {
     name: Ident<'a>,
@@ -666,24 +676,31 @@ pub struct Trait<'a> {
 }
 
 impl<'a> Trait<'a> {
+    /// The trait's name, as written.
     pub fn name(self) -> Ident<'a>
         ensures { result ≡ self.name }
     {
         self.name
     }
 
+    /// The generic parameters in `<..>` after the trait's name, with their bounds and defaults.
     pub fn generics(self) -> List<'a, Generic<'a>>
         ensures { result ≡ self.generics }
     {
         self.generics
     }
 
+    /// The bounds written after `:` in the trait's header, such as `Shape` in `trait Circle: Shape`.
+    /// Each holds for `Self`; a later pass resolves them and rejects a cycle.
     pub fn supertraits(self) -> List<'a, Bound<'a>>
         ensures { result ≡ self.supertraits }
     {
         self.supertraits
     }
 
+    /// The `where` clauses, `logic l` declarations and level bounds such as `l >= 1` written on
+    /// the trait. A later pass resolves them; `supertraits` holds only the bounds written directly
+    /// after `:`.
     pub fn predicates(self) -> List<'a, Predicate<'a>>
         ensures { result ≡ self.predicates }
     {

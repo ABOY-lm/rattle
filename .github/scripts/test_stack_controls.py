@@ -515,12 +515,15 @@ class StopsTestsThatRunAway(unittest.TestCase):
                          "    time.sleep(0.2); signal.pthread_kill(threading.get_ident(), %d)\n"
                          "threading.Thread(target=tell).start()\n" % (str(started), number))
             code += "sys.exit(it.main())"
+            # One job: a second one may be just starting its program when the signal comes, and whether the first end
+            # misses that is chance. The tests with missing_once hold that case, every time.
             run = subprocess.Popen([sys.executable, "-c", code, str(STACK / "controls.py")], env=dict(
-                os.environ, TMPDIR=str(temporary), STACK_RATTLE=str(top / "package"), STACK_JOBS="2"))
+                os.environ, TMPDIR=str(temporary), STACK_RATTLE=str(top / "package"), STACK_JOBS="1"))
             try:
-                until = time.monotonic() + 30
+                until = time.monotonic() + 240  # (a busy machine takes long to start three programs)
                 while not started.exists() and run.poll() is None and time.monotonic() < until:
                     time.sleep(0.02)
+                self.assertTrue(started.exists(), "the test program never started; the run ended with %s" % run.poll())
                 program = int(started.read_text())
                 if not beside:
                     run.send_signal(number)
