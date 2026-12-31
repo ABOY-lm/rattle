@@ -223,11 +223,11 @@ impl ScalarLiterals for Text {
             ));
         }
         // (every argument is checked before the operation reads it; the cost charges for the scan)
-        for k in 0..args.len() {
+        for (k, arg) in args.iter().enumerate() {
             let canonical = if strings.contains(&k) {
-                self.is_canonical(args[k])
+                self.is_canonical(arg)
             } else {
-                Nat.is_canonical(args[k])
+                Nat.is_canonical(arg)
             };
             if !canonical {
                 return Err(bad_payload(op, k));
