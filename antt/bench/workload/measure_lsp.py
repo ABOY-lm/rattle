@@ -7,8 +7,10 @@ many-file process, where a pool of threads made once serves every analysis (docs
 stage two). Opens every .core.antt file under the given roots as a
 document, one after another, waiting for each one's diagnostics before opening the next (what an
 editor session re-checking files looks like from the server's side), and reports the total and
-per-document times. Compare runs under different CPU affinities: the server sizes its pool from
-the parallelism available to the process, so `taskset -c 0` gives the single-threaded server.
+per-document times. The total sums the intervals from opening each file to receiving its
+diagnostics, excluding the client's subsequent validation. To compare CPU affinities, use
+`taskset -c 0` for a single-threaded server. The pool size follows the parallelism available
+to the process.
 
     python3 bench/workload/measure_lsp.py BIN [ROOT …] [--runs 5]    (default roots: fixtures, bench)
 """
@@ -24,6 +26,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -149,7 +152,6 @@ def measure(p, files: list[Path]) -> tuple[float, list[float]]:
         sys.exit("invalid LSP initialize result or unsupported position encoding")
     send(p, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
     per: list[float] = []
-    t_all = time.perf_counter()
     for f in files:
         t0 = time.perf_counter()
         uri = f.as_uri()
@@ -180,6 +182,7 @@ def measure(p, files: list[Path]) -> tuple[float, list[float]]:
                 sys.exit("invalid LSP diagnostics")
             if params["uri"] != uri:
                 continue
+            received = time.perf_counter()
             # didOpen above sends version 1. Older servers may omit it.
             version = params.get("version", 1)
             diagnostics = params.get("diagnostics")
@@ -195,8 +198,7 @@ def measure(p, files: list[Path]) -> tuple[float, list[float]]:
                     if item.get("source") == "antt" and item.get("code") in ("Internal", "Caught"):
                         sys.exit(f"LSP server failure in {uri}: {item['message']}")
             break
-        per.append((time.perf_counter() - t0) * 1e3)
-    total = (time.perf_counter() - t_all) * 1e3
+        per.append((received - t0) * 1e3)
     send(p, {"jsonrpc": "2.0", "id": 1, "method": "shutdown", "params": None})
     if await_response(p, 1) is not None:
         sys.exit("invalid LSP shutdown result")
@@ -204,7 +206,7 @@ def measure(p, files: list[Path]) -> tuple[float, list[float]]:
     p.stdin.close()
     if p.wait(timeout=30):
         sys.exit(f"LSP server exited with status {p.returncode}")
-    return total, per
+    return sum(per), per
 
 
 def main() -> None:
@@ -302,6 +304,28 @@ class BenchmarkProtocol(unittest.TestCase):
         stream.seek(0)
         client.stdin = io.BytesIO()
         return measure(client, [document])
+
+    def test_timing_stops_before_diagnostic_validation(self):
+        point = {"line": 0, "character": 0}
+        item = {"message": "parse error", "range": {"start": point, "end": point}}
+        message = {
+            "method": "textDocument/publishDiagnostics",
+            "params": {"uri": self.uri, "diagnostics": [item]},
+        }
+        receive, validate = recv, valid_diagnostic
+        with patch.object(time, "perf_counter", return_value=0.0) as clock:
+            def reply(client):
+                clock.return_value += 0.125
+                return receive(client)
+
+            def check(diagnostic, lines):
+                clock.return_value += 1.0
+                return validate(diagnostic, lines)
+
+            with patch(f"{__name__}.recv", reply), patch(f"{__name__}.valid_diagnostic", check):
+                total, per = self.run_buffer(message, initialize={"capabilities": {}})
+        self.assertEqual(per, [125.0])
+        self.assertEqual(total, 125.0)
 
     def test_initialize_and_shutdown_results(self):
         message = {
