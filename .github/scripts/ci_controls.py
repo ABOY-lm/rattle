@@ -431,7 +431,7 @@ CONTROLS = [
                        "test_what_changed_beside_the_tested_commit_is_planted_again",
                        "test_what_the_merge_changes_and_the_run_did_not_is_planted")),
     # Another compiler, or another program that runs the tests, is believed on the word of the one before.
-    ("scripts/stack_scope.py", ".github/rattle-compiler.json\"}", "\"}",
+    ("scripts/stack_scope.py", ".github/rattle-compiler.json\", \".github/scripts/subjects.py\"}", ".github/scripts/subjects.py\"}",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
     ("scripts/stack_scope.py", " or f.startswith(HARNESS)", "",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
@@ -1276,8 +1276,8 @@ CONTROLS = [
     (S, 'return pr_box.problem(pr) is None and pr_box.waits(pr) is None', 'return True',
      "test_ci_slots", "test_a_run_held_by_the_box_starts_once_the_description_is_right"),
     # The merge bot's own reading of CODEOWNERS knows fewer forms than trusted_base.py's.
-    (G, "return any(form.match(pat) for form in trusted_base.FORMS) and",
-     "return any(form.match(pat) for form in trusted_base.FORMS[:-1]) and",
+    ("scripts/trusted_base.py", "return any(form.match(pat) for form in FORMS) and",
+     "return any(form.match(pat) for form in FORMS[:-1]) and",
      "test_automerge_gate", "test_the_licence_files_never_count_as_ownerless"),
     # A licence file is the owner's only where its name is LICENSE and nothing more.
     ("scripts/trusted_base.py", 'if ("/" + path).find("/" + part[:-1]) >= 0:', 'if path.endswith("/" + part[:-1]):',
@@ -1795,10 +1795,10 @@ CONTROLS = [
 
 def apply(base, rel, old, new):
     path = base / ".github" / rel
-    text = path.read_text()
-    if text.count(old) != 1:
-        raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
-    path.write_text(text.replace(old, new, 1))
+    try:
+        path.write_text(subjects.replace_once(path.read_text(), old, new, rel))
+    except ValueError as error:
+        raise SystemExit(f"ci-controls: {error}; repair the control") from None
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
@@ -1837,7 +1837,7 @@ def world(base, root=ROOT):
     """Makes the copy in the folder base: every file of root that in_world names, and no other."""
     root = pathlib.Path(root)
     for folder in WORLD_FOLDERS:
-        shutil.copytree(root / folder, base / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        subjects.copy_tree(root / folder, base / folder, ("__pycache__",))
     for source in [root / name for name in WORLD_FILES] + sorted(
             [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs")]):
         copy = base / source.relative_to(root)
