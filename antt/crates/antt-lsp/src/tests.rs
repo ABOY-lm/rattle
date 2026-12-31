@@ -2329,6 +2329,29 @@ mod protocol {
     }
 
     #[test]
+    fn empty_parameter_objects_can_end_a_session() {
+        let shutdown = json!({"jsonrpc":"2.0","id":"stop","method":"shutdown","params":{}});
+        let exit = json!({"jsonrpc":"2.0","method":"exit","params":{}});
+        let mut bytes = frame(&[
+            init(),
+            json!({"jsonrpc":"2.0","id":1,"method":"shutdown","params":[]}),
+            shutdown,
+            json!({"jsonrpc":"2.0","method":"exit","params":{"extra":true}}),
+            exit,
+        ]);
+        let trailing = frame(&[init()]);
+        bytes.extend(&trailing);
+        let mut input = bytes.as_slice();
+        let mut output = Vec::new();
+        assert!(run(&mut input, &mut output, &[]).unwrap());
+        assert_eq!(input, trailing);
+        let out = unframe(&output);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[1]["error"]["code"], -32602);
+        assert_eq!(out[2], json!({"jsonrpc":"2.0","id":"stop","result":null}));
+    }
+
+    #[test]
     fn shutdown_requires_exit_and_exit_does_not_read_ahead() {
         let shutdown = json!({"jsonrpc":"2.0","id":"done","method":"shutdown"});
         let exit = json!({"jsonrpc":"2.0","method":"exit"});
@@ -2339,6 +2362,56 @@ mod protocol {
         let mut input = bytes.as_slice();
         assert!(run(&mut input, &mut Vec::new(), &[]).unwrap());
         assert_eq!(input, b"not a frame");
+    }
+
+    fn assert_sync_loss(out: &[Value], version: Option<i32>) {
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!(out[0]["method"], "textDocument/publishDiagnostics");
+        assert_eq!(out[0]["params"]["uri"], URI);
+        assert_eq!(out[0]["params"]["diagnostics"], json!([]));
+        assert_eq!(
+            out[0]["params"].get("version"),
+            version.map(Value::from).as_ref()
+        );
+        assert_eq!(out[1]["method"], "window/showMessage");
+        assert_eq!(out[1]["params"]["type"], 1);
+        assert!(
+            out[1]["params"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("reopen")
+        );
+    }
+
+    #[test]
+    fn warn_once_per_loss_of_sync_and_clear_stale_diagnostics() {
+        let mut server = Server::new(&[&Stub]);
+        server.handle(init());
+        let opened = server.handle(open(URI, "bad"));
+        assert_eq!(opened[0]["params"]["diagnostics"][0]["code"], "Stub");
+        let invalid = json!([edit((1, 0), (1, 0), "bad")]);
+        for version in [2, 6] {
+            assert_sync_loss(
+                &server.handle(change(URI, version, invalid.clone())),
+                Some(version),
+            );
+            assert!(
+                server
+                    .handle(change(URI, version + 1, invalid.clone()))
+                    .is_empty()
+            );
+            assert!(
+                server
+                    .handle(change(URI, version + 2, Value::Null))
+                    .is_empty()
+            );
+            let restored = server.handle(change(URI, version + 3, json!([{"text":"bad"}])));
+            assert_eq!(
+                restored[0]["params"]["diagnostics"],
+                opened[0]["params"]["diagnostics"]
+            );
+            assert_eq!(restored[0]["params"]["version"], version + 3);
+        }
     }
 
     #[test]
@@ -2366,7 +2439,7 @@ mod protocol {
             .as_object_mut()
             .unwrap()
             .remove("contentChanges");
-        assert!(server.handle(missing).is_empty());
+        assert_sync_loss(&server.handle(missing), Some(4));
         assert!(server.handle(change(URI, 5, json!([]))).is_empty());
         assert!(
             server
@@ -2396,20 +2469,61 @@ mod protocol {
     }
 
     #[test]
+    fn edit_ranges_take_precedence_over_deprecated_lengths() {
+        let mut server = Server::new(&[&Stub]);
+        server.handle(init());
+        server.handle(open(URI, "🌊bad"));
+        // The first client counted a single character instead of two UTF-16 units.
+        let mut remove = edit((0, 0), (0, 2), "");
+        remove["rangeLength"] = json!(1);
+        let first = server.handle(change(URI, 2, json!([remove])));
+        assert_eq!(first[0]["params"]["diagnostics"][0]["code"], "Stub");
+        assert_eq!(
+            first[0]["params"]["diagnostics"][0]["range"]["start"]["character"],
+            0
+        );
+        let mut past_end = edit((0, 0), (0, 99), "def");
+        past_end["rangeLength"] = json!(99);
+        let second = server.handle(change(URI, 3, json!([past_end])));
+        assert_eq!(second[0]["params"]["diagnostics"], json!([]));
+        assert_eq!(
+            server.handle(ask(URI, "formatting", 1, 0, 0))[0]["result"][0]["newText"],
+            "def\n"
+        );
+    }
+
+    #[test]
+    fn a_panic_preparing_diagnostics_also_requires_full_text() {
+        let (out, _) = session(&[
+            init(),
+            open(URI, "bad"),
+            change(URI, 2, json!([{"text":"explode"}])),
+            change(URI, 3, json!([edit((0, 0), (0, 3), "def")])),
+            ask(URI, "hover", 1, 0, 1),
+            change(URI, 4, json!([{"text":"def"}])),
+        ]);
+        assert_eq!(out[1]["params"]["diagnostics"][0]["code"], "Stub");
+        assert_sync_loss(&out[2..4], Some(2));
+        assert!(
+            out[3]["params"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("internal error")
+        );
+        assert_eq!(out[4]["error"]["code"], -32801);
+        assert_eq!(out[5]["params"]["version"], 4);
+        assert_eq!(out[5]["params"]["diagnostics"], json!([]));
+    }
+
+    #[test]
     fn invalid_edit_batches_are_atomic_and_require_resync() {
-        let mut wrong_length = edit((0, 0), (0, 2), "x");
-        wrong_length["rangeLength"] = json!(1);
-        let mut past_end = edit((0, 2), (0, 99), "x");
-        past_end["rangeLength"] = json!(97);
         for bad in [
-            past_end,
             edit((0, 1), (0, 2), "bad"),
             edit((0, 0), (0, 1), "bad"),
             edit((0, 7), (0, 1 << 31), "bad"),
             edit((1, 0), (1, 0), "bad"),
             edit((0, 5), (0, 2), "bad"),
             edit((0, 0), (u32::MAX, 0), "bad"),
-            wrong_length,
             json!({"text":"bad","range":null}),
             json!({"text":"bad","range":{}}),
             json!({"text":null}),
@@ -2424,11 +2538,12 @@ mod protocol {
                 change(URI, 4, json!([{"text":"bad"}])),
                 change(URI, 5, json!([edit((0, 0), (0, 3), "def")])),
             ]);
-            assert_eq!(out.len(), 5, "{bad}: {out:?}");
-            assert_eq!(out[2]["error"]["code"], -32801);
-            assert_eq!(out[3]["params"]["version"], 4);
-            assert_eq!(out[3]["params"]["diagnostics"][0]["code"], "Stub");
-            assert_eq!(out[4]["params"]["diagnostics"], json!([]));
+            assert_eq!(out.len(), 7, "{bad}: {out:?}");
+            assert_sync_loss(&out[2..4], Some(2));
+            assert_eq!(out[4]["error"]["code"], -32801);
+            assert_eq!(out[5]["params"]["version"], 4);
+            assert_eq!(out[5]["params"]["diagnostics"][0]["code"], "Stub");
+            assert_eq!(out[6]["params"]["diagnostics"], json!([]));
         }
     }
 
@@ -2441,8 +2556,8 @@ mod protocol {
             let edit_use = json!([edit((0, 0), (0, 3), "bad")]);
             let save = json!({"jsonrpc":"2.0","method":"textDocument/didSave",
                 "params":{"textDocument":{"uri":URI},"text":"def"}});
+            assert_sync_loss(&server.handle(change(URI, 5, rejected)), Some(5));
             for msg in [
-                change(URI, 5, rejected),
                 change(URI, 3, json!([{"text":"def"}])),
                 change(URI, 5, json!([{"text":"def"}])),
                 save,
@@ -2482,7 +2597,7 @@ mod protocol {
             } else {
                 item.as_object_mut().unwrap().remove("version");
             }
-            assert!(server.handle(unknown).is_empty());
+            assert_sync_loss(&server.handle(unknown), None);
             let hover = || ask(URI, "hover", 1, 0, 1);
             assert_eq!(server.handle(hover())[0]["error"]["code"], -32801);
             assert!(
@@ -2526,7 +2641,7 @@ mod protocol {
         let (mut server, dir, text) = importing_session("resync", std::time::Duration::ZERO);
         std::fs::write(dir.join("A.antt"), "two lines").unwrap();
         let rejected = change(URI, 5, json!([{"text":"use"}, edit((0, 10), (1, 11), "")]));
-        assert!(server.handle(rejected).is_empty());
+        assert_sync_loss(&server.handle(rejected), Some(5));
         let waiting = server.handle(hover_request());
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0]["error"]["code"], -32801);
@@ -3303,7 +3418,10 @@ mod protocol {
         let alias = crate::server::path_to_uri(&link);
         let mut server = Server::new(&[&Stub]);
         server.handle(init());
-        server.handle(open(URI, &format!("far\nreads {link}")));
+        let other = "file:///tmp/second.antt";
+        for importer in [URI, other] {
+            server.handle(open(importer, &format!("far\nreads {link}")));
+        }
         for opened in [false, true] {
             if opened {
                 server.handle(open(&alias, "🌊\r\nλdef"));
@@ -3311,7 +3429,11 @@ mod protocol {
             let jump = server.handle(ask(URI, "definition", 1, 0, 1));
             assert_eq!(jump[0]["result"], Value::Null);
             let reply = server.handle(refs(URI, 0, true));
-            assert_eq!(reply[0]["result"].as_array().unwrap().len(), 1);
+            let hits = reply[0]["result"].as_array().unwrap();
+            assert_eq!(hits.len(), if opened { 1 } else { 2 });
+            assert!(hits.iter().any(|hit| hit["uri"] == URI));
+            assert_eq!(hits.iter().any(|hit| hit["uri"] == other), !opened);
+            assert!(!hits.iter().any(|hit| hit["uri"] == alias));
         }
         std::fs::remove_file(link).unwrap();
     }
@@ -3348,10 +3470,11 @@ mod protocol {
             change(URI, 3, json!([{"text":"def use"}])),
             refs(URI, 4, true),
         ]);
-        for response in &out[2..5] {
+        assert_sync_loss(&out[2..4], Some(2));
+        for response in &out[4..7] {
             assert_eq!(response["error"]["code"], -32801);
         }
-        assert_eq!(out[6]["result"].as_array().unwrap().len(), 2);
+        assert_eq!(out[8]["result"].as_array().unwrap().len(), 2);
     }
 
     /// A near analysis has only the first use. Whole-file requests must ask for

@@ -18,13 +18,21 @@ server now answers for both of AnTT's file formats:
   declaration, even when its file is closed. Since imports use saved text, the search stays in the requesting
   document while the file declaring the name has unsaved edits or is open under several URIs.
   Jumps to that declaration from another file also wait until one saved copy remains or all copies close.
+  The checker can load a module through a symbolic link. For navigation, the server checks the saved
+  source before returning a position. If the last path component is a symbolic link, the server
+  skips the jump and omits the declaration from references. The link may have changed since analysis.
+  While the linked document is closed, other open importers can still contribute uses. When it is
+  open, the search stays in the requesting document.
   The editor sends changes in order, with increasing document versions. Each range uses UTF-16 columns
-  in the text after the preceding change. A column past the line end means the end of that line.
+  in the text after the preceding change. The range determines the edit even if the deprecated
+  `rangeLength` differs. A column past the line end means the end of that line.
   A missing line or a split surrogate pair is invalid. An empty change list advances the version
-  without changing the text or restoring sync. If an edit is invalid, the server keeps the last complete
-  version but withholds positions for that document, including its workspace symbols.
-  Send the full text with a version newer than every change already sent, or close and reopen
-  the document. An unversioned save cannot restore sync. Diagnostics carry the version they describe.
+  without changing the text or restoring sync. If the server cannot apply an edit, it keeps the
+  last complete text, clears its diagnostics and shows one recovery message. It withholds positions for that
+  document, including its workspace symbols, until the editor sends the full text with a version
+  newer than every change already sent. To recover manually, save your changes, then close and
+  reopen the document. An unversioned save alone cannot restore sync.
+  For `shutdown` and `exit`, the editor can omit `params` or send `null` or `{}`.
   The document outline and workspace symbol search list declarations that resolve to their own
   name in the file. Search matches a substring regardless of case, across open buffers only.
   The server builds this index on demand and drops it when the analysis changes or the document closes.

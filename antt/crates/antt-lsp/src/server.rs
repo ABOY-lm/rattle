@@ -77,6 +77,14 @@ fn log(line: std::fmt::Arguments<'_>) {
         .write_all(format!("{line}\n").as_bytes());
 }
 
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("(no message)")
+}
+
 /// [`FrontEnd::analyze_near`], unless the `last` analysis was long. A panic (a bug in a front end) must not end the session or leave the document unregistered: it becomes the document's one diagnostic.
 fn analyzed(
     f: &dyn FrontEnd,
@@ -91,9 +99,7 @@ fn analyzed(
         _ => f.analyze(path, text),
     };
     let failed = |payload: Box<dyn std::any::Any + Send>| {
-        let what = (payload.downcast_ref::<String>().map(String::as_str))
-            .or_else(|| payload.downcast_ref::<&str>().copied())
-            .unwrap_or("(no message)");
+        let what = panic_message(payload.as_ref());
         let name = f.name();
         log(format_args!(
             "antt lsp: {path}: the {name} front end panicked: {what}"
@@ -132,11 +138,7 @@ pub fn run(
         })) {
             Ok(outs) => outs,
             Err(p) => {
-                let what = p
-                    .downcast_ref::<String>()
-                    .map(String::as_str)
-                    .or_else(|| p.downcast_ref::<&str>().copied())
-                    .unwrap_or("(no message)");
+                let what = panic_message(p.as_ref());
                 log(format_args!("antt lsp: internal error (panic): {what}"));
                 match id {
                     Some(id) => vec![error_response(
@@ -162,6 +164,11 @@ pub fn run(
 
 fn integer(value: &Value) -> Option<i32> {
     i32::try_from(value.as_i64()?).ok()
+}
+
+// Some clients serialize the empty parameters of shutdown and exit as {}.
+fn no_params(params: &Value) -> bool {
+    params.is_null() || params.as_object().is_some_and(|obj| obj.is_empty())
 }
 
 /// Each range refers to the result of all earlier edits in this notification.
@@ -191,12 +198,9 @@ fn apply_changes(original: &LineIndex<'_>, changes: &[Value]) -> Option<String> 
         };
         let start = index.edit_offset(&range["start"])?;
         let end = index.edit_offset(&range["end"])?;
+        // LSP deprecates rangeLength. Some clients count Unicode characters
+        // there even though the range uses UTF-16. Only the range selects text.
         let removed = index.text().get(start..end)?;
-        if let Some(length) = change.get("rangeLength")
-            && length.as_u64()? != removed.encode_utf16().count() as u64
-        {
-            return None;
-        }
         if index.text().len() - removed.len() > MAX_MESSAGE.checked_sub(replacement.len())? {
             return None;
         }
@@ -258,7 +262,7 @@ impl<'f> Server<'f> {
         }
         let params = &msg["params"];
         let id = msg.get("id");
-        if id.is_none() && method == "exit" && params.is_null() {
+        if id.is_none() && method == "exit" && no_params(params) {
             self.exited = true;
             return Vec::new();
         }
@@ -290,7 +294,7 @@ impl<'f> Server<'f> {
         }
         let result = match method {
             "exit" => Err((INVALID_REQUEST, "exit is a notification".to_owned())),
-            "shutdown" if !params.is_null() => {
+            "shutdown" if !no_params(params) => {
                 Err((INVALID_PARAMS, "shutdown takes no parameters".to_owned()))
             }
             _ if !params.is_null() && !params.is_object() => {
@@ -355,33 +359,49 @@ impl<'f> Server<'f> {
         };
         match method {
             "textDocument/didChange" => {
-                let Some(version) = integer(&item["version"]) else {
-                    // There is no way to tell which text later ranges will describe.
-                    doc.needs_full_text = true;
-                    return Vec::new();
-                };
-                if version <= doc.version {
+                let version = integer(&item["version"]);
+                if version.is_some_and(|v| v <= doc.version) {
                     return Vec::new();
                 }
+                // Block positions until the whole update succeeds, even if it panics.
+                let needs_full_text = std::mem::replace(&mut doc.needs_full_text, true);
+                let rejected = |reason: &str| {
+                    if needs_full_text {
+                        return Vec::new();
+                    }
+                    // Clear stale positions and warn once, not on every keystroke.
+                    vec![
+                        publish_diagnostics(uri, version, Vec::new()),
+                        show_error(&format!(
+                            "{reason} Save your changes, then close and reopen the document to restore diagnostics and navigation."
+                        )),
+                    ]
+                };
+                let invalid = || rejected("AnTT could not apply an edit.");
+                let Some(version) = version else {
+                    return invalid();
+                };
                 // A delayed full replacement must not resurrect an older version.
-                // Keep the last good buffer until a newer batch succeeds, even if
-                // validating the batch or preparing its diagnostics panics.
                 doc.version = version;
-                let needs_full_text = doc.needs_full_text;
-                doc.needs_full_text = true;
                 let Some(changes) = params["contentChanges"].as_array() else {
-                    return Vec::new();
+                    return invalid();
                 };
                 if needs_full_text && changes.first().is_none_or(|c| c.get("range").is_some()) {
                     return Vec::new();
                 }
                 let Some(text) = apply_changes(&doc.index, changes) else {
-                    log(format_args!(
-                        "antt lsp: invalid edit for {uri} at version {version}; send the full document or reopen it"
-                    ));
-                    return Vec::new();
+                    return invalid();
                 };
-                self.update(uri, text, version, Cause::Changed)
+                // If diagnostics panic before the new document is installed,
+                // another ranged edit cannot recover it. Give the same recovery steps.
+                let update = || self.update(uri, text, version, Cause::Changed);
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(update)).unwrap_or_else(|p| {
+                    log(format_args!(
+                        "antt lsp: internal error applying an edit: {}",
+                        panic_message(p.as_ref())
+                    ));
+                    rejected("AnTT had an internal error applying an edit.")
+                })
             }
             // A save carries no version. It cannot restore sync or replace a
             // newer buffer with an earlier snapshot of the same file.
@@ -961,7 +981,7 @@ fn error_response(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-/// Asks the editor to show `message` as an error: for what has no request to answer and no document to mark.
+/// Ask the editor to show an error when there is no request to answer.
 fn show_error(message: &str) -> Value {
     json!({
         "jsonrpc": "2.0",
