@@ -499,10 +499,13 @@ impl Definitions {
         }
     }
 
+    /// Each module with each trait that it names itself or that a glob brings into it.
     pub(crate) fn named_traits(&self) -> &HashSet<(ItemId, ItemId)> {
         &self.named_traits
     }
 
+    /// Removes a function and, if it is one of the crate's own and not a trait or impl member,
+    /// unbinds its name from its module's value namespace.
     pub(crate) fn remove_function(&mut self, id: ItemId) {
         if let Some((item, Some(home))) = self.remove(id)
             && home.owner.is_none()
@@ -523,6 +526,8 @@ impl Definitions {
         self.items.insert(item);
     }
 
+    /// Removes an item from the items, the index and its home, and gives it and that home back.
+    /// A caller that removes items in a batch has to rebuild the crowded tables with [`Self::index_members`].
     pub(crate) fn remove(&mut self, id: ItemId) -> Option<(Item, Option<Home>)> {
         let item = self.items.find(id)?.clone();
         self.index.remove(&item);
@@ -567,6 +572,9 @@ impl Definitions {
             .is_some_and(|it| self.is_checked_version(it))
     }
 
+    /// Whether this impl is one of the library's checked versions: an inherent impl in `lang::rust`
+    /// for a type from outside it, or the lang impl of `f64` or a slice reference. A module whose
+    /// operations are checked sees these; other modules see the unchecked versions.
     pub(crate) fn is_checked_version(&self, item: &Item) -> bool {
         // So does an inherent impl in `lang::rust` for a type from outside it.
         if is_loose_item(item)
@@ -609,6 +617,9 @@ impl Definitions {
         found
     }
 
+    /// Rebuilds the crowded tables that say which impls share a head and member name.
+    /// When the index records what was asked, it leaves `crowds` alone: an incremental build has to
+    /// read every trait that a call depends on.
     pub(crate) fn index_members(&mut self)
         ensures { self.new.items ≡ self.old.items }
     {
@@ -633,6 +644,8 @@ impl Definitions {
         }
     }
 
+    /// Whether `id` is an impl for the trait, or an inherent impl when `trait_id` is `None`,
+    /// listed under `head`.
     pub(crate) fn is_impl_for(&self, id: ItemId, trait_id: Option<ItemId>, head: Head) -> bool
         ensures { IsTrue result → HasImpl self.now.items id }
     {
@@ -644,6 +657,7 @@ impl Definitions {
     }
 }
 
+/// The needs of every loaded interface, so closing the items can skip each library whose needs are met.
 pub(crate) fn needs_of(interfaces: &[Interface]) -> Vec<&types::Needs> {
     let mut needs = Vec::new();
     for interface in interfaces {
@@ -652,6 +666,8 @@ pub(crate) fn needs_of(interfaces: &[Interface]) -> Vec<&types::Needs> {
     needs
 }
 
+/// Whether `item` is an impl filed under the trait, or an inherent impl when `trait_id` is `None`,
+/// and under `head`. An impl of a bare parameter is filed under [`index::ANY_TYPE`], not its own head.
 pub(crate) fn is_filed_at(item: &Item, trait_id: Option<ItemId>, head: Head) -> bool {
     match filing_of(item) {
         Some((own_trait, own_head)) => own_trait == trait_id && own_head == head,
@@ -659,6 +675,8 @@ pub(crate) fn is_filed_at(item: &Item, trait_id: Option<ItemId>, head: Head) -> 
     }
 }
 
+/// The bound if this part is a witness bound on the trait's `Self` (parameter 0 of `table`),
+/// otherwise `None`.
 fn bound_on_self(table: &Table, part: &Part) -> Option<Ty>
     requires { HasAny table.now (witness_of part.now) }
     ensures { HasAny table.now result }
