@@ -337,8 +337,8 @@ impl<'a> Function<'a> {
         arms.all()
     }
 
-    /// The keys that a switch arm matches: variant numbers, or the bit values of scalars. Empty for
-    /// the arm that matches anything else.
+    /// The keys that a keyed switch arm matches: variant numbers, or the bit values of scalars.
+    /// A fallback arm is the separate body beside the arms, not an arm with empty keys.
     pub(crate) fn keys(self, arm: Arm<'a>) -> &'a [u64] {
         arm.keys()
     }
@@ -354,7 +354,8 @@ impl<'a> Function<'a> {
         variables.all()
     }
 
-    /// The type arguments of a call, in order, with the levels that the callee has at that call.
+    /// The type arguments of a call, in order: its types, consts and witnesses, each with the
+    /// levels that the callee has at that call.
     pub(crate) fn terms(self, arguments: Arguments<'a>) -> Vec<Ty<'a>> {
         arguments.terms()
     }
