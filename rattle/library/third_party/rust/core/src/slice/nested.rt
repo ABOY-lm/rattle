@@ -1,5 +1,4 @@
 // Modified by Anthropic, 2026-12-14
-// Modified by the Open Rattle contributors, 2026.
 
 //! Seeing a slice of arrays as one slice, and the other way around.
 
@@ -47,18 +46,6 @@ impl<'a, T> RefSlice<'a, T> {
         (group(whole, count), remainder)
     }
 
-    /// # Safety
-    ///
-    /// `N` isn't 0, and the length is a multiple of `N`.
-    #[inline]
-    pub unsafe fn as_chunks_unchecked<const N: usize>(self) -> &'a [[T; N]]
-        requires { (0 < N) × (length self.now % N ≡ 0) }
-        ensures { result.now ≡ specs.nested.rows N (length self.now / N) self.now }
-    {
-        let count = whole_chunks(self.len(), N);
-        group(self, count)
-    }
-
     #[inline]
     #[track_caller]
     pub fn as_rchunks<const N: usize>(self) -> (&'a [T], &'a [[T; N]])
@@ -100,18 +87,6 @@ impl<'a, T> MutSlice<'a, T> {
         let count = whole_chunks(self.len(), N);
         let (whole, remainder) = self.split_at_mut(count * N);
         (group_mut(whole, count), remainder)
-    }
-
-    /// # Safety
-    ///
-    /// `N` isn't 0, and the length is a multiple of `N`.
-    #[inline]
-    pub unsafe fn as_chunks_unchecked_mut<const N: usize>(self) -> &'a mut [[T; N]]
-        requires { (0 < N) × (length self.old % N ≡ 0) }
-        ensures { result.old ≡ specs.nested.rows N (length self.old / N) self.old }
-    {
-        let count = whole_chunks(self.len(), N);
-        group_mut(self, count)
     }
 
     #[inline]
