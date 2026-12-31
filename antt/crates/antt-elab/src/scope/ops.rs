@@ -13,8 +13,9 @@ pub(super) const QUALIFIED: u32 = 1 << 31;
 pub(super) struct Qualified {
     /// `X.◌*◌`
     pub(super) name: String,
-    /// the same as a host may refuse it; none behind `package`
-    path: Option<String>,
+    /// the refusal of the name if a host refuses it or lends a path of its spelling. Said if the operator is read, by what the names
+    /// meant where it was written: a later binder of the sequence may hide the first one
+    refused: Option<ScopeError>,
     /// with the first part as it is written, `X.*`
     pub(super) pattern: Vec<fixity::PatElem>,
     pub(super) info: OpInfo,
@@ -109,12 +110,18 @@ impl<'a, 't> Scoper<'a, 't> {
                 site: it.site,
                 item: it.item,
             };
+            let refused = match name.rooted {
+                true => None,
+                false => {
+                    self.refusal_beside_a_host(&text, &format!("{before}{}", row.spelling), span)
+                }
+            };
             let mut pattern = fixity::pattern(&row.spelling);
             let at = usize::from(pattern[0] == fixity::PatElem::Hole);
             pattern[at] = fixity::PatElem::Part(text.clone());
             self.qualified.0.push(Qualified {
                 name: format!("{module}{}", row.spelling),
-                path: (!name.rooted).then(|| format!("{before}{}", row.spelling)),
+                refused,
                 pattern,
                 info: OpInfo {
                     head,
@@ -216,6 +223,13 @@ impl<'a, 't> Scoper<'a, 't> {
         })
     }
 
+    /// Why the operator `written`, which is `in_front` in front of its arguments, can't be the module's beside what a host lends.
+    fn refusal_beside_a_host(&self, written: &str, in_front: &str, at: Span) -> Option<ScopeError> {
+        self.refuse_for_the_host(Dotted::plain(in_front), at)
+            .and_then(|()| self.refuse_an_infix_name_that_is_lent(written, in_front, at))
+            .err()
+    }
+
     /// Resolve a classified sequence that began at `watermark` (spec §2.4), recording each
     /// applied operator's name parts against its declaration site(s).
     pub(super) fn resolve_seq(
@@ -314,12 +328,9 @@ impl<'a, 't> Scoper<'a, 't> {
                     }
                 });
             }
-            if let Some(it) = ops.qualified(*op)
-                && let Some(path) = it.path.as_deref()
-            {
-                let at = parts.first().copied().unwrap_or(span);
-                self.refuse_for_the_host(Dotted::plain(path), at)?;
-                self.refuse_an_infix_name_that_is_lent(it.first().1, path, at)?;
+            if ops.qualified(*op).is_some_and(|it| it.refused.is_some()) {
+                let at = self.qualified.1 + (op.0 - QUALIFIED) as usize;
+                return Err(self.qualified.0[at].refused.take().expect("just seen"));
             }
             if let Head::Global(g, _) = fixity::Operators::info(&ops, *op).head {
                 self.refuse_a_bundle(g, parts.first().copied().unwrap_or(span))?;

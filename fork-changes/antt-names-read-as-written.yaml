@@ -24,3 +24,8 @@ files:
   - {"path": "antt/lib/README.md", "change": "edited", "why": "Name the sums and bounds of native lists, by 0xgny"}
   - {"path": "antt/mathlib/tools/reach.py", "change": "edited", "why": "Keep submodules imported through from package.mathlib, by Ranpeng0615"}
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "Count exactly a tenth more steps as dearer, by Dev Pratap Singh"}
+  - {"path": "antt/crates/antt-elab/src/project.rs", "change": "edited", "why": "A file is looked at before its spelling is refused, so an editor sees the spelling mended."}
+  - {"path": "antt/crates/antt-elab/src/scope/ops.rs", "change": "edited", "why": "Whether a host refuses or lends the name of a module's operator is judged where the operator was written, before a later binder can hide the module."}
+  - {"path": "antt/crates/antt-elab/src/tests/entry.rs", "change": "edited", "why": "A later binder named like the module does not hide that the operator's name is lent."}
+  - {"path": "antt/crates/antt-elab/src/tests/ide.rs", "change": "edited", "why": "An analysis that refused the spelling of a library's root file names that file once it is renamed."}
+  - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "The cases of its own ask for the dearer steps in the table of words too, in place of a block that repeated them."}

@@ -1004,6 +1004,8 @@ impl Project {
         if let Some(why) = self.has_two_files(m, look) {
             return Some(why);
         }
+        // (looked at before the spelling is refused: a change of the spelling is a change of what an editor's check read)
+        let seen = look(&file);
         // (it would be read: the file system finds it under this spelling too)
         if let Some(at) = misspelled_below(src, &file) {
             return Some(format!(
@@ -1012,7 +1014,6 @@ impl Project {
                 at.display()
             ));
         }
-        let seen = look(&file);
         if let Err(e) = look_at(&file) {
             return Some(format!("cannot inspect {}: {e}", file.display()));
         }

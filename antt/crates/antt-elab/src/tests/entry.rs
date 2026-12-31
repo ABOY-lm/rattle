@@ -6266,6 +6266,73 @@ fn a_lent_path_and_a_modules_operator_are_not_told_apart_by_position() {
     assert!(said.contains("`M.+` is ambiguous"), "{said}");
 }
 
+/// A later binder of the sequence is named like the module. The operator was written before it, so what the host lends behind the type
+/// still counts, with and without parentheses around the binder.
+#[test]
+fn a_later_binder_does_not_hide_that_an_operators_name_is_lent() {
+    use crate::session::entry::{GuestBrings, GuestScope, GuestUse, Lent::Global};
+    let files = [
+        ("lib.N", "pub data N : Type 0 where\n  z : N\n"),
+        (
+            "lib.M",
+            "infixl 1 ◌+◌\nabbrev pub ◌+◌ : Type 0 → Type 0 → Type 0\na + b = a\n",
+        ),
+        (
+            "lib.T",
+            "pub data M : Type 0 where\n  m : M\n\npub other : Type 0 → Type 0 → Type 0\nother a b = b\n",
+        ),
+    ];
+    let mut resolve = MemoryModules(
+        (files.into_iter())
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect(),
+    );
+    let lines = ["lib.N", "lib.M", "lib.T"].map(|it| ImportLine::new(it, Span::default()));
+    let mut entry =
+        Entry::open("Host", &lines, &mut resolve, CheckOptions::on(UNLIMITED)).expect("opens");
+    let named = |k: usize, x: &str| {
+        let table = entry.imports()[k].1.as_ref().expect("a table");
+        table.named(x)[0].global
+    };
+    let (n, own, ty, other) = (
+        named(0, "N"),
+        named(1, "◌+◌"),
+        named(2, "M"),
+        named(2, "other"),
+    );
+    let terms = ["N M.+ (M : N) × N", "N M.+ ((M : N) × N)"];
+    let src = terms.join("|");
+    let of = |path: &[&str], brings| {
+        GuestUse::new(path.iter().map(|it| nm(it)).collect(), false, brings)
+    };
+    let plain = GuestScope {
+        uses: vec![
+            of(&["lib", "M"], GuestBrings::Module { rename: None }),
+            of(&["lib", "T", "M"], GuestBrings::Item { rename: None }),
+        ],
+        globals: vec![crate::scope::Import::lent(&nm("N"), n, None)],
+        ..GuestScope::default()
+    };
+    let behind = GuestScope {
+        paths: vec![path(Some(Global(ty)), "◌+◌", Global(other), "")],
+        ..plain.clone()
+    };
+    let (mut names, mut builder) = (NameTable::unbranded(&src), entry.builder());
+    let mut read = |term: &str, scope: &GuestScope<'static>| {
+        let from = src.find(term).expect("it is there");
+        let mut g = builder.group(&[], &[]);
+        let at = Span::new(from, from + term.len());
+        let read = entry.term(&mut names, &mut g, at, scope);
+        read.map(|_| applied_in(&g, &[own, other]))
+            .map_err(|refusal| refusal.message.to_string())
+    };
+    for term in terms {
+        assert_eq!(read(term, &plain).expect("nothing is lent"), [own]);
+        let said = read(term, &behind).expect_err("two readings");
+        assert!(said.contains("`M.+` is ambiguous"), "{said}");
+    }
+}
+
 /// The module has a prefix and an infix operator of one name, and the host lends only a path of the prefix one's spelling. Between
 /// its arguments the infix one is read, and nothing competes with it; the prefix one is refused.
 #[test]

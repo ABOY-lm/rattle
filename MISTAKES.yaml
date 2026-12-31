@@ -731,7 +731,7 @@ lessons:
     guards: [.github/scripts/test_stack_controls.py StopsTestsThatRunAway in the repo checks job]
   a-stricter-reading-that-refused-too-much:
     cause: 'A taken change of AnTT refused an operator behind a module path whenever a host lent any path like it, also in a pattern and for operators spelled otherwise, and a second one noted what stood at a path without how it was spelled, so an open editor missed a rename of the case alone. Its own tests held only the case that has to be refused (found in review, 1 Jan 2027)'
-    prevention: 'A check that becomes stricter gets a test of its nearest neighbours that must still pass, beside the one that must fail. What a check newly goes by goes into what a later look compares with.'
+    prevention: 'A check that becomes stricter gets a test of its nearest neighbours that must still pass, beside the one that must fail. What a check newly goes by goes into what a later look compares with, noted before the check can refuse. A name is judged where it was written, not where its operator is chosen, since later binders are in scope by then.'
     guards: ['antt/crates/antt-elab/src/tests/entry.rs', 'antt/crates/antt-elab/src/tests/ide.rs']
   a-test-program-hid-the-crate-from-its-proof:
     cause: 'prove_crates.py counted every program of a package as a crate. #8933 put a program_test into the build file of std, so the proof of std was refused before it started, and the pull request could not land'

@@ -952,25 +952,6 @@ def cases():
         and score.base_steps == 5 * 5010 + 30
         and score.alike == 5,
     )
-    edge = Score()
-    for name, base, head in (
-        ("b:1", 11000, 12099),
-        ("b:2", 11000, 12100),
-        ("b:3", 12099, 11000),
-        ("b:4", 12100, 11000),
-    ):
-        edge.add(
-            name,
-            fake(f=("has-holes", ["T"], [], [], base - 10)),
-            fake(f=("has-holes", ["T"], [], [], head - 10)),
-            [],
-        )
-    expect(
-        "steps: just a tenth more is dearer and just a tenth less is cheaper; one step short of it is neither",
-        [d[1:] for d in edge.dearer] == [("b:2", 11000, 12100)]
-        and edge.cheaper == 1
-        and edge.alike == 3,
-    )
     expect(
         "the line",
         score.line()
@@ -999,7 +980,9 @@ def cases():
         down.add("down", with_steps(high), with_steps(low), [])
         expect(
             f"steps from {low} to {high} and back: both thresholds are inclusive",
-            up.word()[0] == word and down.cheaper == cheaper,
+            up.word()[0] == word
+            and down.cheaper == cheaper
+            and [d[1:] for d in up.dearer] == [("up", low, high)] * cheaper,
         )
 
     many = Score()
