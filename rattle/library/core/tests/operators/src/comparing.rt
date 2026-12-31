@@ -93,3 +93,18 @@ fn reversed(first: u8, second: u8) -> (u8, u8)
 {
     (cmp::min_by(first, second, |x, y| y.cmp(x)), cmp::max_by(first, second, |x, y| y.cmp(x)))
 }
+
+// These are the Rust dialect's selectors, not the lawful ones in cmp.
+#[partial]
+fn loose_min_by_tens(first: u8, second: u8) -> u8
+    ensures { (result ≡ first) ⊎ (result ≡ second) }
+{
+    core::lang::rust::min_by_key(first, second, |it| *it / 10)
+}
+
+#[partial]
+fn loose_max_by_tens(first: u8, second: u8) -> u8
+    ensures { (result ≡ first) ⊎ (result ≡ second) }
+{
+    core::lang::rust::max_by_key(first, second, |it| *it / 10)
+}
