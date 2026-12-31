@@ -9780,7 +9780,7 @@ CONTROLS = [
      "a_cookie_set_in_one_call_is_read_in_the_next"),
     ("rpc", "rpc/src/transport.rt",
      "if !path.starts_with('/') {", "if path.is_empty() {",
-     "a_path_cannot_take_the_cookies_to_another_server"),
+     ("a_path_cannot_take_the_cookies_to_another_server", "a_path_cannot_extend_the_host_name", "request_paths_start_with_a_slash")),
     ("rpc", "rpc/src/lib.rs",
      "    if reply.content_type.as_deref() != Some(format.content_type()) {\n        return Err(refused",
      "    if reply.status >= 400 || reply.content_type.as_deref() != Some(format.content_type()) {\n        return Err(refused",
