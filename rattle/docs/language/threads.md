@@ -47,9 +47,6 @@ The main thread never drops the values of its thread locals. Other threads do.
 r[scope.locals] differs
 When a `scope` ends, the thread locals of its threads have been dropped. Rust doesn't promise that.
 
-r[thread.main-name] differs
-The main thread has no name, so `thread::current().name()` gives `None` there. In Rust it gives `Some("main")`.
-
 r[thread.missing] differs
 Some functions of Rust aren't there: `Arc::new_cyclic`, `Arc::pin`, `Arc::new_uninit`, `LazyLock::default`, an atomic's `update` and `compare_and_swap`, and others. The error is ``error: this type or trait has no member `new_cyclic` ``.
 
@@ -68,7 +65,7 @@ r[thread.detach]
 Dropping a handle leaves its thread running. When `main` returns, the program ends, whatever other threads are doing.
 
 r[thread.name]
-A `Builder` can name a thread. `thread::current()` gives the `name` and the `id`.
+A `Builder` can name a thread. `thread::current()` gives the `name` and the `id`. The main thread is called `main`, unless the contract of `main` rules out that it prints. Then it has no name.
 
 r[thread.park]
 `thread::park` waits for an `unpark` of this thread, and one that came first counts. Rust lets `park` return without one, so call it in a loop that looks at a condition.

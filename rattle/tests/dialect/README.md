@@ -111,7 +111,7 @@ Rattle's `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` have laws. In the dia
 
 In either dialect, a call takes the first method that fits, by Rattle's types and Rattle's library. That may not be the one that you expect, and nothing warns of it yet. A verdict is about the method that runs. To be sure of one, call it through its trait, as `Trait::name(&value)`.
 
-- **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, which only a proof checks.
+- **The library's extra methods come before your trait's,** as `try_push` on a `Vec` and `close` on a `File` do. ([`try_push_lookup`](try_push_lookup/src/main.rt)) One of a library trait, such as `call`, can make yours ambiguous. So can `is` and the three downcasts on a `dyn Error`, and `error_outline` on any error. On a `Box<dyn Error>`, `downcast_mut` comes before a `&self` method of that name from your impl for any `T: Error + ?Sized`. A few, such as `destroy_empty`, have a `requires`, which only a proof checks.
 - **A reference is `Drop`,** so calling your own `fn drop(self)` through one finds `Drop::drop`, and is refused.
 - **Where the library lacks a rare method,** your trait's method of that name runs. ([`missing_method_lookup`](missing_method_lookup/src/main.rt))
 - **Where it lacks a usual impl,** lookup passes over an impl that needs it. For example, a `String` isn't `Deref` or `Index<RangeFull>`. ([`usual_impl_lookup`](usual_impl_lookup/src/main.rt))
@@ -317,7 +317,7 @@ It also accepts these:
 - **Rattle's own syntax that a macro writes from passed tokens,** such as `level L` in a function's parameters.
 - **An arm that is never chosen and uses a value that a guard above it moved,** if the arm has no guard.
 - **A second use of a `Pin<&mut T>`.** It is reborrowed for a method that takes `self`.
-- **Matching a `Pin<&mut Option<T>>` to get a `&mut T`,** for any `T`, since only a field that is marked `pin` is pinned. So unsafe code can't count on an `Option`'s content staying where it is.
+- **Matching a `Pin<&mut Option<T>>` to get a `&mut T`,** for any `T`, since only a field that is marked `pin` is pinned. So unsafe code can't count on an `Option`'s content staying where it is. For the same reason the library leaves out `Option::as_pin_ref` and `as_pin_mut`: safe code could still move the value that they had pinned.
 - **A `&mut dyn Fn(..)` as an `impl Fn(..)`,** if the `dyn` binds lifetimes or has a marker besides `Send` and `Sync`.
 - **A closure's `as_mut` on a `Pin<&mut T>`** whose variable isn't `mut`.
 - **An ambiguous call of a macro** after a `#[macro_use] mod` that redefines it, in one expansion. The older macro runs if an inner call writes that module, or a macro in its file writes the new one.
