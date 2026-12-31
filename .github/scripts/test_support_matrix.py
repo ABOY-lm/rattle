@@ -47,10 +47,33 @@ class SupportMatrix(unittest.TestCase):
         files = {}
         md, page = sm.render(d, "md", files), sm.render(d, "html")
         self.assertEqual(list(files), ["g"])
-        self.assertIn("\n<!-- table:g -->\n\n|   | A | B |\n|---|---|---|\n| Runs | Y 4/8 features · native | D 0/8 features |\n\n<!-- /table -->", md)
+        self.assertIn("\n<!-- table:g -->\n\n|   | A | B |\n|---|---|---|\n| Runs | Y&#8288;Y&#8288;D&#8288;D&#8288;D&nbsp;4/8&nbsp;features&nbsp;·&nbsp;native | D&#8288;D&#8288;D&#8288;D&#8288;D&nbsp;0/8&nbsp;features |\n\n<!-- /table -->", md)
         wide = ('<td class="s-yes" data-label="A"><a href="https://github.com/openrattleorg/rattle/issues/15">'
                 'Y 4/8 features, native</a></td><td class="s-dev" data-label="B">D 0/8 features</td>')
         self.assertIn(wide, page)
+
+    def test_a_readme_cell_shows_its_share_in_colour(self):
+        # The owner, 31 Dec 2026, once the drawings were text: "i want my color back, green, yellow, etc".
+        icons = {"yes": "Y", "dev": "D", "no": "N", "na": "-"}
+        for state, text, want in (("yes", "3/3 checkpoints", "YYY"), ("dev", "1/3 checkpoints", "YDD"), ("dev", "0/2 checkpoints", "DD"),
+                                  ("dev", "1/178 features", "YDDDD"), ("dev", "177/178 features", "YYYYD"), ("dev", "0/146 features", "DDDDD"),
+                                  ("yes", "152/152 features", "YYYYY"), ("no", "Not planned", "N"), ("na", "n/a", "-"), ("", "Rattle", "")):
+            self.assertEqual(sm.bar(state, text, icons), sm.JOINER.join(want), text)
+        data, _, _, tables = real()
+        files = dict(tables)
+        sm.original(data, "md", files)
+        for name, table in files.items():
+            for line in table.splitlines()[4:-2]:
+                self.assertRegex(line, "[🟩🟨🟥⬜]|" + sm.EMPTY.replace(" ", "&nbsp;"), name)
+
+    def test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines(self):
+        # The owner, 31 Dec 2026: "i allow left right scrolling, put the proper table in?" GitHub scrolls a table only
+        # when its cells refuse to be squeezed, so a cell breaks after about sm.LINE characters and never at each word.
+        self.assertEqual(sm.one_line("154/178 features"), "154/178\N{NO-BREAK SPACE}features")
+        long = sm.one_line("word " * 40).split(" ")
+        self.assertTrue(all(sm.LINE - 5 < len(line) <= sm.LINE for line in long[:-1]), long)
+        for name, table in real()[3].items():
+            self.assertNotRegex(table, r"\d+/\d+ (features|checkpoints|checks)|\| \d{4}-\d\d", name)
 
     def test_the_site_and_the_readme_hold_text_and_no_drawing(self):
         # The owner, 22 Dec 2026, of the site: "why are you using screenshot
@@ -73,7 +96,7 @@ class SupportMatrix(unittest.TestCase):
         icons = "|".join(re.escape(icon) for icon, _ in data["legend"].values())
 
         def plain(text):  # icons and the comma or dot between a count and its note aside
-            return re.sub(rf"[\s,·]|{icons}", "", html.unescape(re.sub(r"<[^>]+>", "", text)))
+            return re.sub(rf"[\s,·{sm.JOINER}]|{icons}", "", html.unescape(re.sub(r"<[^>]+>", "", text)))
 
         tables = re.findall(r"<table[^>]*>(.*?)</table>", page, re.S)
         self.assertEqual(len(tables), len(files))
@@ -89,8 +112,8 @@ class SupportMatrix(unittest.TestCase):
                          "Vorwort\n" + sm.marked("g", "| neu |") + "\nWort\n" + sm.marked("other", "| x |"))
 
     def test_the_fork_table_is_taken_from_the_stats_readme(self):
-        stats = "# N\n\n| Open | Count |\n|---|--:|\n| a | 1 |\n\n| Fork | Its own work |\n|---|---|\n| 1. x | 2 |\n\nCommits: y\n"
-        self.assertEqual(sm.fork_rows(stats), sm.marked("forks", "| Fork | Its own work |\n|---|---|\n| 1. x | 2 |"))
+        stats = "# N\n\n| Open | Count |\n|---|--:|\n| a | 1 |\n\n| # | Fork | Stars |\n|--:|---|--:|\n| 1 | x | 2 |\n\nCommits: y\n"
+        self.assertEqual(sm.fork_rows(stats), sm.marked("forks", "| # | Fork | Stars |\n|--:|---|--:|\n| 1 | x | 2 |"))
         with self.assertRaises(ValueError):
             sm.fork_rows("# nothing")
 
@@ -132,14 +155,14 @@ class SupportMatrix(unittest.TestCase):
         self.assertNotIn("narrow", page)
         files = {}
         self.assertEqual(sm.render(d, "md", files).count("<!-- table:"), 1)
-        self.assertIn("ABRunsY1/2", words_of(files["g"]))
+        self.assertIn(f"ABRunsY{sm.JOINER}D1/2", words_of(files["g"]))
         # many columns: still upright, as on the site, never turned on its side
         grid["columns"] = [f"P{n}" for n in range(9)]
         for row in grid["rows"]:
             row["cells"] = [["yes", "", 0, "1/2 features"]] * 9
         files = {}
         self.assertEqual(sm.render(d, "md", files).count("<!-- table:"), 1)
-        self.assertTrue(words_of(files["g"]).startswith("P0P1P2P3P4P5P6P7P8RunsY1/2features"))
+        self.assertTrue(words_of(files["g"]).startswith(f"P0P1P2P3P4P5P6P7P8RunsY{sm.JOINER}D1/2features"))
 
     def test_the_infra_grid_names_every_provider(self):
         root = Path(__file__).resolve().parents[2]
@@ -319,7 +342,7 @@ class SupportMatrix(unittest.TestCase):
         drawn = {}
         md, text = sm.original(d, "md", drawn), sm.original(d, "html")
         cells = re.findall(r"<t[hd](?: [^>]*)?>(.*?)</t[hd]>", text)
-        self.assertEqual(words_of(drawn["original"]), re.sub(r"\s", "", html.unescape("".join(cells))))
+        self.assertEqual(re.sub(f"[🟩🟨🟥{sm.JOINER}]", "", words_of(drawn["original"])), re.sub(r"\s", "", html.unescape("".join(cells))))
         self.assertIn(drawn["original"], md)
         for name in ("README.md", "site/index.html"):
             whole = (ROOT / name).read_text(encoding="utf-8")

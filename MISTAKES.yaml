@@ -414,6 +414,9 @@ enforcement:
   readme-table-scrolls-sideways:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
+  readme-tables-lost-their-colours-as-text:
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_shows_its_share_in_colour
+  - test:.github/scripts/test_support_matrix.py::test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
@@ -1050,6 +1053,10 @@ lessons:
     cause: The README's support tables were wide Markdown tables, and GitHub gives any table wider than its page a sideways scroll bar (46 of 50 on a phone, two on a desktop); a test forbade the drawings that would have fitted
     prevention: 'The owner lifted the ban on 31 Dec 2026: README tables are text, so they can be translated and indexed; a wide one may scroll. The site keeps its tables to its width'
     guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
+  readme-tables-lost-their-colours-as-text:
+    cause: When the README's drawings became Markdown, two of its tables kept no colour, the others one small dot in a cell, and GitHub squeezed every wide column to its longest word, because nobody looked at the page as GitHub shows it
+    prevention: Every count in a README table starts with a bar of coloured squares, words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
+    guards: [.github/scripts/test_support_matrix.py colour and one-line tests]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'
     prevention: After changing a token, an instruction, a limit or the parser's item parts, run rattle/reference/mounts/generate.sh and commit what it writes; the repo checks job and tools/check.py run it with --check
