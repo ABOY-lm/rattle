@@ -777,9 +777,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Rebases a carried variant of a passed model's array element when the array is split at its
-    /// end: element `index` lies `count - index` from the end, and `length` measures the new slice.
-    /// `is_count` shows the array's length is `count`. Gives `None` unless the variant is held by a
-    /// passed model and has an element at its index.
+    /// end: element `index` lies `count - index` from the end, and `length` is the array's length
+    /// before the split. `is_count` shows that length is `count`. Gives `None` unless the variant
+    /// is held by a passed model and has an element at its index.
     fn counted_from_end(
         &self,
         it: &Carried<'a>,
