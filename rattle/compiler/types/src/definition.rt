@@ -553,8 +553,9 @@ impl Definition {
         None
     }
 
-    /// The marker traits (`Send`, `Sync`, `Unpin`) its fields give it, one rule per marker, with
-    /// the conditions its arguments must meet. See `Definition::marker_conditions`.
+    /// The marker traits (`Send`, `Sync`, `Unpin`, `Unconditional`) that its fields or a promise
+    /// give it, one rule per marker, with the conditions its arguments must meet (empty when none).
+    /// See `Definition::marker_conditions`.
     pub fn markers(&self) -> &[MarkerRule]
         ensures { result.now ≡ self.now.markers }
     {
@@ -600,8 +601,8 @@ impl Definition {
         self.variances = List::from_vec(variances);
     }
 
-    /// Sets whether its `Drop` impl is written in this crate, and for each parameter what dropping
-    /// a value does with it.
+    /// Sets whether dropping it is more than dropping its fields (a written `Drop` impl, or a
+    /// foreign type that lists `Drop`), and for each parameter what dropping a value does with it.
     pub fn set_drop(&mut self, is_written: bool, uses: Vec<DropUse>)
         ensures {
             (self.new.variants ≡ self.old.variants)
