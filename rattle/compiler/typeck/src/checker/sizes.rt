@@ -261,6 +261,10 @@ impl<'src> Checker<'src> {
 
     /// The same for a box, as `impl<T: ?Sized + A> B for Box<T>` is for a `Box<dyn A>`: rustc takes that
     /// impl before it looks at what the box holds.
+    ///
+    /// A method that takes `self: Box<Self>` counts too. For a `Box<dyn A>` rustc would not take the
+    /// impl's, but for a `Box<Box<dyn A>>` it does, and the search has no such impl to take there, so
+    /// it comes here. So both are refused.
     pub(super) fn passed_over_box(
         &self,
         receiver: Ty,

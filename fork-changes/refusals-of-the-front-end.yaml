@@ -46,3 +46,8 @@ files:
   - {"path": "rattle/compiler/resolve/src/update/changes.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
   - {"path": "rattle/compiler/resolve/src/update/file.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
   - {"path": "rattle/compiler/typeck/src/context/terms.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/bazel/run_tests.sh", "change": "edited", "why": "A test that exits with status 50 fails, also in a folder whose name has a space, after Rishi Jindal"}
+  - {"path": "rattle/compiler/driver/src/evaluate.rt", "change": "edited", "why": "A second try at a function starts without the first one's statics"}
+  - {"path": "rattle/compiler/driver/tests/src/edits.rt", "change": "edited", "why": "An edit in the editor reaches a caller that went past an impl, tested over a small library"}
+  - {"path": "rattle/compiler/resolve/src/update/added.rt", "change": "edited", "why": "A new trait may have a method of the same name as one that only passes calls on"}
+  - {"path": "rattle/docs/THREAT_MODEL_DETAILS.md", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}

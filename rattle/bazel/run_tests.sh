@@ -38,7 +38,8 @@ has_message() {
 }
 
 errors=$(mktemp)
-returned=$errors.returned
+# A test may change its folder, and TMPDIR may be relative.
+returned=$(cd "$(dirname "$errors")" && pwd)/$(basename "$errors").returned
 trap 'rm -f "$errors" "$returned"' EXIT
 
 passed=0 failed=0
@@ -60,7 +61,7 @@ while read -r id name expected text || [ -n "$id" ]; do
 
   reason=
   case $expected:$status in
-    :50) [ $executable = "$io_harness" ] || [ -e "$returned" ] || reason="status 50" ;;
+    :50) [ "$executable" = "$io_harness" ] || [ -e "$returned" ] || reason="status 50" ;;
     panics:132) has_message "$text" || reason="panicked without the expected message" ;;
     *) reason=$(reason_for $status) ;;
   esac

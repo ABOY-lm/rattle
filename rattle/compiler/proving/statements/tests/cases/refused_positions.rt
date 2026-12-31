@@ -140,7 +140,7 @@ pub fn f(x: u8) -> u8
     spec {
         λ run. (other : _) → (other ≡ run → ⊥)
             → elim (Some other) [
-                None ↦ performs_only (λ _ _. any_effects) other
+                None ↦ performs_only (λ _ _. any_effects) run
                 | Some run ↦ performs_only (λ _ _. any_effects) run
             ]
     }
