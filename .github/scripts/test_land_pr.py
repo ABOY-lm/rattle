@@ -153,6 +153,25 @@ class Verdict(unittest.TestCase):
         self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda *_: [check("failure")], rerun=again.append), 1)
         self.assertEqual(len(again), 1)
 
+    def test_a_run_that_the_landing_started_is_asked_about_sooner(self):
+        """Asked once a minute, a landing waited two minutes for two runs of half a minute each (30 Dec 2026)."""
+        red = check("failure", number=5, name="trusted-base")
+        answers = [[red], [red, check(None, "queued", 6, name="trusted-base")], [red, check("success", number=6, name="trusted-base")]]
+        waits, now = [], [0]
+        def pass_time(seconds):
+            waits.append(seconds)
+            now[0] += seconds
+        got = ci_ok.main(["a" * 40, "--check", "trusted-base", "--rerun", "--wait"], lambda *_: answers.pop(0), pass_time,
+                         lambda: now[0], rerun=lambda _: None)
+        self.assertEqual((got, waits), (0, [ci_ok.SOON, ci_ok.SOON]))
+        self.assertLessEqual(ci_ok.SOON, 15)
+        self.assertLess(ci_ok.SOON, ci_ok.EVERY)
+        # A run that nobody here started, and one that takes long, are asked about as before: GitHub limits the questions.
+        answers, waits[:] = [[check(None, "queued")], [check("success")]], []
+        self.assertEqual(ci_ok.main(["a" * 40, "--wait"], lambda *_: answers.pop(0), pass_time, lambda: now[0]), 0)
+        self.assertEqual(waits, [ci_ok.EVERY])
+        self.assertEqual(ci_ok.pause(red, ci_ok.SOON_FOR), ci_ok.EVERY)
+
     def test_an_old_red_run_beside_a_green_one_judges_again(self):
         """GitHub counts the last run of every check suite, so one from before the approval refused the merge (HTTP 405)."""
         def of(suite, conclusion, number, status="completed"):

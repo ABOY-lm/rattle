@@ -90,7 +90,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `whole_program` | With `o3`, optimizes all the crates as one |
 | `profile` | With `o3`, a file of what ran when it was last measured, which guides the optimizer |
 | `fuel` | A dev build's budget for optimizing |
-| `stack_size` | The stack size in bytes, when `ulimit -s` is too large. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
+| `stack_size` | The stack size in bytes, when `ulimit -s` is too large. On Windows, which has no `ulimit`, always. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
 | `processor` | Which processor's `asm fn`s run their code. A verdict with such code holds only there. |
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition, `cfg` features, `env!` values and debug assertions of its `.rs` files |
@@ -455,6 +455,12 @@ count_above = record {
 
 This loop needs no measure. One that does has a second field, such as `loop-index-measure = λ now. length now.bytes - now.index`.
 
+In a `#[total]` function you can give just the measure of a loop whose invariant would be `⊤`.
+Write the field directly in the record. If no other field states a proposition, the record type
+takes just `{𝓁}`, not `{𝓁, _}`. For example, [each_index](../compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt)
+needs `loop-index-smaller` but no `loop-index-init` or `loop-index-preserved`. The measure must still
+decrease on every step back to the head, and the body must be safe without assuming any extra facts.
+
 ### Axioms
 
 By default a proof can use no axiom. To allow excluded middle or choice, list it in the crate's rule:
@@ -483,7 +489,7 @@ What the operators on integers and `as` between integers need is on [the page fo
 | `&a[i..j]` | The range fits, and on text it falls on characters' boundaries. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
-None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
+A proved build checks none of these at run time. `rattle build --unproved` stops the program at such an index or range, [as the Rust dialect does](#a-crate), and lets a NaN through. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
 
 Only the operators and `f64::sqrt` have that goal, so an `f64` can still be a NaN in a proved program. For example, `mul_add`, `hypot`, an iterator's `sum` and a generic `Add` can each give one. `MaybeNan::new` takes an `f64`, and `MaybeNan::<f32>::new` an `f32`. A float argument may be a NaN, so the default tactic doesn't prove even `a * 2.0`. [This function](../tests/programs/quadratic/roots/src/lib.rt) has clauses about floats, and [here](../tests/programs/quadratic/roots/proofs/NoNan.antt) is its proof.
 

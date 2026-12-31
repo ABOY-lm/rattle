@@ -350,7 +350,7 @@ prove_case() {
   local passes=$passes plain=plain io=io post="plainly G _ $filled answer r" may='may_append x.1 (a.ghost.1).1 _ z.1.0.1'
   local limit=as_named
   case $call in
-  read) [ -z "$suffix" ] || rule=lending_within may='λ call is fits. may_append_within x.1 (a.ghost.1).1 _ _ z.1.0.1 call is fits.0' ;;
+  read) limit=as_on; [ -z "$suffix" ] || rule=lending_within may='λ call is fits. may_append_within x.1 (a.ghost.1).1 _ _ z.1.0.1 call is fits.0' ;;
   write) limit=as_on ;;
   esac
   if ((${#splits[@]})); then
@@ -447,7 +447,7 @@ wrap() {
   # io's read and write are written over these two, which therefore say more.
   local limit="λ _$(for _ in "${inputs[@]}"; do printf ' _'; done). call_named \"$call\"" step="Appends $request"
   case $call in
-  read) step="AppendsWithin $request (length buffer_2.old)" ;;
+  read) step="AppendsWithin $request (length buffer_2.old)" limit='λ _ number_1 _. call_on "read" number_1' ;;
   write) limit='λ _ number_1 _. call_on "write" number_1' ;;
   esac
 
