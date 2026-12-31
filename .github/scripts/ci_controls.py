@@ -57,9 +57,11 @@ CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
 CONTROLS = [
     # A planted bug of the stack may name a test that is gone, and an hour later CI says so.
-    ("scripts/ci_controls.py", 'if name.removeprefix("?").split("::")[-1] not in tests[crate]:', "if not tests[crate]:",
+    ("scripts/ci_controls.py", 'if name.split("::")[-1] ' "not in tests[crate]:", "if not tests[crate]:",
      "test_ci_controls", "test_a_planted_bug_of_the_stack_names_a_test_of_its_crate"),
-    ("scripts/ci_controls.py", "        if found != 1:\n            slips", "        if found == 0:\n            slips",
+    ("scripts/ci_controls.py", 'elif "tests::" ' "in name:", "elif False:",
+     "test_ci_controls", "test_a_planted_bug_of_the_stack_names_a_test_as_its_failure_is_told"),
+    ("scripts/ci_controls.py", "        if found != 1:\n" "            slips", "        if found == 0:\n            slips",
      "test_ci_controls", "test_a_planted_bug_of_the_stack_changes_a_text_that_is_there_once"),
     # A pull request's own upload, named like main's, is taken for the compiler.
     (RC, 'and run.get("head_branch") == "main"', 'and run.get("head_branch")',
@@ -1922,8 +1924,11 @@ def stack_slips(root=ROOT):
             tests[crate] = {name for kind in ("*.rt", "*.rs") for file in (stack / crate).rglob(kind)
                             for name in re.findall(r"\bfn\s+(\w+)", file.read_text("utf-8"))}
         for name in (named,) if isinstance(named, str) else named:
-            if name.removeprefix("?").split("::")[-1] not in tests[crate]:
-                slips.append(f"stack/{crate} has no test {name.removeprefix('?')}, which a planted bug of {path} names")
+            name = name.removeprefix("?")
+            if name.split("::")[-1] not in tests[crate]:
+                slips.append(f"stack/{crate} has no test {name}, which a planted bug of {path} names")
+            elif "tests::" in name:
+                slips.append(f"a planted bug of stack/{path} names {name}: a failure is told without its module of tests")
     return slips
 
 

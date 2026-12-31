@@ -108,9 +108,13 @@ class OfTheStack(unittest.TestCase):
             return C.stack_slips(pathlib.Path(tmp))
 
     def test_a_planted_bug_of_the_stack_names_a_test_of_its_crate(self):
-        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("tests::adds", "?adds", *ALL) + ALL)'), [])
-        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("adds", "?tests::adds_twice"))'),
-                         ["stack/sum has no test tests::adds_twice, which a planted bug of sum/src/lib.rt names"])
+        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("small::adds", "?adds", *ALL) + ALL)'), [])
+        self.assertEqual(self.slips('("sum", "sum/src/lib.rt", "one", "two", ("adds", "?small::adds_twice"))'),
+                         ["stack/sum has no test small::adds_twice, which a planted bug of sum/src/lib.rt names"])
+
+    def test_a_planted_bug_of_the_stack_names_a_test_as_its_failure_is_told(self):
+        self.assertIn("without its module of tests",
+                      str(self.slips('("sum", "sum/src/lib.rt", "one", "two", "small_tests::adds")')))
 
     def test_a_planted_bug_of_the_stack_changes_a_text_that_is_there_once(self):
         row = '("sum", "sum/src/lib.rt", "one", "two", "adds")'

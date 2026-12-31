@@ -981,7 +981,7 @@ lessons:
     guards: [plan.py runs in the repo job with the pull request's description and the messages of its commits and refuses a row, goal or chore left on an issue it closes; plan-drift.yml asks GitHub daily which issues are closed and opens one self-closing issue that lists what still points at them.]
   planted-bug-named-no-test:
     cause: 'On 31 Dec 2026 a batch of taken commits had four planted bugs that named tests which are not in this repository. Nothing said so before the run of the stack''s planted bugs, which takes about an hour and only starts once the pull request is open.'
-    prevention: 'The list of planted bugs is read with the other quick checks: each text to change is in its file once, and each named test is in its crate. It is read as data, so that a pull request''s own list never runs there.'
+    prevention: 'The list of planted bugs is read with the other quick checks: each text to change is in its file once, and each named test is in its crate and named as its failure is told. It is read as data, so that a pull request''s own list never runs there.'
     guards: [.github/scripts/ci_controls.py --stack in tree_checks.py]
   platform-numbers-in-syscalls:
     cause: The proved kernel's heap passed Linux's mmap flag and madvise advice numbers on every Unix, so macOS refused it; and macOS's MADV_DONTNEED keeps the bytes that Linux's zeroes, which the memo cells rely on
