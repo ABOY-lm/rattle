@@ -20,6 +20,8 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-check-ran-a-file-nobody-owns:
   - test:.github/scripts/test_tree_checks.py::test_every_file_a_check_runs_has_an_owner
+  a-constants-error-hid-the-rest-of-the-test:
+  - gate:rattle/tests/errors/BUILD.bazel
   a-faster-compiler-did-not-make-the-tests-faster:
   - test:.github/scripts/test_stack_controls.py::test_the_tests_of_a_crate_run_side_by_side_and_are_told_in_order
   - test:.github/scripts/test_stack_controls.py::test_the_one_crate_that_changed_is_built_once_with_its_tests_and_without_its_program
@@ -591,6 +593,10 @@ lessons:
     cause: A check of the whole tree ran a program that CODEOWNERS gave no owner, so a change of it needed no person to read it
     prevention: Every program that a check runs has an owner, held by a test over the list of checks
     guards: [.github/scripts/test_tree_checks.py in the repo checks job]
+  a-constants-error-hid-the-rest-of-the-test:
+    cause: "On 30 Dec 2026 two error tests came in with a batch of taken commits and never passed here: each held one wrong constant and several wrong functions, and our compiler stops after the errors of constants. bootstrap.yml on main was red for a day, and descriptions called the two failures known. The tell was a list of red tests that nobody had a repair for."
+    prevention: "An error test holds mistakes that one stage of the compiler reports. Run a taken error test with our compiler before the pull request opens. A test that is red on main gets a repair the same day, not a mention."
+    guards: ["rattle/tests/errors/BUILD.bazel, where every program must print exactly its expected errors"]
   a-faster-compiler-did-not-make-the-tests-faster:
     cause: 'The planted bugs went from rustc to Rattle to make a part faster, and a part still took 24 minutes: rattle.sh ran the tests of a crate one after the other, many of which wait for a clock, built the changed crate twice and linked programs that nothing reads. The time of each step had not been measured before the change.'
     prevention: 'The tests of a crate run side by side, and a run for one planted bug builds only what judges it. controls.py prints where the time of a part went, crate by crate, so the next slow step is read and not guessed.'
