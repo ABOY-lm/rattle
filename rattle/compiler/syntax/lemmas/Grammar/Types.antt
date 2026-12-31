@@ -358,7 +358,7 @@ path_steps is_type =
 path_gives : (is_type : Bool) → Gives (path_steps is_type) as_a_path (G.path is_type)
 unfolding G.path
 path_gives is_type cx text = grind_qf (end_is_no_other, name_is_no_other text,
-    repeat_stops (non (at ColonColon)) (N.just <· N.any_token · G.segment is_type) cx.inner
+    repeat_stops (non at_further_segment) (N.just <· N.any_token · G.segment is_type) cx.inner
       (past (token_len text) text) (MAX_FILE_BYTES - 1))
 
 pub path_agrees : (is_type : Bool) → Agrees (M.path is_type) as_a_path (G.path is_type)
