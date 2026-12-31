@@ -60,6 +60,8 @@ CRATES=(
   "session:session:http,crypto,server,no_panic"
   "google-storage:google_storage:json,client,crypto,tls,session,no_panic"
   "secret-store:secret_store:json,datetime,crypto,tls,client,object_store,google_storage"
+  "azure-blob:azure_blob:crypto,datetime,client"
+  "google:google:json,client,google_storage,no_panic"
   "postgres:postgres:crypto,tls,x509"
   "redis:redis:crypto,tls,x509"
   "mail:mail:crypto,tls,x509"

@@ -248,11 +248,61 @@ fn a_contract_is_no_part_of_the_signature() {
             requires* { n ≡ n }
             ensures { result ≡ n }
         { if n > 1 { n / 2 } else { 0 } }
+        #[unsafe(no_mangle)]
+        pub extern \"C\" fn named(n: u32) -> u32
+            requires small { n ≡ n }
+            ghost count: { ℕ }
+            requires* owned { n ≡ n }
+            ensures low { result ≡ n }
+            ensures high { result ≡ n }
+        { if n > 1 { n / 2 } else { 0 } }
+        asm fn sum(n: u32) -> u32 for \"x86-64-v3\" { specs.sum } ghost most: { ℕ } { n }
         #[unsafe(no_mangle)] pub extern \"C\" fn after<'a>(n: &'a u32) -> &'a u32 where 'a: 'a { n }
         ",
     );
     has(&text, "uint32_t half(uint32_t n);");
+    has(&text, "uint32_t named(uint32_t n);");
     has(&text, "const uint32_t *after(const uint32_t *n);");
+}
+
+#[test]
+fn an_item_ends_where_the_next_one_starts() {
+    for item in [
+        "asm fn sum(x: &[u32]) -> u32 requires few { x } ensures { y } for \"x86-64-v3\" { specs.sum } { 1 }",
+        "final fn last() {}",
+        "access::thread_local! { static COUNT: u32 = 5; }",
+        "::access::thread_local! { static COUNT: u32 = 5; }",
+        "crate::made!(COUNT);",
+        "macro_rules! made { () => { fn inner() {} }; }",
+        "static COUNT: Count = Count { now: 5 };",
+        "ghost Sized: { Type } = { Nat };",
+        "ghost { from Sums use Sized };",
+        "fn lanes() -> Lanes<{ 4 }> { new() }",
+        "fn lanes<F>(f: F) where F: Fn() -> Lanes<{ 4 }> { f() }",
+        "fn stop(f: fn() -> !) -> ! { f() }",
+        "impl Lanes<{ 4 }> { fn new() {} }",
+        "impl<T> Has<{ 4 }> for Many<T> where T: Fn(u8) -> Lanes<{ 4 }> { fn new() {} }",
+        "impl !Send for Lanes<{ 4 }> {}",
+        "trait Four: Has<{ 4 }> { fn new(); }",
+        "struct Held<T> where T: Has<{ 4 }> { it: T }",
+        "enum Kept<T> where T: Has<{ 4 }> { It(T) }",
+    ] {
+        let source = format!("#[unsafe(no_mangle)] extern \"C\" fn before() {{}} {item} #[unsafe(no_mangle)] extern \"C\" fn after() {{}}");
+        let text = header(&source);
+        let calls: Vec<&str> = text.lines().filter(|line| line.ends_with(");")).collect();
+        assert_eq!(calls, ["void before(void);", "void after(void);"], "{item}");
+    }
+    let written = header_of(&[(
+        "src/lib.rt",
+        "
+        #[unsafe(no_mangle)] asm fn sum() -> u32 for \"x86-64-v3\" { specs.sum } { 1 }
+        impl Lanes<{ 4 }> { #[unsafe(no_mangle)] extern \"C\" fn method() {} }
+        #[repr(C)] pub struct Held where u8: Has<{ 4 }> { it: u8 }
+        #[unsafe(no_mangle)] extern \"C\" fn hold(held: Held) {}
+        ",
+    )]);
+    assert_eq!(written.left_out.iter().map(|(name, _)| name.as_str()).collect::<Vec<&str>>(), ["sum", "method"]);
+    has(&written.header, "uint8_t it;");
 }
 
 #[test]
