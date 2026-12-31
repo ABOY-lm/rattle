@@ -246,6 +246,7 @@ pub trait Ord: Eq + PartialOrd {
     where
         Self: Drop,
         ensures { result ≡ specs.cmp.least Self-Ord.cmp self other }
+        ensures discarded { Self-Drop.dropped (specs.cmp.greatest Self-Ord.cmp self other) }
     {
         min(self, other)
     }
@@ -254,6 +255,7 @@ pub trait Ord: Eq + PartialOrd {
     where
         Self: Drop,
         ensures { result ≡ specs.cmp.greatest Self-Ord.cmp self other }
+        ensures discarded { Self-Drop.dropped (specs.cmp.least Self-Ord.cmp self other) }
     {
         max(self, other)
     }
@@ -263,6 +265,12 @@ pub trait Ord: Eq + PartialOrd {
         Self: Drop,
         ensures value { result ≡ specs.cmp.clamped (λ x y. Some (Self-Ord.cmp x y)) self least greatest }
         ensures ordered { ¬ (Self-Ord.cmp least greatest ≡ specs.cmp.Greater) }
+        ensures discarded {
+            cond (specs.cmp.is_lt (Some (Self-Ord.cmp self least)))
+                (Self-Drop.dropped self × Self-Drop.dropped greatest)
+                (Self-Drop.dropped least × Self-Drop.dropped
+                    (cond (specs.cmp.is_gt (Some (Self-Ord.cmp self greatest))) self greatest))
+        }
         panics_only_if {
             (Self-Ord.cmp least greatest ≡ specs.cmp.Greater)
             ⊎ ((x : Self) × (y : Self) × Self-Ord.cmp-allows this-call (record { now = x }) (record { now = y }) panic)
@@ -285,6 +293,7 @@ pub trait Ord: Eq + PartialOrd {
 /// Gives the first if they are equal.
 pub fn min<T: Ord + Drop>(first: T, second: T) -> T
     ensures { result ≡ specs.cmp.least T-Ord.cmp first second }
+    ensures discarded { T-Drop.dropped (specs.cmp.greatest T-Ord.cmp first second) }
 {
     if second < first { second } else { first }
 }
@@ -292,6 +301,7 @@ pub fn min<T: Ord + Drop>(first: T, second: T) -> T
 /// Gives the second if they are equal.
 pub fn max<T: Ord + Drop>(first: T, second: T) -> T
     ensures { result ≡ specs.cmp.greatest T-Ord.cmp first second }
+    ensures discarded { T-Drop.dropped (specs.cmp.least T-Ord.cmp first second) }
 {
     if second < first { first } else { second }
 }

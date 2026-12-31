@@ -23,6 +23,38 @@ pub fn compare_again_if_tied(first: Ordering, used: &mut bool) -> Ordering
     )
 }
 
+pub fn tied_min(left: &mut u8, right: &mut u8)
+    requires { left.old ≡ right.old }
+    ensures kept { left.new ≡ 7 }
+    ensures other { right.new ≡ right.old }
+{
+    *core::cmp::min(left, right) = 7;
+}
+
+pub fn tied_max(left: &mut u8, right: &mut u8)
+    requires { left.old ≡ right.old }
+    ensures kept { right.new ≡ 8 }
+    ensures other { left.new ≡ left.old }
+{
+    *core::cmp::max(left, right) = 8;
+}
+
+pub fn bounds(left: &mut u8, right: &mut u8, take_low: bool)
+    requires { right.old < left.old }
+    ensures low { take_low ≡ true → (right.new ≡ 1) × (left.new ≡ left.old) }
+    ensures high { take_low ≡ false → (left.new ≡ 1) × (right.new ≡ right.old) }
+{
+    let slot = if take_low { Ord::min(left, right) } else { Ord::max(left, right) };
+    *slot = 1;
+}
+
+pub fn clamp_at_lower(value: &mut u8, low: &mut u8, high: &mut u8)
+    requires { value.old ≡ low.old × low.old ≤ high.old }
+    ensures { (value.new ≡ 3) × (low.new ≡ low.old) × (high.new ≡ high.old) }
+{
+    *Ord::clamp(value, low, high) = 3;
+}
+
 pub fn each_case() -> bool
     ensures { result ≡ true }
 {
