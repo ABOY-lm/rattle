@@ -28,7 +28,7 @@ use crate::terms::{call, list, variable, word};
 use crate::values::{Arguments, Node, Region, Trail, Value, Values};
 use antt::Term;
 use binding::asked;
-pub use binding::{identified, passed_name, whole_name, with_values};
+pub use binding::{identified, in_mir_name, passed_name, whole_name, with_values};
 use drafts::Naming;
 pub use lives::meet;
 use types::{HeadRef, ImplRef, ItemRef, KindRef, ParameterRef, TraitImplRef, TraitRef, TypeRef};
