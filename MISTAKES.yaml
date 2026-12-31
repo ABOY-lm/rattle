@@ -75,6 +75,9 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-silent-panic-in-stds-own-file:
   - test:.github/scripts/test_unwinding_twins.py::test_a_twin_in_std_panics_so_that_it_can_be_caught
+  a-skipped-job-skipped-the-offer:
+  - test:.github/scripts/test_rattle_compiler.py::test_bootstrap_offers_what_it_built_on_main_and_compared
+  - gate:.github/scripts/ci_controls.py
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
   a-stop-was-not-seen-in-a-wait:
@@ -411,6 +414,9 @@ enforcement:
   readme-table-scrolls-sideways:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
+  readme-tables-lost-their-colours-as-text:
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_shows_its_share_in_colour
+  - test:.github/scripts/test_support_matrix.py::test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
@@ -687,6 +693,10 @@ lessons:
     cause: 'Two files of std that stand in for others in an unwinding build wrote a bare panic!, which inside std is core''s macro. That one ends the program without a message and can''t be caught, so a scope with a failed thread and a poisoned Once stopped the program instead of panicking.'
     prevention: 'In a NAME.unwind.rt of std write crate::panic!. A test reads those files and refuses the bare macros.'
     guards: [test]
+  a-skipped-job-skipped-the-offer:
+    cause: 'The job that offers a new compiler to the pull requests'' tests had a condition without a word on the jobs before it. GitHub then skips a job when any job before it was skipped, however far back. When the test programs began to wait for the build after a push too, one of the two builds was always skipped, so the offer was as well, in a build from source on main that passed everything (29 Dec 2026)'
+    prevention: 'A job behind one that may be skipped starts its condition with !cancelled() and names the result of each job it needs'
+    guards: [.github/scripts/test_rattle_compiler.py, two planted bugs in ci_controls.py]
   a-slow-page-held-every-landing:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
@@ -1043,6 +1053,10 @@ lessons:
     cause: The README's support tables were wide Markdown tables, and GitHub gives any table wider than its page a sideways scroll bar (46 of 50 on a phone, two on a desktop); a test forbade the drawings that would have fitted
     prevention: 'The owner lifted the ban on 31 Dec 2026: README tables are text, so they can be translated and indexed; a wide one may scroll. The site keeps its tables to its width'
     guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
+  readme-tables-lost-their-colours-as-text:
+    cause: When the README's drawings became Markdown, two of its tables kept no colour, the others one small dot in a cell, and GitHub squeezed every wide column to its longest word, because nobody looked at the page as GitHub shows it
+    prevention: Every count in a README table starts with a bar of coloured squares, words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
+    guards: [.github/scripts/test_support_matrix.py colour and one-line tests]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'
     prevention: After changing a token, an instruction, a limit or the parser's item parts, run rattle/reference/mounts/generate.sh and commit what it writes; the repo checks job and tools/check.py run it with --check
