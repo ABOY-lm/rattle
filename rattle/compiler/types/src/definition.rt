@@ -985,6 +985,9 @@ impl Field {
         self.is_pinned
     }
 
+    /// This is the type the resolver stored, which can differ from the written one. In a
+    /// `#[repr(packed)]` struct, a field aligned to more than the limit is wrapped in `core`'s
+    /// `Moved`. In a union, each written field is a `[T; 0]`, and a last field is the room they share.
     #[total]
     pub fn ty(&self) -> Ty
         ensures { result ≡ self.now.ty }
@@ -992,6 +995,8 @@ impl Field {
         self.ty
     }
 
+    /// Whether the field is `pub`, so code outside its module can see it. Enum variant fields are
+    /// always public.
     pub fn is_public(&self) -> bool {
         self.visibility == Visibility::Public
     }

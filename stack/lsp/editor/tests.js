@@ -17,11 +17,18 @@ const read = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, name), "u
 
 // An event of the editor: `on` adds a listener, `fire` calls each.
 function event() {
-    const listeners = [];
-    return {on: (listener) => (listeners.push(listener), {dispose() {}}), fire: (what) => listeners.map((it) => it(what))};
+    const listeners = new Set();
+    return {
+        on(listener) {
+            listeners.add(listener);
+            return {dispose: () => listeners.delete(listener)};
+        },
+        fire: (what) => [...listeners].map((it) => it(what)),
+    };
 }
 
 async function session(port) {
+    assert(read("package.json").activationEvents.includes("workspaceContains:**/*.rt"));
     const seen = {errors: [], problems: new Map(), log: "", providers: {}, commands: {}};
     const events = Object.fromEntries(["ChangeConfiguration", "ChangeWorkspaceFolders", "GrantWorkspaceTrust",
         "OpenTextDocument", "ChangeTextDocument", "SaveTextDocument", "CloseTextDocument"].map((name) => [name, event()]));
@@ -47,6 +54,10 @@ async function session(port) {
                 clear: () => seen.problems.clear(),
             }),
             registerDocumentSymbolProvider: record("symbols"),
+            registerWorkspaceSymbolProvider(provider) {
+                seen.providers.workspace = provider;
+                return {dispose() {}};
+            },
             registerHoverProvider: record("hover"),
             registerDefinitionProvider: record("definition"),
             registerReferenceProvider: record("references"),
@@ -74,6 +85,7 @@ async function session(port) {
         Range: plain("line", "character", "endLine", "endCharacter"),
         Location: plain("uri", "range"),
         DocumentSymbol: plain("name", "detail", "kind", "range", "selectionRange"),
+        SymbolInformation: plain("name", "kind", "containerName", "location"),
         Hover: plain("contents"),
         MarkdownString: plain("value"),
         CompletionItem: plain("label", "kind"),
@@ -120,6 +132,9 @@ async function session(port) {
     assert.equal(await hover(), null);
     assert.equal(await prepareRename(), null);
     assert.equal(await rename("run"), null);
+    const token = {isCancellationRequested: false, onCancellationRequested: event().on};
+    const search = (query) => seen.providers.workspace.provideWorkspaceSymbols(query, token);
+    assert.equal(await search("go"), null);
     // The program is not started in a workspace that is not trusted.
     fs.writeFileSync("bridge", `#!/usr/bin/env node
         const it = require("node:net").connect(${port}, "127.0.0.1");
@@ -188,8 +203,34 @@ async function session(port) {
     assert.deepEqual(outline.map(tree), [["P", 22, [["x", 7, []]]], ["impl P", 18, [["f", 5, []]]]]);
     assert.deepEqual(Object.values(outline[0].range), [0, 0, 0, 18]);
     assert.deepEqual(Object.values(outline[0].selectionRange), [0, 7, 0, 8]);
+    const [method] = await search("F");
+    assert.deepEqual([method.name, method.kind, method.containerName], ["f", 5, "impl P"]);
+    assert.deepEqual(plainly(method.location), {...place, range: [1, 12, 1, 13]});
+    const [onDisk] = await search("g");
+    assert.equal(onDisk.name, "g");
+    assert.deepEqual(plainly(onDisk.location), {uri: pathToFileURL(more).href, range: [0, 3, 0, 4]});
+    // The result may already be on the way when the editor cancels.
+    const pending = search("g");
+    token.isCancellationRequested = true;
+    assert.equal(await pending, null);
+    token.isCancellationRequested = false;
+    // Forward cancellation with the request's id, and stop listening once it ends.
+    const {Client} = require("./client.js");
+    const send = Client.prototype.send, sent = [], cancel = event();
+    Client.prototype.send = function(message) {
+        sent.push(message);
+        send.call(this, message);
+    };
+    const request = seen.providers.workspace.provideWorkspaceSymbols("g", {onCancellationRequested: cancel.on});
+    cancel.fire();
+    assert.deepEqual(sent[1], {method: "$/cancelRequest", params: {id: sent[0].id}});
+    await request;
+    cancel.fire();
+    assert.equal(sent.length, 2);
+    Client.prototype.send = send;
     type("");
     assert.deepEqual(await symbols(), []);
+    assert.deepEqual(await search("F"), []);
 
     // A restart gives the new server the text in the editor, not the one on the disk.
     type("\n\nfn new() { new(); }");

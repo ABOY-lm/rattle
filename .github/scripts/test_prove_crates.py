@@ -112,6 +112,13 @@ class Target(unittest.TestCase):
         program = "_library rule //a:verified.tests\n_binary rule //a:verified\n_verdict_test rule //a:verified_verdict_test\n"
         self.assertEqual(P.target("a", program), ("_binary", "//a:verified"))
 
+    def test_the_programs_that_run_a_crates_tests_are_not_the_crate(self):
+        tested = "_library rule //a:pe\n_library rule //a:pe.tests\n_crate_test rule //a:pe_run\n" \
+                 "_binary rule //a:pe_run_harness\n_binary rule //a:pe_run_io_harness\n"
+        self.assertEqual(P.target("a", tested), ("_library", "//a:pe"))
+        with self.assertRaisesRegex(ValueError, "this needs one"):
+            P.target("a", "_library rule //a:pe\n_binary rule //a:pe_run_harness\n")
+
     def test_none_or_several_is_no_guess(self):
         for kinds in ("", "genrule rule //a:b\n", "_library rule //a:b\n_binary rule //a:c\n"):
             with self.assertRaisesRegex(ValueError, "this needs one"):

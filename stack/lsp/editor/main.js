@@ -37,6 +37,7 @@ function activate(context) {
         workspace.onDidSaveTextDocument((document) => tell("didSave", document)),
         workspace.onDidCloseTextDocument((document) => tell("didClose", document)),
         languages.registerDocumentSymbolProvider(FILES, {provideDocumentSymbols: symbols}),
+        languages.registerWorkspaceSymbolProvider({provideWorkspaceSymbols: workspaceSymbols}),
         languages.registerHoverProvider(FILES, {provideHover: hover}),
         languages.registerDefinitionProvider(FILES, {provideDefinition: definition}),
         languages.registerReferenceProvider(FILES, {provideReferences: references}),
@@ -191,6 +192,14 @@ async function completion(document, position) {
         return Object.assign(item, {sortText, detail});
     });
     return new vscode.CompletionList(items, found.isIncomplete);
+}
+
+async function workspaceSymbols(query, token) {
+    if (!isReady || token.isCancellationRequested) return null;
+    const found = await client.ask("workspace/symbol", {query}, token);
+    if (token.isCancellationRequested) return null;
+    return found?.map(({name, kind, containerName, location}) =>
+        new vscode.SymbolInformation(name, kind - 1, containerName ?? "", place(location)));
 }
 
 async function symbols(document) {
