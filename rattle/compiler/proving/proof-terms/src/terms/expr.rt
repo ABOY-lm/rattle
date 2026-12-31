@@ -471,8 +471,9 @@ impl Exprs {
         self.record(Braces::Value, &named)
     }
 
-    /// The field called `name` of `record`. A literal pair or value record is read directly; anything else
-    /// becomes a `project` node that the exporter resolves.
+    /// The field called `name` of `record`. A literal pair, or a value record with a field called `name`, is
+    /// read directly; anything else, including a value record without that field, becomes a `project` node
+    /// that the exporter resolves.
     pub(crate) fn field<'a>(&'a self, record: Expr<'a>, name: &str) -> Expr<'a> {
         self.project(record, self.word(name))
     }
