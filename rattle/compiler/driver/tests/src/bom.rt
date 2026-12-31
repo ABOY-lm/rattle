@@ -223,7 +223,7 @@ fn a_file_saved_after_a_direct_edit_is_read_as_in_a_new_session() {
                     session.set_source(id, SourceFile::new(edit).ok().expect("it is small"));
                     let direct = answer(&mut session);
                     assert_eq!(direct.is_empty(), set == 0, "{case}: {direct}");
-                    assert_eq!(direct.contains("UnknownCharacter"), set > 0, "{case}: {direct}");
+                    assert_eq!(direct.contains("NonAsciiCharacter"), set > 0, "{case}: {direct}");
 
                     files.insert(path, bytes.clone());
                     if loads {

@@ -26,6 +26,7 @@ order of the list.
 import concurrent.futures
 import contextlib
 import glob
+import importlib.util
 import os
 import queue
 import re
@@ -37,6 +38,20 @@ import tempfile
 import time
 
 STACK = os.path.dirname(os.path.abspath(__file__))
+_SHARED = None
+
+
+def _shared():
+    """Load .github/scripts/subjects.py lazily so standalone copies (stack_scope.py) still import CONTROLS."""
+    global _SHARED
+    if _SHARED is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, ".github", "scripts", "subjects.py")
+        spec = importlib.util.spec_from_file_location("_stack_controls_subjects", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SHARED = module
+    return _SHARED
 
 # The tests of tls that talk to a real `openssl`. A control that names them fails where they pass on a broken
 # client or server. Other controls may break them too: only a control that names one looks at them.
@@ -5440,13 +5455,18 @@ CONTROLS = [
      'let ["method", file, start, end, target, from, to]',
      'let [_, file, start, end, target, from, to]',
      "the_compiler_distinguishes_methods_with_the_same_name"),
+    ("lsp", "lsp/src/lookup.rt",
+     "if !matches!(self.reach, Reach::Dot(_)) {", "if self.reach != Reach::Dot(None) {",
+     "calls_on_self_stay_with_their_impl"),
     ("lsp", "lsp/src/uses.rt",
      "crate::lookup::with_calls(workspace, path, offset, methods)", "definitions(workspace, path, offset)",
-     ("the_compiler_distinguishes_methods_with_the_same_name", "method_offsets_exclude_a_leading_byte_order_mark_in_either_file")),
+     ("the_compiler_distinguishes_methods_with_the_same_name", "calls_on_self_stay_with_their_impl",
+      "method_offsets_exclude_a_leading_byte_order_mark_in_either_file")),
     ("lsp", "lsp/src/uses.rt",
      "crate::lookup::narrow(finder.workspace, &mut found, method);",
      "crate::lookup::narrow(finder.workspace, &mut found, method.filter(|_| false));",
-     ("the_compiler_distinguishes_methods_with_the_same_name", "a_change_on_disk_invalidates_method_answers")),
+     ("the_compiler_distinguishes_methods_with_the_same_name", "calls_on_self_stay_with_their_impl",
+      "a_change_on_disk_invalidates_method_answers")),
     ("lsp", "lsp/src/uses.rt",
      "let method = if targets.len() == 1 {", "let method = if !targets.is_empty() {",
      "an_unresolved_call_keeps_references_beyond_the_definition_limit"),
@@ -18466,10 +18486,12 @@ def run(control, work, clean, package):
     source = os.path.join(work, path)
     with open(source) as f:
         text = f.read()
-    if text.count(old) != 1:
+    try:
+        mutated = _shared().replace_once(text, old, new, path)
+    except ValueError:
         return "errored: the text to change is not in %s exactly once" % path
     with open(source, "w") as f:
-        f.write(text.replace(old, new))
+        f.write(mutated)
     out = os.path.join(work, ".out")
     # With a server, the live tests of orm would fail as well, and no control names them.
     environment = {name: value for name, value in os.environ.items() if name != "ORM_POSTGRES"}
@@ -18580,12 +18602,13 @@ def main():
     bad = 0
     took = {}  # crate: the seconds of each of its controls
     end_when_told()
+    shared = _shared()
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for job in range(jobs):
             work = os.path.join(tmp, str(job), "stack")
-            shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
+            shared.copy_tree(STACK, work, (".out",))
             # (rattle.sh takes the harness from beside stack/)
-            shutil.copytree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
+            shared.copy_tree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
             copies.put(work)
         # The clean libraries, built once from the first copy.
         clean = os.path.join(tmp, "clean")
