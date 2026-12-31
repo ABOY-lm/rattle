@@ -660,7 +660,8 @@ fn is_slice(item: &Item) -> bool {
     )
 }
 
-/// Reports whether two macro lists have the same item IDs and macro contents in the same order.
+/// Reports whether two macro lists have the same item IDs in the same order and each macro's saved
+/// token bytes are equal. It ignores each macro's `writes`, `asks`, and `names`.
 fn are_same(these: &[(ItemId, SavedMacro)], those: &[(ItemId, SavedMacro)]) -> bool {
     these.len() == those.len()
         && these
