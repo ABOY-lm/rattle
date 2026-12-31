@@ -284,11 +284,11 @@ pub fn definitions(workspace: &mut Workspace, path: &Path, offset: usize) -> Vec
 }
 
 impl Key {
-    /// Only a call with an unknown receiver type needs the compiler's choice.
+    /// Even for `self`, the owner's name alone cannot tell `W<A>` from `W<B>`.
     pub fn method<'a>(
         &self, workspace: &mut Workspace, path: &Path, source: &Source, token: usize, methods: &'a mut Methods<'_>,
     ) -> Option<&'a Method> {
-        if self.reach != Reach::Dot(None) {
+        if !matches!(self.reach, Reach::Dot(_)) {
             return None;
         }
         let method = methods.method(workspace, path, source.analysis_offset(source.call_end(token)?))?;
