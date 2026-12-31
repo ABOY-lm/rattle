@@ -299,7 +299,7 @@ files:
   - {"path": "antt/crates/antt/tests/cli_progress.rs", "change": "edited", "why": "Windows: leave out the tests that need a pseudo-terminal (#289)"}
   - {"path": "antt/crates/antt/tests/cli_summary.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/cli_unused_use.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
-  - {"path": "antt/crates/antt/tests/common/consumer.rs", "change": "edited", "why": "Windows: make the link to this tree there too (#289)"}
+  - {"path": "antt/crates/antt/tests/common/consumer.rs", "change": "deleted", "why": "No test uses it"}
   - {"path": "antt/crates/antt/tests/common/mod.rs", "change": "edited", "why": "Windows: helpers that write the paths in antt's output with `/`, and an editor's URI (#289)"}
   - {"path": "antt/crates/antt/tests/common/seen.rs", "change": "edited", "why": "A cache's files are named with `/` on Windows too, so `records/` is told from the rest there"}
   - {"path": "antt/crates/antt/tests/cured_by_the_new_matches.rs", "change": "edited", "why": "Calls under a binder are still refused alike; calls outside one are admitted (#31)"}
