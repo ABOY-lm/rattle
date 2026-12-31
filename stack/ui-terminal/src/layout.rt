@@ -266,6 +266,8 @@ impl Stack {
     }
 }
 
+/// Whether layout should visit this node. Hidden and unsupported nodes,
+/// inputs without a terminal control, and closed dialogs are skipped.
 fn drawn(node: &Node) -> bool {
     let absent = match node.tag() {
         "head" | "title" | "meta" | "link" | "base" | "style" | "script" | "template" | "noscript" | "datalist"
@@ -277,6 +279,8 @@ fn drawn(node: &Node) -> bool {
     !absent && attr(node, "hidden").is_none() && Shape::of(node).display != Some(Display::None)
 }
 
+/// Whether this node needs its own rows rather than joining the inline run.
+/// A drawn block child can make an otherwise inline container a block.
 fn is_block(node: &Node) -> bool {
     match Shape::of(node).display {
         Some(Display::Block | Display::Flex) => return true,
@@ -311,6 +315,7 @@ fn shape(node: &Node) -> Shape {
     shape
 }
 
+/// The rows of margin above and below, using the tag defaults where unset.
 fn margins(node: &Node, shape: &Shape) -> (usize, usize) {
     let spaced = matches!(
         node.tag(),
@@ -320,6 +325,7 @@ fn margins(node: &Node, shape: &Shape) -> (usize, usize) {
     (shape.margin[0].unwrap_or(own), shape.margin[1].unwrap_or(own))
 }
 
+/// Reads a trimmed numeric attribute, rejecting missing, invalid or non-finite values.
 fn number(node: &Node, name: &str) -> Option<f64> {
     attr(node, name)?.trim().parse().ok().filter(|number: &f64| number.is_finite())
 }
@@ -372,6 +378,8 @@ fn shrink(widths: &mut [usize], room: usize) {
     }
 }
 
+/// State for one layout pass: available columns, measured widths, and the
+/// element paths that own cells or track scrolling.
 struct Layout<'a> {
     look: &'a Look<'a>,
     owners: Vec<Path>,
@@ -407,6 +415,8 @@ impl Layout<'_> {
         ink
     }
 
+    /// Wraps runs of inline items and stacks those rows between blocks.
+    /// Adjacent block margins collapse to the larger one.
     fn flow(&mut self, parts: &[Part<'_>], width: usize, ink: Ink) -> Vec<Row> {
         let mut stack = Stack::default();
         let mut run = Vec::new();
@@ -427,6 +437,8 @@ impl Layout<'_> {
         stack.rows
     }
 
+    /// Appends items to the current inline run without wrapping them yet.
+    /// Line breaks are explicit items; controls can contribute a group of cells.
     fn inline(&mut self, element: &Element, path: &Path, ink: Ink, out: &mut Vec<Item>) {
         let node = match element {
             Element::Text(text) => return push_text(text, ink, out),
@@ -525,6 +537,8 @@ impl Layout<'_> {
         cells
     }
 
+    /// Lays out a text area with its current draft and the caret if focused.
+    /// The available columns limit its width; the requested rows set a minimum.
     fn area(&mut self, node: &Node, path: &Path, ink: Ink) -> Vec<Row> {
         let text = value(node, self.look.drafts.get(path));
         let width = count(node, "cols", 40).min(self.room);
@@ -559,6 +573,8 @@ impl Layout<'_> {
         rows
     }
 
+    /// Fits a block to the available width, including its padding, border and
+    /// list marker. A fixed height can clip or scroll the content.
     fn block(&mut self, node: &Node, path: &Path, width: usize, ink: Ink, marker: &str) -> Vec<Row> {
         let shape = shape(node);
         let width = shape.width.map_or(width, |own| own.min(width));
@@ -723,6 +739,8 @@ impl Layout<'_> {
         (rows, ink)
     }
 
+    /// Measures shared column widths and shrinks them as needed, keeping at
+    /// least one cell per column. Any caption goes above the rows.
     fn table(&mut self, node: &Node, path: &Path, width: usize, ink: Ink) -> Vec<Row> {
         const GAP: usize = 2;
         let mut lines = Vec::new();
