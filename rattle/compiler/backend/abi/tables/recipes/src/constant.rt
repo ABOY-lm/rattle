@@ -524,8 +524,8 @@ fn run_with(run: Run, variant: u64, tag: Option<u64>) -> Run
     }
 }
 
-/// Whether the run ends where the shape does: all its variants exist, and the
-/// shape's untagged variant, if it has one, is the run's `other`.
+/// Whether the run stays within the shape's variants, and the shape's untagged
+/// variant, if it has one, is the run's `other`.
 fn has_ends(shape: &Shape, run: Run) -> bool
     ensures { result ≡ true → HasEnds shape.now run }
 {
@@ -571,8 +571,9 @@ fn is_in_run(shape: &Shape, size: u64, run: Run, variant: u32) -> bool
     }
 }
 
-/// Whether a tagged variant carries its own tag: the run covers it, its step from
-/// `lowest` fits the tag's width, and `first` plus that step, wrapped, is the tag.
+/// Whether a tagged variant carries its own tag: the run covers it and it is
+/// not the run's `other`, its step from `lowest` fits the tag's width, and
+/// `first` plus that step, wrapped and cut to the tag's width, is the tag.
 fn has_tag(size: u64, run: Run, variant: u64, tag: u64) -> bool
     requires { IsWidth size }
     ensures { result ≡ true → HasOwnTag size run variant tag }
@@ -592,8 +593,8 @@ fn sum(a: u64, b: u64) -> u64
     ((a as u128 + b as u128) % 0x1_0000_0000_0000_0000) as u64
 }
 
-/// Whether a variant needs no tag of its own: the run leaves out the shape's
-/// untagged variant, if it has one, and no other.
+/// Whether a variant needs no tag of its own: if the shape has an untagged
+/// variant, the run gives this one no tag.
 fn needs_no_tag(shape: &Shape, run: Run, variant: u64) -> bool
     ensures { result ≡ true → in_run run variant ≡ true → to_maybe shape.now.untagged ≡ none }
 {
