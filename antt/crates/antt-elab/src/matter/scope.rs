@@ -4503,12 +4503,12 @@ impl Worded for Finding {
                 ticked(to, tactic);
                 to.words(" cannot appear directly in an `axiom` statement")
                     .advice()
-                    .words("lift the term into a definition, or state the axiom directly");
+                    .words("write the term out directly");
             }
             Finding::UnfoldInAxiomStatement => {
                 to.words("`unfold … in` cannot appear directly in an `axiom` statement")
                     .advice()
-                    .words("lift the term into a definition, or state the axiom directly");
+                    .words("write the term out directly");
             }
             Finding::ModuleCouldNotBeLoaded { module, why } => {
                 to.words("module ");

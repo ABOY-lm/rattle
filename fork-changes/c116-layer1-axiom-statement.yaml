@@ -14,5 +14,11 @@ files:
   - {"path": "antt/crates/antt-refiner/src/seal.rs", "change": "edited", "why": "Reject unfold ... in inside axiom statements (#1612)"}
   - {"path": "antt/crates/antt-refiner/src/task/mod.rs", "change": "edited", "why": "Reject tactic calls (except language primitive cap) inside axiom statements (#1612)"}
   - {"path": "antt/crates/antt-elab/src/tests/axioms.rs", "change": "edited", "why": "Cover rejection codes/spans and positive controls for axiom statements (#1612)"}
+  - {"path": "antt/crates/antt-elab/src/tests/grw.rs", "change": "edited", "why": "Name the instance argument explicitly in of_the_class axioms for Layer 1 (#1612)"}
+  - {"path": "antt/crates/antt/tests/small_texts/found.txt", "change": "edited", "why": "Mark axiom a1 with tactic assumption as rejected tactic-in-axiom-statement (#1612)"}
+  - {"path": "antt/crates/antt/tests/small_texts/mixed.txt", "change": "edited", "why": "Mark axiom a1 with tactic assumption as rejected tactic-in-axiom-statement (#1612)"}
   - {"path": "antt/docs/elaborator/codes/ImplicitRequired.md", "change": "edited", "why": "Regenerated code catalog row for instance-search-in-axiom-statement (#1612)"}
   - {"path": "antt/docs/elaborator/codes/Scope-t-z.md", "change": "edited", "why": "Regenerated code catalog rows for tactic-in-axiom-statement and unfold-in-axiom-statement (#1612)"}
+  - {"path": "antt/docs/elaborator/s4-bidirectional-rules.md", "change": "edited", "why": "Note Layer 1 axiom-statement restrictions in R4.9.6 (#1612)"}
+  - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Note Layer 1 direct-statement refusals under C116 while keeping C116 open (#1612)"}
+  - {"path": "antt/docs/surface-syntax.md", "change": "edited", "why": "Document axiom-statement restrictions in §2.1 and §2.2 (#1612)"}

@@ -1321,6 +1321,12 @@ fn axiom_statements_forbid_tactics_unfold_and_synthesized_instances() {
         "assumption",
     );
     assert_code_and_span(
+        "axiom bad_tac_let_synth : (e : Id ℕ zero zero) (h : Id ℕ zero zero) → let r = rw e at h in Id ℕ zero zero\n",
+        "bad_tac_let_synth",
+        "tactic-in-axiom-statement",
+        "rw e at h",
+    );
+    assert_code_and_span(
         "mod _ (p : Id ℕ (assumption) zero) where\n  axiom bad_tac_block : ℕ\n",
         "bad_tac_block",
         "tactic-in-axiom-statement",
@@ -1372,7 +1378,7 @@ fn axiom_statements_forbid_tactics_unfold_and_synthesized_instances() {
     // 4. Positive controls: explicit instances, instance/implicit binders, structural implicit inference without lookup,
     //    and non-axiom definitions using tactics/unfold/instances.
     let ok = check(&format!(
-        "{defs}{inst_prelude}id_struct : {{A : Type 0}} → A → A\nid_struct x = x\n\naxiom ok_explicit : Id ℕ (pick {{A = ℕ}} ⦃c = has_nat⦄) zero\n\naxiom ok_explicit_said : Id ℕ (pick_from {{A = ℕ}} ⦃c = has_nat⦄ has_nat refl) zero\n\naxiom ok_binder : {{A : Type 0}} ⦃c : Has A⦄ → Id A (pick {{A = A}} ⦃c = c⦄) (pick {{A = A}} ⦃c = c⦄)\n\naxiom ok_struct : Id ℕ (id_struct zero) zero\n\nnormal_inst : Id ℕ pick zero\nnormal_inst = assumption\n\nnormal_unfold : Id ℕ (unfold f in f zero) zero\nnormal_unfold = refl\n"
+        "{defs}{inst_prelude}id_struct : {{A : Type 0}} → A → A\nid_struct x = x\n\naxiom ok_explicit : Id ℕ (pick {{A = ℕ}} ⦃c = has_nat⦄) zero\n\naxiom ok_explicit_said : Id ℕ (pick_from {{A = ℕ}} ⦃c = has_nat⦄ has_nat refl) zero\n\naxiom ok_binder : {{A : Type 0}} ⦃c : Has A⦄ → Id A (pick {{A = A}} ⦃c = c⦄) (pick {{A = A}} ⦃c = c⦄)\n\naxiom ok_struct : Id ℕ (id_struct zero) zero\n\nnormal_inst : Id ℕ pick zero\nunfolding pick has_nat\nnormal_inst = refl\n\nnormal_unfold : Id ℕ (unfold f in f zero) zero\nunfolding f\nnormal_unfold = refl\n"
     ));
     for name in ["ok_explicit", "ok_explicit_said", "ok_binder", "ok_struct"] {
         assert_eq!(
