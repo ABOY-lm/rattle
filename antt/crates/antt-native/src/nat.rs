@@ -151,6 +151,15 @@ impl NativeExtension for Nat {
     }
 }
 
+/// How many arguments an operation of [`OPS`] takes; `None` for a number that is none of them.
+fn arity(op: usize) -> Option<usize> {
+    match op {
+        LOG2 => Some(1),
+        _ if op < OPS.len() => Some(2),
+        _ => None,
+    }
+}
+
 impl ScalarLiterals for Nat {
     fn sort(&self) -> &'static str {
         SORT
@@ -226,11 +235,7 @@ impl ScalarLiterals for Nat {
     }
     /// [`OPS`] on numerals: by machine words when both fit and the result does, else [`in_one_pass`] or by `BigUint`.
     fn reduce(&self, op: usize, args: &[&[u8]]) -> Result<Produced, Error> {
-        let arity = if op == LOG2 {
-            1
-        } else if op < OPS.len() {
-            2
-        } else {
+        let Some(arity) = arity(op) else {
             return Err(Error::new(
                 ErrorKind::Internal,
                 format!("nat: no operation #{op}"),
@@ -353,14 +358,7 @@ impl ScalarLiterals for Nat {
     ///
     /// `shift_left` is charged by the size of its result, under the same two bounds, and `log2` one step.
     fn cost(&self, op: usize, args: &[&[u8]]) -> u64 {
-        let arity = if op == LOG2 {
-            1
-        } else if op < OPS.len() {
-            2
-        } else {
-            return 1;
-        };
-        if args.len() != arity || args.iter().any(|a| !self.is_canonical(a)) {
+        if arity(op) != Some(args.len()) || args.iter().any(|a| !self.is_canonical(a)) {
             return 1;
         }
         if op == LOG2 {

@@ -122,6 +122,18 @@ fn between<'s>(s: &'s [u8], a: &[u8], b: &[u8]) -> &'s [u8] {
     s.get(a..b).unwrap_or(&[])
 }
 
+/// How many arguments an operation of [`OPS`] takes, and which of them are strings: the others are numbers.
+/// `None` for a number that is no operation.
+fn signature(op: usize) -> Option<(usize, &'static [usize])> {
+    match op {
+        APPEND | COMPARE | FIND => Some((2, &[0, 1])),
+        LEN | COUNT => Some((1, &[0])),
+        CHAR_AT => Some((2, &[0])),
+        SLICE => Some((3, &[0])),
+        _ => None,
+    }
+}
+
 impl NativeExtension for Text {
     fn name(&self) -> &'static str {
         "string"
@@ -201,17 +213,11 @@ impl ScalarLiterals for Text {
         &OPS
     }
     fn reduce(&self, op: usize, args: &[&[u8]]) -> Result<Produced, Error> {
-        let (arity, strings): (usize, &[usize]) = match op {
-            APPEND | COMPARE | FIND => (2, &[0, 1]),
-            LEN | COUNT => (1, &[0]),
-            CHAR_AT => (2, &[0]),
-            SLICE => (3, &[0]),
-            _ => {
-                return Err(Error::new(
-                    ErrorKind::Internal,
-                    format!("string: no operation #{op} of {} argument(s)", args.len()),
-                ));
-            }
+        let Some((arity, strings)) = signature(op) else {
+            return Err(Error::new(
+                ErrorKind::Internal,
+                format!("string: no operation #{op} of {} argument(s)", args.len()),
+            ));
         };
         if args.len() != arity {
             return Err(Error::new(
@@ -272,13 +278,7 @@ impl ScalarLiterals for Text {
     /// `char_at` and `slice` are charged for the whole text they validate; `slice` also adds the
     /// length of its result.
     fn cost(&self, op: usize, args: &[&[u8]]) -> u64 {
-        let arity = match op {
-            APPEND | COMPARE | CHAR_AT | FIND => 2,
-            LEN | COUNT => 1,
-            SLICE => 3,
-            _ => return 1,
-        };
-        if args.len() != arity {
+        if signature(op).map(|it| it.0) != Some(args.len()) {
             return 1;
         }
         let bytes = match op {
