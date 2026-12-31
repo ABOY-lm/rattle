@@ -9,3 +9,4 @@ files:
   - {"path": "antt/crates/antt-elab/src/tests/interfaces.rs", "change": "edited", "why": "Test that a module that passes another on whole lists its axioms (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/standing.rs", "change": "edited", "why": "Carry the modules a loaded module passes on whole, from the lines of its file (C104)"}
   - {"path": "antt/crates/antt-elab/src/session/standing/source.rs", "change": "edited", "why": "Read the rows of a loaded module that it passes on whole (C104)"}
+  - {"path": "antt/crates/antt-elab/clippy.toml", "change": "edited", "why": "The list of raw looks names the function that tells what a module passes on whole"}
