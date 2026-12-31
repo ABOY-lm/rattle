@@ -213,7 +213,8 @@ def approvals(repo, number, head):
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The archives that were read. The bot keeps no state but its own comments, so the comment on a pull request holds them, in
-# a line that people don't see: a list of `Reading`s as JSON, in base64, whose letters can't end the line's `<!-- -->`.
+# a line that people don't see: a list of `Reading`s as JSON, in base64, whose letters can't end the line's `<!-- -->`. It
+# is the comment's second line, above everything that a stranger may have written.
 
 READINGS = "<!-- crate-index-bot archives v1 "
 _READINGS = re.compile(re.escape(READINGS) + r"([A-Za-z0-9+/=]*) -->")
@@ -240,13 +241,15 @@ def _is_archive(value):
 
 
 def readings_in(comment):
-    """The readings that this bot's comment holds, the oldest first; none if there is no comment or no such line. A line
-    that isn't the bot's own form is a PullProblem: a count that can't be read must not be taken for zero."""
-    found = _READINGS.search(comment["body"]) if comment else None
-    if found is None:
-        if comment and READINGS in comment["body"]:
-            raise PullProblem("the list of archives in the bot's own comment cannot be read")
+    """The readings that this bot's comment holds, the oldest first; none if there is no comment or no such line. Only its
+    second line is looked at: the reason further down quotes a stranger. A line that isn't the bot's own form is a
+    PullProblem: a count that can't be read must not be taken for zero."""
+    line = (comment["body"].splitlines()[1:2] or [""])[0] if comment else ""
+    if not line.startswith(READINGS):
         return []
+    found = _READINGS.fullmatch(line)
+    if found is None:
+        raise PullProblem("the list of archives in the bot's own comment cannot be read")
     try:
         readings = json.loads(base64.b64decode(found.group(1), validate=True).decode("ascii"))
     except ValueError:
@@ -262,15 +265,18 @@ def readings_line(readings):
 
 
 def recent_downloads(repo, user_id, now):
-    """How many archives the bot asked for in the 24 hours before `now` for the pull requests of this account, open and
-    closed. A reading is newer than the commit that it is about, but GitHub's `updated_at` need not follow an edit of a
-    comment: pull requests are read back for twice the time."""
+    """How many archives the bot asked for in the 24 hours before `now` for the pull requests of this account. GitHub's
+    `updated_at` need not follow an edit of a comment, so every open one is read, however old. Nothing is asked for once
+    a pull request is closed, and closing updates it: the closed ones are read back for twice the time. A reading has
+    the time at which its run began, so it counts for as much longer as a run may take."""
+    cutoff = now - DOWNLOADS_WINDOW - datetime.timedelta(seconds=DEADLINE)
     count = 0
-    for pr in pages("repos/%s/pulls" % repo, state="all", sort="updated", direction="desc"):
-        if parse_time(pr["updated_at"]) < now - 2 * DOWNLOADS_WINDOW:
-            break  # newest first: every later one is older
-        if pr["user"]["id"] == user_id:
-            count += sum(1 for it in readings_in(bot_comment(repo, pr["number"])) if parse_time(it["at"]) >= now - DOWNLOADS_WINDOW)
+    for state in ("open", "closed"):
+        for pr in pages("repos/%s/pulls" % repo, state=state, sort="updated", direction="desc"):
+            if state == "closed" and parse_time(pr["updated_at"]) < now - 2 * DOWNLOADS_WINDOW:
+                break  # newest first: every later one is older
+            if pr["user"]["id"] == user_id:
+                count += sum(1 for it in readings_in(bot_comment(repo, pr["number"])) if parse_time(it["at"]) >= cutoff)
     return count
 
 
@@ -820,6 +826,7 @@ def cmd_comment(args):
                 continue
             if is_new:  # also when the pull request moved on: the comment names its commit, and the download has to count
                 readings.append(reading_of(item))
+            # The latest ten are enough for the count. A commit that comes back after ten others is read, and counted, again.
             body = render(item, readings[-MOST_DOWNLOADS:])
             if old is not None and old["body"] == body:
                 log("pull request %d: the comment is up to date" % number)

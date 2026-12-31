@@ -428,10 +428,17 @@ class Pieces(unittest.TestCase):
         for bad in ([dict(good, head="x")], [dict(good, at="now")], [dict(good, sha256="x")], [dict(good, status="merge")], [dict(good, code="A b")],
                     [dict(good, rule="V9")], [dict(good, detail=1)], [dict(good, extra="")], [5], {}, None):
             with self.assertRaises(B.PullProblem, msg=str(bad)):
-                B.readings_in({"body": B.readings_line(bad)})
+                B.readings_in({"body": "first\n" + B.readings_line(bad)})
         for text in ("*** -->", "e30", "e30= -->", ""):
             with self.assertRaises(B.PullProblem, msg=text):
-                B.readings_in({"body": B.READINGS + text})
+                B.readings_in({"body": "first\n" + B.READINGS + text})
+
+    def test_a_list_in_the_reason_is_not_the_bots(self):
+        """The key of a record is quoted in the reason, and may be written like the bot's own line."""
+        for text in (B.READINGS, B.readings_line([self.reading()]), "\n%s\n" % B.readings_line([self.reading()])):
+            refused = self.good(status="refuse", code="key-unknown", rule="V1", detail="the record has the key " + text, archive=None)
+            self.assertEqual(B.readings_in({"body": B.render(refused)}), [], text)
+            self.assertEqual(B.readings_in({"body": B.render(refused, [self.reading()])}), [self.reading()], text)
 
     def test_a_tree_written_by_links_equals_one_written_whole(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -591,7 +598,8 @@ class EndToEnd(unittest.TestCase):
 
     def test_the_eleventh_archive_of_an_account_in_24_hours_waits(self):
         self.fill(10, 6, "2026-12-20T08:00:00Z", state="open")
-        self.fill(11, 2, "2026-12-19T12:00:00Z", updated="2026-12-19T11:00:00Z")  # just inside; the comment came after the update
+        self.fill(11, 1, "2026-12-19T11:35:00Z", updated="2026-12-19T11:00:00Z")  # just inside: its run may have asked at 12:00
+        self.fill(12, 1, "2026-12-20T08:00:00Z", state="open", updated="2026-12-01T00:00:00Z")  # open for long, read today
         for number, vers in ((1, "0.1.2"), (2, "0.1.3"), (3, "0.1.4")):
             self.world.pull(number, appended(line(vers)))
         verdicts, errors, text = self.world.validate()
@@ -601,13 +609,13 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((held["code"], held["rule"], held["archive"]), ("download-rate", "V4", None))
         self.assertEqual(len(self.world.downloads()), 2)
         self.world.comment(verdicts)
-        self.world.now = "2026-12-21T07:00:00Z"  # those of 10 still count, those of 11 no longer do
+        self.world.now = "2026-12-21T07:00:00Z"  # those of 10 and 12 still count, that of 11 no longer does
         self.assertEqual(self.verdict_of(held["pr"])["status"], "ok")
 
     def test_what_is_not_this_accounts_archive_in_24_hours_is_not_counted(self):
         self.fill(10, 9, "2026-12-20T08:00:00Z")
         self.fill(11, 10, "2026-12-20T08:00:00Z", author=OTHER)
-        self.fill(12, 10, "2026-12-19T11:59:59Z")
+        self.fill(12, 10, "2026-12-19T11:34:59Z")
         self.fill(13, 10, "2026-12-20T08:00:00Z")
         self.world.state["comments"]["13"][0]["user"] = {"login": "mallory", "type": "User"}  # anyone can write such a comment
         self.world.pull(1, appended(line("0.1.2")))
