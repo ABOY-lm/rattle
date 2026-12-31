@@ -64,6 +64,7 @@ impl<T> Weak<T> {
     }
 
     /// A weak pointer to an allocated inner block.
+    /// A weak pointer to an allocated inner block, for `new_cyclic`.
     pub(super) fn from_inner(inner: NonNull<ArcInner<T>>) -> Weak<T> {
         Weak(inner)
     }
