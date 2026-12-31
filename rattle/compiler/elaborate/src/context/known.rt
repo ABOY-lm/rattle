@@ -707,6 +707,8 @@ impl<'a> Known<'a> {
         }
     }
 
+    /// The closure and lang item at `position` in the queue that `want` builds, or `None` past its
+    /// end. Callers walk it from 0 upward, because writing one impl may add more to the queue.
     pub fn wanted(&self, position: usize) -> Option<(Arc<Captures>, LangItem)>
         ensures {
             IfSome result (λ it. HasCaptures self.now (it.0) × (position < 2 ^ usize_bits - 1))
@@ -725,6 +727,8 @@ impl<'a> Known<'a> {
     }
 }
 
+/// One empty capture slot for each of `count` closures. A closure's slot stays empty until its
+/// body is drafted, when `add_closure` fills it.
 fn undrafted(count: usize) -> Vec<Option<Arc<Captures>>>
     ensures { (bound result any_captures_terms ≡ 0) × (vec_len result ≡ count) }
 {
