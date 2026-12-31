@@ -176,16 +176,27 @@ use core::future::Future;
 async fn keep<T: Drop>(t: T) { let _ = t; }
 async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
 async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+async fn last<I: DoubleEndedIterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
+async fn wait<F: Future + Drop>(f: F) where F::Output: Drop { let _ = f; }
+async fn store<T: Drop>(t: T) { let _ = t; }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
+pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a ensures { ⊥ } { wait(last(i)) }
+
+// `stored` keeps its promise. With a false one, `stored_again` could be proved from it.
+pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
+pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a ensures { ⊥ } { store(stored(p)) }
 END
 proving_step contracts app "${source[@]}"
 fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
-if [ "$(grep -c 'error: ' "$work/errors")" != 3 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 3 ]; then
+if [ "$(grep -c 'error: ' "$work/errors")" != 5 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 5 ]; then
   cat "$work/errors"
   exit 1
 fi
+for name in both parted joined waited stored_again; do
+  grep -qF "error: \`$name\` has goals" "$work/errors" || { cat "$work/errors"; exit 1; }
+done
 
 echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"
