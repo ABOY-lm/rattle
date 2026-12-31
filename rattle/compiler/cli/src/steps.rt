@@ -136,8 +136,10 @@ pub fn mir(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
 
 #[unconfined]
 pub fn analysis(arguments: &Arguments<'_>, pool: &Pool) -> Result<(), String> {
-    let mut session = open(arguments, pool)?;
-    session.check(pool).map_err(|errors| render::errors(&session, &errors))?;
+    let mut session = open_lazily(arguments, arguments.tests, pool)?;
+    let checked = session.check(pool);
+    check_layouts(arguments, &session)?;
+    checked.map_err(|errors| render::errors(&session, &errors))?;
     let text = crate::analysis::methods(&session)?;
     disk::write(arguments.output, text.as_bytes())
 }
