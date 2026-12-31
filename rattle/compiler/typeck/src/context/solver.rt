@@ -211,9 +211,10 @@ impl Context<'_> {
         self.solver.sole_deciding_trait(member)
     }
 
-    /// If just one assumption fits `bound` and its bound has a parameter, makes the bound fit it
-    /// whatever impls exist. That is a guess, so call this only while nothing else has heard of the
-    /// bound's unknowns; it does nothing when the subject is an unknown or a rule or override exists.
+    /// If just one assumption fits `bound` and its bound has a parameter (or a closure or async
+    /// block), makes the bound fit it whatever impls exist. That is a guess, so call this only while
+    /// nothing else has heard of the bound's unknowns; it does nothing when the subject is an
+    /// unknown or a rule or override exists.
     #[inline]
     pub(crate) fn follow_assumption(&mut self, bound: Ty)
         requires { HasTy self.old bound }
@@ -223,7 +224,8 @@ impl Context<'_> {
     }
 
     /// Reports whether a goal about `ty` could lead to one that an assumption fits: true when
-    /// some contestable assumption has no parameter, or `ty` contains a parameter itself.
+    /// some contestable assumption has no parameter, or `ty` contains a parameter, closure or
+    /// async block itself.
     #[inline]
     pub(crate) fn may_reach_assumption(&self, ty: Ty) -> bool
         requires { HasTy self.now ty }
@@ -262,8 +264,8 @@ impl Context<'_> {
     }
 
     /// Reports whether `trait_id` has a blanket impl and an assumption other than `IntoIterator`
-    /// gives an associated type binding, so that tied type has two readings and can change method
-    /// lookup.
+    /// gives an associated type binding for a trait part that itself has a bound binding an
+    /// associated type, so that tied type has two readings and can change method lookup.
     pub(crate) fn blanket_meets_two_readings(&self, trait_id: ItemId) -> bool {
         self.solver
             .blanket_meets_two_readings(&self.inference, trait_id)
