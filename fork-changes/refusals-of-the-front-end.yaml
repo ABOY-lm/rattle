@@ -54,3 +54,6 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/constants/promotion/pointers.rt", "change": "edited", "why": "A pointer that another crate's type shows counts, although another field is hidden"}
   - {"path": "rattle/compiler/resolve/src/update/dependencies.rt", "change": "edited", "why": "A trait's new method in a dependency may end that a method only passes calls on"}
   - {"path": "rattle/compiler/resolve/tests/src/edits.rt", "change": "edited", "why": "The same as a test, with a method of that name and one of another"}
+  - {"path": "rattle/compiler/traits/proofs/Answers/Sizes.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants/Sizes.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}
+  - {"path": "rattle/compiler/traits/proofs/Invariants.antt", "change": "edited", "why": "The loop over the wide impls stands in own_unsized_impls"}

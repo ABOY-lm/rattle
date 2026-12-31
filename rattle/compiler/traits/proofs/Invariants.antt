@@ -149,7 +149,7 @@ pub from Rattle.traits.crate.invariants.Routes {𝓁} use
 pub from Rattle.traits.crate.invariants.Sizes {𝓁} use
     sizes-has_open_argument, sizes-has_plain_bounds, sizes-impl-Solver-has_unsized_blanket,
     sizes-impl-Solver-has_written_impl, sizes-impl-Solver-match_type_widely,
-    sizes-impl-Solver-match_widely, sizes-impl-Solver-has_own_unsized_impl,
+    sizes-impl-Solver-match_widely, sizes-impl-Solver-own_unsized_impls,
     sizes-impl-Solver-may_fit_unsized, sizes-impl-Solver-may_meet_bounds,
     sizes-impl-Solver-may_widen, sizes-is_plain_bound, sizes-mentions, sizes-only_borrows,
     sizes-picks_form, sizes-push_listed, sizes-push_required, sizes-returns_inherited,
