@@ -558,6 +558,10 @@ fn declared_on<'a>(shelf: &Shelf<'a>, id: ItemId) -> Option<Declared<'a>>
     Some(*shelf.declarations.get(&id)?)
 }
 
+/// Returns a function definition from a shelf as this pass is allowed to see it.
+///
+/// Generic functions and functions marked `Inline` or `Always` keep their body so callers can
+/// specialize or inline them. Other functions are returned with the body hidden.
 #[never_panics]
 fn visible<'a>(shelf: &Shelf<'a>, id: ItemId) -> Option<Defined<'a>> {
     let found = *shelf.functions.get(&id)?;

@@ -36,7 +36,7 @@ const { numbers } = JSON.parse(await readFile(new URL("../numbers.json", import.
 // Keep the last complete table during a later sweep, while stats.json still
 // gets the latest counts.
 const readmeFile = join(dirname(file), "README.md");
-const keepTable = !got.doc.forks.complete && existsSync(readmeFile) && (await readFile(readmeFile, "utf8")).includes("\n| Fork |");
+const keepTable = !got.doc.forks.complete && existsSync(readmeFile) && (await readFile(readmeFile, "utf8")).includes("| Fork |");
 const page = keepTable ? null : readme(got.doc, numbers);
 if (page) await writeFile(readmeFile, page);
 console.log(`stats: wrote ${file}; ${got.calls} GitHub calls`);
