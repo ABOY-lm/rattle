@@ -315,14 +315,6 @@ fn takes_lifetimes(family: FamilyRef<'_>) -> bool {
     it.has_type() && it.type_count() == 0 && it.lifetime_count() > 0
 }
 
-fn add_new(regions: &[Region], all: &mut Vec<Region>) {
-    for region in regions {
-        if *region != Region::Static && !all.contains(region) {
-            all.push(region.clone());
-        }
-    }
-}
-
 fn life_at(index: u64) -> Term {
     call(
         Term::global(&ItemPath::root("native").child("List"), "get_or"),
@@ -560,7 +552,8 @@ impl<'a> Values<'a> {
         }
     }
 
-    /// A type's lifetimes, and then those of its variables.
+    /// A type's lifetimes, and then those of its variables. As in the statement, the former are here as often as they
+    /// occur, without those that a function pointer or a `dyn` binds.
     fn outliving(&self, whole: &Value<'a>) -> Vec<Region> {
         let (mut regions, mut lives, mut walk) = (Vec::new(), Vec::new(), Preorder::new(whole));
         while let Some(ty) = walk.next() {
@@ -568,9 +561,14 @@ impl<'a> Values<'a> {
                 Node::Type(name) => lives.push(format!("{name}-lives")),
                 Node::Built(HeadRef::Impl(_), _) => {}
                 Node::Built(_, arguments) => {
-                    add_new(&arguments.regions, &mut regions);
+                    for region in &arguments.regions {
+                        if !matches!(region, Region::OfCode(..)) {
+                            regions.push(region.clone());
+                        }
+                    }
                     walk.enter_refs(&arguments.values);
                 }
+                Node::Pointer(_, _, arguments) => walk.enter_refs(&arguments.values),
                 _ => {}
             }
         }
