@@ -317,7 +317,7 @@ impl<T, E> Result<T, E> {
 }
 
 impl<T: Drop, E: Drop> Result<T, E> {
-    // Dropping the whole Result doesn't expose the payload's `dropped` predicate.
+    /// Dropping the whole Result doesn't expose the payload's `dropped` predicate.
     #[inline]
     fn drop_contents(self)
         ensures { elim self [ Ok value ↦ T-Drop.dropped value | Err error ↦ E-Drop.dropped error ] }

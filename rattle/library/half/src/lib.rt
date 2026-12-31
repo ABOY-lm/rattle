@@ -30,6 +30,7 @@ impl Model for Bf16 {
 }
 
 impl F16 {
+    /// The value with this encoding.
     #[inline]
     pub const fn from_bits(bits: u16) -> Self
         ensures { result ≡ bits }
@@ -37,6 +38,7 @@ impl F16 {
         F16(bits)
     }
 
+    /// The encoding.
     #[inline]
     pub const fn to_bits(self) -> u16
         ensures { result ≡ self }
@@ -66,6 +68,7 @@ impl F16 {
 }
 
 impl Bf16 {
+    /// The value with this encoding.
     #[inline]
     pub const fn from_bits(bits: u16) -> Self
         ensures { result ≡ bits }
@@ -73,6 +76,7 @@ impl Bf16 {
         Bf16(bits)
     }
 
+    /// The encoding.
     #[inline]
     pub const fn to_bits(self) -> u16
         ensures { result ≡ self }
@@ -99,6 +103,7 @@ impl Bf16 {
     }
 }
 
+/// `to_f32` without the sign.
 #[inline]
 const fn widen_f16(magnitude: u32) -> u32
     requires { magnitude < 2 ^ 15 }
@@ -117,7 +122,7 @@ const fn widen_f16(magnitude: u32) -> u32
     (magnitude + 112 * 0x400) * 0x2000
 }
 
-// Shift the leading one to bit 23. Adding it supplies the last unit of the exponent.
+/// Shift the leading one to bit 23. Adding it supplies the last unit of the exponent.
 #[inline]
 const fn normalize(fraction: u32) -> u32
     requires { (0 < fraction) × (fraction < 1024) }
@@ -128,6 +133,7 @@ const fn normalize(fraction: u32) -> u32
     (top + 102) * 0x80_0000 + (fraction << (23 - top))
 }
 
+/// `F16::from_f32` without the sign.
 #[inline]
 const fn narrow_f16(magnitude: u32) -> u32
     requires { magnitude < 2 ^ 31 }
@@ -152,6 +158,7 @@ const fn narrow_f16(magnitude: u32) -> u32
     round_shift(0x80_0000 + fraction, 126 - exponent)
 }
 
+/// `Bf16::from_f32` without the sign.
 #[inline]
 const fn narrow_bf16(magnitude: u32) -> u32
     requires { magnitude < 2 ^ 31 }
@@ -166,8 +173,8 @@ const fn narrow_bf16(magnitude: u32) -> u32
     exponent * 128 + round_shift(fraction, 16)
 }
 
-// Infinity stays infinity. Set the lowest bit only if discarding the low
-// fraction bits would otherwise turn a NaN into an infinity.
+/// Infinity stays infinity. Set the lowest bit only if discarding the low
+/// fraction bits would otherwise turn a NaN into an infinity.
 #[inline]
 const fn payload(fraction: u32, shift: u32) -> u32
     requires { shift < 32 }
@@ -177,6 +184,7 @@ const fn payload(fraction: u32, shift: u32) -> u32
     if high == 0 && fraction != 0 { 1 } else { high }
 }
 
+/// `value / 2^shift`, rounded to nearest, ties to even.
 #[inline]
 const fn round_shift(value: u32, shift: u32) -> u32
     requires { (value < 2 ^ 24) × (13 ≤ shift) × (shift ≤ 24) }

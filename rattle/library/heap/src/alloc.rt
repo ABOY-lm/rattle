@@ -321,6 +321,7 @@ fn reserve_padding(needed: usize, extra: usize) -> usize
     }
 }
 
+/// Counts one mapping less: it is gone, or was never made.
 fn end_mapping() {
     MAPPINGS.fetch_add(usize::MAX, Ordering::Relaxed);
 }
