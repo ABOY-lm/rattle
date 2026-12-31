@@ -1123,7 +1123,12 @@ fn errors_come_from_the_text_in_the_editor_and_go_with_it() {
 fn reference_starts(editor: &mut Editor, uri: &str, line: usize, column: usize, include: bool) -> Vec<(usize, usize)> {
     let position = format!(r#"{{"line":{line},"character":{column}}}"#);
     let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{position},"context":{{"includeDeclaration":{include}}}}}"#);
-    let answer = json::decode(&editor.ask("textDocument/references", &params)).unwrap();
+    location_starts(&editor.ask("textDocument/references", &params))
+}
+
+#[cfg(unix)]
+fn location_starts(answer: &str) -> Vec<(usize, usize)> {
+    let answer = json::decode(answer).unwrap();
     let Value::Array(found) = answer.get("result").unwrap() else { panic!("{answer:?}") };
     found.iter().map(|f| {
         let start = f.get("range").unwrap().get("start").unwrap();
@@ -1191,6 +1196,37 @@ fn the_compiler_distinguishes_methods_with_the_same_name() {
     // A failed check may have left its output behind.
     assert!(editor.check()[0].contains("checked"));
     assert_eq!(ask(&mut editor, calls, "x.len"), [0, 1]);
+}
+
+#[cfg(unix)]
+#[test]
+fn calls_on_self_stay_with_their_impl() {
+    let a = "impl W<A> { fn len(&self) {} fn f(&self) { self.len(); } }";
+    let b = a.replace("W<A>", "W<B>");
+    let name = a.find("len").unwrap();
+    let call = a.find("self.len()").unwrap();
+    let column = call + "self.".len();
+    let mut report = String::new();
+    for offset in [0, a.len() + 1] {
+        let start = offset + call;
+        let end = start + "self.len()".len();
+        let target = offset + name;
+        let stop = target + "len".len();
+        report.push_str(&format!("method\tsrc/lib.rt\t{start}\t{end}\tsrc/lib.rt\t{target}\t{stop}\n"));
+    }
+    let script = format!("printf '%s' '{report}' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'");
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    editor.open("src/lib.rt", &format!("{a}\n{b}"));
+    assert_eq!(reference_starts(&mut editor, &uri, 0, name, false), [(0, column), (1, column)]);
+    assert!(editor.check()[0].contains("checked"));
+    for line in [0, 1] {
+        let place = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":{line},"character":{column}}}}}"#);
+        assert_eq!(location_starts(&editor.ask("textDocument/definition", &place)), [(line, name)]);
+        assert_eq!(reference_starts(&mut editor, &uri, line, name, false), [(line, column)]);
+        assert_eq!(reference_starts(&mut editor, &uri, line, column, true), [(line, name), (line, column)]);
+    }
 }
 
 #[cfg(unix)]

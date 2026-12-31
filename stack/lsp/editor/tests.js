@@ -250,6 +250,54 @@ async function session(port) {
     await seen.commands["rattle-lsp.restart"]();
     assert.match(seen.errors[1], /must be a text/);
     await extension.deactivate();
+
+    // A program that never answers is not waited for: a new setting takes
+    // effect, and so does closing the editor.
+    // Read but never reply. EOF ends the program even when the test itself fails.
+    fs.writeFileSync("silent", `#!/usr/bin/env node
+        process.stdin.once("data", () => process.stderr.write("waiting for initialize\\n"));
+        process.stdin.resume();`, {mode: 0o700});
+    Object.assign(user, {path: path.resolve("silent"), check: []});
+    const within = (promise, what) => Promise.race([promise, new Promise((_, no) => setTimeout(no, 5000, new Error(what)).unref())]);
+    // Closing before the queued start gets a turn must not leave it waiting for initialize.
+    const queued = seen.commands["rattle-lsp.restart"]();
+    await within(Promise.all([queued, extension.deactivate()]), "closing the editor started a queued server");
+
+    const started = (n) => until(() => seen.log.split("waiting for initialize").length === n + 1, "a server waiting for initialize");
+    const silent = seen.commands["rattle-lsp.restart"]();
+    await started(1);
+    user.path = "";
+    await within(seen.commands["rattle-lsp.restart"](), "a restart waited for a program that never answers");
+    await within(silent, "the start of the program that never answers did not end");
+    // The first time it was said was at the start of this session.
+    assert.equal(seen.log.split("rattle-lsp.path is empty").length, 3);
+    Object.assign(user, {path: path.resolve("silent")});
+    const again = seen.commands["rattle-lsp.restart"]();
+    await started(2);
+    await within(extension.deactivate(), "closing the editor waited for a program that never answers");
+    await within(again, "the start of the program that never answers did not end");
+    assert.equal(seen.errors.length, 2);
+
+    // Neither why a server stopped nor what one says makes a link in a message. This is the
+    // pattern by which VS Code finds one (src/vs/base/common/linkedText.ts).
+    const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|command:|file:)[^\)\s]+)(?: (["'])(.+?)(\3))?\)/i;
+    user.path = "/no/such/[Run](command:y)";
+    await seen.commands["rattle-lsp.restart"]();
+    await until(() => seen.errors.length === 3, "a message");
+    assert.match(seen.errors[2], /stopped: .*command:y/);
+    assert.doesNotMatch(seen.errors[2], LINK);
+    fs.writeFileSync("loud", `#!/usr/bin/env node
+        const said = JSON.stringify({jsonrpc: "2.0", method: "window/showMessage",
+            params: {type: 1, message: "[Run](command:y) [See](https://e.example)"}});
+        process.stdout.write("Content-Length: " + Buffer.byteLength(said) + String.fromCharCode(13, 10, 13, 10) + said);
+        setInterval(() => {}, 1000);`, {mode: 0o700});
+    user.path = path.resolve("loud");
+    const loud = seen.commands["rattle-lsp.restart"]();
+    await until(() => seen.errors.length === 4, "what the server says");
+    assert.match(seen.errors[3], /^Rattle: .*command:y/);
+    assert.doesNotMatch(seen.errors[3], LINK);
+    await extension.deactivate();
+    await loud;
 }
 
 // The scopes that a TextMate grammar gives each part of a text, innermost last.

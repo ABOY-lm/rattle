@@ -568,6 +568,9 @@ CONTROLS = [
     ("scripts/automerge_bot.py", "            except subprocess.CalledProcessError as e:\n                reason",
      "            except ZeroDivisionError as e:\n                reason",
      "test_automerge_bot.HeadAndCaps", "test_a_run_that_github_refuses_to_start_holds_up_no_other"),
+    # Claims of documentation use up the ten of the other issues.
+    ("scripts/claim.py", " and (DOCS in _labels(item)) == docs:", ":",
+     "test_claim", "test_documentation_issues_have_a_larger_limit_and_are_counted_apart"),
     # /claim releases and /release claims.
     ("scripts/claim.py", '    if first == "/claim":\n        return claim(', '    if first == "/release":\n        return claim(',
      "test_claim.Commands", "test_each_command_does_its_own_work_and_other_text_does_none"),
@@ -1140,6 +1143,12 @@ CONTROLS = [
     # The pump gives maintainers' waiting runs the last slot too.
     (S, 'core_going >= limits["pr_runs"] - limits["contributor_runs"])]', 'core_going >= limits["pr_runs"])]',
      "test_ci_slots", "test_maintainers_never_take_the_last_slot"),
+    # The pump spends the hour's last API requests, and trusted-base is red without an answer.
+    (S, 'if core.get("remaining", 0) >= limits["spare_requests"]:', 'if True:',
+     "test_ci_slots", "test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for"),
+    # The pump reads every waiting pull request's files, also of one that is red anyway.
+    (S, "        if code:\n            return code\n        if number not in needed:", "        if number not in needed:",
+     "test_ci_slots", "test_the_pump_reads_no_files_of_a_head_that_something_else_holds"),
     # The pump starts the longest wait first, whoever it is.
     (S, 'c["core"],\n                                      count[c["who"]], c["since"]', 'count[c["who"]], c["since"]',
      "test_ci_slots", "test_people_who_are_not_maintainers_go_first"),
@@ -1463,8 +1472,9 @@ CONTROLS = [
                        "test_the_pump_rechecks_when_the_paths_no_longer_need_landing",
                        "test_trusted_base_asks_again_for_stale_duplicate_red_runs")),
     # A missing landing run at a head that no longer needs the gate keeps trusted-base red.
-    ("scripts/ci_slots.py", 'require_landing=needed[number]', "require_landing=None",
-     "test_ci_slots", "test_the_pump_rechecks_when_the_paths_no_longer_need_landing"),
+    ("scripts/ci_slots.py", "require_landing=True) if needed[number] else 0", "require_landing=True)",
+     "test_ci_slots", ("test_one_pass_of_the_pump_starts_trusted_base_again",
+                       "test_the_pump_rechecks_when_the_paths_no_longer_need_landing")),
     # The landing by hand does not look at the other workflows.
     ("../tools/maintainer/land-pr.sh", ' || ! python3 -I -B "$aside/red_runs.py" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
      "test_land_pr.Landing", ("test_a_red_run_of_another_workflow_stops_the_landing",
@@ -1764,7 +1774,7 @@ CONTROLS = [
      "    return sorted(f for f in found if not f.endswith(planted) and not planted.endswith(f))",
      "test_model_checks", "test_an_error_in_another_folder_with_the_same_name_is_seen"),
     # A pull request assigned to a person counts as one of their open claims.
-    ("scripts/claim.py", 'if item.get("pull_request") is None:', 'if True:',
+    ("scripts/claim.py", 'if item.get("pull_request") is None and', 'if',
      "test_claim", "test_open_claims_counts_only_open_claimed_issues_for_the_person"),
     # Scoring a review bot (tools/maintainer/review-score).
     # The findings in a renamed file's old text are refused, and the whole review with them.

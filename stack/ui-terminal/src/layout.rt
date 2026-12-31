@@ -728,7 +728,7 @@ impl Layout<'_> {
             widths[at] += left / grows.len() + usize::from(nth < left % grows.len());
         }
         let columns = parts.iter().zip(&widths).map(|(part, &width)| self.column(std::slice::from_ref(part), width, ink)).collect();
-        join(columns, &widths, gap, ink)
+        join(columns, &widths, gap, width, ink)
     }
 
     /// Rows for one column, with the ink that fills what they leave.
@@ -759,7 +759,7 @@ impl Layout<'_> {
                     self.column(&parts(node, &cell.path), width, ink)
                 })
                 .collect();
-            stack.push(join(columns, &widths, GAP, row), 0, 0);
+            stack.push(join(columns, &widths, GAP, width, row), 0, 0);
         }
         stack.rows
     }
@@ -883,18 +883,27 @@ fn marker(node: &Node, ink: Ink, items: &mut usize) -> String {
     if ink.ordered { format!("{items}. ") } else { "\u{2022} ".to_string() }
 }
 
-/// Puts columns next to each other, each as high as the highest.
-fn join(columns: Vec<(Vec<Row>, Ink)>, widths: &[usize], gap: usize, ink: Ink) -> Vec<Row> {
+/// Puts columns next to each other, each as high as the highest. What would
+/// stand past `room` is cut off later, so it is not made: else many columns
+/// beside a tall one take memory for every column times every line.
+fn join(columns: Vec<(Vec<Row>, Ink)>, widths: &[usize], gap: usize, room: usize, ink: Ink) -> Vec<Row> {
     let height = columns.iter().map(|(rows, _)| rows.len()).max().unwrap_or(0);
     let mut joined = vec![Row::new(); height];
+    let mut used = 0;
     for (at, ((mut rows, own), &width)) in columns.into_iter().zip(widths).enumerate() {
+        if used >= room {
+            break;
+        }
+        let gap = if at > 0 { gap.min(room - used) } else { 0 };
+        let width = width.min(room - used - gap);
+        used += gap + width;
         rows.resize(height, Row::new());
         for (row, mut part) in joined.iter_mut().zip(rows) {
-            if at > 0 {
-                row.resize(row.len() + gap, blank(ink));
+            row.resize(row.len() + gap, blank(ink));
+            if width > 0 {
+                fit(&mut part, width, &blank(own));
+                row.append(&mut part);
             }
-            fit(&mut part, width, &blank(own));
-            row.append(&mut part);
         }
     }
     joined

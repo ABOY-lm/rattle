@@ -3,7 +3,7 @@
 //! loopback sockets, against `server` and against a hand-written peer.
 
 use crate::request::Request;
-use crate::response::{chunk_error, chunk_limits, framing, parse_head, Framing, Head, Parsed};
+use crate::response::{chunk_error, chunk_limits, framing, parse_head, parse_more, Framing, Head, Parsed};
 use http::chunked::Decoder;
 use crate::url::Url;
 use crate::{open, receive, resolve, send, unless_ended, Error, Options, Response, Within, MAX_INTERIM, WRITE_SLICE};
@@ -230,6 +230,22 @@ fn every_prefix_of_a_head_is_incomplete_never_refused() {
     for cut in 0..input.len() {
         assert_eq!(parse_head(&input.as_bytes()[..cut], &options()), Ok(Parsed::Incomplete), "cut at {cut}");
     }
+}
+
+#[test]
+fn the_search_for_a_blank_line_resumes_and_starts_over_after_an_interim_answer() {
+    let first = b"HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n";
+    let next = b"HTTP/1.1 200 OK\r\n\r\nbody";
+    let mut seen = 0;
+    for cut in 0..first.len() {
+        assert_eq!(parse_more(&first[..cut], &options(), &mut seen), Ok(Parsed::Incomplete));
+        assert_eq!(seen, cut);
+    }
+    let Ok(Parsed::Done(head, used)) = parse_more(first, &options(), &mut seen) else { panic!() };
+    assert_eq!((head.status, used), (103, first.len()));
+    assert_eq!(seen, 0);
+    let Ok(Parsed::Done(head, used)) = parse_more(next, &options(), &mut seen) else { panic!() };
+    assert_eq!((head.status, &next[used..]), (200, &b"body"[..]));
 }
 
 #[test]

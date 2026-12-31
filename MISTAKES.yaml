@@ -43,6 +43,8 @@ enforcement:
   a-log-typed-by-hand-stopped-after-a-day:
   - test:.github/scripts/test_plan.py::test_the_release_notes_are_the_tags
   - gate:.github/scripts/floor_docs.py
+  a-model-changed-without-its-lock:
+  - test:.github/scripts/test_landing_proofs.py::test_the_locks_are_those_of_the_model
   a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
   - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
   a-not-yet-sentence-outlived-its-issue:
@@ -61,6 +63,8 @@ enforcement:
   a-proof-was-judged-by-an-old-main:
   - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
   - gate:.github/scripts/ci_controls.py
+  a-refusal-tested-with-a-broken-frame:
+  - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-rule-rested-on-a-step-that-is-skipped:
@@ -539,6 +543,9 @@ enforcement:
   the-library-used-what-the-reference-refuses:
   - test:.github/scripts/test_library_consts.py::test_every_const_parameter_is_a_usize
   - test:.github/scripts/test_library_consts.py::test_every_macro_is_handed_on_by_its_full_path
+  the-pump-spent-the-requests-of-every-check:
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_reads_no_files_of_a_head_that_something_else_holds
   the-same-failed-runs-took-every-read:
   - test:.github/scripts/test_ci_slots.py::test_a_run_behind_a_dozen_failed_ones_is_read_within_two_sweeps
   the-slot-step-missed-a-new-import:
@@ -580,6 +587,8 @@ enforcement:
   - lint:.github/scripts/windows_paths.py
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
+  windows-tests-compiled-and-never-run:
+  - gate:rattle/tests/unproved/std_windows.sh
   work-taken-with-its-authors-servers:
   - test:.github/scripts/test_workflow_steps.py::test_an_action_of_another_owner_is_not_used
   workflow-group-not-stopped:
@@ -647,6 +656,10 @@ lessons:
     cause: 'FIXLOG.yaml was filled by hand on 20 Dec 2026 and never again, RELEASE_NOTES.yaml had two entries for tags that do not exist, and MYTHOS-QUESTIONS.yaml never had a row. A reader could not tell an empty log from a forgotten one.'
     prevention: 'No list repeats by hand what git or GitHub already knows. FIXLOG.yaml says how to ask the history, the release notes are compared with the tags, and a retired document cannot come back.'
     guards: ['plan.py --tags in plan-drift.yml; RETIRED in floor_docs.py']
+  a-model-changed-without-its-lock:
+    cause: "A commit taken on 31 Dec 2026 changed one file of the model of x86, and model.lock kept the sum of the old text. The checks of a pull request do not build the compiler, so all of them passed, and the proof run stopped at the first stage hours later"
+    prevention: "A quick test compares every sum in the two lists with the files of the model, in each pull request that touches either"
+    guards: [.github/scripts/test_landing_proofs.py]
   a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
     cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
     prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
@@ -675,6 +688,10 @@ lessons:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
     guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-refusal-tested-with-a-broken-frame:
+    cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
+    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
+    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused]
   a-release-refused-after-its-approval:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
@@ -1187,6 +1204,10 @@ lessons:
     cause: 'std''s new _mm_prefetch copied Rust''s `const STRATEGY: i32`; rattle/reference reads no const parameter but usize, and a pull request''s checks start from a finished compiler, so only the daily build from source failed, after the merge (27 Dec 2026). Behind it stood a second one, `pub use is_x86_feature_detected;`, which olekspa found by running the reference on the fix'
     prevention: 'Write const parameters of the library and the compiler as usize, and hand a macro on as `pub use crate::NAME;`; after a change that uses a newer feature of the language in core, os, access, heap, global, alloc or std, start one build from source by hand'
     guards: [.github/scripts/test_library_consts.py in the repo checks job]
+  the-pump-spent-the-requests-of-every-check:
+    cause: The pump of ci_slots.py ran after every finished test run and read about 75 pages of GitHub's API each time, among them the files of every pull request that another check held anyway; on 31 Dec 2026 its 58 runs in one hour asked for several times the 1000 requests that all our workflows share, and trusted-base went red on finished pull requests because GitHub gave it no answer
+    prevention: A pass of the pump that another run's end sets off first asks how many requests are left, and leaves the work to the timer's pass when fewer than spare_requests of ci-budget.yaml remain; the files of a pull request are read only when nothing else holds it; before a job is started by an event, its requests times its runs in a busy hour are counted
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job]
   the-same-failed-runs-took-every-read:
     cause: The pump gave its job reads to whoever had waited longest among the failed runs, so a dozen that may not start again kept every other one unread at every sweep
     prevention: The line begins further on at every ten minutes and only its start is read, held by a test with more failed runs than reads
@@ -1231,6 +1252,10 @@ lessons:
     cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (#33)
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
     guards: [.github/scripts/windows_paths.py in the repo checks job, tools/hooks/pre-commit]
+  windows-tests-compiled-and-never-run:
+    cause: "On 31 Dec 2026 a change of std's Windows dup2 was read and its bootstrap run had passed, but its new tests had run nowhere: std_windows.sh only compiles them on Linux, bootstrap.yml skips even that, and the programs wait for a person with a Windows machine. The tell was a comment in the test script: Nothing here runs them."
+    prevention: "A test that needs another system runs in a workflow on that system, with a planted fault that the workflow must see. Before naming a run as proof of a change, look for the change's own test in the run's log."
+    guards: ["rattle/tests/unproved/std_windows.sh --on-windows, called by .github/workflows/windows-compiler.yml, which also asks that a planted fault is seen"]
   work-taken-with-its-authors-servers:
     cause: 'Files that are taken from another project can bring its own actions and downloads. Then our checks and the projects that copy our examples would depend on an account that is not ours. Only the person who read each pick looked for it.'
     prevention: 'A test holds the short list of the accounts whose actions any workflow file here may run, the examples included. A new account goes on that list by a decision, not with a pick.'
