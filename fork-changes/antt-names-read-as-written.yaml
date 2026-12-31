@@ -24,4 +24,3 @@ files:
   - {"path": "antt/lib/README.md", "change": "edited", "why": "Name the sums and bounds of native lists, by 0xgny"}
   - {"path": "antt/mathlib/tools/reach.py", "change": "edited", "why": "Keep submodules imported through from package.mathlib, by Ranpeng0615"}
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "Count exactly a tenth more steps as dearer, by Dev Pratap Singh"}
-  - {"path": "antt/crates/antt-elab/src/tests/the_walk/a_child_and_an_item.rs", "change": "edited", "why": "On a disk that ignores case, a child named `lib` is read as on any other"}
