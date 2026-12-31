@@ -690,7 +690,7 @@ impl<'a> Trait<'a> {
         self.generics
     }
 
-    /// The bounds written after `:` in the trait's header, such as `Copy` in `trait Clone: Copy`.
+    /// The bounds written after `:` in the trait's header, such as `Shape` in `trait Circle: Shape`.
     /// Each holds for `Self`; a later pass resolves them and rejects a cycle.
     pub fn supertraits(self) -> List<'a, Bound<'a>>
         ensures { result ≡ self.supertraits }
@@ -698,8 +698,9 @@ impl<'a> Trait<'a> {
         self.supertraits
     }
 
-    /// The `where` clauses and `logic l` declarations written on the trait. A later pass resolves
-    /// them; `supertraits` holds only the bounds written directly after `:`.
+    /// The `where` clauses, `logic l` declarations and level bounds such as `l >= 1` written on
+    /// the trait. A later pass resolves them; `supertraits` holds only the bounds written directly
+    /// after `:`.
     pub fn predicates(self) -> List<'a, Predicate<'a>>
         ensures { result ≡ self.predicates }
     {
