@@ -664,6 +664,8 @@ impl Tables {
         self.last_callee = value;
     }
 
+    /// The origin most recently yielded by `next_found`. `new` and `clear` initialize it to the
+    /// first origin; before the first `next_found` in a new search it keeps its previous value.
     #[inline]
     pub fn found(&self) -> OriginId
         ensures { HasOrigin self.now result }
@@ -671,6 +673,7 @@ impl Tables {
         self.found
     }
 
+    /// Records `value` as the origin most recently yielded by the current origin search.
     #[inline]
     pub fn set_found(&mut self, value: OriginId)
         requires { HasOrigin self.old value }
@@ -679,6 +682,7 @@ impl Tables {
         self.found = value;
     }
 
+    /// The step at which new flows and relations are recorded.
     #[inline]
     pub fn step(&self) -> StepId
         ensures { IsReached self.now result }
@@ -686,6 +690,7 @@ impl Tables {
         self.step
     }
 
+    /// Sets the step at which new flows and relations are recorded.
     #[inline]
     pub fn set_step(&mut self, value: StepId)
         requires { IsReached self.old value }
@@ -694,11 +699,13 @@ impl Tables {
         self.step = value;
     }
 
+    /// The search generation counter used to mark which origins the current origin search has visited.
     #[inline]
     pub fn search(&self) -> u32 {
         self.search
     }
 
+    /// Sets the search generation counter used to mark visited origins during an origin search.
     #[inline]
     pub fn set_search(&mut self, value: u32)
         ensures { KeepsOrigins self.old self.new }
@@ -706,6 +713,8 @@ impl Tables {
         self.search = value;
     }
 
+    /// The range of named origins, covering `'static` and the function signature's lifetimes once
+    /// `end_named_origins` has set the boundary. Empty after `new` or `clear`.
     #[inline]
     pub fn named_origins(&self) -> IdRange<key::Origin>
         ensures { result.end ≤ self.now.origins }
@@ -713,6 +722,7 @@ impl Tables {
         IdRange::new(Id::new(0), self.named)
     }
 
+    /// Sets the named-origin boundary to the current end of the origin table and records how many trailing named origins remain open.
     #[inline]
     pub fn end_named_origins(&mut self, open_count: u32)
         requires { open_count ≤ self.old.origins }
@@ -737,6 +747,7 @@ impl Tables {
 
     // By type and by statement
 
+    /// Returns the recorded entry for `ty`, or `Entry::Unknown` if no entry is stored for it.
     #[inline]
     pub fn entry(&self, ty: Ty) -> Entry
         ensures valid { IsEntry self.now result }
@@ -750,6 +761,7 @@ impl Tables {
         }
     }
 
+    /// Stores `entry` for `ty`, padding any missing slots before it with `Entry::Unknown`.
     #[inline]
     pub fn set_entry(&mut self, ty: Ty, entry: Entry)
         requires valid { IsEntry self.old entry }

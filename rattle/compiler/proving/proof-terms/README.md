@@ -349,6 +349,7 @@ Most of these apply only to a type that isn't `Unpin`.
 - A `pin self` method with clauses about IO.
 - Calling a `pin self` method by a triple that changes the thread's account.
 - Overwriting a pinned variable or a `pin` field that is `Copy`.
+- Overwriting a pinned `Copy` value through a `&pin mut` parameter that lasts across an `await`. Reborrow it into a variable first.
 - Dropping a pinned struct's fields, if one `pin` field needs a drop and another doesn't.
 - A reborrow of a `&pin mut` that outlasts the field that holds it.
 - Using a `&pin mut dyn` from behind a `&`.

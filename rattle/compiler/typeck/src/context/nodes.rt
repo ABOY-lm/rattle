@@ -255,6 +255,11 @@ impl Context<'_> {
         extend(&mut self.tree.fields, items)
     }
 
+    /// Appends a slice of statements to the tree and returns the run covering them.
+    ///
+    /// Any nodes referenced by the statements must already be valid in this context; the
+    /// statements themselves may be newly constructed. Use a `Filling` instead when
+    /// statements are produced one at a time.
     pub(crate) fn add_statements(&mut self, items: &[Statement]) -> Run
         requires { All (HasStatement self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.statements result }
@@ -262,6 +267,11 @@ impl Context<'_> {
         extend(&mut self.tree.statements, items)
     }
 
+    /// Appends a slice of match arms to the tree and returns the run covering them.
+    ///
+    /// Any nodes referenced by the arms must already be valid in this context; the arms
+    /// themselves may be newly constructed. Use a `Filling` instead when arms are produced
+    /// one at a time.
     pub(crate) fn add_arms(&mut self, items: &[Arm]) -> Run
         requires { All (HasArm self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.arms result }
@@ -269,6 +279,11 @@ impl Context<'_> {
         extend(&mut self.tree.arms, items)
     }
 
+    /// Appends a slice of named subpatterns to the tree and returns the run covering them.
+    ///
+    /// Each item pairs a field/index with its pattern. The referenced patterns must already
+    /// be valid in this context; the pairs themselves may be newly constructed. Use a
+    /// `Filling` instead when subpatterns are produced one at a time.
     pub(crate) fn add_subpatterns(&mut self, items: &[(u32, Pattern)]) -> Run
         requires { All (HasSubpattern self.old) items.now }
         ensures { Grows self.old self.new × HasRun self.new Column.subpatterns result }
@@ -278,6 +293,11 @@ impl Context<'_> {
 
     // Runs whose items come one at a time
 
+    /// Appends one expression to an expression run that is being filled and returns the
+    /// updated filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_expr(&mut self, filling: Filling, item: Expr) -> Filling
         requires { HasFilling self.old Column.exprs filling × HasExpr self.old item }
@@ -286,6 +306,10 @@ impl Context<'_> {
         fill(&mut self.tree.exprs, filling, item)
     }
 
+    /// Appends one type to a type run that is being filled and returns the updated filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_type(&mut self, filling: Filling, item: Ty) -> Filling
         requires { HasFilling self.old Column.types filling × HasTy self.old item }
@@ -294,6 +318,11 @@ impl Context<'_> {
         fill(&mut self.tree.types, filling, item)
     }
 
+    /// Appends one struct field (index and value expression) to a field run that is being
+    /// filled and returns the updated filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_field(&mut self, filling: Filling, item: (u32, Expr)) -> Filling
         requires { HasFilling self.old Column.fields filling × HasField self.old item }
@@ -302,6 +331,11 @@ impl Context<'_> {
         fill(&mut self.tree.fields, filling, item)
     }
 
+    /// Appends one statement to a statement run that is being filled and returns the updated
+    /// filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_statement(&mut self, filling: Filling, item: Statement) -> Filling
         requires { HasFilling self.old Column.statements filling × HasStatement self.old item }
@@ -310,6 +344,11 @@ impl Context<'_> {
         fill(&mut self.tree.statements, filling, item)
     }
 
+    /// Appends one match arm to an arm run that is being filled and returns the updated
+    /// filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_arm(&mut self, filling: Filling, item: Arm) -> Filling
         requires { HasFilling self.old Column.arms filling × HasArm self.old item }
@@ -318,6 +357,11 @@ impl Context<'_> {
         fill(&mut self.tree.arms, filling, item)
     }
 
+    /// Appends one named subpattern (field/index and pattern) to a subpattern run that is
+    /// being filled and returns the updated filling.
+    ///
+    /// If the filling has no room left, its items are moved to the end of the list so the
+    /// run stays contiguous; callers must keep using the returned `Filling`.
     #[inline]
     pub(crate) fn fill_subpattern(&mut self, filling: Filling, item: (u32, Pattern)) -> Filling
         requires { HasFilling self.old Column.subpatterns filling × HasSubpattern self.old item }
@@ -328,6 +372,9 @@ impl Context<'_> {
 
     // Other bodies
 
+    /// Returns the closure bodies stored in the tree, in the order they were added.
+    ///
+    /// The slice index of a closure matches the index returned by [`Self::add_closure`].
     pub(crate) fn closures(&self) -> &[Closure] {
         &self.tree.closures
     }
