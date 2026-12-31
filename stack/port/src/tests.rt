@@ -18,6 +18,7 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
         "\"\"\"\n",
         "from time import time\n",
         "label = f\"{1:#x}\"\n",
+        "label2 = f\"{1:=#10x}\"\n",
         "def dot(a: list[float], b: list[float]) -> float:\n",
         "    total = 0.0\n",
         "    for i in range(len(a)):\n",
@@ -110,11 +111,47 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
         "\n",
         "def fstring_format_spec_expr(x: int, s: str) -> str:\n",
         "    return f\"{x:{eval(s)}}\"\n",
+        "\n",
+        "def inline_loop_multiline_call(xs: list[int], a: int, b: int) -> int:\n",
+        "    for x in xs: foo(\n",
+        "        x)\n",
+        "    return a + b\n",
+        "\n",
+        "def slice_colon_continued_loop(a: list[int]) -> int:\n",
+        "    total = 0\n",
+        "    for x in a[1:2] \\\n",
+        "        + a[2:3]:\n",
+        "        total += x\n",
+        "    return total\n",
+        "\n",
+        "def compact_loop_delims(xs: list[int]) -> int:\n",
+        "    total = 0\n",
+        "    for[x]in xs:\n",
+        "        total += x\n",
+        "    return total\n",
+        "\n",
+        "def compact_while_delim(n: int) -> int:\n",
+        "    while~n:\n",
+        "        n = n + 1\n",
+        "    return n\n",
+        "\n",
+        "def continued_range_header(n: int) -> int:\n",
+        "    for x in (\n",
+        "        range(n)\n",
+        "    ):\n",
+        "        pass\n",
+        "    return n\n",
+        "\n",
+        "def multiline_loop_inline_suite(xs: list[int], n: int) -> int:\n",
+        "    for x in (\n",
+        "        xs\n",
+        "    ): pass\n",
+        "    return n + 1\n",
     );
     let found = scan::scan_python(source);
-    assert_eq!(found.len(), 24);
+    assert_eq!(found.len(), 30);
     assert_eq!(found[0].name, "dot");
-    assert_eq!(found[0].line, 7);
+    assert_eq!(found[0].line, 8);
     assert!(found[0].risks.contains(&Risk::NumericLoop));
     assert!(!found[0].risks.contains(&Risk::Io));
     assert!(!found[0].risks.contains(&Risk::Untyped));
@@ -200,6 +237,28 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
 
     assert_eq!(found[23].name, "fstring_format_spec_expr");
     assert!(found[23].risks.contains(&Risk::DynamicCode));
+
+    assert_eq!(found[24].name, "inline_loop_multiline_call");
+    assert!(!found[24].risks.contains(&Risk::NumericLoop));
+
+    assert_eq!(found[25].name, "slice_colon_continued_loop");
+    assert!(found[25].risks.contains(&Risk::NumericLoop));
+
+    assert_eq!(found[26].name, "compact_loop_delims");
+    assert!(found[26].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[26]).strategy, Strategy::BridgeTotalAbi3);
+
+    assert_eq!(found[27].name, "compact_while_delim");
+    assert!(found[27].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[27]).strategy, Strategy::BridgeTotalAbi3);
+
+    assert_eq!(found[28].name, "continued_range_header");
+    assert!(found[28].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[28]).strategy, Strategy::BridgeTotalAbi3);
+
+    assert_eq!(found[29].name, "multiline_loop_inline_suite");
+    assert!(!found[29].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[29]).strategy, Strategy::PortPureRattle);
 }
 
 #[test]

@@ -17340,6 +17340,14 @@ CONTROLS = [
      "let ratio = if cmp.baseline.median_ns == 0 || cmp.candidate.median_ns == 0 {",
      "let ratio = if false && (cmp.baseline.median_ns == 0 || cmp.candidate.median_ns == 0) {",
      "render_includes_a1_disclosure_card_and_sections"),
+    ("port", "port/src/scan.rt",
+     "if in_loop_header && (trimmed.contains('+') || trimmed.contains('*') || contains_word(trimmed, \"range\")) {",
+     "if is_loop_header && (trimmed.contains('+') || trimmed.contains('*') || contains_word(trimmed, \"range\")) {",
+     "scan_python_classifies_pure_loops_and_host_risks"),
+    ("port", "port/src/scan.rt",
+     "if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {\n            let after_colon = trimmed.get(colon + 1..).unwrap_or(\"\").trim();\n            if after_colon.is_empty() {\n                loop_indents.push(loop_ind);\n            }\n            *pending_loop_indent = None;\n        }",
+     "if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {\n            let after_colon = trimmed.get(colon + 1..).unwrap_or(\"\").trim();\n            if after_colon.is_empty() {\n                loop_indents.push(loop_ind);\n                *pending_loop_indent = None;\n            }\n        }",
+     "scan_python_classifies_pure_loops_and_host_risks"),
 ]
 
 
