@@ -546,7 +546,9 @@ fn has_kind(run: Run, size: u64, is_enum: bool) -> bool
     is_enum || (size == 0 && run.count == 0 && run.other == 0)
 }
 
-/// Checks that every variant of the shape is in the run, or `Inconsistent`.
+/// Checks every variant of the shape against the run, or `Inconsistent`: a
+/// tagged one carries its own tag, and one without a tag needs none, so it may
+/// lie outside the run.
 fn check_run(shape: &Shape, size: u64, run: Run) -> Result<(), Error>
     requires { IsWidth size }
     ensures { OnOk result (AllInRun shape.now size run (variants_in shape.now)) }
