@@ -516,7 +516,7 @@ impl<'a, level l> Iterator<l> for Children<'a> {
     }
 }
 
-/// A walk over a type and everything inside it, each type before its children.
+/// A depth-first walk over a type and everything inside it, each type before its children.
 ///
 /// This is what [`TypeRef::parts`] returns, and [`Parts::next`] gives one type at a time.
 #[derive(Drop)]
@@ -533,8 +533,8 @@ pub struct Parts<'a> {
 impl<'a> Parts<'a> {
     ghost { from Rattle.types.specs.Internal.Handles use IsOf };
 
-    /// The next type in the walk, or `None` once every one has been given. The children of the
-    /// type it gives come next, unless [`Self::skip_children`] is called.
+    /// The next type in the walk, in depth-first order, or `None` once every one has been given.
+    /// Its descendants come before its next sibling, unless [`Self::skip_children`] is called.
     #[inline]
     pub fn next(&mut self) -> Option<TypeRef<'a>>
         ensures item { self.new.item ≡ self.old.item }
