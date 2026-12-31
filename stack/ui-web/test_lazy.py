@@ -80,6 +80,11 @@ class Counting(SimpleHTTPRequestHandler):
             Counting.chunks += 1
         super().do_GET()
 
+    def end_headers(self):
+        # Without this, the browser's own cache can answer the second visit, and the count is 1 whatever lazy.js keeps.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def do_POST(self):
         Counting.results.put(self.rfile.read(int(self.headers["Content-Length"])).decode())
         self.send_response(204)
