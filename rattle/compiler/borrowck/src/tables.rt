@@ -763,8 +763,8 @@ impl Tables {
         self.entries.set(Id::new(index), entry);
     }
 
-    /// Whether the walk records a trace for each statement, which it does only when a solution is
-    /// wanted.
+    /// Whether the walk keeps a trace row for each statement, which it does only when a solution
+    /// is wanted.
     #[inline]
     pub fn is_traced(&self) -> bool
         ensures { IsTrue result → 0 < self.now.traces }
@@ -772,8 +772,9 @@ impl Tables {
         self.traces.len() > 0
     }
 
-    /// Replaces the traces with `count` copies of `unreached`, one per statement point. Pass 0 when
-    /// no solution is wanted.
+    /// Replaces the trace rows with `count` copies of `unreached`, one per statement point. Later
+    /// `set_trace` calls fill the rows of statements control can reach; the rest keep the sentinel.
+    /// Pass 0 when no solution is wanted.
     #[inline]
     pub fn start_traces(&mut self, count: u32, unreached: Trace)
         requires { IsInstance self.old unreached.callee }
