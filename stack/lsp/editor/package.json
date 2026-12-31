@@ -44,6 +44,11 @@
         "configuration": "./language.json"
       }
     ],
+    "breakpoints": [
+      {
+        "language": "rattle"
+      }
+    ],
     "grammars": [
       {
         "language": "rattle",

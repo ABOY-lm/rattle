@@ -2,24 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
-load("//tests:defs.bzl", "theorem_test")
 
-# Nothing is proved in this crate yet (see README.md). The theorem_test is the place where it will be, and fails for now.
-# The hash of the build id is a crate of its own, `pe_hash`, which is proved.
+# Nothing in this crate is proved yet (see README.md), and no proved crate or program may use it. When it has a theorem,
+# `proved = False` goes, and a theorem_test comes. The hash of the build id is a crate of its own, `pe_hash`, which is proved.
 rattle_library(
     name = "pe",
-    proves_on_build = False,
+    proved = False,
     deps = [
         "//compiler/backend/pe/pe_hash",
         "//library/std",
     ],
-)
-
-theorem_test(
-    name = "pe_test",
-    tags = ["manual"],
-    size = "small",
-    crate = ":pe",
 )
 
 rattle_test(

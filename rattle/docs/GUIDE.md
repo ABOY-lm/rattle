@@ -319,7 +319,7 @@ See the READMEs for [`core`](../library/core/README.md) and [`std`](../library/s
 - **Verified FFI**: Calling [a foreign function](../compiler/backend/abi/ffi/README.md#with-a-verdict) takes its contract as an axiom, and no theorem covers the resulting executable. A program that foreign code calls into needs `proved = False`.
 - **Complete proof generation**: The compiler can't generate proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported), and for some valid functions it generates a proof that doesn't check. Very large functions and crates can also exceed AnTT's step limit.
 - **Compile-time checks for generic types**: A type that is too large, nests too deeply or contains itself may compile and then abort at run time, even in a verified program.
-- **Debug information**: Executables have function names but no line or unwind tables, and an inlined function shows up under its caller's name in profiles and debuggers.
+- **Debug information**: Executables have function names, and line and unwind tables only from a build with no proof and `-g` ([Debugging](DEBUGGING.md)), which place whole functions and not the lines inside them. An inlined function shows up under its caller's name in profiles and debuggers.
 - **Windows**: The compiler runs on Windows, and builds programs for it, only as an unproved preview that you build yourself. [Rattle on Windows](windows.md) says how, and what does not work.
 
 [The reference](REFERENCE.md#other-rules) lists the smaller restrictions.
