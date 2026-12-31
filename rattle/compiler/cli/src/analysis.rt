@@ -11,6 +11,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use syntax::ItemKind;
 
+/// One line for each direct call of a method the session defines: the kind, the call's
+/// file and half-open byte range, and the method's name's file and range. Only spans in
+/// files the editor has are used, never those of an expansion.
 pub fn methods(session: &Session) -> Result<String, String> {
     // Only use spans in the file the editor has, never those of an expansion.
     let mut methods = HashMap::new();
