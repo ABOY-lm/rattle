@@ -19,7 +19,7 @@ const TICK: Duration = Duration::from_secs(1);
 type Make = Box<dyn Fn() -> Job + Send>;
 
 /// Holds a task's cron rule, job factory and next due time. For an
-/// `@reboot` task, tracks whether its one run has already happened.
+/// `@reboot` task, tracks whether `due()` has already produced its job.
 struct Entry {
     cron: Cron,
     make: Make,
