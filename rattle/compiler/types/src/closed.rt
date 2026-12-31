@@ -446,8 +446,9 @@ impl Items {
         true
     }
 
-    /// Whether every entry in the table is a known node, so every type the table holds is
-    /// well-formed. See [`Self::knows_entry`].
+    /// Whether every entry in the table names a known item of the right sort and has enough
+    /// children for the parameters the head references. See [`Self::knows_entry`]. This does
+    /// not check the full arity of each node; the caller checks that separately.
     pub fn knows_table(&self, table: &Table) -> bool
         ensures { IsTrue result ↔ Knows self.now table.now }
     {
@@ -467,10 +468,11 @@ impl Items {
         self.knows_node(table.head_at(ty), table.children_at(ty).len())
     }
 
-    /// Whether a node with this head and this many children is well-formed: the head names a
-    /// known item of the right sort (see [`Self::knows_head`]), and there are at least as many
-    /// children as the head requires: all of a named type's or impl's parameters, or a bound's
-    /// trait parameters less `Self` when it has one.
+    /// Whether this head names a known item of the right sort (see [`Self::knows_head`]) and
+    /// there are at least as many children as the head needs: all of a named type's or impl's
+    /// parameters, or a bound's trait parameters less its witness and less `Self` when it does
+    /// not bind `Self`. This does not check the node's full arity; the caller checks that
+    /// separately.
     #[inline(always)]
     fn knows_node(&self, head: Head, children: usize) -> bool
         ensures { IsTrue result ↔ KnowsNode self.now head children }
@@ -505,9 +507,9 @@ impl Items {
     }
 
     /// Whether the item a head names is known and of the sort the head requires: data for
-    /// `Named`, trait for `Bound` and `BuiltIn`, impl for `Impl`. Heads that name no item are
-    /// always known. This does not check how many children the head needs; see
-    /// [`Self::knows_node`].
+    /// `Named`, trait for `Bound` and `BuiltIn`, impl for `Impl`. Only these four variants are
+    /// looked up; every other variant returns true. This does not check how many children the
+    /// head needs; see [`Self::knows_node`].
     #[inline]
     pub fn knows_head(&self, head: Head) -> bool
         ensures { IsTrue result ↔ KnowsHead self.now head }
