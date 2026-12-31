@@ -90,7 +90,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `whole_program` | With `o3`, optimizes all the crates as one |
 | `profile` | With `o3`, a file of what ran when it was last measured, which guides the optimizer |
 | `fuel` | A dev build's budget for optimizing |
-| `stack_size` | The stack size in bytes, when `ulimit -s` is too large. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
+| `stack_size` | The stack size in bytes, when `ulimit -s` is too large. On Windows, which has no `ulimit`, always. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
 | `processor` | Which processor's `asm fn`s run their code. A verdict with such code holds only there. |
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
 | `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition, `cfg` features, `env!` values and debug assertions of its `.rs` files |
@@ -454,6 +454,12 @@ count_above = record {
 ```
 
 This loop needs no measure. One that does has a second field, such as `loop-index-measure = λ now. length now.bytes - now.index`.
+
+In a `#[total]` function you can give just the measure of a loop whose invariant would be `⊤`.
+Write the field directly in the record. If no other field states a proposition, the record type
+takes just `{𝓁}`, not `{𝓁, _}`. For example, [each_index](../compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt)
+needs `loop-index-smaller` but no `loop-index-init` or `loop-index-preserved`. The measure must still
+decrease on every step back to the head, and the body must be safe without assuming any extra facts.
 
 ### Axioms
 
