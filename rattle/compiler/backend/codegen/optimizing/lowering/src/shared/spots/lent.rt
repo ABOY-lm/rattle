@@ -85,7 +85,8 @@ pub(crate) fn wanted(layouts: &Layouts<'_>, types: &[Ty], spots: &[Spot]) -> Vec
     lent
 }
 
-/// Whether a value of this type needs an integer register, so a lent local of it must keep the memory address in one.
+/// Whether a value of this type has an integer register as its home. Only such a local can be
+/// lent, since the register then holds an address.
 fn takes_integers(layouts: &Layouts<'_>, ty: Ty) -> bool {
     match layouts.shape(ty) {
         Some(shape) => matches!(home_class(layouts, shape), Class::Int),
@@ -93,7 +94,9 @@ fn takes_integers(layouts: &Layouts<'_>, ty: Ty) -> bool {
     }
 }
 
-/// Whether the local counts as lent right now: marked lent or bare, still read, not tracked by another pass, and inside the homes.
+/// Whether the local's own register points to its value, in memory that isn't the local's own:
+/// the plan wants it so or it is bare, it doesn't only point to storage, and `find` gives it no
+/// bytes of its own.
 pub(crate) fn is_lent(pass: &Lowering<'_>, local: Local) -> bool
     ensures { result ≡ is_lent_in (fixed pass.now) local }
 {
@@ -103,7 +106,8 @@ pub(crate) fn is_lent(pass: &Lowering<'_>, local: Local) -> bool
         && (local as usize) < pass.homes.len()
 }
 
-/// Whether the local has no pieces left and is too large to move around, so its register keeps pointing at the memory it was loaded from.
+/// Whether the local is larger than 16 bytes and has no place of its own, neither registers nor
+/// memory, so that its register can only point to its value.
 pub(super) fn is_bare(pass: &Lowering<'_>, local: Local) -> bool
     ensures { result ≡ is_bare_in (fixed pass.now) local }
 {
@@ -221,7 +225,8 @@ pub(super) fn keep_if_quiet(lent: &mut Vec<Loan>, statement: &Statement<'_>)
     }
 }
 
-/// How the statement uses a lent local, if it does at all: a load or store through its register, a copy, or an extract.
+/// How the statement uses a lent local, if it does at all: a load or store through its register,
+/// a copy, or an extract. `None` also if the place of a load or store can't be read here.
 pub(super) fn usage<'a>(
     pass: &Lowering<'_>,
     shared: &Shared,
