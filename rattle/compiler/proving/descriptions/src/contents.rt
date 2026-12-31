@@ -73,8 +73,8 @@ fn member(bound: &str, kind: &str) -> Term {
     Term::project(variable(bound), &format!("drop-{kind}")).apply(variable("this-call"))
 }
 
-/// The derived comparison calls the inner equality only in the Some/Some arm.
-pub fn option_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Term> {
+/// The derived comparison calls the inner equality only for matching payloads.
+pub fn payload_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Term> {
     let (OwnerRef::Impl(owner), Implementation::Derived) = (
         function.owner(),
         function.get().implementation(),
@@ -85,14 +85,24 @@ pub fn option_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Term
         return None;
     };
     if function.item().name() != "eq"
-        || ty.item().lang()? != LangItem::Option
         || owner.trait_of()?.item().lang()? != LangItem::PartialEq
     {
         return None;
     }
-    let text = "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })";
+    let kind = ty.item().lang()?;
+    let text = match kind {
+        LangItem::Option => "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })",
+        LangItem::Result => "((x y : _) → left.now ≡ Ok x → right.now ≡ Ok y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ Err x → right.now ≡ Err y → error-eq (record { now = x }) (record { now = y }))",
+        _ => return None,
+    };
     let location = antt::Location::new(written.file, base::Span::new(0, 0));
     let body = Term::Snippet(antt::Snippet::new(text, 0, location));
+    let body = if kind == LangItem::Result {
+        let error = Term::project(variable("E-PartialEq"), "eq-total_if").apply(variable("this-call"));
+        Term::let_in("error-eq", error, body)
+    } else {
+        body
+    };
     let inner = Term::project(variable("T-PartialEq"), "eq-total_if").apply(variable("this-call"));
     let claim = Term::let_in("inner", inner, body);
     Some(Term::lambda("this-call", Term::lambda("left", Term::lambda("right", claim))))

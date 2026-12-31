@@ -467,7 +467,7 @@ impl<'a> Clauses<'a> {
 
     fn without_limit(&self, kind: &str, values: Term) -> Term {
         if kind == "total_if" && self.written.is_total()
-            && let Some(claim) = crate::contents::option_eq(self.written, self.function)
+            && let Some(claim) = crate::contents::payload_eq(self.written, self.function)
         {
             return self.within_allowance(kind, word("written").apply(self.of_ghosts(claim)));
         }

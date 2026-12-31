@@ -28,7 +28,7 @@ fn names_for(function: FunctionRef<'_>) -> Option<(&'static str, &'static str, &
 }
 
 /// Only the derived equality method compares the two payloads.
-fn option_eq(function: FunctionRef<'_>) -> bool {
+fn payload_eq(function: FunctionRef<'_>) -> Option<LangItem> {
     if function.item().name() == "eq"
         && matches!(function.get().implementation(), Implementation::Derived)
         && let OwnerRef::Impl(owner) = function.owner()
@@ -36,14 +36,18 @@ fn option_eq(function: FunctionRef<'_>) -> bool {
         && of.item().lang() == Some(LangItem::PartialEq)
         && let HeadRef::Named(ty) = owner.self_ty().head_ref()
     {
-        return ty.item().lang() == Some(LangItem::Option);
+        return match ty.item().lang()? {
+            LangItem::Option => Some(LangItem::Option),
+            LangItem::Result => Some(LangItem::Result),
+            _ => None,
+        };
     }
-    false
+    None
 }
 
 /// It is as if those three were written.
 pub(super) fn summarize(function: FunctionRef<'_>, mut summary: Summary) -> Summary {
-    if summary.is_marked_total && (names_for(function).is_some() || option_eq(function)) {
+    if summary.is_marked_total && (names_for(function).is_some() || payload_eq(function).is_some()) {
         summary.has_guarantees = true;
         summary.keeps_defaults = true;
     }
@@ -58,26 +62,34 @@ impl<'w, 'a> Function<'w, 'a> {
         this_call: usize,
     ) -> Result<Option<Term>, Error> {
         let summary = self.summary;
-        if summary.is_marked_total && option_eq(self.header) {
+        if summary.is_marked_total && let Some(kind) = payload_eq(self.header) {
             let location = self.written.location();
             if keyword == "defaults" {
-                let proof = "record { ends = λ bounds x y _ _. (bounds.0).0 (record { now = x }) (record { now = y }); panics = λ cause. cause }";
+                let proof = if kind == LangItem::Result {
+                    "record { ends = λ bounds. ((λ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y })), (λ x y _ _. ((bounds.1).0).0 (record { now = x }) (record { now = y }))); panics = λ cause. cause }"
+                } else {
+                    "record { ends = λ bounds x y _ _. (bounds.0).0 (record { now = x }) (record { now = y }); panics = λ cause. cause }"
+                };
                 return Ok(Some(Term::Snippet(antt::Snippet::new(proof, 0, location))));
             }
             if keyword == "total_if" {
-                // The default proof above specializes the sole bound on T.
+                // Check the order used by the projections in the default proof.
                 let bounds = self.terms.scope.assumed();
-                let [witness] = bounds.as_slice() else {
-                    return Err(Error::IllFormed(Flaw::ImplUnlikeTrait));
+                let (inner, clause) = match (kind, bounds.as_slice()) {
+                    (LangItem::Option, [value]) => {
+                        let text = "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })";
+                        let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
+                        (self.equality_bound(value, "T-PartialEq", this_call)?, clause)
+                    }
+                    (LangItem::Result, [value, error]) => {
+                        let text = "((x y : _) → left.now ≡ Ok x → right.now ≡ Ok y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ Err x → right.now ≡ Err y → error-eq (record { now = x }) (record { now = y }))";
+                        let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
+                        let error = self.equality_bound(error, "E-PartialEq", this_call)?;
+                        let clause = Term::let_in("error-eq", error, clause);
+                        (self.equality_bound(value, "T-PartialEq", this_call)?, clause)
+                    }
+                    _ => return Err(Error::IllFormed(Flaw::ImplUnlikeTrait)),
                 };
-                let bound = self.terms.scope.stated_trait(witness)?;
-                if !matches!(bound, Some(of) if of.item().lang() == Some(LangItem::PartialEq)) {
-                    return Err(Error::IllFormed(Flaw::ImplUnlikeTrait));
-                }
-                let inner = Term::project(self.terms.members(witness)?, "eq-total_if")
-                    .apply(Term::Local(this_call));
-                let text = "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })";
-                let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
                 let body = Term::let_in("inner", inner, clause);
                 let body = Term::let_in("right", Term::Local(this_call.saturating_add(2)), body);
                 let left = Term::Local(this_call.saturating_add(1));
@@ -101,6 +113,21 @@ impl<'w, 'a> Function<'w, 'a> {
             self.at_members(law, "drop-allows", this_call)?
         };
         Ok(Some(claim.apply(Term::Local(this_call.saturating_add(1)))))
+    }
+
+    fn equality_bound(
+        &mut self,
+        witness: &crate::scope::Value<'a>,
+        name: &str,
+        call: usize,
+    ) -> Result<Term, Error> {
+        let bound = self.terms.scope.stated_trait(witness)?;
+        if !matches!(bound, Some(of) if of.item().lang() == Some(LangItem::PartialEq))
+            || self.terms.bound_name(witness)?.as_str() != name
+        {
+            return Err(Error::IllFormed(Flaw::ImplUnlikeTrait));
+        }
+        Ok(Term::project(self.terms.members(witness)?, "eq-total_if").apply(Term::Local(call)))
     }
 
     fn by_fields(&mut self, keyword: &str, this_call: usize) -> Result<Option<Term>, Error> {
