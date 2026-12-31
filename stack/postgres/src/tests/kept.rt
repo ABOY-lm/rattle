@@ -905,7 +905,7 @@ fn without_random_bytes_for_the_names_nothing_is_kept() {
     let fake = Fake::start(|p| {
         // A server that asks for no password: the proof of one would need random bytes too.
         p.startup();
-        p.send(&auth(0, &[]));
+        p.send(&[b'R', 0, 0, 0, 8, 0, 0, 0, 0]);
         p.send(&ready(b'I'));
         for _ in 0..2 {
             assert_eq!(p.batch(), plain(A, &["1"]));
@@ -913,7 +913,7 @@ fn without_random_bytes_for_the_names_nothing_is_kept() {
         }
         assert_eq!(p.msg().0, b'X');
     });
-    let mut conn = Connection::connect(&Config::new("127.0.0.1", fake.port, "alice"), &Options { nonce: no_randomness, ..keeping(8) }).unwrap();
+    let mut conn = Connection::connect(&crate::Config::new("127.0.0.1", fake.port, "alice"), &Options { nonce: no_randomness, ..keeping(8) }).unwrap();
     conn.query(A, &[&1]).unwrap();
     conn.query(A, &[&1]).unwrap();
     drop(conn);

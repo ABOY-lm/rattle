@@ -990,7 +990,8 @@ impl Peer {
     fn login_saying(&mut self, header: &str) -> Vec<u8> {
         let start = self.startup();
         self.send(&auth(10, b"SCRAM-SHA-256\0\0"));
-        assert!(self.scram_with(MECHANISM, header, &[], "pencil", false));
+        let end_point: &[u8] = &[];
+        assert!(self.scram_with(MECHANISM, header, end_point, "pencil", false));
         let mut status = cstr("server_version");
         status.extend(cstr("17.2"));
         self.send(&frame(b'S', &status));
@@ -1950,7 +1951,8 @@ fn a_notification_that_arrives_with_the_reset_does_not_reach_the_next_borrower()
                 // NotificationResponse: pid 7, channel "c", payload "of the one before".
                 p.send(&frame(b'A', b"\0\0\0\x07c\0of the one before\0"));
             }
-            if &body[1..end] == b"SELECT pg_catalog.pg_listening_channels()" {
+            let sql = std::str::from_utf8(&body[1..end]).unwrap();
+            if sql == "SELECT pg_catalog.pg_listening_channels()" {
                 p.answer(&[("pg_listening_channels", 25)], &[], "SELECT 0", b'I');
                 continue;
             }
