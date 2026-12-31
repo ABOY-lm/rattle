@@ -20,7 +20,7 @@ use std::rc::Rc;
 use crate::judge::Key;
 use crate::state::{Nodes, Slot};
 use crate::stop::{Stop, Stopped};
-use crate::text::{ClauseId, FieldLabel, FunctionId, Kids, PatPlace, PatStep, PatVar};
+use crate::text::{ClauseId, FieldLabel, FunctionId, Kids, PatPlace, PatVar};
 use crate::why::{FailedOf, WhyEntry};
 
 /// What an operation that can stop gives back (19.7). The only use of a [`Stop`] is `?`.
@@ -1282,29 +1282,16 @@ pub struct Leaf<T: Types> {
     /// body binds again. For what a hole in the body shows; no verdict reads it.
     pub left_out: Vec<T::Var>,
     /// Which case this copy of the clause covers (4.6): the places at which the clause has a name, a blank or nothing, each with
-    /// the constructor that stands there at this leaf, or none where a record was opened. Empty: the clause holds as it is written.
+    /// the constructor that stands there at this leaf, or none where a record was opened, and with the slot that holds its value.
+    /// The place does not tell that slot: 4.7's rows 5 and 6 can have sent its pattern on. Empty: the clause holds as it is written.
     /// Under a written motive column 0 is the matched value. No verdict of this crate's reads it.
     pub covers: Covers<T>,
-    /// Under a written motive (12.1): the constructor whose fields are the label's columns, and the slot of the matched value if the
-    /// case does not write that constructor.
-    pub case_of: Option<(T::Con, Option<Slot>)>,
-}
-
-impl<T: Types> Leaf<T> {
-    /// The label's slot at a place of [`Leaf::covers`].
-    pub fn slot_at(&self, place: &PatPlace<T>) -> Option<Slot> {
-        let label = &self.nodes.label;
-        match (self.case_of, &place.path[..]) {
-            (None, path) => label.slot_at(place.column, path),
-            (Some((_, whole)), []) => whole,
-            (Some((c, _)), [PatStep::Con(d, k), path @ ..]) if c == *d => label.slot_at(*k, path),
-            _ => None,
-        }
-    }
+    /// Under a written motive (12.1): the constructor whose fields are the label's columns.
+    pub case_of: Option<T::Con>,
 }
 
 /// See [`Leaf::covers`].
-pub type Covers<T> = Vec<(PatPlace<T>, Option<<T as Types>::Con>)>;
+pub type Covers<T> = Vec<(PatPlace<T>, Option<<T as Types>::Con>, Slot)>;
 
 /// Which of the two checks of a clause ([`crate::statement`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
