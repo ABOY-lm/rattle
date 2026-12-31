@@ -810,6 +810,7 @@ const NOT_COMPUTED: &str = "what the two";
 pub(crate) fn shows_nothing(clause: &str) -> bool {
     clause.starts_with(NOT_COMPUTED)
         || clause.contains("could not be written out within the step limit")
+        || clause.contains("neither side could be written out within the step limit")
         || agree_as_far_as_read(clause)
 }
 
@@ -9678,7 +9679,10 @@ mod tests {
             "{said}"
         );
         let said = where_they_differ("types", ("expected", shown), ("found", shown));
-        assert!(said.contains("neither side could be written out"), "{said}");
+        assert!(
+            said.contains("neither side could be written out") && super::shows_nothing(&said),
+            "{said}"
+        );
     }
 
     /// What to write comes before what was tried, and a long side of a comparison keeps its head and

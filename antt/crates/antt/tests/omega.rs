@@ -4046,3 +4046,77 @@ bad2 a b h = omega arith
     let said = check("compare-bad", bad);
     assert!(said.contains("2 rejected"), "{said}");
 }
+
+/// A comparison that `omega` reads by itself is still there as it was written: a listed rule turns it, and a listed lemma has it as a premise.
+#[test]
+fn a_comparison_stays_at_hand_for_the_list() {
+    let text = "\
+from std.Bool use true, false
+from native.Bool use leb
+
+turned : (f : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → leb n 10 ≡ true → f n ≤ 3) → leb a 10 ≡ true → f a ≤ 4
+turned f a bound h = omega (arith, bound)
+
+both : (f : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → leb n 10 ≡ true → f n ≤ 3) → leb a 10 ≡ true → f a + a ≤ 13
+both f a bound h = omega (arith, bound)
+
+premise : (f : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → leb n 10 ≡ true → 0 ≤ n → f n ≤ 3) → leb a 10 ≡ true → f a ≤ 4
+premise f a bound h = omega (arith, bound)
+
+denied : (f : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → ¬ (leb n 10 ≡ true) → f n ≤ 3) → ¬ (leb a 10 ≡ true) → f a ≤ a
+denied f a bound h = omega (arith, bound)
+";
+    let out = run("check", "compare-at-hand", None, text);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The proof that two constructors differ eliminates into `Type 0` with a term for each constructor, so a comparison into another
+/// kind of data is not read: one with a constructor that has a field, or one in a larger universe. One into plain data is.
+#[test]
+fn a_comparison_into_other_data_is_not_read() {
+    let text = "\
+from Prim.Native.Nat use compare, Ordering
+
+data Plain : Type 0 where
+  near : Plain
+  far : Plain
+
+data D : Type 0 where
+  yes : D
+  no : D
+  payload : ℕ → D
+
+data Large : Type 1 where
+  big : Large
+  small : Large
+
+abbrev below : ℕ → ℕ → D
+below a b = elim (compare a b) [ | Ordering.lt ↦ yes | Ordering.eq ↦ no | Ordering.gt ↦ no ]
+
+abbrev below_large : ℕ → ℕ → Large
+below_large a b = elim (compare a b) [ | Ordering.lt ↦ big | Ordering.eq ↦ small | Ordering.gt ↦ small ]
+
+abbrev below_plain : ℕ → ℕ → Plain
+below_plain a b = elim (compare a b) [ | Ordering.lt ↦ near | Ordering.eq ↦ far | Ordering.gt ↦ far ]
+
+plain : (a b : ℕ) → below_plain a b ≡ near → a < b
+plain a b h = omega arith
+
+with_a_field : (a b : ℕ) → below a b ≡ yes → a < b
+with_a_field a b h = omega arith
+
+in_a_larger_universe : (a b : ℕ) → below_large a b ≡ big → a < b
+in_a_larger_universe a b h = omega arith
+";
+    let said = check("compare-other-data", text);
+    assert!(!said.contains("in `plain`"), "{said}");
+    for name in ["with_a_field", "in_a_larger_universe"] {
+        let refused = format!("in `{name}`: `omega`: the goal does not follow from what it read");
+        assert!(said.contains(&refused), "{said}");
+    }
+}

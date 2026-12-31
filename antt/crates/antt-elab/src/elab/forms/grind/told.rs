@@ -277,8 +277,7 @@ impl Worded for Finding {
                 }
                 to.words(", so the goal may hold");
                 if !not_taken.hypotheses.is_empty() {
-                    // (the line under the refusal naming these is left out in a trial and
-                    // in a host's minted text; the finding itself always may name them)
+                    // (in the finding itself, for a line under the refusal is left out in a trial and in a host's minted text)
                     to.words("; the first search took no instance of ");
                     for (i, hypothesis) in not_taken.hypotheses.iter().enumerate() {
                         if i > 0 {
@@ -286,6 +285,7 @@ impl Worded for Finding {
                         }
                         to.words("`").quoted(hypothesis).words("`");
                     }
+                    to.words(" (if the goal needs one, list it with its arguments)");
                 }
                 if let Some(at) = so_far {
                     to.words(". By the facts that it had used, ").clause(&**at);

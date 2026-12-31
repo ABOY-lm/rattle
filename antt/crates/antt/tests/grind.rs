@@ -13740,6 +13740,24 @@ mod _ (Box : Type 0) (val : Box → ℕ)
     );
 }
 
+/// A lemma with a denied equality as a premise is taken at a denial of the goal's context written either way.
+#[test]
+fn a_denial_written_the_other_way_round_serves_a_lemma() {
+    let said = report(
+        "denial-either-way",
+        "mod _ (A : Type 0) (f g : A → ℕ) (joins : (x y : A) → ¬ (x ≡ y) → f x ≡ g y) where
+  as_written : (a b : A) → ¬ (a ≡ b) → f a ≡ g b
+  as_written a b h = grind (joins)
+
+  turned : (a b : A) → ¬ (b ≡ a) → f a ≡ g b
+  turned a b h = grind (joins)
+",
+    );
+    for name in ["as_written", "turned"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
+}
+
 /// Powers of one base are monotone in their exponents, including against folded numeral upper bounds.
 #[test]
 fn powers_are_monotone_in_their_exponents() {

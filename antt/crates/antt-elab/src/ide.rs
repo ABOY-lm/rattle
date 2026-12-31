@@ -1366,7 +1366,7 @@ fn analyze_in(
                     .and_then(|sides| sides.expected.as_ref())
                     .and_then(|part| match part {
                         Part::Term(t) | Part::Clipped(t, _) => {
-                            Some(antt_text::show::layout(t, None, None))
+                            Some(crate::message::antt_syntax::term(t))
                         }
                         _ => None,
                     })

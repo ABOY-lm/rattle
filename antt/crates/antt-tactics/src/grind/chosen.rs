@@ -48,6 +48,17 @@ fn within(a: &BitSet, b: &BitSet) -> bool {
     a.less(b).is_empty()
 }
 
+/// The variables that a key has to show: a type variable is told by the type of a variable that has it.
+fn wanted(it: &Lemma) -> BitSet {
+    let mut all = BitSet::from_iter(it.variables());
+    for k in it.variables().filter(|&k| it.args[k].a_type) {
+        if (it.variables()).any(|j| !it.args[j].a_type && it.args[j].names.has(k)) {
+            all.remove(k);
+        }
+    }
+    all
+}
+
 /// The variables in `⦃ ⦄`.
 fn marked(it: &Lemma) -> BitSet {
     BitSet::from_iter(it.variables().filter(|&k| it.args[k].in_brackets))
@@ -201,13 +212,7 @@ impl Search<'_, '_, '_> {
     }
 
     pub(super) fn keys_of(&mut self, it: &Lemma) -> Vec<Key> {
-        let mut wanted = BitSet::from_iter(it.variables());
-        // (a type variable is told by the type of a variable that has it)
-        for k in it.variables().filter(|&k| it.args[k].a_type) {
-            if (it.variables()).any(|j| !it.args[j].a_type && it.args[j].names.has(k)) {
-                wanted.remove(k);
-            }
-        }
+        let wanted = wanted(it);
         let (mut end, mut premises) = (Vec::new(), Vec::new());
         self.terms_stated(it.end, 0, &mut end);
         // (a predicate whose fields state no term is known by its name)
@@ -610,12 +615,7 @@ impl Search<'_, '_, '_> {
     /// Such rules (e.g. `parts_of_ne`, `parts_of_not-≤`) fire on denials in context (`asked_by_denials`), not on cross-products of
     /// calls in their conclusion.
     fn denial_premise(&mut self, it: &Lemma) -> Option<St> {
-        let mut wanted = BitSet::from_iter(it.variables());
-        for k in it.variables().filter(|&k| it.args[k].a_type) {
-            if (it.variables()).any(|j| !it.args[j].a_type && it.args[j].names.has(k)) {
-                wanted.remove(k);
-            }
-        }
+        let wanted = wanted(it);
         if wanted.is_empty() {
             return None;
         }

@@ -16,6 +16,7 @@ mod compare {
     use super::read::Stated;
     use super::rules::Given;
     use super::write::{Exs, Node as Ex, added_up};
+    use antt_values::globals::Con;
     use antt_values::{Binder, ConId, Cx, DataId, Levels, Node as Tn, Tag, Tm, Val, View};
     use std::rc::Rc;
 
@@ -106,7 +107,13 @@ mod compare {
             if !d_args.is_empty() || !m.data(data).params.is_empty() || m.data(data).levels > 0 {
                 return None;
             }
+            // (the proof eliminates into `Type 0`, with a term for each constructor)
+            let small = m.level_nat(0);
             let info = m.data(data);
+            let plain = |it: &Con| it.fields.is_empty() && it.dims == 0;
+            if info.universe != small || info.sorts.len() != 1 || !info.cons.iter().all(plain) {
+                return None;
+            }
             let (con_count, first_con) = (info.cons.len() as u32, info.first_con);
             if !(2..=4).contains(&con_count) {
                 return None;

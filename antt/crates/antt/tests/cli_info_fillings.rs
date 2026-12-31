@@ -1504,11 +1504,15 @@ t n = rw (eq_self n) ?m
         .find("?m")
         .expect("the hole")
         + 1;
-    let out = antt(&dir, &["info", &format!("Lib.antt:{line}:{column}")]);
+    // (the hover itself: the diagnostic of a hole names the goal too)
+    let out = antt(
+        &dir,
+        &["info", "--json", &format!("Lib.antt:{line}:{column}")],
+    );
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let words = said(&out);
-    assert!(words.contains("Goal:"), "{words}");
-    assert!(words.contains("suc n"), "{words}");
+    let hover = &json_of(&out)["hover"];
+    assert_eq!(hover["declared"], "⊢ Path ℕ (suc n) (suc n)", "{hover}");
+    assert_eq!(hover["context"], "n : ℕ", "{hover}");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -1525,8 +1529,11 @@ pub data ℕ : Type 0 where
 pub eq_self : (n : ℕ) → Path ℕ n n
 eq_self n = λ _. n
 
-pub t : (n : ℕ) → Path ℕ (suc n) (suc n)
-t n = rw (eq_self n) (n, n)
+pub idf : {A : Type 0} → A → A
+idf x = x
+
+pub t : (P : ℕ → Type 0) (n : ℕ) → P (idf {A = ℕ → ℕ} suc n)
+t P n = rw (eq_self n) (n, n)
 ";
     common::write(dir.join("Lib.antt"), text).expect("written");
     let line = text
@@ -1544,6 +1551,10 @@ t n = rw (eq_self n) (n, n)
     let out = antt(&dir, &["info", &format!("Lib.antt:{line}:{column}")]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let words = said(&out);
-    assert!(words.contains("⊢ Path ℕ (suc n) (suc n)"), "{words}");
+    // (as the surface language writes it, with the name of an implicit argument)
+    assert!(
+        words.contains("⊢ P (idf {A = ℕ → ℕ} (λ x. suc x) n)"),
+        "{words}"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
