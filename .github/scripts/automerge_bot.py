@@ -26,6 +26,7 @@ import pr_box
 import review_hold
 import tree_checks
 import trusted_base
+from red_runs import needs_landing
 
 ROOT = G.ROOT
 REPO = os.environ.get("GH_REPO", "")
@@ -568,7 +569,9 @@ def dispatch_main_gates(paths):
     """A merge by GITHUB_TOKEN starts no push runs; start main's gates by hand."""
     wanted = ["antt.yml"]
     if any(p.startswith("antt/") for p in paths):
-        wanted += ["platforms.yml", "landing.yml"]
+        wanted.append("platforms.yml")
+    if needs_landing(paths):
+        wanted.append("landing.yml")
     if any(p.startswith("stack/") for p in paths):
         wanted.append("stack-cloud.yml")
     for wf in wanted:
@@ -627,8 +630,9 @@ def finish(owed):
     be started is tried again on the next run.
     """
     if owed:
-        dispatch_main_gates([f["filename"] for item in owed
-                             for f in gh_pages(f"repos/{REPO}/pulls/{item['number']}/files?per_page=100")])
+        dispatch_main_gates([path for item in owed
+                             for f in gh_pages(f"repos/{REPO}/pulls/{item['number']}/files?per_page=100")
+                             for path in (f.get("filename"), f.get("previous_filename")) if path])
     for item in owed:
         number = item["number"]
         thank(number, gh(f"repos/{REPO}/pulls/{number}")["head"]["sha"], item["user"]["login"])

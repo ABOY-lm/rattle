@@ -1,3 +1,4 @@
+<!-- Modified by the Rattle Foundation contributors, 2026. -->
 # std
 
 The library for programs that have an operating system: `Arc`, `String`, formatting, `fs`, `io`, `thread` and the locks of `sync`. It also has `core`'s and [`alloc`'s](../alloc/README.md) modules, under the same names. A crate that uses it lists `//library/std` in its `deps`, and so gets its prelude. A program has to list it even if only a dependency uses it, since the prelude gives it an allocator. The default allocator has thread locals, and the link keeps those even in a program that starts no thread.
@@ -51,7 +52,11 @@ A `BTreeMap`, a `BTreeSet` or a `BinaryHeap` keeps its own order in the same way
 
 Cloning any of the five hashes and compares nothing, so its proof needs each key's clone to equal it. A `Copy` key has that, and so does a derive or a container of such keys. A written `Clone` sets `ghost exact`, and generic code adds the bound `ExactClone`, as in `library/std/tests/collections/cloned_keys`. The dialect's collections need neither.
 
-`sort_by_cached_key` promises only a permutation. `dedup_by` and `dedup_by_key` promise only that a `Vec` doesn't grow. `pop_if` says what it does for a closure that changes nothing. `into_flattened` says only when it panics. Some forms of `extract_if` have no contract, such as a `LinkedList`'s and the loose collections'. An `Ok` from a map's `try_reserve` doesn't promise room.
+`Vec::pop_if` lends the last element to its predicate. If the predicate returns `true`, `pop_if` removes and returns the value the predicate left there. Otherwise the value stays in the vector, including any change the predicate made. On an empty vector `pop_if` returns `None` without calling the predicate.
+
+`Vec::dedup_by` compares each new element with the last one kept, in that order. `Dedups` follows the state of the closure and the values it writes. A match discards the new element but keeps the change to the other one.
+
+`sort_by_cached_key` promises only a permutation. `dedup_by_key` promises only that a `Vec` doesn't grow. `into_flattened` says only when it panics. Some forms of `extract_if` have no contract, such as a `LinkedList`'s and the loose collections'. An `Ok` from a map's `try_reserve` doesn't promise room.
 
 Nothing limits the effects of some functions, such as `spawn`, `join` and `Box::pin`, so code [whose effects are limited](../../compiler/proving/statements/README.md#a-modules-limit) can't call them.
 
@@ -116,7 +121,7 @@ No contract rules out:
 - `send_message` and `receive_message` need at most 1024 buffers, since a shorter list would cut a datagram. They take no control data, and no contract says what address size or flags were received.
 - `main` may return `()`, `!`, a `u8`, an `ExitCode` or a `Result`, and its clauses see the exit status whatever it returns. Reporting any result but `()`, `!`, a `u8` or an `ExitCode` may print, so that `main` has to be unconfined. A contract sees an `ExitCode` as its status, which `to_u8` gives.
 - A `main` with no parameters in a crate's root is an entry point, even in a library, so nothing can call it.
-- `&Path` is the struct `RefPath`, `Box<Path>` is `BoxPath`, as for `Rc` and `Arc`, and `AsRef<Path>` is the trait `AsPath`. `RefOsStr` and `RefCStr` are alike, and `AsRef<OsStr>` is `AsOsStr`. That is what `Path::new`, `OsStr::new`, the edits of a file's name and `env`'s look-ups take. An impl that doesn't set `as_ref_gives`, as in a `.rs` file, learns nothing from their contracts, and may panic in an edit of the extension. A `Cow<CStr>` has no `==`, hash or `as_ref`, so deref it first. A path's methods, comparisons and hash have contracts over its components (`specs/System/Path/Parts.antt`), but for `file_prefix`. Nothing says what a `PathBuf` derefs to, so a proof calls `as_path`.
+- `&Path` is the struct `RefPath`, `Box<Path>` is `BoxPath`, as for `Rc` and `Arc`, and `AsRef<Path>` is the trait `AsPath`. `RefOsStr` and `RefCStr` are alike, and `AsRef<OsStr>` is `AsOsStr`. That is what `Path::new`, `OsStr::new`, the edits of a file's name and `env`'s look-ups take. An impl that doesn't set `as_ref_gives`, as in a `.rs` file, learns nothing from their contracts, and may panic in an edit of the extension. A `Cow<CStr>` has no `==`, hash or `as_ref`, so deref it first. A path's methods, comparisons and hash have contracts over its components (`specs/System/Path/Parts.antt`). For `.config.local.toml`, `file_prefix` gives `.config` and `file_stem` gives `.config.local`. Dereferencing a `PathBuf` preserves its bytes, even when they aren't UTF-8.
 - `with_extension` treats `..a` as `set_extension` does, and doesn't turn it into `..`.
 - Only unconfined code can drop a `ReadDir` or a `DirEntry`, since the last one closes the directory. `{:?}` shows only some of a `File`'s or a `Metadata`'s fields.
 - What `File::metadata_of` and `Logged` give has no time of creation. `set_times` needs Linux 5.8. `open` refuses `O_ASYNC` and `O_DIRECT` in `custom_flags`. `home_dir` looks a user up only in `/etc/passwd`. No contract says what arguments `set_times`, `home_dir`, or `chown` and its kin give Linux.
@@ -162,7 +167,7 @@ No contract rules out:
 - A `Vec`'s own `extend` hides `Extend`'s, says what it adds, and ends if the iterator's `remaining` is finite. It takes elements, or references to `Copy` ones, so reach any other impl by `Extend::extend`. That trait takes only items that have `Drop`, so push linear ones into any other collection one at a time.
 - `collect` and `from_iter` fill a new buffer, even from a `Vec`'s `into_iter`. To keep it, change the vector in place, or convert it by `from`.
 - A `Copy` type may write its own `clone`, which `extend_from_slice` and `resize` call, even under the bound `T: Copy`. So generic code that needs equal values calls `extend_from_copies` and `resize_with_copies`, which never call it. Or it requires `IsEquality T-Clone.is_clone`, with the tactic `with_exact_clones`.
-- A `Vec<T, A>` needs `A: Copy` to make a second buffer, as in `clone`. Only with `Global` can a `for` loop take a `&Vec` or `&mut Vec`, so use `iter()` or `iter_mut()`.
+- A `Vec<T, A>` needs `A: Copy` to make a second buffer, as in `clone`. With any allocator, `as_ref` and `as_mut` lend its elements as a slice, and a `for` loop can take a `&Vec` or `&mut Vec`.
 - A `Vec` has `drain`, `splice`, `extract_if` and `leak` only in `Global`. The first three hold the buffer until their iterator is dropped, so forgetting it leaves the vector empty. `Drain` is invariant in its element's type.
 - A slice's `sort`, `to_vec`, `concat`, `join` and `repeat` come from traits in the prelude. A stable sort of more than 20 items allocates.
 - A `VecDeque` asks its allocator for a longer block when it grows, and then moves only a part of its elements, if they wrapped around. Its binary searches may give any match, and not the last. Its `Drain` is invariant in `T`, and leaking one empties the queue. Elements of no size have a capacity too.
