@@ -212,6 +212,7 @@ test("closing because the session moved stops reconnecting and cleans up", () =>
     connect(h, url, {retry: 250});
     assert.equal(FakeSocket.instances.length, 1);
     const socket = FakeSocket.instances[0];
+    socket.onmessage({data: JSON.stringify({seq: 0, patches: []})});  // the first frame
     // Queue a pending event while one is in flight, then take over the session.
     h.send({type: "input"});
     h.send({type: "input"});
