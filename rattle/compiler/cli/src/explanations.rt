@@ -291,24 +291,25 @@ The declaration has to say so, as an impl may need that to hold what it borrows 
 
 This gives the error:
 
-    /// A trait that lends out a borrow of itself, with the borrow's lifetime as an
-    /// associated type.
+    /// A trait whose associated type `Item` takes a lifetime parameter `'a`, which
+    /// the declaration does not constrain.
     trait Lend {
         type Item<'a>;
 
-        /// Borrows `self` for `'a` and returns the borrowed item.
+        /// Borrows `self` mutably for `'a` and returns `Item<'a>`.
         fn lend<'a>(&'a mut self) -> Self::Item<'a>;
     }
 
 This doesn't:
 
-    /// A trait that lends out a borrow of itself, promising `Self: 'a` for each borrow.
+    /// A trait whose associated type `Item` takes a lifetime parameter `'a`, with
+    /// `Self: 'a` promised for each use.
     trait Lend {
         type Item<'a>
         where
             Self: 'a;
 
-        /// Borrows `self` for `'a` and returns the borrowed item.
+        /// Borrows `self` mutably for `'a` and returns `Item<'a>`.
         fn lend<'a>(&'a mut self) -> Self::Item<'a>;
     }
 ",
@@ -324,8 +325,8 @@ This gives the error:
     /// A generic wrapper that holds a single value.
     struct Wrap<T>(T);
 
-    /// A trait that lends out a borrow of itself, with the borrow's lifetime as an
-    /// associated type.
+    /// A trait whose associated type `Item` takes a lifetime parameter `'a`, which
+    /// the declaration does not constrain.
     trait Lend {
         type Item<'a>;
     }
@@ -339,7 +340,8 @@ This doesn't:
     /// A generic wrapper that holds a single value.
     struct Wrap<T>(T);
 
-    /// A trait that lends out a borrow of itself, promising `Self: 'a` for each borrow.
+    /// A trait whose associated type `Item` takes a lifetime parameter `'a`, with
+    /// `Self: 'a` promised for each use.
     trait Lend {
         type Item<'a>
         where
