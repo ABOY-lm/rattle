@@ -1601,6 +1601,11 @@ CONTROLS = [
     # A crash of the question is hidden by the program that prints its answer.
     ("workflows/crypto-proofs.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
      "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
+    # A proof of stack/ is checked by no job: its step is gone, or a change of it starts nothing.
+    ("workflows/crypto-proofs.yml", "        working-directory: stack/http\n", "",
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
+    ("workflows/crypto-proofs.yml", '      - "stack/http/**"\n', "",
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
     # A compiler is found under sources that it was not built from.
     ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
      "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),
