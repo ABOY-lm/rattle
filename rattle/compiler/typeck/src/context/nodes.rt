@@ -182,8 +182,9 @@ impl Context<'_> {
 
     /// Returns the expressions stored at the positions covered by `run`, in order.
     ///
-    /// The run must still be within the tree's expression list; a run that a later fill moved
-    /// no longer covers its original items.
+    /// The run must still be within the tree's expression list. It is a fixed range: if a later
+    /// fill moves its entries to the end, the old run still covers the old positions and does
+    /// not include the new additions.
     pub(crate) fn exprs(&self, run: Run) -> &[Expr]
         requires { HasRun self.now Column.exprs run }
         ensures { All (HasExpr self.now) result.now }
@@ -227,7 +228,8 @@ impl Context<'_> {
 
     /// Returns the statements stored at the positions covered by `run`, in order.
     ///
-    /// The slice is in source order; nested bodies are reached through their own runs.
+    /// The slice is in run order, not always source order: a destructuring assignment can add
+    /// a synthetic binding and assignments. Nested bodies are reached through their own runs.
     pub(crate) fn statements(&self, run: Run) -> &[Statement]
         requires { HasRun self.now Column.statements run }
         ensures { All (HasStatement self.now) result.now }
@@ -237,8 +239,9 @@ impl Context<'_> {
 
     /// Returns the match arms stored at the positions covered by `run`, in order.
     ///
-    /// The slice is in the order the arms were written; the patterns and bodies each refer to
-    /// other nodes by index.
+    /// The slice is in run order, not necessarily written order: the checker also adds
+    /// synthetic arms, for example when lowering a comparison. The patterns and bodies each
+    /// refer to other nodes by index.
     pub(crate) fn arms(&self, run: Run) -> &[Arm]
         requires { HasRun self.now Column.arms run }
         ensures { All (HasArm self.now) result.now }
@@ -248,8 +251,9 @@ impl Context<'_> {
 
     /// Returns the named subpatterns stored at the positions covered by `run`, in order.
     ///
-    /// Each entry pairs the field or tuple index in the parent pattern with the pattern that
-    /// matches the value found there.
+    /// Each entry pairs an index with a pattern. For a field or tuple pattern the index selects
+    /// a part of the value; for an `Or` pattern it identifies an alternative matching the whole
+    /// value. Closure parameter lists are stored in this column too.
     pub(crate) fn subpatterns(&self, run: Run) -> &[(u32, Pattern)]
         requires { HasRun self.now Column.subpatterns run }
         ensures { All (HasSubpattern self.now) result.now }
