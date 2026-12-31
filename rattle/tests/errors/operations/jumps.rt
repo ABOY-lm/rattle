@@ -5,6 +5,13 @@
 
 //! Jumps and conditions where they can't be.
 
+const EARLY: i32 = {
+    if true {
+        return;
+    }
+    4
+};
+
 fn from_a_block() {
     'outer: {
         break;
