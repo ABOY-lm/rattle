@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Lean models of the machines, and require a planted bug to fail each build.
 
-    python3 -B .github/scripts/model_checks.py            # all three
+    python3 -B .github/scripts/model_checks.py            # all of them
     python3 -B .github/scripts/model_checks.py arm64-model
 
 arm64-model, ptx-model and win-model say what an ARM64 processor, a GPU and
@@ -31,6 +31,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PY = [sys.executable, "-B"]
 
+# What a model needs besides the first folder of its path: win-call joins win-user to the x86 model.
+ALSO = {"win-call": ["x86-model"]}
+
 # name: (folder that lake builds, commands after the build, (file, text that is there once, replacement))
 MODELS = {
     "arm64-model": (
@@ -44,6 +47,14 @@ MODELS = {
         "win-model/win-user/lean", [[*PY, "../trace/plant.py", ".lake/build/bin/win-trace", "../trace/recorded"]],
         # Windows could give a handle that is no multiple of 4.
         ("WinUser/State.lean", "value % 4 == 0 && value != 0", "value != 0")),
+    "win-load": (
+        "win-model/win-load/lean", [],
+        # The parser accepts a file with a section that is writable and executable.
+        ("WinLoad/Parse.lean", "every (fun s => !isWritableCode s) sections", "every (fun _ => true) sections")),
+    "win-call": (
+        "win-model/win-call/lean", [],
+        # A Windows function need not give rdi back.
+        ("WinCall/After.lean", "| .rbx | .rbp | .rdi | .rsi |", "| .rbx | .rbp | .rsi |")),
 }
 
 ERROR = re.compile(r"^error: (\S+?\.lean):\d+", re.M)
@@ -71,7 +82,8 @@ def check(name, run=run):
     """The problems of one model."""
     build, commands, (file, old, new) = MODELS[name]
     with tempfile.TemporaryDirectory() as temporary:
-        shutil.copytree(ROOT / name, Path(temporary) / name, ignore=shutil.ignore_patterns(".lake"))
+        for part in [build.split("/")[0], *ALSO.get(name, [])]:
+            shutil.copytree(ROOT / part, Path(temporary) / part, ignore=shutil.ignore_patterns(".lake", "antt.lib"))
         folder = Path(temporary) / build
         for command in [["lake", "build"], *commands]:
             code, said = run(command, folder)
