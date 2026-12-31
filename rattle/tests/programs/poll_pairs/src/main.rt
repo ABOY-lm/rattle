@@ -29,6 +29,17 @@ fn pending_on_left<T: PartialEq + Drop>(value: &Poll<T>) -> bool
     Poll::Pending == *value
 }
 
+// Comparing borrowed polls must leave both owned payloads available.
+#[derive(Drop, PartialEq)]
+struct Payload(Box<u8>);
+
+fn owned_pairs() -> bool {
+    let a = Poll::Ready(Payload(Box::new(1u8)));
+    let b = Poll::Ready(Payload(Box::new(1u8)));
+    let c = Poll::Ready(Payload(Box::new(2u8)));
+    same(&a, &b) && same(&b, &a) && !same(&a, &c) && !same(&b, &c)
+}
+
 fn main() -> u8 {
     let pending_left: Poll<u8> = Poll::Pending;
     let pending_right: Poll<u8> = Poll::Pending;
@@ -41,5 +52,6 @@ fn main() -> u8 {
     let unequal_ready = !same(&one_left, &two) && !same(&two, &one_left);
     let right = is_pending(&pending_left) && !is_pending(&one_left);
     let left = pending_on_left(&pending_left) && !pending_on_left(&one_left);
-    if both_pending && mixed && equal_ready && unequal_ready && left && right { 0 } else { 1 }
+    let cases = both_pending && mixed && equal_ready && unequal_ready;
+    if cases && left && right && owned_pairs() { 0 } else { 1 }
 }
