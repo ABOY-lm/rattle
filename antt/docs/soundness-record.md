@@ -1,7 +1,7 @@
 # The record of attack: AnTT's, and the public record of other systems
 
 `overview.md` has the summary; this page has the rows.
-[`soundness-tests.md`](soundness-tests.md) names, for each row below that is closed with nothing left, the test that would show the fault again, or says that a search found none.
+[`soundness-tests.md`](soundness-tests.md) names, for each row below that is closed with nothing left, the test that a search matched to the fault, or says that the search found none.
 It was first counted on 2026-11-24. Nearly all rows were found by AI agents that attacked or read the code, on made-up text.
 A *wrong yes* is a text that AnTT accepted and should have refused, or that meant another term than it reads.
 Faults cured before 2026-11-02 were not all kept, so the counts are lower bounds.
