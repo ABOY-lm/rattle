@@ -6,7 +6,7 @@
 
 ## What works
 
-- A breakpoint on a function (`break app::square`) or on the line of its `fn` (`break app.rt:20`). gdb wants the full name, `crate::name`: `break square` finds nothing.
+- A breakpoint on a function (`break app::square`) or on the line of its `fn` (`break app.rt:92`). gdb wants the full name, `crate::name`: `break square` finds nothing.
 - A backtrace that names each function with its file and ends at `_start`. **The line that it shows is the line of the `fn`, not of the call.**
 - `finish`, which returns to the caller.
 
@@ -23,39 +23,40 @@ Only a function that begins as the baseline generator begins one gets an unwind 
 ## What does not work yet
 
 - `next` and `step` inside a body, and a breakpoint on a line inside a body: gdb finds no code for it, or puts it at the next function below.
-- Names and values of arguments and locals: there are no entries for subprograms, variables or types, so `info locals` and `print x` have nothing to show.
+- Names and values of arguments and locals: the tables have the types that each function takes and gives, but no variable, so `info locals` and `print x` have nothing to show.
 - A crate that is given already built (the standard library of a package) has no positions. Crates compiled from source in the same `build` do.
 - An inlined function shows under its caller. With `--baseline` nothing is inlined.
 - `--incremental`, `--watch`, `--image` and Windows refuse `-g`, and so does a proved build.
 
 ## A session
 
-Copied from a run with Preview 4 and gdb 17.2 on Linux x86-64, on `rattle/tests/debug_info/app.rt`. Line 15 is `fn bump`, line 20 `fn square`, line 30 `fn main`, and line 34 is `counter.bump(i);` inside `main`.
+Copied from a run of `gdb.sh` with the gdb of Ubuntu 24.04 on x86-64, on `rattle/tests/debug_info/app.rt`. Line 15 is `fn bump`, line 92 `fn square`, line 102 `fn main`, and line 106 is `counter.bump(i);` inside `main`.
 
 ```console
 $ rattle build --unproved -g --crate-name app --output app core=std/core.rti app=app.rt,core
 note: -g builds with the baseline generator, so that a debugger can unwind
 note: this build checks no proof, so no theorem covers it
 $ gdb -q -batch -nx -ex 'break app::square' -ex run -ex bt -ex finish -ex finish \
-      -ex 'info line app.rt:34' -ex 'break app.rt:34' ./app
-Breakpoint 1 at 0x6170: file app.rt, line 20.
+      -ex 'info line app.rt:106' -ex 'break app.rt:106' ./app
+Breakpoint 1 at 0x6210: file app.rt, line 92.
 
-Breakpoint 1, app::square () at app.rt:20
-20	fn square(x: u64) -> u64 {
-#0  app::square () at app.rt:20
-#1  0x00007fffe7ff110f in app::impl-Counter::bump () at app.rt:15
-#2  0x00007fffe7ff14d5 in app::main () at app.rt:30
-#3  0x00007fffe7ff17de in _start ()
-0x00007fffe7ff110f in app::impl-Counter::bump () at app.rt:15
+Breakpoint 1, app::square () at app.rt:92
+92	fn square(x: u64) -> u64 {
+#0  app::square () at app.rt:92
+#1  0x00007fffe7e05e0f in app::impl-Counter::bump () at app.rt:15
+#2  0x00007fffe7e065fe in app::main () at app.rt:102
+#3  0x00007fffe7e0722e in _start ()
+0x00007fffe7e05e0f in app::impl-Counter::bump () at app.rt:15
 15	    fn bump(&mut self, value: u64) {
-0x00007fffe7ff14d5 in app::main () at app.rt:30
-30	fn main() -> u8 {
-Line number 34 is out of range for "app.rt".
-No compiled code for line 34 in file "app.rt".
+Value returned is $1 = 0
+0x00007fffe7e065fe in app::main () at app.rt:102
+102	fn main() -> u8 {
+Line number 106 is out of range for "app.rt".
+No line 106 in file "app.rt".
 Make breakpoint pending on future shared library load? (y or [n]) [answered N; input not from terminal]
 ```
 
-`main` calls `bump` on line 34, and `bump` calls `square` on line 16. The backtrace says 30 and 15: the lines of their `fn`s.
+`main` calls `bump` on line 106, and `bump` calls `square` on line 16. The backtrace says 102 and 15: the lines of their `fn`s. `finish` shows what `square` gave, since the tables say which types a function takes and gives.
 
 ## Without `-g`
 
@@ -63,7 +64,7 @@ Nothing that is loaded changes, with `-g` or without it, for the same level (`ra
 
 ## Checking
 
-`rattle/tests/debug_info/gdb.sh` drives gdb over `app.rt` and checks what this page says. `gdb_planted.sh` first runs the check on an intact program, then renames `.debug_frame` and requires the backtrace to lose a caller. Both need gdb, so they are `manual`: run them by name.
+`rattle/tests/debug_info/gdb.sh` drives gdb over `app.rt` and checks what this page says. `gdb_planted.sh` first runs the check on an intact program, then renames `.debug_frame` and requires the backtrace to lose a caller. Both need gdb, so they are `manual` for Bazel; the program tests on GitHub (`rattle-programs.yml`) install it and run them.
 
 ## VS Code
 
