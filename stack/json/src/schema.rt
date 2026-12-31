@@ -90,6 +90,7 @@ struct Defs {
 }
 
 impl Defs {
+    /// Finds the `$defs` of `root` once, so that a reference does not search for its name each time.
     fn of(root: &Value) -> Defs {
         let mut defs = Defs { at: None, names: BTreeMap::new() };
         let Value::Object(entries) = root else { return defs };
@@ -102,6 +103,7 @@ impl Defs {
         defs
     }
 
+    /// The schema called `name` in the `$defs` of `root`, the value that `of` read.
     fn get<'a>(&self, root: &'a Value, name: &str) -> Option<&'a Value> {
         let Value::Object(entries) = root else { return None };
         let (_, Value::Object(list)) = entries.as_slice().get(self.at?)? else { return None };
@@ -290,6 +292,7 @@ enum At<'a> {
 }
 
 impl At<'_> {
+    /// This place as a JSON Pointer from the root of the schema.
     fn pointer(&self) -> String {
         let mut segments = Vec::new();
         let mut here = self;
@@ -301,6 +304,7 @@ impl At<'_> {
     }
 }
 
+/// A refusal that says where in the schema it is; the pointer is made only then.
 fn refused_at(at: &At, why: &str) -> Refused {
     refused(&at.pointer(), why)
 }
@@ -545,6 +549,7 @@ impl Validator<'_> {
         true
     }
 
+    /// Checks `instance` against `schema` and adds what is wrong to `errors`, inside the limits on depth, work and errors.
     fn check(&self, schema: &Value, instance: &Value, path: &str, via: &'static str, errors: &mut Vec<Issue>) {
         if errors.len() >= MAX_ERRORS {
             return;

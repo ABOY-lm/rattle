@@ -137,6 +137,7 @@ pub fn verify_accepting_any_audience(keys: &Keys, token: &str, now: u64, leeway:
     check(keys, token, now, leeway, Audience::Any)
 }
 
+/// What the reader wants of a token's `aud`.
 enum Audience<'a> {
     /// The reader's own name, if it has one.
     Is(Option<&'a str>),

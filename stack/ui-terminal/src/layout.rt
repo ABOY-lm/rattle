@@ -137,6 +137,7 @@ struct Run {
 }
 
 impl Run {
+    /// Adds `item` and moves the column to where it ends.
     fn push(&mut self, item: Item) {
         self.column = match &item {
             Item::Break => 0,

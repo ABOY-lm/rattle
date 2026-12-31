@@ -539,6 +539,7 @@ pub fn module(source: &Source, wanted: &(dyn Fn(&str) -> bool + Sync), title: &s
     }
 }
 
+/// The module for `source`, written on the calling thread: `wanted` picks the files whose items are in it.
 fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str) -> Written {
     let header = parse::read(source);
     let files: BTreeSet<usize> = (0..source.files.len()).filter(|index| wanted(&source.files[*index])).collect();
