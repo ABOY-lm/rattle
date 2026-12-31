@@ -986,7 +986,7 @@ impl Field {
         self.position
     }
 
-    /// The stored visibility of this field.
+    /// The field's visibility, such as public or restricted to a module and its descendants.
     pub fn visibility(&self) -> Visibility {
         self.visibility
     }
