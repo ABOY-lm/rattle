@@ -17345,8 +17345,16 @@ CONTROLS = [
      "if is_loop_header && (trimmed.contains('+') || trimmed.contains('*') || contains_word(trimmed, \"range\")) {",
      "scan_python_classifies_pure_loops_and_host_risks"),
     ("port", "port/src/scan.rt",
-     "if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {\n            let after_colon = trimmed.get(colon + 1..).unwrap_or(\"\").trim();\n            if after_colon.is_empty() {\n                loop_indents.push(loop_ind);\n            }\n            *pending_loop_indent = None;\n        }",
+     "if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {\n            let after_colon = trimmed.get(colon + 1..).unwrap_or(\"\").trim();\n            if after_colon.is_empty() {\n                loop_indents.push(loop_ind);\n            } else if bracket_depth_after > 0 {\n                *inline_loop_active = true;\n            }\n            *pending_loop_indent = None;\n        }",
      "if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {\n            let after_colon = trimmed.get(colon + 1..).unwrap_or(\"\").trim();\n            if after_colon.is_empty() {\n                loop_indents.push(loop_ind);\n                *pending_loop_indent = None;\n            }\n        }",
+     "scan_python_classifies_pure_loops_and_host_risks"),
+    ("port", "port/src/scan.rt",
+     "b':' if depth == 0 && bytes.get(i + 1) != Some(&b'=') => {",
+     "b':' if depth == 0 => {",
+     "scan_python_classifies_pure_loops_and_host_risks"),
+    ("port", "port/src/scan.rt",
+     "if (!loop_indents.is_empty() || *inline_loop_active) && (trimmed.contains('+') || trimmed.contains('*')) {",
+     "if !loop_indents.is_empty() && (trimmed.contains('+') || trimmed.contains('*')) {",
      "scan_python_classifies_pure_loops_and_host_risks"),
 ]
 

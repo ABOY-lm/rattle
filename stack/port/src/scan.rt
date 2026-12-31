@@ -508,21 +508,38 @@ fn split_params(raw_params: &str) -> Vec<String> {
     params
 }
 
-/// Finds the first `:` at bracket depth 0 starting from `start_depth`, outside quotes.
+/// Finds the first header `:` at bracket depth 0 starting from `start_depth`, outside quotes,
+/// skipping walrus (`:=`) and unparenthesized `lambda` parameter-list colons.
 fn find_header_colon_from(tail: &str, start_depth: usize) -> Option<usize> {
     let bytes = tail.as_bytes();
     let mut depth = start_depth;
     let mut quote: Option<(u8, usize)> = None;
+    let mut lambda_pending = 0usize;
     let mut i = 0;
     while i < bytes.len() {
         if let Some(next_i) = advance_quote(bytes, i, &mut quote) {
             i = next_i;
             continue;
         }
+        if depth == 0 && bytes.get(i..i + 6) == Some(b"lambda") {
+            let before_ok = tail.get(..i).and_then(|p| p.chars().next_back()).map_or(true, |c| !is_ident_char(c));
+            let after_ok = tail.get(i + 6..).and_then(|s| s.chars().next()).map_or(true, |c| !is_ident_char(c));
+            if before_ok && after_ok {
+                lambda_pending += 1;
+                i += 6;
+                continue;
+            }
+        }
         match bytes[i] {
             b'[' | b'(' | b'{' => depth += 1,
             b']' | b')' | b'}' => depth = depth.saturating_sub(1),
-            b':' if depth == 0 => return Some(i),
+            b':' if depth == 0 && bytes.get(i + 1) != Some(&b'=') => {
+                if lambda_pending > 0 {
+                    lambda_pending -= 1;
+                } else {
+                    return Some(i);
+                }
+            }
             _ => {}
         }
         i += 1;
@@ -593,8 +610,10 @@ fn scan_body_line(
     code: &str,
     indent: usize,
     bracket_depth_before: usize,
+    bracket_depth_after: usize,
     loop_indents: &mut Vec<usize>,
     pending_loop_indent: &mut Option<usize>,
+    inline_loop_active: &mut bool,
     risks: &mut Vec<Risk>,
 ) {
     let trimmed = code.trim();
@@ -637,14 +656,19 @@ fn scan_body_line(
     if in_loop_header && (trimmed.contains('+') || trimmed.contains('*') || contains_word(trimmed, "range")) {
         push_unique(risks, Risk::NumericLoop);
     }
-    if !loop_indents.is_empty() && (trimmed.contains('+') || trimmed.contains('*')) {
+    if (!loop_indents.is_empty() || *inline_loop_active) && (trimmed.contains('+') || trimmed.contains('*')) {
         push_unique(risks, Risk::NumericLoop);
+    }
+    if *inline_loop_active && bracket_depth_after == 0 {
+        *inline_loop_active = false;
     }
     if let Some(loop_ind) = *pending_loop_indent {
         if let Some(colon) = find_header_colon_from(trimmed, bracket_depth_before) {
             let after_colon = trimmed.get(colon + 1..).unwrap_or("").trim();
             if after_colon.is_empty() {
                 loop_indents.push(loop_ind);
+            } else if bracket_depth_after > 0 {
+                *inline_loop_active = true;
             }
             *pending_loop_indent = None;
         }
@@ -653,6 +677,8 @@ fn scan_body_line(
             let after_colon = trimmed.get(colon + 1..).unwrap_or("").trim();
             if after_colon.is_empty() {
                 loop_indents.push(indent);
+            } else if bracket_depth_after > 0 {
+                *inline_loop_active = true;
             }
         } else {
             *pending_loop_indent = Some(indent);
@@ -684,6 +710,7 @@ pub fn scan_python(source: &str) -> Vec<Candidate> {
                 }
                 let mut loop_indents = Vec::new();
                 let mut pending_loop_indent: Option<usize> = None;
+                let mut inline_loop_active = false;
                 let mut body_mask = MaskState::new();
                 let mut bracket_depth = 0usize;
                 if let Some(body) = inline_body {
@@ -694,8 +721,10 @@ pub fn scan_python(source: &str) -> Vec<Candidate> {
                         &masked,
                         indent + 4,
                         depth_before,
+                        bracket_depth,
                         &mut loop_indents,
                         &mut pending_loop_indent,
+                        &mut inline_loop_active,
                         &mut risks,
                     );
                 }
@@ -721,8 +750,10 @@ pub fn scan_python(source: &str) -> Vec<Candidate> {
                         &masked,
                         leading_spaces(body_line),
                         depth_before,
+                        bracket_depth,
                         &mut loop_indents,
                         &mut pending_loop_indent,
+                        &mut inline_loop_active,
                         &mut risks,
                     );
                     last_non_blank = j;

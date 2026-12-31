@@ -147,9 +147,31 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
         "        xs\n",
         "    ): pass\n",
         "    return n + 1\n",
+        "\n",
+        "def walrus_loop(n: int) -> int:\n",
+        "    total = 0\n",
+        "    while n := step(n):\n",
+        "        total += n\n",
+        "    return total\n",
+        "\n",
+        "def walrus_slice_loop(xs: list[int]) -> int:\n",
+        "    total = 0\n",
+        "    while xs := xs[1:]:\n",
+        "        total += xs[0]\n",
+        "    return total\n",
+        "\n",
+        "def lambda_loop(n: int) -> int:\n",
+        "    while lambda: True:\n",
+        "        n += 1\n",
+        "    return n\n",
+        "\n",
+        "def inline_suite_continued_math(xs: list[int], n: int) -> int:\n",
+        "    for x in xs: n = (\n",
+        "        n + x)\n",
+        "    return n\n",
     );
     let found = scan::scan_python(source);
-    assert_eq!(found.len(), 30);
+    assert_eq!(found.len(), 34);
     assert_eq!(found[0].name, "dot");
     assert_eq!(found[0].line, 8);
     assert!(found[0].risks.contains(&Risk::NumericLoop));
@@ -259,6 +281,20 @@ fn scan_python_classifies_pure_loops_and_host_risks() {
     assert_eq!(found[29].name, "multiline_loop_inline_suite");
     assert!(!found[29].risks.contains(&Risk::NumericLoop));
     assert_eq!(advise::recommend(&found[29]).strategy, Strategy::PortPureRattle);
+
+    assert_eq!(found[30].name, "walrus_loop");
+    assert!(found[30].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[30]).strategy, Strategy::BridgeTotalAbi3);
+
+    assert_eq!(found[31].name, "walrus_slice_loop");
+    assert!(found[31].risks.contains(&Risk::NumericLoop));
+    assert_eq!(advise::recommend(&found[31]).strategy, Strategy::BridgeTotalAbi3);
+
+    assert_eq!(found[32].name, "lambda_loop");
+    assert!(found[32].risks.contains(&Risk::NumericLoop));
+
+    assert_eq!(found[33].name, "inline_suite_continued_math");
+    assert!(found[33].risks.contains(&Risk::NumericLoop));
 }
 
 #[test]
