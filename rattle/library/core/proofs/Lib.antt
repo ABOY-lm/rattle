@@ -1143,6 +1143,7 @@ pub from Rattle.core.crate.proofs.Shared.RefCell {𝓁} use
     cell-ref_cell-impl-Drop-for-RefCell-T-drop-by_hand,
     cell-ref_cell-impl-Drop-for-RefMut-T-drop-by_hand, cell-ref_cell-impl-RefCell-T-get_mut-by_hand,
     cell-ref_cell-impl-RefCell-T-into_inner-by_hand, cell-ref_cell-impl-RefCell-T-new-by_hand,
+    cell-ref_cell-impl-RefCell-T-replace_with-returns,
     cell-ref_cell-impl-RefCell-T-try_borrow-by_hand,
     cell-ref_cell-impl-RefCell-T-try_borrow_mut-by_hand
 pub from Rattle.core.crate.proofs.Shared.RefMap {𝓁} use

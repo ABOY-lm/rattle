@@ -20,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # 39 calls x 12 runs an hour is 468 of the token's 1000.
 for _ in 1 2 3 4; do
   node "$here/src/main.mjs" "$data/stats.json"
-  if grep -qs '^| Fork |' "$data/README.md" || grep -q '^  "complete": true' "$data/stats.json"; then break; fi
+  if grep -qs '^| .*Fork |' "$data/README.md" || grep -q '^  "complete": true' "$data/stats.json"; then break; fi
 done
 # The support tables, counted from the checklist on rattle's main: this is what
 # turns a feature green on the web page minutes after the pull

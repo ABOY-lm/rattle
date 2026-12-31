@@ -95,6 +95,34 @@ fn public_items_are_listed_with_their_docs_and_declarations() {
 }
 
 #[test]
+fn an_attribute_may_take_several_lines_or_share_one_with_its_item() {
+    let text = r##"/// Over several lines.
+#[derive(
+    Clone,
+    /// Inside.
+    Debug,
+)]
+pub struct Wide;
+
+/// On one line.
+#[inline] #[must_use = "a ] in a string"] pub fn near(a: [u8; 2]) -> u8 { a[0] }
+
+/// Not for the next one.
+#[cfg(test)] use std::fmt;
+pub fn bare() {}
+
+#[cfg_attr(any(), custom(cr#"a" ] pub mod absent; "b"#))]
+pub fn last() {}
+"##;
+    let module = source::parse(text);
+    assert_eq!(names(&module.items), ["struct Wide", "fn near", "fn bare", "fn last"]);
+    assert_eq!(module.items[0].doc, "Over several lines.");
+    assert_eq!(module.items[1].doc, "On one line.");
+    assert_eq!(module.items[1].signature, "pub fn near(a: [u8; 2]) -> u8");
+    assert_eq!(module.items[2].doc, "");
+}
+
+#[test]
 fn braces_in_comments_strings_and_chars_are_not_code() {
     let text = r##"pub fn tricky() {
     let a = "}{ \" }";
@@ -102,6 +130,7 @@ fn braces_in_comments_strings_and_chars_are_not_code() {
     let c = '\'';
     let d = r#"} " }"#;
     let e = br"}\";
+    let g = cr#"} " }"#;
     /* } /* } */ } */
     // }
     let f: &'static str = "x";
@@ -120,6 +149,47 @@ pub fn last() {}
 "##;
     let module = source::parse(text);
     assert_eq!(names(&module.items), ["fn tricky", "fn after", "fn multi", "fn last"]);
+}
+
+#[test]
+fn the_header_of_an_impl_may_take_several_lines() {
+    let text = r#"impl<T> Shelf<T>
+where
+    T: Clone, // { not a body
+{
+    /// Takes one.
+    pub fn take(&self) {}
+}
+
+impl<
+    F: Fn(u8) -> bool,
+> Filter<F> {
+    pub fn keep(&self) {}
+}
+
+impl<T> From<T> for Shelf<T>
+where
+    T: Clone,
+{
+    fn from(_: T) -> Self { Shelf }
+}
+
+impl self::Thing
+{
+    pub fn make() {}
+}
+
+impl r#type {
+    pub fn new() {}
+}
+
+impl Empty {}
+
+pub fn after() {}
+"#;
+    let module = source::parse(text);
+    assert_eq!(names(&module.items), ["fn Shelf::take", "fn Filter::keep", "fn Thing::make", "fn type::new", "fn after"]);
+    assert_eq!(module.items[0].doc, "Takes one.");
 }
 
 #[test]
@@ -159,6 +229,23 @@ fn each_public_module_gets_a_page_linked_from_its_parent() {
     let a = fs::read_to_string(out.join("my_crate.a.html")).unwrap();
     assert!(a.contains("<a href=\"my_crate.a.b.html\">b</a>") && a.contains("<section id=\"fn.f\">") && a.contains("<p>F.</p>"), "{a}");
     assert!(fs::read_to_string(out.join("my_crate.a.b.html")).unwrap().contains("<p>B.</p>"));
+}
+
+#[test]
+fn the_name_of_an_item_is_none_of_the_words_before_it() {
+    let text = r##"pub const unsafe fn both() {}
+pub const extern "C" fn c() {}
+pub async unsafe fn waits() {}
+pub const FN: u8 = 1;
+pub static mut COUNT: u32 = 0;
+pub static PLAIN: u32 = 0;
+pub fn r#type() {}
+pub mod r#match;
+"##;
+    let module = source::parse(text);
+    let all = ["fn both", "fn c", "fn waits", "const FN", "static COUNT", "static PLAIN", "fn type", "mod match"];
+    assert_eq!(names(&module.items), all);
+    assert_eq!(module.items[4].signature, "pub static mut COUNT: u32");
 }
 
 #[test]

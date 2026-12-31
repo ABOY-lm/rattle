@@ -230,7 +230,7 @@ impl Write for Secure {
 
 impl Channel for Secure {
     fn set_timeout(&mut self, timeout: Duration) {
-        self.tcp.set_read_timeout(Some(timeout)).unwrap();
+        crate::unless_ended(self.tcp.set_read_timeout(Some(timeout))).unwrap();
     }
     fn nodelay(&mut self) {
         self.tcp.set_nodelay(true).unwrap();
