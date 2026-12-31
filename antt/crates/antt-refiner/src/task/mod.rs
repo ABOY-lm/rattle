@@ -427,6 +427,12 @@ impl<'a> El<'a, '_> {
 impl El<'_, '_> {
     pub fn check_call(&mut self, cx: Cx, e: TmId, call: CallId, goal: Goal) -> Res<Out> {
         let (tactic, shape) = self.met(e, call)?;
+        if self.ambient(cx).in_axiom_statement && tactic.form != Form::Cap {
+            let tactic = Thing::Item(self.tree[call].tactic);
+            return Err(
+                antt_tree::finding::Scope::TacticInAxiomStatement { tactic }.at(self.tree.at(e))
+            );
+        }
         if let Some((out, ty)) = self.as_first_read(cx, e)? {
             return self.meet(cx, e, out, ty, goal);
         }
@@ -462,6 +468,14 @@ impl El<'_, '_> {
     }
 
     pub fn synth_call(&mut self, cx: Cx, e: TmId, call: CallId) -> Res<(Out, Val)> {
+        if self.ambient(cx).in_axiom_statement
+            && self.tactic_of(call).is_some_and(|it| it.form != Form::Cap)
+        {
+            let tactic = Thing::Item(self.tree[call].tactic);
+            return Err(
+                antt_tree::finding::Scope::TacticInAxiomStatement { tactic }.at(self.tree.at(e))
+            );
+        }
         if let Some(taken) = self.as_first_read(cx, e)? {
             return Ok(taken);
         }

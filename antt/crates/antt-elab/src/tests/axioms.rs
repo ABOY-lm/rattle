@@ -1271,3 +1271,123 @@ fn a_list_is_named_for_each_module() {
     assert_eq!([on("Low", "p"), on("Top", "b")], [["a", ""], ["Low.a", ""]]);
     assert_eq!([on("Low", "q"), on("Low", "r")], [["", "hole"]; 2]);
 }
+
+/// Layer 1 of RFC #8991 (#1612): tactics, `unfold … in`, and every synthesized instance lookup are forbidden directly inside an
+/// `axiom` statement (and inside `mod _` block parameters leading an `axiom`), each with its code and source span. Explicit
+/// instances, binders, and structural implicit inference without lookup remain allowed.
+#[test]
+fn axiom_statements_forbid_tactics_unfold_and_synthesized_instances() {
+    let err_of = |src: &str, name: &str| {
+        let c = check(src);
+        let d = decl(&c, name);
+        assert_ne!(
+            d.status,
+            Status::Axiom,
+            "axiom `{name}` was accepted:\n{src}"
+        );
+        assert!(listed(&c).is_empty(), "a refused axiom is listed:\n{src}");
+        d.errors
+            .first()
+            .unwrap_or_else(|| panic!("no error on `{name}`:\n{src}"))
+            .clone()
+    };
+    let assert_code_and_span = |src: &str, name: &str, code: &str, slice: &str| {
+        let full = format!("{NAT}{src}");
+        let e = err_of(src, name);
+        let got = e
+            .message
+            .matter()
+            .map(|it| it.code())
+            .unwrap_or("<no-matter>");
+        assert_eq!(got, code, "{src}\n  words: {}", e.words());
+        let span_text = &full[e.span.start as usize..e.span.end as usize];
+        assert_eq!(
+            span_text, slice,
+            "{src}\n  code: {got}\n  span: `{span_text}` (wanted `{slice}`)"
+        );
+    };
+
+    // 1. Tactics inside an axiom signature (checked, synthesized/let, and mod _ block param).
+    assert_code_and_span(
+        "axiom bad_tac : Id ℕ (assumption) zero\n",
+        "bad_tac",
+        "tactic-in-axiom-statement",
+        "assumption",
+    );
+    assert_code_and_span(
+        "axiom bad_tac_let : let x : ℕ = assumption in Id ℕ x zero\n",
+        "bad_tac_let",
+        "tactic-in-axiom-statement",
+        "assumption",
+    );
+    assert_code_and_span(
+        "mod _ (p : Id ℕ (assumption) zero) where\n  axiom bad_tac_block : ℕ\n",
+        "bad_tac_block",
+        "tactic-in-axiom-statement",
+        "assumption",
+    );
+
+    // 2. `unfold … in` inside an axiom signature (abstract def, term position, and abbrev where psi is empty).
+    let defs = "f : ℕ → ℕ\nf n = n\n\nabbrev ab : ℕ → ℕ\nab n = n\n\n";
+    assert_code_and_span(
+        &format!("{defs}axiom bad_unfold_ty : unfold f in ℕ\n"),
+        "bad_unfold_ty",
+        "unfold-in-axiom-statement",
+        "unfold f in ℕ",
+    );
+    assert_code_and_span(
+        &format!("{defs}axiom bad_unfold_tm : Id ℕ (unfold f in f zero) zero\n"),
+        "bad_unfold_tm",
+        "unfold-in-axiom-statement",
+        "unfold f in f zero",
+    );
+    assert_code_and_span(
+        &format!("{defs}axiom bad_unfold_abbrev : unfold ab in ℕ\n"),
+        "bad_unfold_abbrev",
+        "unfold-in-axiom-statement",
+        "unfold ab in ℕ",
+    );
+
+    // 3. Synthesized instance lookups (omitted, unification-forced At::Said, and mod _ block param).
+    let inst_prelude = "record Has (A : Type 0) : Type 0 where\n  val : A\n\ninstance has_nat : Has ℕ\nhas_nat = record { val = zero }\n\npick : {A : Type 0} ⦃c : Has A⦄ → A\npick ⦃c = h⦄ = h.val\n\npick_from : {A : Type 0} ⦃c : Has A⦄ → (h : Has A) → Id (Has A) c h → A\npick_from ⦃c = _⦄ h p = h.val\n\n";
+    assert_code_and_span(
+        &format!("{inst_prelude}axiom bad_inst : Id ℕ pick zero\n"),
+        "bad_inst",
+        "instance-search-in-axiom-statement",
+        "pick",
+    );
+    assert_code_and_span(
+        &format!("{inst_prelude}axiom bad_inst_said : Id ℕ (pick_from has_nat refl) zero\n"),
+        "bad_inst_said",
+        "instance-search-in-axiom-statement",
+        "pick_from",
+    );
+    assert_code_and_span(
+        &format!("{inst_prelude}mod _ (x : Id ℕ pick zero) where\n  axiom bad_inst_mod : ℕ\n"),
+        "bad_inst_mod",
+        "instance-search-in-axiom-statement",
+        "pick",
+    );
+
+    // 4. Positive controls: explicit instances, instance/implicit binders, structural implicit inference without lookup,
+    //    and non-axiom definitions using tactics/unfold/instances.
+    let ok = check(&format!(
+        "{defs}{inst_prelude}id_struct : {{A : Type 0}} → A → A\nid_struct x = x\n\naxiom ok_explicit : Id ℕ (pick {{A = ℕ}} ⦃c = has_nat⦄) zero\n\naxiom ok_explicit_said : Id ℕ (pick_from {{A = ℕ}} ⦃c = has_nat⦄ has_nat refl) zero\n\naxiom ok_binder : {{A : Type 0}} ⦃c : Has A⦄ → Id A (pick {{A = A}} ⦃c = c⦄) (pick {{A = A}} ⦃c = c⦄)\n\naxiom ok_struct : Id ℕ (id_struct zero) zero\n\nnormal_inst : Id ℕ pick zero\nnormal_inst = assumption\n\nnormal_unfold : Id ℕ (unfold f in f zero) zero\nnormal_unfold = refl\n"
+    ));
+    for name in ["ok_explicit", "ok_explicit_said", "ok_binder", "ok_struct"] {
+        assert_eq!(
+            decl(&ok, name).status,
+            Status::Axiom,
+            "{name}: {:?}",
+            decl(&ok, name).errors
+        );
+    }
+    for name in ["normal_inst", "normal_unfold"] {
+        assert_eq!(
+            decl(&ok, name).status,
+            Status::Admitted,
+            "{name}: {:?}",
+            decl(&ok, name).errors
+        );
+    }
+}

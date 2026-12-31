@@ -658,6 +658,10 @@ pub enum Finding in Scope {
     /// An `unfolding` line, or an `unfold … in`, names a definition of another module that is not marked `unfoldable`. (The elaborator finds it, in a tree that a front end built: a text
     /// is told so by the scope checker.)
     UnfoldingOfWhatDoesNotUnfoldHere = "unfolding-of-what-does-not-unfold-here" { definition: NamedItem },
+    /// A tactic call appears directly inside an `axiom` statement.
+    TacticInAxiomStatement = "tactic-in-axiom-statement" { tactic: NamedItem },
+    /// An `unfold … in` expression appears directly inside an `axiom` statement.
+    UnfoldInAxiomStatement = "unfold-in-axiom-statement",
     // found by the core
     /// A record's pattern takes apart a value of a declared record, and the file may not name some of the record's fields.
     PatternOfARecordWithPrivateFields = "pattern-of-a-record-with-private-fields" {
@@ -4493,6 +4497,18 @@ impl Worded for Finding {
             }
             Finding::MutualBlockMarkedUnfoldableAndUnfoldsAlready => {
                 to.words("this `mutual` block is marked `unfoldable`, and it unfolds everywhere already: it is not abstract and unfolds nothing itself. Take the mark away, or make it abstract");
+            }
+            Finding::TacticInAxiomStatement { tactic } => {
+                to.words("tactic ");
+                ticked(to, tactic);
+                to.words(" cannot appear directly in an `axiom` statement")
+                    .advice()
+                    .words("lift the term into a definition, or state the axiom directly");
+            }
+            Finding::UnfoldInAxiomStatement => {
+                to.words("`unfold … in` cannot appear directly in an `axiom` statement")
+                    .advice()
+                    .words("lift the term into a definition, or state the axiom directly");
             }
             Finding::ModuleCouldNotBeLoaded { module, why } => {
                 to.words("module ");
