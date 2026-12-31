@@ -794,6 +794,8 @@ fn ended<'a>(member: &Member, out: Output, outcome: Result<(), Failure>) -> Step
     Step::Done(out)
 }
 
+/// Finishes a value computation for `id`. Records a failure at `span` when
+/// `outcome` is an error, then ends the task with the output.
 fn computed<'a>(id: ItemId, span: Span, out: Output, outcome: Result<(), Error>) -> Step<'a> {
     if let Err(error) = outcome {
         return failed(out, Failure::new(id, span, error));
@@ -801,11 +803,14 @@ fn computed<'a>(id: ItemId, span: Span, out: Output, outcome: Result<(), Error>)
     Step::Done(out)
 }
 
+/// Records `failure` in `out` and ends the task with that output.
 fn failed<'a>(mut out: Output, failure: Failure) -> Step<'a> {
     out.failures.push(failure);
     Step::Done(out)
 }
 
+/// Starts checking an expanded member body as an item task.
+/// `origins` must come from expanding `member`.
 fn check_expanded<'a>(member: Member, origins: expansion::Origins, out: Output) -> Step<'a> {
     let frame = Frame::ExpandedItem(
         ExpandedBody::new(&member, origins),
