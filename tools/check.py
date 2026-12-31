@@ -43,6 +43,7 @@ UPSTREAM = "https://github.com/anthropics/rattle.git"
 PY = [sys.executable, "-B"]
 sys.path.insert(0, str(ROOT / SCRIPTS))
 import pr_box  # noqa: E402  (the lines for the description)
+import repo_tests  # noqa: E402  (which unit tests of the repo checks a change runs, and whose planted bugs)
 import rattle_compiler  # noqa: E402  (which systems have a Rattle compiler)
 import tree_checks  # noqa: E402  (the list of the quick checks)
 # Their tests need more memory or time than a check before each push should
@@ -68,19 +69,24 @@ def script(name, *args):
     return PY + [f"{SCRIPTS}/{name}", *args]
 
 
-def repo_steps(base, upstream):
-    """The `repo` job of antt.yml; test_check.py fails when the two differ."""
+def repo_scope(files):
+    """Which unit tests of the repo checks the change runs, and whose planted bugs, as antt.yml's `changes` job asks it."""
+    return dict(line.split("=", 1) for line in repo_tests.scope(files))
+
+
+def repo_steps(base, upstream, files):
+    """The `repo` job of antt.yml for a change of `files`; test_check.py fails when the two differ."""
+    scope = repo_scope(files)
     # A stale generated file only warns there, and says nothing about a change.
     tree = [Step(c.name, tree_checks.command(c, base, upstream), missing=tree_checks.missing(c, upstream))
             for c in tree_checks.CHECKS if not c.warns]
-    return tree + [
-        Step("unit tests of the repo checks", PY + ["-m", "unittest", "discover", "-s", SCRIPTS, "-p", "test_*.py"]),
+    steps = tree + [
+        Step("unit tests of the repo checks", script("repo_tests.py", "run", *scope["repo_tests"].split())),
         Step("no key or token in a commit", script("no_secrets.py", base, "HEAD")),
     ]
-
-
-def controls_step():
-    return Step("planted CI bugs are caught", script("ci_controls.py"))
+    if scope["repo_controls"] != repo_tests.NONE:
+        steps.append(Step("planted CI bugs are caught", script("ci_controls.py", *scope["repo_controls"].split())))
+    return steps
 
 
 def antt_crates(files):
@@ -154,9 +160,7 @@ def stack_steps(files, base):
 
 def steps_for(files, base, upstream, quick=False):
     """What a pull request changing `files` must pass."""
-    steps = repo_steps(base, upstream)
-    if any(f.startswith(".github/") for f in files):
-        steps.append(controls_step())
+    steps = repo_steps(base, upstream, files)
     if quick:
         return steps
     ci = ".github/workflows/antt.yml" in files

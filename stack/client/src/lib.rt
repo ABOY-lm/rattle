@@ -532,7 +532,7 @@ impl Within {
     }
 }
 
-/// The result of setting a timeout: a Mac refuses one (`EINVAL`) on a connection that is already
+/// What setting a timeout came to. macOS refuses it with `InvalidInput` on a connection that has
 /// ended both ways, as a reset leaves it. A read or a write there returns at once, and only it says
 /// what happened, so the refusal is left out. (`left` never gives the other invalid input, zero.)
 fn unless_ended(set: io::Result<()>) -> io::Result<()> {

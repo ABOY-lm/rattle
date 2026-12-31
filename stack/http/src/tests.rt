@@ -262,6 +262,10 @@ fn a_route_with_a_space_or_a_letter_beyond_ascii_matches_what_a_browser_sends() 
 #[test]
 fn percent_decoding_refuses_broken_escapes() {
     assert_eq!(percent_decode("a%2Fb%c3%A9").as_deref(), Some("a/bé"));
+    // With nothing to decode, the text comes back as it is.
+    for plain in ["", "a/b+c", "bé ☃"] {
+        assert_eq!(percent_decode(plain).as_deref(), Some(plain));
+    }
     for bad in ["%", "%4", "%g1", "%ff", "a%+1"] {
         assert_eq!(percent_decode(bad), None, "{bad:?}");
     }
