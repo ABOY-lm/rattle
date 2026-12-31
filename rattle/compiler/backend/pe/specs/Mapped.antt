@@ -117,12 +117,12 @@ directories dlls at relocations =
   ++ replicate 24 0
 
 -- "MS-DOS Stub", "COFF File Header", "Optional Header Windows-Specific Fields": the headers, in one page. SectionAlignment,
--- FileAlignment and SizeOfHeaders are 4096. The stack is 8 MiB, all committed but two pages.
+-- FileAlignment and SizeOfHeaders are 4096. `stack` is the size of the first thread's stack, all committed but two pages.
 --
 -- The section table fits in the page for at most 92 sections. For more, this is longer than a page, and
 -- `write_headers` cuts it off there: it is equal to this only for up to 92.
-abbrev pub headers : List Section → ℕ → ℕ → List Dll → ℕ → ℕ → List ℕ
-headers sections entry image_size dlls at relocations =
+abbrev pub headers : List Section → ℕ → ℕ → List Dll → ℕ → ℕ → ℕ → List ℕ
+headers sections entry image_size dlls at relocations stack =
   pad 4096
     (dos_stub
       ++ (80 ∷ 69 ∷ 0 ∷ 0 ∷ [])                                    -- "PE\0\0"
@@ -135,7 +135,7 @@ headers sections entry image_size dlls at relocations =
       ++ u16 6 ++ u16 0 ++ u16 0 ++ u16 0 ++ u16 6 ++ u16 0        -- versions
       ++ u32 0 ++ u32 image_size ++ u32 4096 ++ u32 0
       ++ u16 3 ++ u16 352                                          -- console; HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT
-      ++ u64 8388608 ++ u64 8380416 ++ u64 1048576 ++ u64 4096
+      ++ u64 stack ++ u64 (stack - 8192) ++ u64 1048576 ++ u64 4096
       ++ u32 0 ++ u32 16
       ++ directories dlls at relocations
       ++ section_entries sections)

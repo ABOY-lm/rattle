@@ -15,6 +15,7 @@
 use pe::mapped::{debug_directory, slot, slots_bytes, tables, write_headers};
 use pe::{Dll, Layout, Part, Section, FLAGS_CODE, FLAGS_CONSTANTS, FLAGS_VARIABLES};
 
+/// A section at the same offset in the file as in memory, with a page of bytes in the file.
 fn section(name: [u8; 8], rva: u64, memory: u64, flags: u32) -> Section {
     Section { name, rva, memory, offset: rva, raw: 4096, flags }
 }
@@ -40,7 +41,7 @@ fn main() -> std::io::Result<()> {
     ];
     let tables_rva = 24576;
     let (bytes, relocations) = tables(&imports, tables_rva);
-    let mut mapped = write_headers(&sections, 4112, 28672, &imports, tables_rva, relocations);
+    let mut mapped = write_headers(&sections, 4112, 28672, &imports, tables_rva, relocations, 3 * 1024 * 1024);
     mapped.extend_from_slice(&bytes);
     std::fs::write(format!("{folder}/mapped.bin"), mapped)?;
 

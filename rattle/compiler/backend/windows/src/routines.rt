@@ -24,7 +24,7 @@
 //!
 //! Every thread runs Rattle's code on the stack that Windows made for it, never on one that this runtime
 //! allocated. The first thread has the stack that the executable's header asks for: `--stack-size`, 8 MiB by default, committed except for the
-//! last two pages (`pe::mapped::STACK_COMMIT_BYTES` is the reserve less 2 pages), which Windows keeps as guards. A
+//! last two pages (`pe::mapped::STACK_GUARD_BYTES`), which Windows keeps as guards. A
 //! spawned thread has the stack that `CreateThread` makes for the size that was asked, all of it committed. The
 //! program's stack limit is read from the thread's environment block (`StackLimit`, the lowest page that is
 //! committed), and not made up, because Windows itself looks at that field when it checks the stack, probes a page,

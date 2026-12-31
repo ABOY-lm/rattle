@@ -133,7 +133,7 @@ sample_image =
     (replicate 32 0)
 
 pub mapped_headers : List ℕ
-mapped_headers = mapped-headers sections 4112 28672 sample_dlls 24576 (relocations_at sample_dlls)
+mapped_headers = mapped-headers sections 4112 28672 sample_dlls 24576 (relocations_at sample_dlls) 3145728
 
 pub mapped_tables : List ℕ
 mapped_tables = tables 24576 sample_dlls
