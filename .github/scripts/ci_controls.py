@@ -1742,7 +1742,8 @@ def run(control):
         (base / "stack").mkdir()
         for name in ("test.sh", "compiler.sh", "reach.sh", "rattle.sh"):  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
-        for source in (ROOT / "stack").rglob("*.py"):
+        # test_check.py asks that each command which names test files finds one.
+        for source in [*(ROOT / "stack").rglob("*.py"), *(ROOT / "stack").glob("*/test_*.mjs")]:
             copy = base / source.relative_to(ROOT)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, copy)

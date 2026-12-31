@@ -410,6 +410,11 @@ Code that uses raw pointers is [proved by hand](BY_HAND.md) in separation logic,
 This function is in a crate named `spikes`, whose `specs.above` counts a list's numbers that are above a limit.
 
 ```antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
 abbrev pub above : ℕ → List ℕ → ℕ
 above _ [] = 0
 above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
@@ -466,16 +471,16 @@ A `rattle_logic` lists the axioms that its libraries use or declare, and a crate
 
 ## The language
 
+[The language reference](language/README.md) has a page for each construct, and a test for each statement on it.
+
 ### Operators need a proof
+
+What the operators on integers and `as` between integers need is on [the page for integers](language/integers.md#overflow-in-other-modules). The others are here.
 
 | You write | You prove |
 |---|---|
-| `a + b`, `a - b`, `a * b`, `-a` | It doesn't overflow. |
-| `a / b`, `a % b` | `b` isn't zero, and the quotient doesn't overflow. |
-| `a << n`, `a >> n` | `n` isn't negative, and is less than `a`'s number of bits. |
 | `a[i]` | `i` is in bounds. |
 | `&a[i..j]` | The range fits, and on text it falls on characters' boundaries. |
-| `n as u8` | The number fits. |
 | Arithmetic on `f32` or `f64` | The result isn't a NaN. |
 
 None of these is checked at run time. Use `wrapping_add` and the like to wrap, and `std::num::MaybeNan<f64>` to allow a NaN. `num::casts::FloatCast` casts a float to an integer by saturating. A float literal with no suffix is a `MaybeNan` where one is expected, as in `m * 2.0`, but not `2.0 * m`.
@@ -637,5 +642,5 @@ No other step warns. It only parses the crate, so it needs no `--interface`. A n
 - **Generated proofs for [some safe code](../compiler/proving/proof-terms/README.md#what-is-unsupported).** The compiler names the statement and the reason.
 - **Generated proofs that always check.** Some valid functions get "compiler bug: the proof generated .. doesn't check".
 - **A build-time check of generic code's types.** One that is too large, nests too deeply or contains itself may compile, and then abort as the program runs, even a proved one. [A future](../tests/language/futures/aborts) can be such a type.
-- **Debug information.** Executables name their functions, but have no unwind tables, and line tables only at the level of functions. `rattle build --unproved -g` (or `--debug-info`) gives the executable DWARF 5 line tables: a function's first instruction maps to the line of its `fn`; statements inside are not mapped yet, and nor are the functions of a crate that it is given already built. For a function that isn't generic, the tables also have the types of its parameters and its result: the fields of structs and tuples, the variants of enums, references and arrays, each with its place in memory. The parameters have no names there, local variables aren't there at all, nothing says where either is as the program runs, and a generic function has only its name and line. So `addr2line`, `perf` and a debugger's backtrace show each function's file and line, and gdb's `break name` and `break file.rt:N` on the line of a `fn` work. But on a line inside a body, gdb puts the breakpoint at the next function below it instead. No segment loads the tables, and the loaded bytes are the same with and without them. A proved build, `--incremental`, `--watch`, `--image` and Windows refuse `-g`. An inlined function loses its name, so a profile or a breakpoint sees only its caller. With `fuel = 0` in its rule, a proved program inlines nothing, and an unproved one nothing in that crate. `rattle build --fuel 0` does that for each crate that it compiles. At O3, [a tool](../tools/frames/README.md) gives a profile the inlined functions' names. At O3, a call just before a return may be a jump, so its caller is gone from the stack too. An endless recursion may then spin, where other levels abort with a stack overflow.
+- **Debug information.** Executables name their functions, and have line tables only at the level of functions. `rattle build --unproved -g` (or `--debug-info`) gives the executable DWARF 5 line tables: a function's first instruction maps to the line of its `fn`; statements inside are not mapped yet, and nor are the functions of a crate that it is given already built. For a function that isn't generic, the tables also have the types of its parameters and its result: the fields of structs and tuples, the variants of enums, references and arrays, each with its place in memory. With no level, `-g` builds with the baseline generator, says so, and writes unwind tables (`.debug_frame`) too; code that is inlined or optimized, at `-O3` or with `--fuel`, gets none, so the build says that its backtrace may stop early. The parameters have no names in the tables, local variables aren't there at all, nothing says where either is as the program runs, and a generic function has only its name and line. So `addr2line`, `perf` and a debugger's backtrace show each function's file and the line of its `fn`, not of the call ([Debugging](DEBUGGING.md)), and gdb's `break name` and `break file.rt:N` on the line of a `fn` work. But on a line inside a body, gdb puts the breakpoint at the next function below it instead. No segment loads the tables, and at one level the loaded bytes are the same with and without them. A proved build, `--incremental`, `--watch`, `--image` and Windows refuse `-g`. An inlined function loses its name, so a profile or a breakpoint sees only its caller. With `fuel = 0` in its rule, a proved program inlines nothing, and an unproved one nothing in that crate. `rattle build --fuel 0` does that for each crate that it compiles. At O3, [a tool](../tools/frames/README.md) gives a profile the inlined functions' names. At O3, a call just before a return may be a jump, so its caller is gone from the stack too. An endless recursion may then spin, where other levels abort with a stack overflow.
 - **Proofs of very large crates.** One of 3,000 generated functions takes over half of AnTT's step limit, which `rattle` has no option to raise.

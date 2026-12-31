@@ -145,6 +145,8 @@ def stack_steps(files, base):
         steps.append(Step("planted stack bugs are caught", PY + ["stack/controls.py", *crates], missing=rattle or bash,
                           job="stack"))
     steps.append(Step("cargo rattle", PY + ["-m", "unittest", "discover", "-s", "stack/cargo-rattle/tests"], job="stack"))
+    steps.append(Step("Node.js tests", ["node", "--test", "stack/*/test_*.mjs"],
+                      missing=None if shutil.which("node") else "the JavaScript tests need Node.js", job="stack"))
     if browser := scope["stack_browser"].split():
         steps.append(Step("browser tests", script("stack_browser.py", *browser), missing=rattle or web, job="stack"))
     return steps

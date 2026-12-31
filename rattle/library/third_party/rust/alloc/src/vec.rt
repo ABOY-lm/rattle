@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the Rattle Foundation contributors, 2026.
 
 //! A growable array. A contract sees it as the list of its elements.
 
@@ -609,7 +610,7 @@ impl<'a, T: Clone, const N: usize> From<&'a mut [T; N]> for Vec<T> {
     }
 }
 
-impl<T> AsSlice<T> for Vec<T> {
+impl<T, A: Allocator> AsSlice<T> for Vec<T, A> {
     ghost as_ref_gives = { λ it items. items ≡ it };
 
     fn as_ref(&self) -> &[T] {
@@ -617,7 +618,10 @@ impl<T> AsSlice<T> for Vec<T> {
     }
 }
 
-impl<T> AsMutSlice<T> for Vec<T> {
+impl<T, A: Allocator> AsMutSlice<T> for Vec<T, A> {
+    ghost as_mut_gives = { λ it items. items ≡ it };
+    ghost writes_back = { λ _ items after. after ≡ items };
+
     fn as_mut(&mut self) -> &mut [T] {
         self.as_mut_slice()
     }
@@ -698,7 +702,7 @@ impl<T, A: Allocator> IntoIterator for Vec<T, A> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a Vec<T> {
+impl<'a, T, A: Allocator> IntoIterator for &'a Vec<T, A> {
     type Item = &'a T;
     type IntoIter = slice::Iter<'a, T>;
 
@@ -711,7 +715,7 @@ impl<'a, T> IntoIterator for &'a Vec<T> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a mut Vec<T> {
+impl<'a, T, A: Allocator> IntoIterator for &'a mut Vec<T, A> {
     type Item = &'a mut T;
     type IntoIter = slice::IterMut<'a, T>;
 
