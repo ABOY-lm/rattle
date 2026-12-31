@@ -12,6 +12,7 @@ import threading
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "ui-web"), str(HERE.parent)]
 import programs  # noqa: E402
+from chrome import stop  # noqa: E402
 from test import browser  # noqa: E402
 
 PAGE = """<!doctype html><meta charset="utf-8"><main></main>
@@ -130,8 +131,7 @@ def run(directory):
         except queue.Empty:
             result = "no result within 60 seconds"
         finally:
-            chrome.kill()
-            chrome.wait()
+            stop(chrome)
             process.kill()
     if result != "passed":
         raise SystemExit(result)

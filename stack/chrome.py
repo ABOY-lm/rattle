@@ -24,6 +24,17 @@ def browser():
     raise SystemExit("Set CHROME to a Chrome or Chromium executable.")
 
 
+def stop(process, timeout=10):
+    """End Chrome so that its profile can be removed. A killed Chrome leaves processes of its own that still write there
+    for a moment, so it is asked to close them first, and killed only if it hasn't ended within timeout seconds."""
+    process.terminate()
+    try:
+        process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 class Chrome:
     """One headless Chrome, one page, spoken to over the debugging pipe."""
 
@@ -95,5 +106,4 @@ class Chrome:
         raise SystemExit(f"FAIL {what}: {expression} gave {got!r}, wanted {want!r}")
 
     def close(self):
-        self.process.kill()
-        self.process.wait()
+        stop(self.process)

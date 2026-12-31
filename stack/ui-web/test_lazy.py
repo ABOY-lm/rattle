@@ -9,11 +9,15 @@ from pathlib import Path
 import queue
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
 from build import HERE, build
 from test import browser
+
+sys.path.insert(0, str(HERE.parent))
+from chrome import stop  # noqa: E402
 
 MARKER = b"Settings chunk 5e1d"
 
@@ -117,8 +121,7 @@ def run(directory):
         except queue.Empty:
             result = "no result within 60 seconds"
         finally:
-            chrome.kill()
-            chrome.wait()
+            stop(chrome)
             server.shutdown()
     if result != "passed":
         raise SystemExit(result)
