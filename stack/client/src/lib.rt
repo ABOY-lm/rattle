@@ -47,8 +47,8 @@
 //! end of the body; chunks are decoded by `http::chunked`. `cookie` keeps a
 //! jar of `Set-Cookie` answers and sends `Cookie` on later requests, off
 //! unless the caller creates one; `public_suffix` reads the public suffix
-//! list, with which the jar refuses a cookie for all of `co.uk`. What stays
-//! here is trusted I/O.
+//! list, with which the jar refuses a cookie for all of `co.uk`; `proxy` holds
+//! the address of a forward proxy. What stays here is trusted I/O.
 //!
 //! The properties it keeps, tested in `tests.rs`: the answer is the same
 //! whether bytes arrive all at once or one at a time; a body that ends early
@@ -471,7 +471,7 @@ pub fn open(request: &Request, options: &Options) -> Result<Opened, Error> {
 }
 
 /// `open` through `proxy`, when there is one: connects to the proxy and
-/// writes the target in absolute-form.
+/// writes the target in absolute-form, or opens a tunnel for `https://` as `send_via` does.
 pub fn open_via(request: &Request, proxy: Option<&Proxy>, options: &Options) -> Result<Opened, Error> {
     let deadline = Instant::now().checked_add(options.timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
     let mut conn = dial_via(request.url(), proxy, options, deadline)?;

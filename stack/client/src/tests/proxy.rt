@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! `proxy`: the address parsing, the absolute-form request, `Proxy-Authorization`,
 //! `from_env` (its pure core is `from_vars`), and `send_via` and `open_via`
 //! against an in-process fake proxy.

@@ -5,8 +5,8 @@
 //! Owns: `Proxy`, its address parsing, and `from_env`, which reads the
 //! environment only when the caller asks for it.
 //! Never absorbs: connecting to the proxy or writing the request, which is
-//! `lib.rs` and `request.rs`.
-//! The properties it keeps, tested in `tests/proxy.rs`: the address is a
+//! `lib.rt` and `request.rt`.
+//! The properties it keeps, tested in `tests/proxy.rt`: the address is a
 //! host and a port (an IPv6 address in brackets) with an optional
 //! `http://` prefix; the fields are private, so a `Proxy-Authorization`
 //! value is only given through the constructor that refuses a control byte
