@@ -294,6 +294,7 @@ use crate::MAX_NOTES;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreError(pub String);
 
+/// What the app asks of the place where its data is.
 pub trait Store: Send {
     /// The newest `MAX_NOTES` notes, oldest first.
     fn notes(&mut self) -> Result<Vec<String>, StoreError>;
@@ -371,6 +372,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
     Ok(fields)
 }
 
+/// One name or value of a form: `+` is a space, and `%XX` is a byte.
 fn decode(part: &str) -> Result<String, &'static str> {
     percent_decode(&part.replace('+', " ")).ok_or("the form has a bad %-escape")
 }
@@ -404,10 +406,12 @@ fn tag(name: &str, attrs: &[(&str, &str)], children: Vec<Element>) -> Element {
     Element::node(node.with_children(children).expect("constant children"))
 }
 
+/// A tag with only text in it.
 fn text(tag_name: &str, words: &str) -> Element {
     tag(tag_name, &[], vec![Element::text(words)])
 }
 
+/// A whole page with `title` and `body`.
 fn document(title: &str, body: Vec<Element>) -> String {
     let head = tag("head", &[], vec![tag("meta", &[("charset", "utf-8")], vec![]), text("title", title)]);
     let html = tag("html", &[("lang", "en")], vec![head, tag("body", &[], body)]);
@@ -593,6 +597,7 @@ pub struct Settings {
     pub random: Box<dyn Fn(&mut [u8]) -> bool + Send + Sync>,
 }
 
+/// The running app: its store, its settings and what a login needs.
 struct App {
     store: Mutex<Box<dyn Store>>,
     settings: Settings,
@@ -624,6 +629,7 @@ pub fn app(store: Box<dyn Store>, settings: Settings) -> Result<Router<Handler>,
     Ok(router.route("GET", "/health", Box::new(|_: &Call| Response::text(200, "ok")) as Handler))
 }
 
+/// `router` with one more route, whose handler gets the app as well as the call.
 fn route(router: Router<Handler>, method: &str, path: &str, app: &Arc<App>, run: fn(&App, &Call) -> Response) -> Router<Handler> {
     let app = app.clone();
     router.route(method, path, Box::new(move |call: &Call| run(&app, call)) as Handler)
@@ -637,10 +643,12 @@ A session is a cookie called `__Host-sid` (`sid` in the plain-HTTP try of part 3
 <!-- file: stack/guide/src/lib.rt -->
 ```rust
 impl App {
+    /// The store, locked. A panic while it was held does not lock everyone out.
     fn store(&self) -> MutexGuard<'_, Box<dyn Store>> {
         self.store.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// The name of the session cookie. A browser takes a `__Host-` cookie only over HTTPS.
     fn cookie_name(&self) -> &'static str {
         if self.settings.secure { "__Host-sid" } else { "sid" }
     }
@@ -670,10 +678,12 @@ Small helpers for answers. The one to notice is `store_failed`: the reason goes 
 
 <!-- file: stack/guide/src/lib.rt -->
 ```rust
+/// Sends the browser to `to` with a GET, also after a POST.
 fn redirect(to: &str) -> Response {
     Response::new(303).header("Location", to).expect("a constant header")
 }
 
+/// The answer to a fault of ours: it says no more than that there was one.
 fn server_error() -> Response {
     Response::text(500, "something went wrong")
 }
@@ -684,15 +694,18 @@ fn store_failed(why: store::StoreError) -> Response {
     server_error()
 }
 
+/// `response` with `body`, whose content type is `kind`.
 fn with_type(mut response: Response, kind: &str, body: String) -> Response {
     response.body = body.into_bytes();
     response.header("Content-Type", kind).expect("constant header")
 }
 
+/// A page as a response.
 fn html(status: u16, page: String) -> Response {
     with_type(Response::new(status), "text/html; charset=utf-8", page)
 }
 
+/// The page with the sign-in and sign-up forms, and `message` above them.
 fn login_page(status: u16, message: Option<&str>) -> Response {
     html(status, pages::login(message))
 }
@@ -727,6 +740,7 @@ The page, the two ways to add a note, and the rule for a note. The API and the f
 
 <!-- file: stack/guide/src/lib.rt -->
 ```rust
+/// `GET /`: the notes, and the form for a new one when signed in.
 fn home(app: &App, call: &Call) -> Response {
     let notes = match app.store().notes() {
         Ok(notes) => notes,
@@ -735,6 +749,7 @@ fn home(app: &App, call: &Call) -> Response {
     html(200, pages::home(&notes, app.user(call).as_deref()))
 }
 
+/// `GET` of the API: every note, as JSON.
 fn api_list(app: &App, _: &Call) -> Response {
     match app.store().notes() {
         Ok(notes) => {
@@ -745,6 +760,7 @@ fn api_list(app: &App, _: &Call) -> Response {
     }
 }
 
+/// `POST` of the API: adds the note of a JSON body, and answers how many there are.
 fn api_add(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
         return Response::text(403, "cross-site request");
@@ -767,6 +783,7 @@ fn api_add(app: &App, call: &Call) -> Response {
     }
 }
 
+/// Adds the note of the home page's form, and goes back to that page.
 fn add_from_form(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
         return Response::text(403, "cross-site request");
@@ -800,6 +817,7 @@ fn read_note(body: &[u8]) -> Result<String, &'static str> {
     check_note(note).map(str::to_string)
 }
 
+/// `note` when it may be stored, else why not.
 fn check_note(note: &str) -> Result<&str, &'static str> {
     // No page can show U+0000: a parser drops it (see `ui::render`).
     if note.contains('\0') {
@@ -819,10 +837,12 @@ A name is 3 to 32 letters, digits and `_`; a password is 8 to 200 bytes. Sign-up
 
 <!-- file: stack/guide/src/lib.rt -->
 ```rust
+/// Whether `name` may be the name of an account.
 fn valid_name(name: &str) -> bool {
     (3..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+/// Whether `password` has a length that an account may use.
 fn valid_password(password: &str) -> bool {
     (8..=200).contains(&password.len())
 }
@@ -835,6 +855,7 @@ fn credentials(call: &Call) -> Result<(String, String), Response> {
     Ok((name, password))
 }
 
+/// The hash of `password` that is stored, with a new random salt.
 fn new_hash(settings: &Settings, password: &str) -> Result<String, String> {
     let mut salt = [0u8; 16];
     if !(settings.random)(&mut salt) {
@@ -843,6 +864,7 @@ fn new_hash(settings: &Settings, password: &str) -> Result<String, String> {
     password::hash(password.as_bytes(), &salt, settings.iterations).map_err(|why| format!("cannot hash a password: {why:?}"))
 }
 
+/// Makes an account and signs it in.
 fn sign_up(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
         return Response::text(403, "cross-site request");
@@ -865,6 +887,7 @@ fn sign_up(app: &App, call: &Call) -> Response {
     }
 }
 
+/// Checks a name and a password, and starts a session. The answer never tells which was wrong.
 fn log_in(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
         return Response::text(403, "cross-site request");
@@ -896,6 +919,7 @@ fn log_in(app: &App, call: &Call) -> Response {
 
 <!-- file: stack/guide/src/lib.rt -->
 ```rust
+/// Signs out: the browser is told to delete its cookie.
 fn log_out(app: &App, call: &Call) -> Response {
     if cross_site(app, call) {
         return Response::text(403, "cross-site request");
@@ -948,6 +972,7 @@ pub struct Database {
     used: Instant,
 }
 
+/// What the store says of an error of the database.
 fn failed(error: postgres::Error) -> StoreError {
     StoreError(error.to_string())
 }
@@ -962,6 +987,7 @@ impl Database {
         Ok(database)
     }
 
+    /// The connection, opened again when it is broken or was idle for too long.
     fn connection(&mut self) -> Result<&mut Connection, StoreError> {
         if self.used.elapsed() > IDLE {
             self.connection = None;
@@ -1098,6 +1124,7 @@ use session::signed::Keys;
 use std::net::TcpListener;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The database that the environment names, or memory when it names none.
 fn store() -> Result<Box<dyn Store>, String> {
     let var = |name: &str| std::env::var(name).ok();
     let read = |path: &str| std::fs::read_to_string(path).map_err(|why| why.to_string());
