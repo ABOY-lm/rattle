@@ -167,7 +167,7 @@ Macros don't record their edition, so what one writes follows its caller's. But 
 
 - **A call to a function with a `requires`,** unless that asks only for a closure's precondition, as `spawn`'s does.
 - **An override of an iterator's `count`, `last`, `nth` or `nth_back`,** which owes its trait's `ensures`. The lemmas `counts_anyhow`, `lasts_anyhow` and `skips_anyhow` in `core` answer that, but the first needs some value of `Item`. Otherwise leave the override out.
-- **A handwritten `PartialEq`, `Eq`, `PartialOrd` or `Ord` of `std::lang::rust::native`,** which owes the trait's laws, as in [`earliest`](earliest/proofs/Impls.antt).
+- **A handwritten `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` of `std::lang::rust::native`,** which owes the trait's laws, as [`earliest`](earliest/proofs/Impls.antt) proves for the comparisons.
 - **An `ensures` of the crate's own,** unless it is simple enough to need no proof.
 - **A claim that a function ends or never panics.** A proof learns when an integer operator panics, and what it returns.
 
