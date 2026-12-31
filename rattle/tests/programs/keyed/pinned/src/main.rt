@@ -41,7 +41,7 @@ impl Task {
     }
 
     /// Whether the wake was taken. Nothing is, while the task is being polled.
-    #[partial]
+    #[total]
     fn wake(&self) -> bool {
         match self.state.try_with(|it|
             ensures key { it.new.task ≡ it.old.task }
