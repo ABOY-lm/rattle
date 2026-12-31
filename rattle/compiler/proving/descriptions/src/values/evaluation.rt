@@ -3,20 +3,22 @@
 
 //! Evaluates a type in some item's table, at that item's arguments.
 
+use super::fitting::{Fitting, Matching, Wanted};
 use super::inherited::{fixed_at, open_routes};
 use super::{Arguments, Node, Region, Value, Values, fixed_part, if_described};
 use crate::Error;
 use crate::futures::is_of_future;
 use stack::Machine;
 use std::sync::Arc;
-use types::{Children, Head, HeadRef, Lifetime, PartRef, ShapeRef, TraitRef, TypeRef};
+use types::{BoundRef, Children, Head, HeadRef, Lifetime, PartRef, ShapeRef, TraitRef, TypeRef};
 
-type Step<'a> = stack::Step<Task<'a>, Frame<'a>, Result<Value<'a>, Error>>;
+pub(super) type Step<'a> = stack::Step<Task<'a>, Frame<'a>, Result<Value<'a>, Error>>;
 
 #[derive(Drop)]
 pub enum Task<'a> {
     Evaluate(TypeRef<'a>, Arc<Arguments<'a>>),
     Part(Value<'a>, usize),
+    Fitted(Wanted<'a>),
 }
 
 /// Each is named after the value that it waits for.
@@ -33,6 +35,10 @@ pub enum Frame<'a> {
     UngivenPart(Vec<Region>),
     /// A part of this fitted witness, with the part's index.
     UnfittedPart(Value<'a>, usize),
+    WantedArgument(Wanted<'a>),
+    FittedWitness(Fitting<'a>, BoundRef<'a>),
+    /// With what the bound writes for that part.
+    FixedPart(Matching<'a>, TypeRef<'a>),
 }
 
 /// A type that needs its first child's value apart from its arguments, which start with it too.
@@ -54,14 +60,14 @@ pub struct Building<'a> {
 
 /// A type's arguments so far, and its other children.
 #[derive(Drop)]
-struct Gathered<'a> {
-    arguments: Arguments<'a>,
+pub(super) struct Gathered<'a> {
+    pub(super) arguments: Arguments<'a>,
     rest: Children<'a>,
 }
 
 impl<'a> Gathered<'a> {
     /// `first` is the value of its first child, if that is known.
-    fn new(
+    pub(super) fn new(
         ty: TypeRef<'a>,
         first: Option<&Value<'a>>,
         at: &Arguments<'a>,
@@ -79,7 +85,7 @@ impl<'a> Gathered<'a> {
     }
 
     /// Skips the types that a bound fixes.
-    fn next_child(&mut self) -> Option<TypeRef<'a>> {
+    pub(super) fn next_child(&mut self) -> Option<TypeRef<'a>> {
         self.rest
             .find(|child| !matches!(child.head(), Head::Binding(_)))
     }
@@ -94,6 +100,7 @@ impl<'a> Machine<Task<'a>> for Values<'a> {
         Step::or_error(match task {
             Task::Evaluate(ty, at) => self.start_type(ty, at),
             Task::Part(witness, index) => self.start_part(&witness, index),
+            Task::Fitted(wanted) => self.next_wanted(wanted),
         })
     }
 
@@ -169,9 +176,19 @@ impl<'a> Values<'a> {
                 self.fix_types(building, next)
             }
             Frame::UngivenPart(regions) => Ok(Step::Done(Ok(self.given(&value, regions)))),
-            Frame::UnfittedPart(owner, index) => Ok(Step::Done(self.fit_part(
-                &owner, index, value,
-            ))),
+            Frame::UnfittedPart(owner, index) => Ok(
+                match self.wanted_for_part(&owner, index, &value)? {
+                    Some(wanted) => Step::Tail(Task::Fitted(wanted)),
+                    None => Step::Done(Ok(value)),
+                },
+            ),
+            Frame::WantedArgument(wanted) => self.next_wanted(wanted.with_argument(value)),
+            Frame::FittedWitness(fitting, bound) => {
+                self.next_fixed_part(Matching::new(fitting, bound, value))
+            }
+            Frame::FixedPart(matching, written) => {
+                self.after_fixed_part(matching, written, &value)
+            }
         }
     }
 
@@ -298,10 +315,10 @@ impl<'a> Values<'a> {
             }
         }
         let arguments = building.gathered.arguments;
-        Ok(Step::Done(match head {
-            HeadRef::Named(it) if is_of_future(it.item()) => self.fitted_future(it, arguments),
-            _ => Ok(self.add(Node::Built(head, arguments))),
-        }))
+        match head {
+            HeadRef::Named(it) if is_of_future(it.item()) => self.fit_future(it, arguments),
+            _ => Ok(Step::Done(Ok(self.add(Node::Built(head, arguments))))),
+        }
     }
 
     fn left_open(&mut self, index: usize) -> Value<'a> {
