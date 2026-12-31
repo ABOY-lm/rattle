@@ -36,6 +36,9 @@ the index, by name (`cargo rattle add http`, rfcs/0157-packages.md, step 5).
   cargo rattle tree [FOLDER]    print the dependency graph, as `cargo tree` does
   cargo rattle lock [FOLDER]    write Rattle.lock.json; --locked checks it is current
                                 (one for a whole workspace, at its root)
+  cargo rattle advisories [FOLDER]
+                                check the lock against the advisory list beside
+                                the tool; exit 1 when a package is affected
   cargo rattle vendor [PATH]    copy the source of every dependency into PATH
                                 (default: vendor), as `cargo vendor` does
   cargo rattle publish [FOLDER|ZIP|URL]
@@ -1417,6 +1420,12 @@ def cmd_tree(args):
 LOCK_FILE = "Rattle.lock.json"
 LOCK_FORMAT_VERSION = 1
 
+# The advisory list ships with the tool: reviewed packages with a known
+# vulnerability, so that a project cannot silence the check by carrying its
+# own copy. `advisories` checks the lock against it.
+ADVISORIES_FILE = "advisories.json"
+ADVISORIES_FORMAT_VERSION = 1
+
 
 def _lock_problems(lock):
     """What is wrong with the choice of versions in LOCK, as the build sees it: a
@@ -1623,6 +1632,78 @@ def cmd_lock(args):
         return
     write_own(path, path.parent, text)
     print("cargo rattle: wrote %s (%d package(s))" % (path.name, len(lock["packages"])))
+
+
+# ---------------------------------------------------------------------------
+# Advisories: `cargo rattle advisories` checks the lock file against the
+# advisory list that ships with the tool, and exits 1 when a locked package
+# has a known vulnerability, as `cargo audit` does against the RustSec
+# database. It reads local files only and never downloads.
+
+def _advisories_path():
+    """The advisory list: advisories.json beside this script, reviewed in the
+    repo, so a project with a vulnerability cannot empty its own copy."""
+    return Path(__file__).resolve().parent / ADVISORIES_FILE
+
+
+def _read_advisories():
+    """(package, affected, fixed, description) per entry of the advisory list,
+    or die. The list is reviewed data: a malformed entry is a refusal naming
+    it, never a package that goes unchecked by accident."""
+    path = _advisories_path()
+    if not path.is_file():
+        die("the advisory list %s is not here; it ships with `cargo rattle`" % path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        die("%s is not valid JSON: %s" % (path, e))
+    if type(data) is not dict or data.get("format_version") != ADVISORIES_FORMAT_VERSION \
+            or type(data.get("advisories")) is not list:
+        die("%s is not an advisory list of format_version %d"
+            % (path, ADVISORIES_FORMAT_VERSION))
+    advisories = []
+    for i, entry in enumerate(data["advisories"]):
+        if type(entry) is not dict or type(entry.get("package")) is not str \
+                or not entry["package"] or type(entry.get("description")) is not str \
+                or not entry["description"]:
+            die("%s: advisory %d is not an object with a `package` and a `description`"
+                % (path, i))
+        affected = entry.get("affected")
+        if type(affected) is not list or not affected or any(
+                type(v) is not str or not _VERS.fullmatch(v) for v in affected):
+            die("%s: advisory %d (%s): `affected` has to be a non-empty list of "
+                "versions like 1.2.3" % (path, i, entry["package"]))
+        fixed = entry.get("fixed")
+        if type(fixed) is not str or not _VERS.fullmatch(fixed):
+            die("%s: advisory %d (%s): `fixed` has to be a version like 1.2.3"
+                % (path, i, entry["package"]))
+        advisories.append((entry["package"], affected, fixed, entry["description"]))
+    return advisories
+
+
+def cmd_advisories(args):
+    """Check every package of the lock against the advisory list: print each
+    match with the version that fixes it and exit 1, or say there are none."""
+    folder = Path(args.folder or ".")
+    path = lock_folder(folder) / LOCK_FILE
+    lock = _read_lock(path)
+    if lock is None:
+        die("no %s in %s; run `cargo rattle lock` first" % (LOCK_FILE, path.parent))
+    advisories = _read_advisories()
+    hits = [(pkg["name"], pkg.get("version"), fixed, description)
+            for pkg in lock["packages"]
+            for name, affected, fixed, description in advisories
+            if pkg["name"] == name and pkg.get("version") in affected]
+    if not hits:
+        print("cargo rattle: no known vulnerabilities in the %d package(s) of %s"
+              % (len(lock["packages"]), path.name))
+        return
+    for name, version, fixed, description in hits:
+        print("  %s %s: %s (fixed in %s)" % (name, version, description, fixed))
+    print("cargo rattle: %d of %d package(s) in %s %s a known vulnerability"
+          % (len(hits), len(lock["packages"]), path.name,
+             "has" if len(hits) == 1 else "have"))
+    sys.exit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -3151,21 +3232,14 @@ def _must_own(package, name, who, notes, checked):
     checked.append("you (%s) are an owner of %s" % (who[1], name))
 
 
-# Whether crates.bzl takes `requires` and a `deps` entry for a crate of another
-# package. It takes neither today (`_LATER`, and `_dep`, which knows only a crate of
-# the package itself and of Rattle's library), so a package that uses another cannot
-# be built, and the index must not hold one. Step 3 of the RFC for packages makes this
-# True; then the rest of the rules for `requires` (it exists, it is not yanked) apply.
-CRATES_BZL_TAKES_OTHER_PACKAGES = False
 _NOT_LIBRARY = frozenset(["antt", "cargo", "rattle"])  # reserved, but no crate of the library
 
 
 def refuse_other_packages(manifest, reserved):
-    """Refuse a manifest that crates.bzl refuses for naming another package."""
-    if manifest.get("requires"):
-        raise Refusal("requires-unsupported", "the manifest has `requires`, which crates.bzl "
-                      "refuses until step 3 of the RFC for packages lands, so nobody could "
-                      "build this package. Take `requires` out of the manifest")
+    """Refuse a manifest that crates.bzl refuses for a `deps` entry: each names a crate of
+    this package, of Rattle's library, or of a package in `requires`. A crate is named
+    after its package, so the part before the first underscore says which one has it."""
+    requires = manifest.get("requires") or {}
     own = set(manifest["crates"])
     library = set(reserved) - _NOT_LIBRARY
     for crate, settings in manifest["crates"].items():
@@ -3173,11 +3247,13 @@ def refuse_other_packages(manifest, reserved):
             continue
         for key in ("deps", "test_deps"):
             for dep in settings.get(key, []) if type(settings.get(key, [])) is list else []:
-                if dep not in own and dep not in library:
-                    raise Refusal("deps-other-package", "`%s` of the crate %s names %s, which "
-                                  "is neither a crate of this package nor of Rattle's library; "
-                                  "crates.bzl refuses a crate of another package until step 3 "
-                                  "of the RFC for packages lands" % (key, q(crate), q(dep)))
+                if dep in own or dep in library:
+                    continue
+                if type(dep) is str and _CRATE_NAME.fullmatch(dep) and dep.split("_")[0] in requires:
+                    continue
+                raise Refusal("deps-other-package", "`%s` of the crate %s names %s, which "
+                              "is no crate of this package, of Rattle's library or of a "
+                              "package in `requires`" % (key, q(crate), q(dep)))
 
 
 def plan_publish(index, archive, manifest, *, url, license, description, repository, who):
@@ -3190,8 +3266,7 @@ def plan_publish(index, archive, manifest, *, url, license, description, reposit
                "manifest in the archive",
                "the names in the archive follow V5 (one top folder, nothing that Windows "
                "or Bazel reads otherwise)"]
-    if not CRATES_BZL_TAKES_OTHER_PACKAGES:
-        refuse_other_packages(manifest, read_reserved(index))
+    refuse_other_packages(manifest, read_reserved(index))
     hosts = read_hosts(index)
     host = url.split("/")[2]
     if host not in hosts:
@@ -8455,22 +8530,28 @@ def cmd_clean(args):
     root, target = target_root(project, args)
     if args.release:
         target = own_path(target, root) / "release"
+    verb = "Summary" if args.dry_run else "Removed"
     if not target.exists() and not is_link(target):
-        say("Removed", "0 files", False)
+        say(verb, "0 files", False)
         return
     files, size = 0, 0
     if is_link(target) or not target.is_dir():
-        target.unlink()
+        if not args.dry_run:
+            target.unlink()
     else:
         for path in target.rglob("*"):
             if path.is_file() and not is_link(path):
                 files += 1
                 size += path.stat().st_size
-        if sys.version_info >= (3, 12):
+        if args.dry_run:
+            pass
+        elif sys.version_info >= (3, 12):
             shutil.rmtree(target, onexc=_make_writable)
         else:
             shutil.rmtree(target, onerror=_make_writable)
-    say("Removed", "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+    say(verb, "%d file%s, %s total" % (files, "" if files == 1 else "s", _bytes(size)), False)
+    if args.dry_run:
+        print("warning: no files deleted due to --dry-run", file=sys.stderr)
 
 
 def load_project_for_clean(args):
@@ -9240,6 +9321,17 @@ def main():
     p.set_defaults(fn=cmd_lock)
 
     p = sub.add_parser(
+        "advisories",
+        help="check the lock against the list of known vulnerabilities",
+        description="Check every package of Rattle.lock.json against the advisory list "
+                    "that ships with `cargo rattle` (advisories.json beside the script): "
+                    "print each affected package with the advisory's description and the "
+                    "version that fixes it, and exit 1. With no match it says so and "
+                    "exits 0. Reads local files only and never downloads.")
+    p.add_argument("folder", nargs="?", help="a program folder (default: .)")
+    p.set_defaults(fn=cmd_advisories)
+
+    p = sub.add_parser(
         "vendor", help="copy the source of every dependency into the repo",
         description="Copy the source of every package in the `packages` of Rattle.json "
                     "into PATH (default: vendor), one folder for each package, as `cargo "
@@ -9547,6 +9639,7 @@ def main():
     p.add_argument("-r", "--release", action="store_true", help="remove only target/release")
     p.add_argument("--manifest-path", metavar="FILE", help="the Rattle.json to read")
     p.add_argument("--target-dir", metavar="DIR", help="the output folder to remove")
+    p.add_argument("--dry-run", action="store_true", help="print how much would go and remove nothing")
     p.set_defaults(fn=cmd_clean)
 
     p = sub.add_parser(

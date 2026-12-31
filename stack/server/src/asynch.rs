@@ -22,8 +22,8 @@
 //! request's handler to finish needs more workers than it has waiting.
 
 use crate::{
-    closing, ends_at_close, final_answer, parse_more, pull, refusal, sweep, Call, Conn, Drain, DrainPlace, End, Handle, Handler, Patience, Plain,
-    Sent, Server, Shared, CONTINUE, DRAIN_TIME, MAX_BODY, MAX_DRAIN, MAX_REQUESTS, MAX_UPGRADED, TIMEOUT, WRITE_SLICE,
+    closing, ends_at_close, final_answer, parse_more, pull, refusal, says_close, sweep, Call, Conn, Drain, DrainPlace, End, Handle, Handler,
+    Patience, Plain, Sent, Server, Shared, CONTINUE, DRAIN_TIME, MAX_BODY, MAX_DRAIN, MAX_REQUESTS, MAX_UPGRADED, TIMEOUT, WRITE_SLICE,
 };
 use http::chunked::{self, Decoder};
 use http::request::{Framing, Parsed};
@@ -739,6 +739,7 @@ async fn run(io: &Io, booking: &mut Booking) -> io::Result<End<Response>> {
             io.put(&if answer.head { refusal.to_head_bytes() } else { refusal.to_bytes() }).await?;
             return Ok(End::Answered);
         }
+        let keep = keep && !says_close(&answer.response);
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
             match send_streamed(io, &response, answer.head).await? {

@@ -6,7 +6,7 @@ use crate::width::drives_terminal;
 use ui::element::Element;
 
 fn page(root: &Element, width: usize) -> Page {
-    layout(root, width, &Look { drafts: &Drafts::new(), focus: None, caret: 0 })
+    layout(root, width, &Look { drafts: &Drafts::new(), focus: None, caret: 0, scrolls: &std::collections::BTreeMap::new(), reveal: false })
 }
 
 fn text(root: &Element, width: usize) -> String {
@@ -125,7 +125,7 @@ fn preformatted_text_keeps_its_spaces_and_lines() {
 fn a_text_area_shows_its_lines_and_its_caret() {
     let area = |words: &str| el("textarea", &[("cols", "4"), ("rows", "2")], vec![t(words)]);
     assert_eq!(text(&area("abcd\ne"), 40), "abcd\ne");
-    let caret = |words: &str, caret| layout(&area(words), 40, &Look { drafts: &Drafts::new(), focus: Some(&vec![]), caret }).caret();
+    let caret = |words: &str, caret| layout(&area(words), 40, &Look { drafts: &Drafts::new(), focus: Some(&vec![]), caret, scrolls: &std::collections::BTreeMap::new(), reveal: false }).caret();
     assert_eq!(caret("ab\nc", 2), Some((2, 0)));
     assert_eq!(caret("ab\nc", 4), Some((1, 1)));
     assert_eq!(caret("abcd\ne", 4), Some((0, 1)));
@@ -134,7 +134,7 @@ fn a_text_area_shows_its_lines_and_its_caret() {
 #[test]
 fn a_long_field_is_moved_so_that_the_caret_is_seen() {
     let field = el("input", &[("value", "abcdefgh"), ("size", "4")], vec![]);
-    let at = |caret| layout(&field, 40, &Look { drafts: &Drafts::new(), focus: Some(&vec![]), caret });
+    let at = |caret| layout(&field, 40, &Look { drafts: &Drafts::new(), focus: Some(&vec![]), caret, scrolls: &std::collections::BTreeMap::new(), reveal: false });
     assert_eq!(at(8).caret(), Some((3, 0)));
     assert_eq!(Frame { rows: at(8).rows, cursor: None }.text(), "fgh");
     assert_eq!(at(0).caret(), Some((0, 0)));

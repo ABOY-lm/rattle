@@ -349,6 +349,61 @@ fn http_1_0_is_closed_even_when_it_asks_to_stay() {
     }
 }
 
+/// `GET /text`, `GET /pieces` (streamed) and `POST /text` (which leaves its body unread) answer `hi`, with one
+/// `Connection` field for each `Say` of the request (`connection` for `say`). `calls` counts the handlers that ran.
+fn sayer(calls: Arc<AtomicUsize>) -> Router<Handler> {
+    let says = move |call: &Call, response: Response| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        call.request.headers.iter().fold(response, |response, (name, value)| match name.as_str() {
+            "Say" => response.header("Connection", value).unwrap(),
+            "say" => response.header("connection", value).unwrap(),
+            _ => response,
+        })
+    };
+    let (a, b, c) = (says.clone(), says.clone(), says);
+    Router::new()
+        .route("GET", "/text", Box::new(move |call: &Call| a(call, Response::text(200, "hi"))) as Handler)
+        .route("POST", "/text", Box::new(move |call: &Call| b(call, Response::text(200, "hi"))) as Handler)
+        .route("GET", "/pieces", Box::new(move |call: &Call| c(call, Response::streaming(200, std::iter::once(Ok(b"hi".to_vec()))))) as Handler)
+}
+
+/// Requests to `sayer`, each with a second one behind it, how many of the two reach a handler, and the bytes that must
+/// come back.
+fn sayer_exchanges() -> Vec<(String, usize, String)> {
+    let next = "GET /text HTTP/1.1\r\nHost: a\r\n\r\n";
+    let hi = |fields: &str| format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n{fields}Content-Length: 2\r\n\r\nhi");
+    let close = "Connection: close\r\n";
+    let last = [
+        ("GET /text HTTP/1.1\r\nHost: a\r\nSay: close\r\n\r\n", hi(close)),
+        // Among other items, in any case, and in any field.
+        ("GET /text HTTP/1.1\r\nHost: a\r\nSay: keep-alive, Close\r\n\r\n", hi("Connection: keep-alive, Close\r\n")),
+        ("GET /text HTTP/1.1\r\nHost: a\r\nSay: x\r\nsay: CLOSE\t,y\r\n\r\n", hi("Connection: x\r\nconnection: CLOSE\t,y\r\n")),
+        // The client asks for it too, or speaks HTTP/1.0: the answer says it once, whoever does.
+        ("GET /text HTTP/1.1\r\nHost: a\r\nConnection: close\r\nSay: close\r\n\r\n", hi(close)),
+        ("GET /text HTTP/1.0\r\nSay: close\r\n\r\n", hi(close)),
+        ("GET /text HTTP/1.1\r\nHost: a\r\nConnection: close\r\nSay: x\r\n\r\n", hi("Connection: x\r\nConnection: close\r\n")),
+        ("HEAD /text HTTP/1.1\r\nHost: a\r\nSay: close\r\n\r\n", hi(close).trim_end_matches("hi").to_string()),
+        ("POST /text HTTP/1.1\r\nHost: a\r\nSay: close\r\nContent-Length: 3\r\n\r\nabc", hi(close)),
+        ("GET /pieces HTTP/1.1\r\nHost: a\r\nSay: close\r\n\r\n", format!("HTTP/1.1 200 OK\r\n{close}Transfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n")),
+    ];
+    let mut exchanges: Vec<_> = last.into_iter().map(|(request, want)| (format!("{request}{next}"), 1, want)).collect();
+    // Anything else in the field leaves the connection open.
+    let stays = format!("GET /text HTTP/1.1\r\nHost: a\r\nSay: closed, x-close, keep-alive\r\n\r\n{next}");
+    exchanges.push((stays, 2, hi("Connection: closed, x-close, keep-alive\r\n") + &hi("")));
+    exchanges
+}
+
+#[test]
+fn a_handler_that_says_close_has_the_last_word_and_says_it_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let router = sayer(Arc::clone(&calls));
+    for (request, runs, want) in sayer_exchanges() {
+        assert_eq!(exchange(&router, request.as_bytes()), want, "{request}");
+        // (`exchange` sends it twice.)
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 2 * runs, "{request}");
+    }
+}
+
 /// Answers `request` on an in-memory connection that hands it over
 /// `step` bytes at a time.
 fn exchange_in_steps(router: &Router<Handler>, request: &[u8], step: usize) -> String {

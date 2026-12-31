@@ -19,7 +19,8 @@
 //! their own), a new connection gets 503 at once; an HTTP/1.1 connection
 //! serves up to `MAX_REQUESTS` requests, one after the other, and answers
 //! pipelined ones in order; it closes, and says `Connection: close`, after
-//! `Connection: close` or HTTP/1.0, after a body that ends with the
+//! `Connection: close` (from the client, or from the handler in its answer)
+//! or HTTP/1.0, after a body that ends with the
 //! connection (`Response::until_close`), after a refused request, a request
 //! whose body was not read in full, a panic, the last allowed request or
 //! `TIMEOUT` of silence, so no body is ever parsed as the next request;
@@ -1066,6 +1067,9 @@ fn run(stream: &mut (impl Read + Write), router: &Router<Handler>, life: &Life) 
             stream.flush()?;
             return Ok(End::Answered);
         }
+        // A handler closes the connection by saying so (RFC 9112 section 9.6). (A `101` that hands it over is not
+        // asked: no request is read after it anyway.)
+        let keep = keep && !says_close(&answer.response);
         let response = if keep { answer.response } else { closing(answer.response) };
         if response.is_streamed() {
             match send_streamed(stream, life, &response, answer.head)? {
@@ -1335,7 +1339,19 @@ fn final_answer(response: Response) -> Response {
     response
 }
 
+/// Whether some `Connection` field of `response` lists `close`, read as `Request::wants_close` reads the client's.
+fn says_close(response: &Response) -> bool {
+    response.headers().iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("connection")
+            && value.split(',').any(|item| item.trim_matches(|c| c == ' ' || c == '\t').eq_ignore_ascii_case("close"))
+    })
+}
+
+/// `response` with `Connection: close`, unless its handler has said so already.
 fn closing(response: Response) -> Response {
+    if says_close(&response) {
+        return response;
+    }
     response.header("Connection", "close").expect("valid header")
 }
 

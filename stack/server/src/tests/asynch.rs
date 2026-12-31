@@ -5,7 +5,7 @@
 //! pipe (which `exchange` checks one byte at a time and all at once) and to a server of this mode, and the two
 //! answers must be the same bytes.
 
-use super::{answers, asks_for_an_interim_status_then_hi, dechunk, exchange_to_its_end, interim, interim_exchanges, own_listener, read_answer, router, sized, status, streams};
+use super::{answers, asks_for_an_interim_status_then_hi, dechunk, exchange_to_its_end, interim, interim_exchanges, own_listener, read_answer, router, sayer, sayer_exchanges, sized, status, streams};
 use crate::{AsyncConfig, Call, Handler, Report, Server, Stopper, MAX_BODY, MAX_REQUESTS, MAX_UPGRADED};
 use http::response::Response;
 use http::router::Router;
@@ -250,6 +250,16 @@ fn a_status_under_200_that_hands_nothing_over_is_answered_501() {
     }
     assert_eq!(pulled.load(Ordering::SeqCst), 0, "no piece is read");
     asks_for_an_interim_status_then_hi(server.address);
+}
+
+#[test]
+fn a_handler_that_says_close_has_the_last_word_and_says_it_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let server = up(sayer(Arc::clone(&calls)), config(LONG));
+    for (request, runs, want) in sayer_exchanges() {
+        assert_eq!(ask(server.address, request.as_bytes()), want, "{request}");
+        assert_eq!(calls.swap(0, Ordering::SeqCst), runs, "{request}");
+    }
 }
 
 /// No panic is involved.

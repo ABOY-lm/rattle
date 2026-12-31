@@ -38,12 +38,20 @@ pub struct Look<'a> {
     pub focus: Option<&'a Path>,
     /// Where the caret is in the focused field, in bytes.
     pub caret: usize,
+    /// Scroll offsets for parts that scroll, keyed by their path.
+    pub scrolls: &'a std::collections::BTreeMap<Path, usize>,
+    /// Whether focus should be revealed inside scrolling parts.
+    pub reveal: bool,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Page {
     pub rows: Vec<Row>,
     owners: Vec<Path>,
+    /// Content and visible row counts for parts that scroll, keyed by path.
+    pub scroll_parts: std::collections::BTreeMap<Path, (usize, usize)>,
+    /// Computed scroll offsets for parts that scroll, keyed by path.
+    pub scroll_offsets: std::collections::BTreeMap<Path, usize>,
 }
 
 impl Page {
@@ -78,10 +86,10 @@ impl Page {
 /// Lays `root` out in `width` columns, on as many rows as it needs.
 pub fn layout(root: &Element, width: usize, look: &Look<'_>) -> Page {
     let width = width.max(1);
-    let mut layout = Layout { look, owners: vec![Path::new()], measuring: false, room: width, natural_cache: HashMap::new() };
+    let mut layout = Layout { look, owners: vec![Path::new()], measuring: false, room: width, natural_cache: HashMap::new(), scroll_parts: std::collections::BTreeMap::new(), scroll_offsets: std::collections::BTreeMap::new() };
     let ink = Ink { style: Style::default(), owner: 0, pre: false, ordered: false };
     let rows = layout.flow(&[Part { element: root, path: Path::new() }], width, ink);
-    Page { rows, owners: layout.owners }
+    Page { rows, owners: layout.owners, scroll_parts: layout.scroll_parts, scroll_offsets: layout.scroll_offsets }
 }
 
 /// How what is drawn next looks, and whose it is.
@@ -373,6 +381,10 @@ struct Layout<'a> {
     room: usize,
     /// Memoized natural widths for blocks, preventing exponential recomputation on nested flex rows.
     natural_cache: HashMap<(Path, usize, bool, bool), usize>,
+    /// Content and visible row counts for parts that scroll, keyed by path.
+    scroll_parts: std::collections::BTreeMap<Path, (usize, usize)>,
+    /// Computed scroll offsets for parts that scroll, keyed by path.
+    scroll_offsets: std::collections::BTreeMap<Path, usize>,
 }
 
 impl Layout<'_> {
@@ -558,6 +570,67 @@ impl Layout<'_> {
         let outer = std::mem::replace(&mut self.room, inner);
         let mut inside = self.inside(node, path, inner, &shape, ink);
         self.room = outer;
+        // A fixed height clips what is shown, unless overflow is visible.
+        if let Some(height) = shape.height {
+            let view = height.max(1);
+            let full = inside.len();
+            let mut offset = self.look.scrolls.get(path).copied().unwrap_or(0);
+            let scrollable = matches!(shape.overflow, crate::style::Overflow::Auto | crate::style::Overflow::Scroll);
+            let clips = shape.overflow != crate::style::Overflow::Visible;
+            if !clips {
+                // Nothing to clip; keep all content.
+            } else {
+                let focus = self.look.focus;
+                let reveal = self.look.reveal;
+                let focus_inside = focus.map_or(false, |focus| focus.starts_with(path));
+                if scrollable && focus_inside && reveal {
+                    // Prefer the caret row when the focused element has one.
+                    let mut caret_row = None;
+                    for (index, row) in inside.iter().enumerate() {
+                        if row.iter().any(|cell| cell.caret) {
+                            caret_row = Some(index);
+                        }
+                    }
+                    let mut first = None;
+                    let mut last = None;
+                    if caret_row.is_none() {
+                        for (index, row) in inside.iter().enumerate() {
+                            let hit = row.iter().any(|cell| {
+                                self.owners.get(cell.owner).map_or(false, |owner| {
+                                    focus.map_or(false, |focus| owner.starts_with(focus))
+                                })
+                            });
+                            if hit {
+                                if first.is_none() { first = Some(index); }
+                                last = Some(index);
+                            }
+                        }
+                    } else {
+                        let row = caret_row.unwrap();
+                        first = Some(row);
+                        last = Some(row);
+                    }
+                    if let (Some(first), Some(last)) = (first, last) {
+                        offset = offset.max((last + 1).saturating_sub(view)).min(first);
+                    }
+                }
+                if !scrollable {
+                    offset = 0;
+                }
+                let max_start = full.saturating_sub(view);
+                offset = offset.min(max_start);
+                let start = offset;
+                let mut visible: Vec<Row> = inside.drain(start..).take(view).collect();
+                while visible.len() < view {
+                    visible.push(Row::new());
+                }
+                inside = visible;
+                if scrollable {
+                    self.scroll_offsets.insert(path.clone(), offset);
+                }
+                self.scroll_parts.insert(path.clone(), (full, view));
+            }
+        }
         if inside.is_empty() && !mark.is_empty() {
             inside.push(Row::new());
         }

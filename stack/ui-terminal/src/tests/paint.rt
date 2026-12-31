@@ -6,7 +6,7 @@ use crate::width::char_width;
 use ui::element::Element;
 
 fn frame(root: &Element, columns: usize, lines: usize) -> Frame {
-    let mut rows = layout(root, columns, &Look { drafts: &Drafts::new(), focus: None, caret: 0 }).rows;
+    let mut rows = layout(root, columns, &Look { drafts: &Drafts::new(), focus: None, caret: 0, scrolls: &std::collections::BTreeMap::new(), reveal: false }).rows;
     rows.resize(lines, Vec::new());
     rows.iter_mut().for_each(|row| fill(row, columns));
     Frame { rows, cursor: None }

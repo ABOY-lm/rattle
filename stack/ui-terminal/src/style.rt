@@ -30,6 +30,15 @@ pub struct Style {
 const LONGEST: f64 = 200.0;
 
 /// What an element's `style` says about its box. Lengths are in cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Overflow {
+    #[default]
+    Visible,
+    Hidden,
+    Auto,
+    Scroll,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Box {
     pub display: Option<Display>,
@@ -41,6 +50,8 @@ pub struct Box {
     pub margin: [Option<usize>; 2],
     pub border: bool,
     pub width: Option<usize>,
+    pub height: Option<usize>,
+    pub overflow: Overflow,
     pub grow: bool,
 }
 
@@ -129,6 +140,16 @@ impl Box {
                 }
                 "border" => found.border = !value.is_empty() && !value.split_whitespace().any(|word| matches!(word, "none" | "0" | "0px")),
                 "width" => found.width = length(&value, true).filter(|&width| width > 0).or(found.width),
+                "height" => found.height = length(&value, false).filter(|&height| height > 0).or(found.height),
+                "overflow" | "overflow-x" | "overflow-y" => {
+                    found.overflow = match value.as_str() {
+                        "hidden" => Overflow::Hidden,
+                        "auto" => Overflow::Auto,
+                        "scroll" => Overflow::Scroll,
+                        "visible" => Overflow::Visible,
+                        _ => found.overflow,
+                    };
+                }
                 _ => {}
             }
         }
