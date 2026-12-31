@@ -667,8 +667,8 @@ impl<'a> In<'a> {
         true
     }
 
-    /// Checks that an outlives bound mentions only lifetimes declared in these
-    /// generics and, for a type bound, a type that exists in the table.
+    /// Checks that each lifetime parameter an outlives bound names is declared
+    /// in these generics and, for a type bound, that the type exists in the table.
     fn is_stated(self, bound: Outlives) -> bool
         ensures {
             IsTrue result
