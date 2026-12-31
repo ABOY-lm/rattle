@@ -573,6 +573,21 @@ test("a draft in a field that has no caret keeps the focus", () => {
     stop();
 });
 
+test("a draft keeps its selection, and the end that the next key moves", () => {
+    const {show, type, stop, field: old} = editing();
+    Object.assign(old, {selectionStart: 1, selectionEnd: 3, selectionDirection: "backward"});
+    drop();
+    type("Ada");
+    const view = form("name"), selected = [];
+    view.field.focus = () => {};
+    view.field.setSelectionRange = (...range) => { selected.push(range); };
+    globalThis.__active = old;
+    show(view, {session: "a", seq: 5});
+    globalThis.__active = null;
+    assert.deepEqual(selected, [[1, 3, "backward"]]);
+    stop();
+});
+
 test("a box keeps its state, and the name of a file is not put into its field", () => {
     for (const [kind, checked, value, sent] of [["checkbox", true, "", ["A"]], ["file", false, "", []]]) {
         const {show, stop, field: old} = editing(kind);
