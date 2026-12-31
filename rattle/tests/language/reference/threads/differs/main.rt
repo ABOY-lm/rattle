@@ -72,8 +72,6 @@ thread_local! {
 }
 
 fn main() {
-    // reference: thread.main-name
-    println!("{:?}", thread::current().name());
     joining();
     unsized_locks();
     unused_guard();

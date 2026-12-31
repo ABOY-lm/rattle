@@ -707,6 +707,8 @@ impl<'a> Trait<'a> {
         self.predicates
     }
 
+    /// The items written in the trait's body, in the order written. Each is an `Item`, so a
+    /// caller reads its `kind` to tell methods, associated types, constants and ghosts apart.
     pub fn members(self) -> List<'a, Item<'a>>
         ensures { result ≡ self.members }
     {
@@ -758,24 +760,30 @@ pub struct Impl<'a> {
 }
 
 impl<'a> Impl<'a> {
+    /// The generics written after `impl`, before the trait or type.
     pub fn generics(self) -> List<'a, Generic<'a>>
         ensures { result ≡ self.generics }
     {
         self.generics
     }
 
+    /// The `!` or `?` written before the trait, or `Positive` when the impl has neither. A
+    /// negative impl withholds its trait from the type; a later pass checks which traits may be
+    /// withheld, and from which type.
     pub fn polarity(self) -> Polarity
         ensures { result ≡ self.polarity }
     {
         self.polarity
     }
 
+    /// The trait named in the header, or `None` for an inherent impl.
     pub fn trait_path(self) -> Option<Path<'a>>
         ensures { result ≡ self.trait_path }
     {
         self.trait_path
     }
 
+    /// The type the impl is for: the one after `for`, or the whole type of an inherent impl.
     pub fn self_type(self) -> Type<'a>
         ensures { result ≡ self.self_type }
     {
@@ -789,12 +797,15 @@ impl<'a> Impl<'a> {
         self.name
     }
 
+    /// The parts of the impl's `where`, in the order written.
     pub fn predicates(self) -> List<'a, Predicate<'a>>
         ensures { result ≡ self.predicates }
     {
         self.predicates
     }
 
+    /// The items written in the impl's body, in the order written. A later pass refuses any
+    /// member of a negative impl.
     pub fn members(self) -> List<'a, Item<'a>>
         ensures { result ≡ self.members }
     {
