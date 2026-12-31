@@ -54,8 +54,8 @@ CRATES = {
 UNIT = 'load("//bazel:rules.bzl", "rattle_library", "rattle_test")\nrattle_library(name = "one")\nrattle_test(name = "run", crate = ":one")\n'
 # The stand-in's program is an empty file, which bash runs. The script says what it was given.
 SCRIPT = """rattle_binary(name = "tool")
-sh_test(name = "said", srcs = ["said.sh"], args = ["$(rootpath :tool)", "$(rootpath words.txt)", "plain"], tags = ["runs_program"])
-sh_test(name = "source", srcs = ["said.sh"])
+sh_test(name = "said", srcs = ["recorded.sh"], args = ["$(rootpath :tool)", "$(rootpath words.txt)", "plain"], tags = ["runs_program"])
+sh_test(name = "source", srcs = ["recorded.sh"])
 """
 ERRORS = '[errors_test(name = name + "_test", src = name + ".rt", expected = name + ".stderr") for name in ["first", "second"]]\n'
 
@@ -99,14 +99,14 @@ class Checks(unittest.TestCase):
     def test_a_script_gets_its_programs_and_files_and_a_folder_of_its_own(self):
         said = 'bash "$1" && [ -d "$TEST_TMPDIR" ] && [ "$(cat "$2") $3" = "words plain" ] && [ -d library/core ]\n'
         status, _, summary = self.run_checks({
-            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/said.sh": said, "a/words.txt": "words\n"})
+            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/recorded.sh": said, "a/words.txt": "words\n"})
         self.assertEqual(status, 0, summary)
         self.assertIn("sh_test: 1 of 2 passed (1 tests in them)", summary)
         self.assertIn("skipped //a:source: it runs no program that a build made", summary)
 
     def test_a_script_that_fails_fails_the_run(self):
         status, _, summary = self.run_checks({
-            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/said.sh": "echo two; exit 3\n", "a/words.txt": "words\n"})
+            "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/recorded.sh": "echo two; exit 3\n", "a/words.txt": "words\n"})
         self.assertEqual(status, 1)
         self.assertIn("FAILED //a:said: the script ended with 3: two", summary)
 
