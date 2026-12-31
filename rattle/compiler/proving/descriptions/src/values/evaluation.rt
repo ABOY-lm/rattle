@@ -39,6 +39,8 @@ pub enum Frame<'a> {
     FittedWitness(Fitting<'a>, BoundRef<'a>),
     /// With what the bound writes for that part.
     FixedPart(Matching<'a>, TypeRef<'a>),
+    /// The subject of a bound that this assumed witness meets.
+    Subject(Value<'a>),
 }
 
 /// A type that needs its first child's value apart from its arguments, which start with it too.
@@ -187,7 +189,11 @@ impl<'a> Values<'a> {
                 self.next_fixed_part(Matching::new(fitting, bound, value))
             }
             Frame::FixedPart(matching, written) => {
-                self.after_fixed_part(matching, written, &value)
+                self.after_fixed_part(matching, written, value)
+            }
+            Frame::Subject(witness) => {
+                let given = self.given_as_subject(&witness, &value);
+                Ok(Step::Done(Ok(given.unwrap_or(witness))))
             }
         }
     }
@@ -358,8 +364,12 @@ impl<'a> Values<'a> {
         if let Some((family, hidden)) = implementation.hidden_impl(index) {
             let family = if_described(family)?.get();
             let inside = arguments.with_arguments(family.lifetime_count());
-            let built = Node::Built(HeadRef::Impl(hidden.implementation), inside);
-            return Ok(Step::Done(Ok(self.add(built))));
+            let head = HeadRef::Impl(hidden.implementation);
+            let built = self.add(Node::Built(head, inside));
+            if self.fitted.contains(&witness.id()) {
+                self.fitted.insert(built.id());
+            }
+            return Ok(Step::Done(Ok(built)));
         }
 
         let mut found = if index == 0 {

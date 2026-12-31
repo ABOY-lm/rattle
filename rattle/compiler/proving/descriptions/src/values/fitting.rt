@@ -7,6 +7,7 @@
 use super::evaluation::{Frame, Gathered, Step, Task};
 use super::{Arguments, Node, Region, Value, Values};
 use crate::Error;
+use crate::generics::lifetimes_taken;
 use std::sync::Arc;
 use types::{
     BoundRef, Children, DataRef, Head, HeadRef, ImplRef, ItemRef, Lifetime, ParameterRef, PartRef,
@@ -124,11 +125,33 @@ impl<'a> Values<'a> {
         })
     }
 
+    /// As in the statement, the witness of a `for<..>` bound that leaves a type open has that type's own lifetimes.
+    pub fn open_witnesses(
+        &mut self,
+        item: ItemRef<'a>,
+        at: &Arguments<'a>,
+    ) -> Result<Arguments<'a>, Error> {
+        let (mut opened, mut outer) = (at.clone(), at.clone());
+        for (index, parameter) in item.parameters().into_iter().enumerate() {
+            if let ParameterRef::Witness(bound) = parameter {
+                outer.taken = lifetimes_taken(bound);
+                if !outer.taken.is_empty()
+                    && let Some(witness) = opened.values.get_mut(index)
+                    && let Some(wanted) = self.wanted_for(witness, bound, &outer)?
+                {
+                    *witness = stack::run(self, Task::Fitted(wanted))?;
+                }
+            }
+        }
+        Ok(opened)
+    }
+
     fn is_known(&self, value: &Value<'a>) -> bool {
         !self.regions_in(value).contains(&Region::Unknown)
     }
 
-    /// `None` if the witness isn't fitted to this bound, as that of a `for<..>` bound.
+    /// `None` if the witness isn't fitted to this bound, as that of a `for<..>` bound, unless `outer` takes its
+    /// lifetimes.
     fn wanted_for(
         &self,
         witness: &Value<'a>,
@@ -138,7 +161,7 @@ impl<'a> Values<'a> {
         let Node::Built(HeadRef::Impl(it), at) = self.node(witness) else {
             return Ok(None);
         };
-        if bound.binds > 0 {
+        if bound.binds > 0 && outer.taken.is_empty() {
             return Ok(None);
         }
         Ok(Some(Wanted::new(bound.ty, outer, Unfitted::Impl(it, at))?))
@@ -157,14 +180,20 @@ impl<'a> Values<'a> {
         match wanted.witness {
             Unfitted::Part(part, owner, bound) => {
                 found.values.push(owner);
+                found.taken = lifetimes_taken(bound);
                 Ok(match self.wanted_for(&part, bound, &found)? {
                     Some(inner) => Step::Tail(Task::Fitted(inner)),
+                    None if let Node::Given(..) = part.as_added() => Step::Call(
+                        Task::Evaluate(bound.subject, Arc::new(found)),
+                        Frame::Subject(part),
+                    ),
                     None => Step::Done(Ok(part)),
                 })
             }
             Unfitted::Impl(it, mut at) => {
                 let header = it.implements().ok_or(Error::NotDescribedYet)?;
-                self.match_types(match_lifetimes(header, &found, &mut at), &mut at);
+                let children = match_lifetimes(header, &found, &mut at);
+                self.match_types(children, &mut at);
                 self.next_witness(Fitting {
                     head: HeadRef::Impl(it),
                     item: it.item(),
@@ -172,6 +201,20 @@ impl<'a> Values<'a> {
                     next: 0,
                 })
             }
+        }
+    }
+
+    /// An assumed bound on a generic associated type is given that type's lifetimes.
+    pub(super) fn given_as_subject(
+        &mut self,
+        witness: &Value<'a>,
+        subject: &Value<'a>,
+    ) -> Option<Value<'a>> {
+        match (witness.as_added(), subject.as_added()) {
+            (Node::Given(general, _), Node::Given(_, own)) => {
+                Some(self.given(general, own.regions.clone()))
+            }
+            _ => None,
         }
     }
 
@@ -222,7 +265,7 @@ impl<'a> Values<'a> {
         &mut self,
         mut matching: Matching<'a>,
         written: TypeRef<'a>,
-        part: &Value<'a>,
+        part: Value<'a>,
     ) -> Result<Step<'a>, Error> {
         self.match_types(vec![(written, part)], &mut matching.fitting.at);
         self.next_fixed_part(matching)
@@ -230,18 +273,19 @@ impl<'a> Values<'a> {
 
     /// Matches types that an impl writes with their values, to set its arguments. It doesn't look into
     /// a witness, a projection, a pointer or a `dyn`.
-    fn match_types(&self, mut pending: Vec<(TypeRef<'a>, &Value<'a>)>, at: &mut Arguments<'a>) {
+    fn match_types(&mut self, mut pending: Vec<(TypeRef<'a>, Value<'a>)>, at: &mut Arguments<'a>) {
         while let Some((written, given)) = pending.pop() {
             match written.head() {
                 Head::Parameter(index) => {
                     if let Some(own) = at.values.get_mut(index as usize)
                         && self.trait_of(own).is_none()
-                        && self.is_known(given)
+                        && self.is_known(&given)
                     {
-                        *own = given.clone();
+                        *own = given;
                     }
                 }
                 Head::Array | Head::Named(_) | Head::Reference(_) | Head::Tuple => {
+                    let given = self.given_inside(given);
                     if let Some((head, inner)) = given.as_added().spelled_out()
                         && head == written.head()
                     {
@@ -252,14 +296,41 @@ impl<'a> Values<'a> {
             }
         }
     }
+
+    /// The same type, with any lifetimes that it is given inside its arguments.
+    fn given_inside(&mut self, whole: Value<'a>) -> Value<'a> {
+        let (mut value, mut all) = (&whole, Vec::new());
+        while let Node::Given(inner, given) = value.as_added() {
+            all.push(given.regions.clone());
+            value = inner;
+        }
+        let (Node::Built(head, arguments), false) = (value.as_added(), all.is_empty()) else {
+            return whole;
+        };
+
+        let mut at = arguments.clone();
+        for given in all.iter().rev() {
+            for region in &mut at.regions {
+                if let Region::Argument(index) = region
+                    && let Some(actual) = given.get(*index)
+                {
+                    *region = actual.clone();
+                }
+            }
+            for argument in &mut at.values {
+                *argument = self.given(argument, given.clone());
+            }
+        }
+        self.add(Node::Built(*head, at))
+    }
 }
 
 /// The same for a type's own lifetimes. It gives each of its children, with that one's value.
-fn match_lifetimes<'v, 'a>(
+fn match_lifetimes<'a>(
     written: TypeRef<'a>,
-    given: &'v Arguments<'a>,
+    given: &Arguments<'a>,
     at: &mut Arguments<'a>,
-) -> Vec<(TypeRef<'a>, &'v Value<'a>)> {
+) -> Vec<(TypeRef<'a>, Value<'a>)> {
     for (lifetime, region) in written.lifetimes().iter().zip(given.regions.iter()) {
         if let Lifetime::Declared(index) = *lifetime
             && let Some(own) = at.regions.get_mut(index as usize)
@@ -268,5 +339,8 @@ fn match_lifetimes<'v, 'a>(
             *own = region.clone();
         }
     }
-    written.children().zip(given.values.iter()).collect()
+    written
+        .children()
+        .zip(given.values.iter().cloned())
+        .collect()
 }

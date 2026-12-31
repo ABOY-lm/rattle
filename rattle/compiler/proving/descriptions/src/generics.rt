@@ -30,6 +30,7 @@ use antt::Term;
 use binding::asked;
 pub use binding::{identified, in_mir_name, passed_name, whole_name, with_values};
 use drafts::Naming;
+pub use by_lifetimes::lifetimes_taken;
 pub use lives::meet;
 use types::{HeadRef, ImplRef, ItemRef, KindRef, ParameterRef, TraitImplRef, TraitRef, TypeRef};
 

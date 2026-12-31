@@ -560,12 +560,16 @@ impl<'a> Values<'a> {
         arguments: &Arguments<'a>,
     ) -> Result<Vec<Value<'a>>, Error> {
         let (generics, _laws) = Generics::for_future_laws(item)?;
-        let mut first = Vec::new();
-        for (path, _) in generics.first_in_shown() {
-            first.push(
-                self.at_path(&path, arguments)
-                    .ok_or(Error::NotDescribedYet)?,
-            );
+        let (opened, mut first) = (self.open_witnesses(item, arguments)?, Vec::new());
+        for (path, declared) in generics.first_in_shown() {
+            let value = self.at_path(&path, &opened).ok_or(Error::NotDescribedYet)?;
+            first.push(match value.as_added() {
+                // At its own lifetimes, a type is what the caller's variable stands for.
+                Node::Given(inner, at) if at.regions == generics.taken_by(&declared) => {
+                    inner.clone()
+                }
+                _ => value,
+            });
         }
         Ok(first)
     }
