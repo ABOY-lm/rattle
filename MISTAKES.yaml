@@ -25,7 +25,9 @@ enforcement:
   - test:.github/scripts/test_ci_queue.py::test_a_pull_request_counts_as_it_was_merged_for_its_test
   a-hook-failed-without-a-name:
   - test:.github/scripts/test_pre_push_hook.py::test_a_push_runs_no_test_that_the_whole_check_runs
-  - test:.github/scripts/test_ci_controls.py::test_a_push_runs_the_controls_of_what_it_changes_and_the_new_rows
+  - test:.github/scripts/test_ci_controls.py::test_the_named_modules_get_their_controls_no_name_gets_all_and_the_word_none_gets_none
+  a-landing-asked-once-a-minute-about-half-a-minute:
+  - test:.github/scripts/test_land_pr.py::test_a_run_that_the_landing_started_is_asked_about_sooner
   a-landing-waited-for-a-run-that-never-started:
   - test:.github/scripts/test_land_pr.py::test_a_run_that_never_starts_is_started_again
   a-landing-was-refused-without-the-reason:
@@ -197,6 +199,12 @@ enforcement:
   - workflow:.github/workflows/antt.yml::Build
   env-signal-across-forkserver:
   - workflow:.github/workflows/landing.yml::Gate
+  every-change-ran-every-test-of-the-ci-scripts:
+  - test:.github/scripts/test_repo_tests.py::test_a_page_of_docs_runs_the_few_modules_that_read_the_whole_tree_and_no_planted_bug
+  - test:.github/scripts/test_repo_tests.py::test_a_file_that_no_row_names_fails_the_module_and_is_named
+  - test:.github/scripts/test_repo_tests.py::test_the_repo_checks_job_runs_what_the_scope_names
+  - test:.github/scripts/test_ci_queue.py::test_the_unit_tests_of_the_repo_checks_are_scoped_by_the_files_of_the_change
+  - test:.github/scripts/test_ci_controls.py::test_the_copy_of_a_control_holds_no_file_that_the_scope_does_not_know
   executable-edit-read-as-mode-change:
   - test:.github/scripts/test_automerge_gate.py::test_editing_an_executable_that_stays_executable_merges
   finished-work-waits-for-one-machine:
@@ -586,6 +594,10 @@ lessons:
     cause: 'The pre-push hook ran every planted bug, 15 minutes and more, on each push that touched one CI file, and threw the output away: a failed push named no control, so the whole run had to be made again to learn which one it was (26 Dec 2026)'
     prevention: A hook takes seconds and runs no test that the whole check runs too; tools/check.py shows each failure at the end, and the repo checks job runs all of it again
     guards: [.github/scripts/test_pre_push_hook.py, .github/scripts/test_ci_controls.py]
+  a-landing-asked-once-a-minute-about-half-a-minute:
+    cause: 'A landing starts trusted-base again once the approval is on the commit, and once more for an older red run; each run takes half a minute, and ci_ok.py asked for the verdict once a minute, so every landing of the owner waited 2 minutes 8 to 10 seconds between approval and merge while it held the lander (30 Dec 2026)'
+    prevention: ci_ok.py asks every 15 seconds about a run that it started itself, for three minutes, and once a minute about any other
+    guards: [.github/scripts/test_land_pr.py, its planted bug in ci_controls.py]
   a-landing-waited-for-a-run-that-never-started:
     cause: 'A landing started an old red check again, GitHub answered with a startup failure, which makes no check, and the landing waited for that check without a word for 51 minutes while it held the lander for every other pull request (27 Dec 2026, #1123)'
     prevention: 'Who starts a run and waits for its check also says what happens when none comes: after ten minutes the run is started again, twice at most'
@@ -794,6 +806,10 @@ lessons:
     cause: Self-tests set os.environ in the parent to steer stand-in programs run by pool workers; from Python 3.14 Linux defaults to forkserver, whose workers keep the server's start-time environment, so CI on ubuntu-latest (26.04) failed
     prevention: Signal stand-ins through marker files beside them, never through a mid-run environment change
     guards: [paste_back.py --cases and long_mismatches.py --cases under forkserver, spawn and fork]
+  every-change-ran-every-test-of-the-ci-scripts:
+    cause: 'The repo checks job ran every test module of .github/scripts one after another and then all 506 planted bugs on every pull request, 12 to 18 minutes, and the stack jobs began only after it; 48 of the last 60 merged pull requests changed no file of .github/ or tools/ (30 Dec 2026)'
+    prevention: 'repo_tests.py names for each test module what it reads outside .github/ and runs only the modules that read a changed file, four at once; a module that reads a file its row does not name fails; planted bugs run only for a changed file that their copy holds (ci_controls.in_world); no word of a scope runs everything, and main-whole.yml runs everything once a day'
+    guards: [.github/scripts/test_repo_tests.py and its planted bugs in ci_controls.py, .github/scripts/test_ci_queue.py WhatAPushToMainStarts, .github/workflows/main-whole.yml]
   executable-edit-read-as-mode-change:
     cause: 'automerge_gate.py held any file whose mode was not 100644, so a plain edit to an executable script that stayed executable (stack/controls.py in #223) was held as a mode change'
     prevention: Hold a mode only when it is added, removed or changed, and test an edit that keeps the executable bit beside the cases that change it

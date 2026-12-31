@@ -3,9 +3,13 @@
 
     python3 -B .github/scripts/ci_controls.py           # run every control
     python3 -B .github/scripts/ci_controls.py --list    # name them
-    python3 -B .github/scripts/ci_controls.py --changed REV
-        # only those of the files that differ from REV, and the rows that REV
-        # doesn't have, for a quick look. The repo checks job runs all.
+    python3 -B .github/scripts/ci_controls.py MODULE... # only those of these test modules
+    python3 -B .github/scripts/ci_controls.py none      # none: the change touches nothing that a control reads
+
+Which modules a change can turn is said by repo_tests.py (scope): a control runs
+in a copy that holds .github/ and the few other files of WORLD, so only a
+change to one of those that its module reads can change what it finds. The
+repo checks job runs those, and the whole run of main once a day runs all.
 
 Each control is (file under .github/, exact text, replacement, test module,
 the one test that must fail, or a tuple of the tests that must all fail when
@@ -38,6 +42,7 @@ AT_ONCE = 4  # each control is one Python process in a folder of its own; a runn
 Q = "scripts/ci_queue.py"
 G = "scripts/automerge_gate.py"
 ANTT = "workflows/antt.yml"
+REPO_TESTS = "scripts/repo_tests.py"
 CLOSED = "workflows/pr-closed.yml"
 CHECK = "../tools/check.py"
 SWEEP = "workflows/ci-sweep.yml"
@@ -1361,6 +1366,9 @@ CONTROLS = [
     # A run that GitHub failed to start is waited for until the landing's time is over.
     ("../tools/maintainer/ci_ok.py", "if started and tries < 2 and", "if False and",
      "test_land_pr", "test_a_run_that_never_starts_is_started_again"),
+    # A run that the landing started itself is asked about once a minute again, though it ends in half of one.
+    ("../tools/maintainer/ci_ok.py", "return SOON if started is not None " "and waited < SOON_FOR else EVERY", "return EVERY",
+     "test_land_pr", "test_a_run_that_the_landing_started_is_asked_about_sooner"),
     # A refused landing says that something is red, and not what.
     ("../tools/maintainer/land-pr.sh", 'is not green: $(python3 -I -B "$aside/why_red.py" "$head"', 'is not green: $(true',
      "test_land_pr", "test_a_refused_landing_ends_with_the_reason"),
@@ -1657,9 +1665,53 @@ CONTROLS = [
         'reasons |= r & {"mode", "binary", "invisible", "opaque", "path", "size"}',
      "test_automerge_gate", ("test_ci_approval_refused_for_a_workflow_edit",
                              "test_ci_approval_refused_for_every_owned_path")),
-    # The push runs only the controls of changed files, and leaves the new rows out.
-    ("scripts/ci_controls.py", "if row not in " "known or target", "if target",
-     "test_ci_controls", "test_a_push_runs_the_controls_of_what_it_changes_and_the_new_rows"),
+    # A row that names a class after its module is left out when the module is asked for.
+    ("scripts/ci_controls.py", "return [row for row in controls if module_of(row)" " in words]", "return [row for row in controls if row[3] in words]",
+     "test_ci_controls", "test_the_named_modules_get_their_controls_no_name_gets_all_and_the_word_none_gets_none"),
+    # A run for no module says nothing of it: "0 of 0 caught" reads like a run that planted its bugs.
+    ("scripts/ci_controls.py", "    controls = asked(controls, argv)\n    if not " "controls:", "    controls = asked(controls, argv)\n    if False:",
+     "test_ci_controls", "test_a_run_for_no_module_plants_nothing_and_passes"),
+    # The scope takes a file for outside the copy that the copy holds: its change plants no bug.
+    ("scripts/ci_controls.py", "return path.startswith(WORLD_FOLDERS) or path in " "WORLD_FILES or", "return path.startswith(WORLD_FOLDERS) or",
+     "test_ci_controls", ("test_the_copy_of_a_control_holds_no_file_that_the_scope_does_not_know",
+                          "test_every_planted_bug_is_in_a_file_of_the_copy_and_names_a_module_that_is_there")),
+    # A row for one file names every file that begins like it; then it is no longer known what a module reads.
+    (REPO_TESTS, 'row == "*" or path ' '== row or', 'row == "*" or path.startswith(row) or',
+     "test_repo_tests", "test_a_row_for_a_file_names_that_file_alone"),
+    # Planted bugs run for a file that their copy does not hold: every page of docs/ plants bugs again.
+    (REPO_TESTS, "tests_for([f for f in files " "if in_world(f)], known, reads)", "tests_for(files, known, reads)",
+     "test_repo_tests", ("test_planted_bugs_run_only_for_a_change_inside_their_copy",
+                         "test_a_page_of_docs_runs_the_few_modules_that_read_the_whole_tree_and_no_planted_bug")),
+    # No changed file is said with no word, and no word runs everything.
+    (REPO_TESTS, '" ".join(found) ' 'or NONE', '" ".join(found)',
+     "test_repo_tests", ("test_no_change_at_all_is_said_with_a_word",
+                         "test_a_page_of_docs_runs_the_few_modules_that_read_the_whole_tree_and_no_planted_bug")),
+    # What a module reads is no longer held against READS: a new read goes unnamed and its change runs no test.
+    (REPO_TESTS, "        elif " "passed:\n            extra = unnamed(", "        elif False:\n            extra = unnamed(",
+     "test_repo_tests", ("test_a_file_that_no_row_names_fails_the_module_and_is_named",
+                         "test_a_folder_that_is_listed_needs_a_row_for_all_of_it",
+                         "test_a_python_that_the_module_starts_is_watched_too",
+                         "test_a_program_is_seen_by_its_words_and_by_the_folder_it_starts_in")),
+    # A file of helpers named like a test passes with no test in it.
+    (REPO_TESTS, 'if "\\nRan 0 tests in " ' 'in f"\\n{said}":', "if False:",
+     "test_repo_tests", "test_a_module_without_a_test_has_not_passed"),
+    # The word none is taken for a module, and no word for none.
+    (REPO_TESTS, "asked = [] if argv[1:] == [NONE] " "else argv[1:] or known", "asked = argv[1:]",
+     "test_repo_tests", ("test_no_name_runs_every_module_and_the_word_none_runs_none",
+                         "test_a_failed_module_and_a_name_of_no_module_are_no_pass")),
+    # One module waits for the one before it again.
+    (REPO_TESTS, "with ThreadPoolExecutor(" "AT_ONCE) as pool:", "with ThreadPoolExecutor(1) as pool:",
+     "test_repo_tests", "test_modules_run_side_by_side_and_are_told_in_order"),
+    # The job that reads what changed no longer asks which unit tests it runs: the repo checks get no word
+    # and run everything again, 13 to 18 minutes on every pull request.
+    (ANTT, """            printf '%s\\n' "$files" | python3 -B .github/scripts/repo_tests.py """ """scope\n""", "",
+     "test_repo_tests", "test_the_scope_is_asked_for_what_changed_and_for_a_whole_run"),
+    # The repo checks job runs every module whatever the scope says.
+    (ANTT, "          python3 -B .github/scripts/repo_tests.py run " "$MODULES\n", "          python3 -B .github/scripts/repo_tests.py run\n",
+     "test_repo_tests", "test_the_repo_checks_job_runs_what_the_scope_names"),
+    # A whole run asks for the stack's scope alone; the unit tests get no word. (Seen by the run of the step itself.)
+    (ANTT, "echo stack=true; python3 -B .github/scripts/repo_tests.py scope " "--all; }", "echo stack=true; }",
+     "test_ci_queue.WhatAPushToMainStarts", "test_the_unit_tests_of_the_repo_checks_are_scoped_by_the_files_of_the_change"),
     # One control waits for the one before it again, and the job outgrows its time.
     ("scripts/ci_controls.py", "AT_ONCE = 4" "  #", "AT_ONCE = 1  #",
      "test_ci_controls", "test_controls_run_beside_each_other_and_are_told_in_order"),
@@ -1727,33 +1779,46 @@ def apply(base, rel, old, new):
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
 
 
+# What a control's copy of the repository holds: these folders and files, and every Python file of stack/.
+# A control can read nothing else, so a change to anything else turns none of them (repo_tests.py scope).
+WORLD_FOLDERS = (
+    ".github/",
+    "docs/templates/",        # root_yaml.py reads with its reader
+    "rattle/tests/checks/",   # test_crate_checks.py runs it
+    "tools/maintainer/",      # test_land_pr.py runs the landing script
+)
+WORLD_FILES = (
+    "GC.yaml",        # ci_queue.py reads its limits there
+    "MAINTAINERS",    # pr_box.py asks who is a core maintainer
+    "MISTAKES.yaml",  # test_mistakes.py reads the real file
+    "AGENTS.md",      # test_check_branch.py reads the rules for maintainers
+    "stack/test.sh", "stack/compiler.sh", "stack/reach.sh", "stack/rattle.sh",  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
+    "stack/ui-web/examples/settings.rt",  # test_stack_browser.py plants its bug there
+    "tools/check.py",  # test_check.py and test_tracked_binaries.py read it
+)
+
+
+def in_world(path):
+    """Whether a control's copy holds the file of this path in the repository."""
+    return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (path.startswith("stack/") and path.endswith(".py"))
+
+
+def world(base, root=ROOT):
+    """Makes the copy in the folder base: every file of root that in_world names, and no other."""
+    root = pathlib.Path(root)
+    for folder in WORLD_FOLDERS:
+        shutil.copytree(root / folder, base / folder, ignore=shutil.ignore_patterns("__pycache__"))
+    for source in [root / name for name in WORLD_FILES] + sorted((root / "stack").rglob("*.py")):
+        copy = base / source.relative_to(root)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, copy)
+
+
 def run(control):
     rel, old, new, module, test = control
     with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
         base = pathlib.Path(tmp)
-        shutil.copytree(ROOT / ".github", base / ".github",
-                        ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy2(ROOT / "GC.yaml", base / "GC.yaml")  # ci_queue.py reads its limits there
-        shutil.copy2(ROOT / "MAINTAINERS", base / "MAINTAINERS")  # pr_box.py asks who is a core maintainer
-        shutil.copy2(ROOT / "MISTAKES.yaml", base / "MISTAKES.yaml")  # test_mistakes.py reads the real file
-        shutil.copytree(ROOT / "docs/templates", base / "docs/templates",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # root_yaml.py reads with its reader
-        shutil.copy2(ROOT / "AGENTS.md", base / "AGENTS.md")  # test_check_branch.py reads the rules for maintainers
-        (base / "stack").mkdir()
-        for name in ("test.sh", "compiler.sh", "reach.sh", "rattle.sh"):  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
-            shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
-        for source in (ROOT / "stack").rglob("*.py"):
-            copy = base / source.relative_to(ROOT)
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, copy)
-        example = "stack/ui-web/examples/settings.rt"  # test_stack_browser.py plants its bug there
-        (base / example).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / example, base / example)
-        shutil.copytree(ROOT / "rattle/tests/checks", base / "rattle/tests/checks",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # test_crate_checks.py runs it
-        shutil.copytree(ROOT / "tools/maintainer", base / "tools/maintainer",
-                        ignore=shutil.ignore_patterns("__pycache__"))  # test_land_pr.py runs the landing script
-        shutil.copy2(ROOT / "tools/check.py", base / "tools/check.py")  # test_check.py and test_tracked_binaries.py read it
+        world(base)
         apply(base, rel, old, new)
         out = subprocess.run(
             [sys.executable, "-B", "-m", "unittest", module],
@@ -1783,41 +1848,31 @@ def names(test):
     return "+".join(test) if isinstance(test, tuple) else test
 
 
-def target(rel):
-    """The path in the repository of the file that a control plants its bug in."""
-    return posixpath.normpath(f".github/{rel}")
+def module_of(control):
+    """The test module of a control, without the class that some rows name after it."""
+    return control[3].split(".")[0]
 
 
-def touched(controls, files, known):
-    """The controls whose planted file or test module is among the changed files, or that are not among the known ones."""
-    return [row for row in controls if row not in known or target(row[0]) in files
-            or f".github/scripts/{row[3].split('.')[0]}.py" in files]
-
-
-def changed(rev, root=ROOT):
-    """The files that differ between the commit and HEAD. A renamed file counts under both of its names."""
-    return set(subprocess.run(["git", "diff", "--no-renames", "--name-only", rev, "HEAD"], cwd=root, check=True,
-                              capture_output=True, text=True).stdout.splitlines())
-
-
-def rows_at(rev):
-    """The controls as the commit has them. None at all if it can't be read, so every control runs."""
-    said = subprocess.run(["git", "show", f"{rev}:.github/scripts/ci_controls.py"], cwd=ROOT, capture_output=True, text=True)
-    if said.returncode:
-        return []
-    old = {"__name__": "ci_controls_before", "__file__": str(ROOT / ".github/scripts/ci_controls.py")}
-    exec(compile(said.stdout, f"{rev}:ci_controls.py", "exec"), old)
-    return old["CONTROLS"]
+def asked(controls, words):
+    """The controls of the named modules: all of them with no name, none for the one word "none"."""
+    if not words:
+        return controls
+    known = {module_of(row) for row in controls} | {path.stem for path in (ROOT / ".github/scripts").glob("test_*.py")}
+    unknown = sorted(set(words) - known - {"none"})
+    if unknown or ("none" in words and len(words) > 1):
+        raise SystemExit(f"ci-controls: {' '.join(words)} names no test module, or more than none: {', '.join(unknown) or 'none'}")
+    return [row for row in controls if module_of(row) in words]
 
 
 def main(argv):
     controls = subjects.some("ci-controls", "planted faults (rows of CONTROLS)", CONTROLS)
-    if argv[:1] == ["--changed"]:
-        rev, = argv[1:]
-        controls = touched(CONTROLS, changed(rev), rows_at(rev))
     if "--list" in argv:
         for rel, _, _, module, test in CONTROLS:
             print(f"{rel}: {module}.{names(test)}")
+        return 0
+    controls = asked(controls, argv)
+    if not controls:
+        print("ci-controls: the change touches nothing that a planted bug of these modules reads; none run")
         return 0
     bad = 0
     pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE)

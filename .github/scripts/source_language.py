@@ -133,6 +133,9 @@ OPEN_BEFORE_THE_REFUSAL = (
 KEPT = {
     "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
     "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
+    ".github/scripts/repo_tests.py": "picks and runs the Python tests of .github/scripts, in the first job of a pull request, with no compiler there",
+    ".github/scripts/test_repo_tests.py": "tests of that runner",
+    ".github/scripts/crate_site_markup.py": "a helper of test_crate_site.py, renamed because it holds no tests",
     ".github/scripts/language_reference.py": "a check of tree_checks.py, which runs on any machine and in the merge bot, with no compiler there",
     ".github/scripts/test_language_reference.py": "tests of that check",
     ".github/scripts/test_landing_guard.py": "tests of the shell and Python landing tools",
