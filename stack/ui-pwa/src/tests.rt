@@ -167,6 +167,13 @@ fn the_worker_deletes_only_its_own_older_caches_and_keeps_other_origins_out() {
     assert!(sw.contains(r#"request.method !== "GET" || new URL(request.url).origin !== self.location.origin"#), "{sw}");
     assert!(sw.contains(r#"event.data === "ui-pwa:apply""#), "{sw}");
     assert!(sw.contains(r#"cache: "reload""#), "{sw}");
+    // Two scopes where one is a string prefix of the other must produce disjoint cache prefixes.
+    let scope_prefix = |s: &str| format!("{CACHE_PREFIX}{}:{s}-", s.len());
+    let a = scope_prefix("https://example.test/a/");
+    let ab_cache = format!("{}0123456789abcdef", scope_prefix("https://example.test/a/-b/"));
+    assert!(!ab_cache.starts_with(&a), "{ab_cache} matched {a}");
+    // A legacy activator deleting `ui-pwa-*` must never match a scoped cache.
+    assert!(!ab_cache.starts_with("ui-pwa-"), "{ab_cache} matched legacy ui-pwa- prefix");
 }
 
 /// A worker of the site `https://a.test/app/` in Node: its cache holds what it
@@ -252,11 +259,4 @@ fn a_page_asked_for_by_its_folder_or_with_a_query_is_the_kept_one() {
     ];
     assert_eq!(answers.lines().collect::<Vec<_>>(), want);
     fs::remove_dir_all(&dir).unwrap();
-    // Two scopes where one is a string prefix of the other must produce disjoint cache prefixes.
-    let scope_prefix = |s: &str| format!("{CACHE_PREFIX}{}:{s}-", s.len());
-    let a = scope_prefix("https://example.test/a/");
-    let ab_cache = format!("{}0123456789abcdef", scope_prefix("https://example.test/a/-b/"));
-    assert!(!ab_cache.starts_with(&a), "{ab_cache} matched {a}");
-    // A legacy activator deleting `ui-pwa-*` must never match a scoped cache.
-    assert!(!ab_cache.starts_with("ui-pwa-"), "{ab_cache} matched legacy ui-pwa- prefix");
 }
