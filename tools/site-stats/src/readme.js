@@ -31,11 +31,13 @@ export const day = (stamp) => {
   return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}, ${hh}:${mm} UTC`;
 };
 
-// "35 people", kept on one line. Three number columns beside a fork's name
-// are wider than GitHub's phone page (324px), and a table that scrolls
-// sideways there is what the pictures were once drawn to avoid; one cell of
-// counts with their words wraps instead, and reads aloud as a sentence.
-const count = (n, one, many) => `${Number(n)}&nbsp;${Number(n) === 1 ? one : many}`;
+// Ten squares, filled by a fork's share of the most commits any fork has: green
+// for ours, yellow for the others. GitHub strips styles, so a coloured character
+// is the only colour text can have there. A fork with any commit has one square.
+const bar = (n, most, ours) => {
+  const full = Math.max(1, Math.round((10 * Number(n)) / Math.max(1, Number(most))));
+  return [...(ours ? "🟩" : "🟨").repeat(full), ..."⬜".repeat(10 - full)].join("&#8288;"); // a joiner: a line may break between two squares
+};
 
 const fork = (name) => {
   if (!NAME.test(name)) return esc(clip(String(name), 60));
@@ -49,6 +51,7 @@ export const readme = (doc, numbers) => {
   const shown = numbers.filter((n) => n.shown.includes("readme") && Number.isSafeInteger(doc.repo[n.key]));
   if (!shown.length) return null;
   const rows = doc.forks && doc.forks.complete === true ? doc.forks.rows : [];
+  const most = Math.max(...rows.map((r) => Number(r.ahead)));
   const out = [
     "# Open Rattle in numbers",
     "",
@@ -63,9 +66,9 @@ export const readme = (doc, numbers) => {
     out.push(
       "## Every fork of Rattle, ranked by its own commits",
       "",
-      "| Fork | Its own work |",
-      "|---|---|",
-      ...rows.map((r, i) => `| ${i + 1}. ${fork(r.name)} | ${[count(r.ahead, "commit", "commits"), count(r.contributors, "person", "people"), count(r.stars, "star", "stars")].join(" · ")} |`),
+      "| # | Fork | Its&nbsp;own&nbsp;commits | People | Stars |",
+      "|--:|---|---|--:|--:|",
+      ...rows.map((r, i) => `| ${i + 1} | ${fork(r.name)} | ${bar(r.ahead, most, r.name === OURS)}&nbsp;${FORMATS.grouped(Number(r.ahead))} | ${Number(r.contributors)} | ${Number(r.stars)} |`),
       "",
       "Commits: for Open Rattle, the commits upstream does not have; for any other fork, the commits neither upstream nor Open Rattle has, so a fork that merged our work is not credited with it. People: who wrote those commits, bots left out.",
       "",

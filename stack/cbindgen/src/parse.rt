@@ -454,6 +454,22 @@ impl<'a> Reader<'a> {
         found
     }
 
+    /// Goes past one part of an item's header. The braces in `Lanes<{ N }>` aren't the item's own.
+    fn step_header(&mut self) {
+        if self.is_sign(0, '<') {
+            self.parameters_of_type();
+        } else {
+            self.step();
+        }
+    }
+
+    /// Goes up to the `{` or `;` that ends an item's header.
+    fn header(&mut self) {
+        while self.at < self.end && !self.is_sign(0, '{') && !self.is_sign(0, ';') {
+            self.step_header();
+        }
+    }
+
     /// Goes past a function's header from its parameters on, and its body or `;`.
     fn past_body(&mut self) {
         while self.at < self.end {
@@ -461,10 +477,18 @@ impl<'a> Reader<'a> {
                 return;
             }
             let brace = self.is_sign(0, '{');
-            let starred = self.at > 0 && self.tokens[self.at - 1] == Token::Sign('*');
-            let before = self.at.checked_sub(if starred { 2 } else { 1 }).map(|at| &self.tokens[at]);
-            let clause = matches!(before, Some(Token::Word(word)) if CLAUSES.contains(&word.as_str()));
-            self.step();
+            let starts_clause = |end: usize| {
+                let starred = end > 0 && self.tokens[end - 1] == Token::Sign('*');
+                let before = end.checked_sub(if starred { 2 } else { 1 }).map(|at| &self.tokens[at]);
+                matches!(before, Some(Token::Word(word)) if CLAUSES.contains(&word.as_str()))
+            };
+            // It may have a name, as in `ensures sorted { .. }` and `ghost count: { .. }`.
+            let end = if self.at > 0 && self.tokens[self.at - 1] == Token::Sign(':') { self.at - 1 } else { self.at };
+            let named = end > 0 && matches!(self.tokens[end - 1], Token::Word(_)) && starts_clause(end - 1);
+            // The code of an `asm fn`, as in `for "x86-64-v3" { .. }`. No type or bound ends with a string.
+            let code = self.at > 0 && matches!(self.tokens[self.at - 1], Token::Text(_));
+            let clause = starts_clause(self.at) || named || code;
+            self.step_header();
             if brace && !clause {
                 return;
             }
@@ -478,9 +502,7 @@ impl<'a> Reader<'a> {
         let generic = self.parameters_of_type();
         let inside = self.group('(');
         let mut result = *self;
-        while result.at < result.end && !result.is_sign(0, '{') && !result.is_sign(0, ';') {
-            result.step();
-        }
+        result.header();
         result = Reader { at: self.at, end: result.at, ..result };
         self.past_body();
         let symbol = attributes.export?;
@@ -644,7 +666,7 @@ impl<'a> Reader<'a> {
     fn item(&mut self, attributes: Attributes, method: bool, found: &mut Module) {
         let public = self.visibility();
         let mut ahead = *self;
-        while ["default", "const", "async", "unsafe", "safe"].iter().any(|word| ahead.is_word(0, word)) {
+        while ["final", "default", "const", "async", "unsafe", "safe", "asm"].iter().any(|word| ahead.is_word(0, word)) {
             ahead.at += 1;
         }
         let abi = ahead.abi();
@@ -659,9 +681,7 @@ impl<'a> Reader<'a> {
         }
         if ["unsafe", "extern", "impl", "trait", "auto", "default"].iter().any(|word| self.is_word(0, word)) {
             let block = self.is_word(0, "impl") || self.is_word(1, "impl");
-            while self.at < self.end && !self.is_sign(0, '{') && !self.is_sign(0, ';') {
-                self.step();
-            }
+            self.header();
             if let Some(inside) = self.group('{') {
                 if block && !attributes.test {
                     // Only a method that is exported matters, since it is left out by name.
@@ -705,16 +725,16 @@ impl<'a> Reader<'a> {
                 let Attributes { docs, repr, condition, .. } = attributes;
                 found.items.push(Item { name, kind, docs, repr, generic, public, condition });
             }
-        } else if self.is_sign(1, '!') {
-            // A macro's call or definition, whose tokens aren't items yet.
+        } else if keyword == "static" || keyword == "ghost" {
+            self.until(';');
+            self.eat_sign(';');
+        } else {
+            // A macro's call or definition, whose tokens aren't items yet, or what isn't an item.
+            // Either ends with a `{ .. }` or a `;`, and the next item comes after it.
             while self.at < self.end && !self.is_sign(0, '{') && !self.is_sign(0, ';') {
                 self.step();
             }
             self.step();
-        } else {
-            // A static, or what isn't an item.
-            self.until(';');
-            self.eat_sign(';');
         }
     }
 
@@ -750,9 +770,7 @@ impl<'a> Reader<'a> {
                 Some(Kind::Struct(fields))
             }
             _ => {
-                while self.at < self.end && !self.is_sign(0, '{') && !self.is_sign(0, ';') {
-                    self.step();
-                }
+                self.header();
                 let Some(inside) = self.group('{') else {
                     self.eat_sign(';');
                     return Some(Kind::Struct(Vec::new()));
