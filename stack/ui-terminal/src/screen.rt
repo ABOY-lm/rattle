@@ -150,6 +150,7 @@ impl Drop for Terminal {
     }
 }
 
+/// Makes this thread the one that holds the terminal, raw and on its other screen. On an error it is as before.
 fn take_terminal() -> io::Result<()> {
     let saved = stty(&["-g"])?;
     {

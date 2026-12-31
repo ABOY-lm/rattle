@@ -1238,6 +1238,29 @@ fn a_server_that_closes_the_connection_gives_an_io_error() {
     });
 }
 
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    let fake = Fake::raw(|mut stream| stream.write_all(&err("ERR max number of clients reached")).unwrap());
+    let mut conn = connect(&fake);
+    fake.finish(); // It has closed: what the client sends next is answered with a reset.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    conn.wire.write(b"*", deadline).unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // the reset comes back
+    assert_eq!(conn.wire.read_value(deadline), Ok(Value::Error("ERR max number of clients reached".to_string())));
+    // A write says that the connection is over, and not that a timeout was refused.
+    let Err(Error::Io(kind)) = conn.wire.write(b"*", deadline) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+    assert!(crate::unless_ended(Err(std::io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = crate::unless_ended(Err(std::io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+}
+
 #[test]
 fn a_password_is_sent_before_hello() {
     over_sockets(|socket| {

@@ -20,6 +20,8 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-check-ran-a-file-nobody-owns:
   - test:.github/scripts/test_tree_checks.py::test_every_file_a_check_runs_has_an_owner
+  a-compiler-test-landed-that-no-run-had-compiled:
+  - test:rattle/compiler/driver/tests/src/selection.rt::a_twin_arrives_changes_and_leaves
   a-constants-error-hid-the-rest-of-the-test:
   - gate:rattle/tests/errors/BUILD.bazel
   a-faster-compiler-did-not-make-the-tests-faster:
@@ -59,6 +61,8 @@ enforcement:
   a-proof-was-judged-by-an-old-main:
   - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
   - gate:.github/scripts/ci_controls.py
+  a-refusal-tested-with-a-broken-frame:
+  - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-rule-rested-on-a-step-that-is-skipped:
@@ -75,6 +79,9 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-silent-panic-in-stds-own-file:
   - test:.github/scripts/test_unwinding_twins.py::test_a_twin_in_std_panics_so_that_it_can_be_caught
+  a-skipped-job-skipped-the-offer:
+  - test:.github/scripts/test_rattle_compiler.py::test_bootstrap_offers_what_it_built_on_main_and_compared
+  - gate:.github/scripts/ci_controls.py
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
   a-stop-was-not-seen-in-a-wait:
@@ -411,6 +418,9 @@ enforcement:
   readme-table-scrolls-sideways:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
+  readme-tables-lost-their-colours-as-text:
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_shows_its_share_in_colour
+  - test:.github/scripts/test_support_matrix.py::test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
   - gate:rattle/reference/mounts/generate.sh
@@ -531,6 +541,9 @@ enforcement:
   the-library-used-what-the-reference-refuses:
   - test:.github/scripts/test_library_consts.py::test_every_const_parameter_is_a_usize
   - test:.github/scripts/test_library_consts.py::test_every_macro_is_handed_on_by_its_full_path
+  the-pump-spent-the-requests-of-every-check:
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_reads_no_files_of_a_head_that_something_else_holds
   the-same-failed-runs-took-every-read:
   - test:.github/scripts/test_ci_slots.py::test_a_run_behind_a_dozen_failed_ones_is_read_within_two_sweeps
   the-slot-step-missed-a-new-import:
@@ -572,6 +585,8 @@ enforcement:
   - lint:.github/scripts/windows_paths.py
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
+  windows-tests-compiled-and-never-run:
+  - gate:rattle/tests/unproved/std_windows.sh
   work-taken-with-its-authors-servers:
   - test:.github/scripts/test_workflow_steps.py::test_an_action_of_another_owner_is_not_used
   workflow-group-not-stopped:
@@ -603,6 +618,10 @@ lessons:
     cause: A check of the whole tree ran a program that CODEOWNERS gave no owner, so a change of it needed no person to read it
     prevention: Every program that a check runs has an owner, held by a test over the list of checks
     guards: [.github/scripts/test_tree_checks.py in the repo checks job]
+  a-compiler-test-landed-that-no-run-had-compiled:
+    cause: "A batch of taken commits brought tests of the driver that call `Session::set_windows`, a method that had become `set_platform` a week before. The checks of a pull request do not compile the unit tests of the compiler, so it landed on 30 Dec 2026, and every bootstrap run on demand was red after it, also those of changes that were right"
+    prevention: "A change to a test crate under rattle/compiler gets a green bootstrap run of its own branch before it lands, and a red job of that run is read to its first error message instead of being called known"
+    guards: ["bootstrap.yml with from=last on the branch, job unit tests and error messages of rattle"]
   a-constants-error-hid-the-rest-of-the-test:
     cause: "On 30 Dec 2026 two error tests came in with a batch of taken commits and never passed here: each held one wrong constant and several wrong functions, and our compiler stops after the errors of constants. bootstrap.yml on main was red for a day, and descriptions called the two failures known. The tell was a list of red tests that nobody had a repair for."
     prevention: "An error test holds mistakes that one stage of the compiler reports. Run a taken error test with our compiler before the pull request opens. A test that is red on main gets a repair the same day, not a mention."
@@ -663,6 +682,10 @@ lessons:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
     guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-refusal-tested-with-a-broken-frame:
+    cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
+    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
+    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused]
   a-release-refused-after-its-approval:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
@@ -687,6 +710,10 @@ lessons:
     cause: 'Two files of std that stand in for others in an unwinding build wrote a bare panic!, which inside std is core''s macro. That one ends the program without a message and can''t be caught, so a scope with a failed thread and a poisoned Once stopped the program instead of panicking.'
     prevention: 'In a NAME.unwind.rt of std write crate::panic!. A test reads those files and refuses the bare macros.'
     guards: [test]
+  a-skipped-job-skipped-the-offer:
+    cause: 'The job that offers a new compiler to the pull requests'' tests had a condition without a word on the jobs before it. GitHub then skips a job when any job before it was skipped, however far back. When the test programs began to wait for the build after a push too, one of the two builds was always skipped, so the offer was as well, in a build from source on main that passed everything (29 Dec 2026)'
+    prevention: 'A job behind one that may be skipped starts its condition with !cancelled() and names the result of each job it needs'
+    guards: [.github/scripts/test_rattle_compiler.py, two planted bugs in ci_controls.py]
   a-slow-page-held-every-landing:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
@@ -1043,6 +1070,10 @@ lessons:
     cause: The README's support tables were wide Markdown tables, and GitHub gives any table wider than its page a sideways scroll bar (46 of 50 on a phone, two on a desktop); a test forbade the drawings that would have fitted
     prevention: 'The owner lifted the ban on 31 Dec 2026: README tables are text, so they can be translated and indexed; a wide one may scroll. The site keeps its tables to its width'
     guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
+  readme-tables-lost-their-colours-as-text:
+    cause: When the README's drawings became Markdown, two of its tables kept no colour, the others one small dot in a cell, and GitHub squeezed every wide column to its longest word, because nobody looked at the page as GitHub shows it
+    prevention: Every count in a README table starts with a bar of coloured squares, words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
+    guards: [.github/scripts/test_support_matrix.py colour and one-line tests]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'
     prevention: After changing a token, an instruction, a limit or the parser's item parts, run rattle/reference/mounts/generate.sh and commit what it writes; the repo checks job and tools/check.py run it with --check
@@ -1167,6 +1198,10 @@ lessons:
     cause: 'std''s new _mm_prefetch copied Rust''s `const STRATEGY: i32`; rattle/reference reads no const parameter but usize, and a pull request''s checks start from a finished compiler, so only the daily build from source failed, after the merge (27 Dec 2026). Behind it stood a second one, `pub use is_x86_feature_detected;`, which olekspa found by running the reference on the fix'
     prevention: 'Write const parameters of the library and the compiler as usize, and hand a macro on as `pub use crate::NAME;`; after a change that uses a newer feature of the language in core, os, access, heap, global, alloc or std, start one build from source by hand'
     guards: [.github/scripts/test_library_consts.py in the repo checks job]
+  the-pump-spent-the-requests-of-every-check:
+    cause: The pump of ci_slots.py ran after every finished test run and read about 75 pages of GitHub's API each time, among them the files of every pull request that another check held anyway; on 31 Dec 2026 its 58 runs in one hour asked for several times the 1000 requests that all our workflows share, and trusted-base went red on finished pull requests because GitHub gave it no answer
+    prevention: A pass of the pump that another run's end sets off first asks how many requests are left, and leaves the work to the timer's pass when fewer than spare_requests of ci-budget.yaml remain; the files of a pull request are read only when nothing else holds it; before a job is started by an event, its requests times its runs in a busy hour are counted
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job]
   the-same-failed-runs-took-every-read:
     cause: The pump gave its job reads to whoever had waited longest among the failed runs, so a dozen that may not start again kept every other one unread at every sweep
     prevention: The line begins further on at every ten minutes and only its start is read, held by a test with more failed runs than reads
@@ -1211,6 +1246,10 @@ lessons:
     cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (#33)
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
     guards: [.github/scripts/windows_paths.py in the repo checks job, tools/hooks/pre-commit]
+  windows-tests-compiled-and-never-run:
+    cause: "On 31 Dec 2026 a change of std's Windows dup2 was read and its bootstrap run had passed, but its new tests had run nowhere: std_windows.sh only compiles them on Linux, bootstrap.yml skips even that, and the programs wait for a person with a Windows machine. The tell was a comment in the test script: Nothing here runs them."
+    prevention: "A test that needs another system runs in a workflow on that system, with a planted fault that the workflow must see. Before naming a run as proof of a change, look for the change's own test in the run's log."
+    guards: ["rattle/tests/unproved/std_windows.sh --on-windows, called by .github/workflows/windows-compiler.yml, which also asks that a planted fault is seen"]
   work-taken-with-its-authors-servers:
     cause: 'Files that are taken from another project can bring its own actions and downloads. Then our checks and the projects that copy our examples would depend on an account that is not ours. Only the person who read each pick looked for it.'
     prevention: 'A test holds the short list of the accounts whose actions any workflow file here may run, the examples included. A new account goes on that list by a decision, not with a pick.'
