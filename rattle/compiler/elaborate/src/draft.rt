@@ -727,6 +727,8 @@ fn target_of(op: Op) -> Option<Place>
     }
 }
 
+/// Returns a fresh scope, reusing one from the spare vector if available.
+/// The returned scope has no variables, no cleanups, and `has_await = false`.
 fn empty_scope(spare: &mut Vec<Scope>) -> Scope
     ensures variables { variables_end result ≡ 0 }
     ensures cleanups { (cleanups_end result ≡ 0) × (scope_exprs result ≡ 0) }
@@ -740,6 +742,8 @@ fn empty_scope(spare: &mut Vec<Scope>) -> Scope
     scope
 }
 
+/// Classifies an opener operation into its statement kind.
+/// `Scope`, `Block`, `Loop` and `Await` map to their respective kinds; all other openers are `Choice`.
 fn kind_of(op: &Op) -> Kind {
     match *op {
         Op::Scope(_) => Kind::Scope,
