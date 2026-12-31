@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! `load`: sends many requests to an HTTP/1.1 server and reports how it did, or runs for a
 //! long time and fails if the server grows or starts to fail. The stack plan lists a soak test
 //! and a load test as open work; this is both.
@@ -11,8 +13,8 @@
 //! `Schedule` of `run`, and `soak::judge`. The trusted I/O is `exchange` and the worker
 //! threads of `run`, and the reading of `/proc` in `soak`.
 //!
-//! Each module's doc lists the properties it keeps, and `tests.rs` tests each of them. Read
-//! `run.rs` first for why a load can be measured wrongly (coordinated omission).
+//! Each module's doc lists the properties it keeps, and `tests.rt` tests each of them. Read
+//! `run.rt` first for why a load can be measured wrongly (coordinated omission).
 //!
 //! Only what the tool needs of HTTP is here: `http://` (no TLS), one fixed request, a
 //! connection for each worker thread (the server of this stack also uses one thread for each

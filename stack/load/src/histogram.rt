@@ -1,6 +1,6 @@
 //! A histogram of latencies that keeps every percentile within 0.1%.
 //!
-//! Owns: `Histogram`. Never absorbs: timing a request, which is `run.rs`.
+//! Owns: `Histogram`. Never absorbs: timing a request, which is `run.rt`.
 //!
 //! The idea is HdrHistogram's (<https://hdrhistogram.org/>, Gil Tene): a value
 //! is not stored, only the count of its bucket. The first 2048 values each have
@@ -9,7 +9,7 @@
 //! values in it, from one nanosecond to hours, in a few thousand counters
 //! that grow only as far as the largest value seen.
 //!
-//! The properties it keeps, tested in `tests.rs`: `count`, `min`, `max` and
+//! The properties it keeps, tested in `tests.rt`: `count`, `min`, `max` and
 //! `mean` are exact; a percentile is the smallest bucket top that holds at
 //! least that share of the values, so for values under 2048 it is exact, for
 //! larger ones it is above the true value by at most 0.1%, and it never

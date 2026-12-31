@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! `monitoring`: cloud logs and metrics ingestion for Google Cloud Monitoring,
 //! AWS CloudWatch, and Azure Monitor.
 //!
@@ -5,7 +7,7 @@
 //! error handling in `error`, and three cloud clients (`gcp`, `aws`, `azure`)
 //! built over `client`, `json`, `datetime` and `object_store::sigv4`.
 //!
-//! The properties it keeps, tested in `tests.rs`: empty names, control
+//! The properties it keeps, tested in `tests.rt`: empty names, control
 //! characters, path traversal segments, non-finite metric values, duplicate
 //! metric names, invalid CloudWatch units, unsorted or >24h log batches,
 //! non-loopback `http://` endpoints, and oversized batches are refused before

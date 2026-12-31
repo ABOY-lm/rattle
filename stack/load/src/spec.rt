@@ -1,9 +1,9 @@
 //! The request to send, as bytes, and which addresses it may be sent to.
 //!
 //! Owns: `Spec`, `is_private` and `check_target`. Never absorbs: resolving a
-//! host or opening a socket, which is `exchange.rs`.
+//! host or opening a socket, which is `exchange.rt`.
 //!
-//! The properties it keeps, tested in `tests.rs`: the request line, `Host`,
+//! The properties it keeps, tested in `tests.rt`: the request line, `Host`,
 //! the fields in the order given and the body are written as RFC 9112
 //! sections 3 and 6 say, with a `Content-Length` that is the body's real length
 //! (also `0` for POST and PUT, RFC 9110 section 8.6); nothing the caller gives can

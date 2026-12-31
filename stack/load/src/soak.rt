@@ -11,7 +11,7 @@
 //! and only the failures are judged (reading the working set of a process on Windows needs
 //! a call into the system that this crate does not make).
 //!
-//! The properties it keeps, tested in `tests.rs`: the first point at or after the warm-up is
+//! The properties it keeps, tested in `tests.rt`: the first point at or after the warm-up is
 //! the baseline if another point follows it. Otherwise the first sample is the baseline.
 //! The run fails when the most memory seen after the baseline passes it by more than
 //! `rss_growth` bytes, or the most open files by more than `fd_growth`, or the failures

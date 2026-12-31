@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `ptx::translate` on the text that `emit_ptx` writes. `testdata/device.ptx` is its output for
-//! `rattle/tests/ptx/device`.
+//! kernels like those of `rattle/tests/ptx/kernels`.
 
 use crate::ptx::{kernels, translate};
 use crate::{Arg, Error, SPIRV_MAGIC, VulkanDevice, words_to_bytes};

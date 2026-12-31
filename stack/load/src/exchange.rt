@@ -3,7 +3,7 @@
 //! Owns: `Failure`, `Link` and `classify`. This is the trusted I/O of the crate. The answer is
 //! read by `client::receive`, so what counts as a well-formed answer is the client's.
 //!
-//! The properties it keeps, tested in `tests.rs`: a failure is one of `Refused` (nothing
+//! The properties it keeps, tested in `tests.rt`: a failure is one of `Refused` (nothing
 //! accepted the connection), `Timeout` (the deadline for connecting, sending and the whole
 //! answer passed), `Reset` (the connection was reset or broken), `Closed` (the server closed
 //! before it sent any byte of an answer), `Malformed` (bytes came that are not an answer, or

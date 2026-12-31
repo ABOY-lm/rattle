@@ -1,7 +1,7 @@
 //! Sending the requests: the schedule, the worker threads and their counts.
 //!
 //! Owns: `Schedule`, `Config`, `Running` and `run`. Never absorbs: one exchange, which is
-//! `exchange.rs`, and what a run is judged by, which is `soak.rs`.
+//! `exchange.rt`, and what a run is judged by, which is `soak.rt`.
 //!
 //! There are two ways to load a server, and they measure different things. In a closed
 //! loop each connection sends its next request when the last answer has come, so a server
@@ -12,7 +12,7 @@
 //! from when it was due: a request that had to wait for a slow answer ahead of it on its
 //! connection is late by that wait, as a user would be.
 //!
-//! The properties it keeps, tested in `tests.rs`: with a number of requests, exactly that
+//! The properties it keeps, tested in `tests.rt`: with a number of requests, exactly that
 //! many are sent, over any number of connections; with a duration at a rate, the requests
 //! sent are the rate times the duration (rounded up), the i-th due at i over the rate
 //! with no drift, and they arrive at the server at about that rate and not in one burst;

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+#![dialect(Rust)]
+
 //! Zero-dependency StableHLO v1.0 IR, static verifier, MLIR text emitter,
 //! CPU reference evaluator, and order-independent floating-point error bounds.
 

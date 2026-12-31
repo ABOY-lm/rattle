@@ -1,9 +1,9 @@
 //! The command line: `load URL [options]` and `load soak URL --pid PID --duration TIME [options]`.
 //!
 //! Owns: `Args`, `parse`, `parse_duration` and `parse_size`. Never absorbs: running anything,
-//! which is `main.rs`.
+//! which is `main.rt`.
 //!
-//! The properties it keeps, tested in `tests.rs`: an option is read as `--name value` or
+//! The properties it keeps, tested in `tests.rt`: an option is read as `--name value` or
 //! `--name=value`, and the short forms `-c -d -n -r -X -H` as `-c 8`; a duration is a number
 //! and `ms`, `s`, `m` or `h`; a size is a number and an optional `K`, `M` or `G` (powers of
 //! 1024); a value that is not a number, is zero where zero means nothing, or is missing, an

@@ -8,10 +8,10 @@ and Azure Monitor, built on `crypto`, `datetime`, `json`, `client` and
 
 This is plain Rust, **tested and not proved**, and it has had **no outside
 review**. All three cloud clients are tested over loopback sockets against
-scripted fake servers. Against a live account: on 2026-12-22 `aws-live
-cloudwatch` sent a metric point and a log event to CloudWatch in `eu-north-1`,
-and both were read back with the AWS CLI. The Google and Azure clients have not
-been run against live endpoints.
+scripted fake servers. Its author sent one
+metric point and one log event to CloudWatch in December 2026 and read both
+back; that program is not in this repository. The Google and Azure clients have
+not been run against live endpoints.
 
 Endpoints must use `https://`; plain `http://` is refused unless the host is a
 loopback address (`localhost`, `127.0.0.1`, or `[::1]`) for local testing.
@@ -50,7 +50,7 @@ separately once RSA signing is available.
 
 ## The properties it keeps
 
-Tested in `src/tests.rs`:
+Tested in `src/tests.rt`:
 
 - non-loopback `http://` endpoints are refused while `https://` and loopback
   `http://` (`localhost`, `127.0.0.1`, `[::1]`) are accepted;

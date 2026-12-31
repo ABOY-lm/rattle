@@ -1,8 +1,8 @@
 //! What a run found, and how it is written.
 //!
-//! Owns: `Report` and its text. Never absorbs: counting, which is `run.rs`.
+//! Owns: `Report` and its text. Never absorbs: counting, which is `run.rt`.
 //!
-//! The properties it keeps, tested in `tests.rs`: `sent` is `answered` plus the failures;
+//! The properties it keeps, tested in `tests.rt`: `sent` is `answered` plus the failures;
 //! `answered` is the sum of the status counts and the number of latencies; `rate` is the
 //! answers a second over the time from the start of the run to its last answer; the text
 //! names every status and every kind of failure that happened, and `none` when none did.
