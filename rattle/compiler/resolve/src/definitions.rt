@@ -530,7 +530,7 @@ impl Definitions {
     }
 
     /// Removes an item from the items, the index and its home, and gives it and that home back.
-    /// A caller that removes items in a batch has to rebuild the crowded tables with [`Self::index_members`].
+    /// The crowded tables keep its id; a lookup passes over an impl that is gone.
     pub(crate) fn remove(&mut self, id: ItemId) -> Option<(Item, Option<Home>)> {
         let item = self.items.find(id)?.clone();
         self.index.remove(&item);
