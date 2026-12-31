@@ -1284,6 +1284,19 @@ CONTROLS = [
     # The pump starts a run the box holds, line or no line.
     (S, 'return pr_box.problem(pr) is None and pr_box.waits(pr) is None', 'return True',
      "test_ci_slots", "test_a_run_held_by_the_box_starts_once_the_description_is_right"),
+    # The runs of other workflows that the box stopped wait for the merge bot's pass on the clock, which may be hours away.
+    (S, 'boxed(prs, listed("runs?event=pull_request&status=failure"), limits)', "[]",
+     "test_ci_slots", "test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped"),
+    # The pump starts a run of another workflow again whatever failed in it.
+    (S, 'and why_stopped(jobs_of(c["run"]["id"])) == "box" and start(c)', "and start(c)",
+     "test_ci_slots", "test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped"),
+    # A run of the old head is started again, and cancels the one of the new head.
+    (S, '.get("sha", c["run"]["head_sha"]) != c["run"]["head_sha"]', '.get("sha", c["run"]["head_sha"]) == ""',
+     "test_ci_slots", "test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped"),
+    # A held run that the pump started first ends the bot's step, and with it every merge.
+    ("scripts/automerge_bot.py", "except subprocess.CalledProcessError as e:  # the pump or a person was first",
+     "except ZeroDivisionError as e:",
+     "test_automerge_bot", "test_a_held_run_that_was_started_already_holds_up_no_other"),
     # The merge bot's own reading of CODEOWNERS knows fewer forms than trusted_base.py's.
     ("scripts/trusted_base.py", "return any(form.match(pat) for form in FORMS) and",
      "return any(form.match(pat) for form in FORMS[:-1]) and",

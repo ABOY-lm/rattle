@@ -216,6 +216,47 @@ class Pump(unittest.TestCase):
         with mock.patch.object(pr_box, "read", mock.Mock(side_effect=ValueError)), mock.patch.object(S, "log"):
             self.assertFalse(S.box_open("o/r", 7))
 
+    def test_the_pump_starts_the_runs_of_other_workflows_that_the_box_stopped(self):
+        box = [{"name": "the author ran the checks", "conclusion": "failure", "runner_name": "r",
+                "steps": [{"name": S.BOX_STEP, "conclusion": "failure"}]}]
+
+        def held(id, file="install.yml", **kw):
+            return dict(done(id, "failure", sha="a", **kw), path=f".github/workflows/{file}")
+
+        def started(*failed, jobs=box, right=True, head="a", **facts):
+            asked = []
+
+            def api(path, *args, check=True):
+                if "-X" in args:
+                    return asked.append(path) or {}
+                if "/pulls?" in path:
+                    return [pr(1, "a", **facts)]
+                if "/pulls/" in path:
+                    return {"mergeable": True, "head": {"sha": head}}
+                if "/jobs?" in path:
+                    return {"jobs": jobs}
+                return {"workflow_runs": list(failed) if "status=failure" in path and path.endswith("&page=1") else []}
+
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(S, "load_budget", lambda text: (L, KINDS)), \
+                    mock.patch.object(S, "box_open", return_value=right) as box_open:
+                S.pump("o/r", False, now=NOW, api=api)
+            self.assertLessEqual(box_open.call_count, 1)  # one question for all the runs of a push
+            return asked
+
+        def again(*ids):
+            return [f"repos/o/r/actions/runs/{n}/rerun-failed-jobs" for n in ids]
+
+        self.assertEqual(started(held(2), held(3, "platforms.yml")), again(2, 3))
+        self.assertEqual(started(held(2), held(4)), again(4))  # the newest of a workflow
+        self.assertEqual(started(held(2), right=False), [])
+        self.assertEqual(started(held(2), jobs=FAILED), [])
+        self.assertEqual(started(held(2), draft=True), [])
+        self.assertEqual(started(held(2), head="b"), [])  # it would cancel the run of the new head
+        self.assertEqual(started(held(2, attempt=L["max_attempts"])), [])
+        self.assertEqual(started(held(2, "antt.yml"), held(3, "trusted-base.yml")), [])  # started elsewhere
+        many = [held(n, f"w{n}.yml") for n in range(2, 2 + L["max_starts"] + 1)]
+        self.assertEqual(len(started(*many)), L["max_starts"])
+
     def test_box_open_checks_policy_at_the_runs_frozen_base(self):
         import base64
         import pr_box
