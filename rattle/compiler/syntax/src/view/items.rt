@@ -564,15 +564,15 @@ impl<'a> View<'a> for Field<'a> {
 /// The shape of a field: either a real field or a ghost field.
 #[derive(Clone, Copy)]
 pub enum FieldKind<'a> {
-    /// A real field: `is_pinned` is true for a `pinned` field, `name` is `None` for a tuple field,
+    /// A real field: `is_pinned` is true for a `pin` field, `name` is `None` for a tuple field,
     /// and `ty` is the field's type.
     Real {
         is_pinned: bool,
         name: Option<Ident<'a>>,
         ty: Type<'a>,
     },
-    /// A ghost field (`ghost name: ty`), which carries a name and a term type rather than a runtime
-    /// type.
+    /// A ghost field (`ghost name: { ty }`), which carries a name and a term type rather than a
+    /// runtime type.
     Ghost { name: Ident<'a>, ty: Term<'a> },
 }
 
