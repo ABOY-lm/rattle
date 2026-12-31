@@ -1,0 +1,11 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "antt/crates/antt-appendvec/src/lib.rs", "change": "edited", "why": "An element type that with_capacity cannot take is refused at compile time (anthropics/rattle#1641)"}
+  - {"path": "antt/crates/antt-native/src/char.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
+  - {"path": "antt/crates/antt-native/src/nat.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
+  - {"path": "antt/crates/antt-native/src/string.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
+  - {"path": "antt/crates/antt-native/tests/nat_second_oracle/main.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
+  - {"path": "antt/crates/antt-terms/src/native.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
+  - {"path": "antt/docs/native-extensions.md", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
