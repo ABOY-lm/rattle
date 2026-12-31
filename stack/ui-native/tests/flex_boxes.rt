@@ -9,14 +9,17 @@ use ui::element::Element;
 /// Builds a textless flex tree for one Chrome comparison.
 fn sample(case: usize) -> Element {
     match case {
-        0 => node("main", "root", "display:flex; width:95px; height:20px", vec![
+        0 => node("main", "root", "display:flex; width:100px; gap:5px; height:20px", vec![
             node("span", "a", "flex:1 1 30px; height:10px", vec![]), node("div", "b", "flex:2 1 20px", vec![]),
         ]),
         1 => node("main", "root", "display:flex; width:80px", vec![
             node("div", "a", "", vec![node("div", "inner", "width:60px; height:10px", vec![])]),
             node("div", "b", "width:60px; min-width:0", vec![]),
         ]),
-        3 => node("main", "root", "display:flex; width:90px", vec![
+        2 => node("main", "root", "display:flex; width:100px; height:120px; flex-direction:column; gap:10px; align-items:center; justify-content:space-between", vec![
+            node("div", "a", "height:30px; width:30px", vec![]), node("div", "b", "height:20px; width:20px", vec![]),
+        ]),
+        3 => node("main", "root", "display:flex; width:100px; gap:10px", vec![
             node("div", "a", "width:70px; min-width:0; height:5px", vec![]),
             node("div", "b", "width:50px; min-width:0; height:5px", vec![]),
         ]),
@@ -29,6 +32,11 @@ fn sample(case: usize) -> Element {
             let children = (0..12).map(|index| node("div", &format!("item-{index}"), css, vec![])).collect();
             node("main", "root", "display:flex; width:100px", children)
         }
+        87 | 88 => {
+            let justify = if case == 87 { "space-around" } else { "space-evenly" };
+            let css = format!("display:flex; width:60px; padding-left:60px; justify-content:{justify}");
+            node("main", "root", &css, vec![node("div", "a", "flex:none; width:100px; height:10px", vec![])])
+        }
         89 => node("main", "root", "display:flex; width:100px", vec![
             node("div", "a", "width:20px; height:100%", vec![node("div", "inner", "height:10px", vec![])]),
             node("div", "b", "width:20px; height:40px", vec![]),
@@ -39,17 +47,25 @@ fn sample(case: usize) -> Element {
         91 => node("main", "root", "display:flex; width:100px", vec![
             node("div", "a", "width:10px; flex-basis:content", vec![node("div", "inner", "width:30px; height:10px", vec![])]),
         ]),
+        92 => node("main", "root", "display:flex; width:100px; height:40px; row-gap:17px; column-gap:5px; align-items:flex-start", vec![
+            node("div", "a", "width:20px; height:10px; align-self:flex-end", vec![]),
+            node("div", "b", "width:20px; height:10px", vec![]),
+        ]),
+        93 => {
+            let children = (0..4).map(|index| node("div", &format!("item-{index}"), "width:7px", vec![])).collect();
+            node("main", "root", "display:flex; width:100px; gap:1px; justify-content:space-evenly", children)
+        }
         94 => node("main", "root", "display:flex; width:100px", vec![
             node("div", "a", "flex:1 1 10px; min-width:38px", vec![]),
             node("div", "b", "flex:1 1 10px; max-width:20px", vec![]),
             node("div", "c", "flex:1 1 10px", vec![]),
         ]),
         95 => node("main", "root", "display:flex; width:100px; height:80px", vec![
-            node("div", "a", "display:flex; width:40px; height:40px; min-width:0", vec![
+            node("div", "a", "display:flex; width:40px; height:40px; align-items:center; min-width:0", vec![
                 node("div", "inner-a", "flex:1; height:8px", vec![]), node("div", "inner-b", "flex:1; height:16px", vec![]),
             ]),
         ]),
-        96 => node("main", "root", "display:flex; flex-direction:column; width:100px; height:80px", vec![
+        96 => node("main", "root", "display:flex; flex-direction:column; width:100px; height:80px; gap:10%", vec![
             node("div", "a", "flex:0 1 25%; width:25%", vec![]),
             node("div", "b", "height:50%; width:50%", vec![]),
         ]),
@@ -69,10 +85,16 @@ fn sample(case: usize) -> Element {
         ]),
         101 => node("main", "root", "display:flex; width:100px; max-height:30px", vec![
             node("div", "a", "width:20px", vec![node("div", "inner", "width:5px; height:50px", vec![])]),
-            node("div", "b", "width:20px; height:10px", vec![]),
+            node("div", "b", "width:20px; height:10px; align-self:flex-end", vec![]),
         ]),
+        102 => {
+            let children = (0..20).map(|index| node("div", &format!("item-{index}"),
+                "flex:none; width:1px; height:1px", vec![])).collect();
+            node("main", "root", "display:flex; width:40.28125px; justify-content:space-between", children)
+        }
         _ => {
             let width = 60 + (case * 37) % 121;
+            let gap = case % 8;
             let count = 2 + case % 4;
             let mut items = Vec::new();
             for index in 0..count {
@@ -84,7 +106,7 @@ fn sample(case: usize) -> Element {
                 items.push(node("div", &format!("item-{index}"),
                     &format!("flex:{grow} {shrink} {basis}px; height:{height}px; min-width:0"), vec![]));
             }
-            node("main", "root", &format!("display:flex; width:{width}px"), items)
+            node("main", "root", &format!("display:flex; width:{width}px; gap:{gap}px; align-items:flex-start"), items)
         }
     }
 }

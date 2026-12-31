@@ -94,21 +94,20 @@ fn main() {
     let mode = std::env::args().nth(1);
     match mode.as_deref() {
         Some("flex") => flex_boxes::run(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
-        Some("flex-padded-shrink") => show_flex(node("main", "page", "display:flex;width:90px", vec![
+        Some("flex-padded-shrink") => show_flex(node("main", "page", "display:flex;width:100px;gap:10px", vec![
             node("div", "first", "flex:0 1 80px;padding:0 5px", vec![]),
             node("div", "second", "flex:0 1 40px;padding:0 10px", vec![]),
         ]), ""),
-        Some("flex-hidden") => show_flex(node("main", "page", "display:flex", vec![
+        Some("flex-hidden") => show_flex(node("main", "page", "display:flex;gap:5px", vec![
             node("span", "first", "width:10px", vec![]),
             node("div", "hidden", "display:none;flex:100 0 90px", vec![Element::text("hidden")]),
             node("div", "second", "width:20px", vec![]),
         ]), ""),
         Some("flex-cascade") => show_flex(node("main", "page",
-            "display:flex;flex:0 0 1rem;font-size:5px", vec![
-                node("div", "first", "flex:inherit;flex-basis:2em;height:10px", vec![]),
-                node("div", "second", "width:10px;flex:inherit;flex-basis:initial;height:10px", vec![]),
-                node("div", "third", "width:6px;flex:none;flex-grow:1;flex:unset;height:10px", vec![]),
-                node("div", "fourth", "width:3px;flex:inherit;height:10px", vec![]),
+            "display:flex;flex:0 0 1rem;height:40px;align-self:start;align-items:end;gap:1em;font-size:5px", vec![
+                node("div", "first", "flex:inherit;flex-basis:2em;height:10px;align-self:inherit", vec![]),
+                node("div", "second", "width:10px;flex:inherit;flex-basis:initial;height:10px;align-self:unset", vec![]),
+                node("div", "third", "width:6px;flex:none;flex-grow:1;flex:unset;height:10px;align-self:initial", vec![]),
             ]), "#first {flex-basis:4em !important}"),
         Some("flex-indefinite-cross-maximum") => show_flex(node("main", "page", "display:flex", vec![
             node("div", "first", "width:20px;height:10px;max-height:1000000%", vec![]),

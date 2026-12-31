@@ -393,7 +393,7 @@ impl<'a> Style<'a> {
         }
         candidates.sort_by(|a, b| a.rank.cmp(&b.rank));
         let mut display_set = false;
-        let mut sources = [None; 11];
+        let mut sources = [None; 13];
         let mut uncertain_font = None;
         for (index, candidate) in candidates.iter().enumerate() {
             if let Some(Value(property, _)) = candidate.value {
