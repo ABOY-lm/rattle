@@ -587,6 +587,9 @@ CONTROLS = [
     # All branches checked from main share one run, and each new one cancels the last.
     ("workflows/check-branch.yml", "  group: check-branch-${{ inputs.branch && format('refs/heads/{0}', inputs.branch) || github.ref }}",
      "  group: check-branch-${{ github.ref }}", "test_check_branch", "test_one_checked_branch_does_not_cancel_another"),
+    # A branch check runs for hours what the pull request's CI runs too, and is stopped before it ends.
+    ("workflows/check-branch.yml", "        default: before-ci", "        default: whole",
+     "test_check_branch", "test_a_branch_check_ends_within_its_time_unless_the_whole_is_asked_for"),
     # The run checks whatever the branch's head is by then, under the name of another commit.
     ("workflows/check-branch.yml", 'if [ "$head" != "$COMMIT" ]; then', 'if [ -z "$head" ]; then',
      "test_check_branch.Merge", "test_only_the_named_head_of_a_branch_is_checked"),
