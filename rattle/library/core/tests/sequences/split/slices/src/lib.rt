@@ -59,6 +59,23 @@ fn doubled(flow: ControlFlow<u8, u8>) -> Option<u16>
     flow.map_break(|value| value as u16 * 2).break_value()
 }
 
+fn still_pending(context: &mut core::task::Context<'_>) -> bool
+    ensures { result ≡ true }
+{
+    let mut never = core::future::pending::<u8>();
+    never.poll(context).is_pending()
+}
+
+fn cancel_before_poll(slot: &mut u8)
+    ensures { slot.new ≡ slot.old }
+{
+    let task = core::future::poll_fn(move |_| {
+        *slot = 7;
+        Poll::Ready(())
+    });
+    drop(task);
+}
+
 fn is_still_ready(value: u8) -> bool
     ensures { result ≡ true }
 {
