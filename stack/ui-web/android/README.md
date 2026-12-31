@@ -79,6 +79,8 @@ Replace `WINDOWS_USER` with the Windows account directory that owns the SDK.
 The runner translates APK paths for Windows ADB and reports the renderer that
 SurfaceFlinger selected. This keeps ADB operations on the selected emulator
 even when other devices are connected.
+Keep the emulator window enabled when using `--serial`; the fixture checks that
+the app Activity receives window focus.
 
 If the wireless device is not paired with this computer, also pass the
 separate pairing endpoint. The test asks for the temporary pairing code
