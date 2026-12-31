@@ -722,6 +722,18 @@ def self_test(build):
         expect_refusal(parse_args, ["--pairing-address", "127.0.0.1:40431"])
         expect_refusal(parse_args, ["--serial", "127.0.0.1:39303", "--private-avd"])
 
+    if os.name != "nt" and shutil.which("wslpath"):
+        with tempfile.TemporaryDirectory(prefix="rattle adb path ") as temporary:
+            fake_apk = Path(temporary) / "fixture.apk"
+            fake_apk.write_bytes(b"fixture")
+            fake_adb = Path(temporary) / "adb.exe"
+            fake_adb.write_text(
+                "#!/usr/bin/env python3\nimport sys\nprint(sys.argv[-1])\n",
+                encoding="utf-8")
+            fake_adb.chmod(0o755)
+            result = adb_command(fake_adb, "install", "-t", fake_apk)
+            assert result.stdout.strip() == adb_local_file_argument(fake_adb, fake_apk)
+
     require_packages_absent({APP_ID: [], TEST_PACKAGE: []})
     for package in (APP_ID, TEST_PACKAGE):
         existing = {APP_ID: [], TEST_PACKAGE: []}
