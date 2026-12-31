@@ -37,7 +37,7 @@ if grep -q 'git:' "$out/sitemap.xml"; then
   exit 1
 fi
 
-# The support tables, counted from the checklist at REF. The README's drawings
+# The support tables, counted from the checklist at REF. The README's tables
 # are made from the same data by the same script, so the two never differ;
 # site/live-tables.js keeps a page that is already out up to date.
 data=$(mktemp -d)

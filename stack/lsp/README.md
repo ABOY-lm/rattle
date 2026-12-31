@@ -13,10 +13,10 @@ with it over standard input and output. AnTT files have
 | Go to definition | Names and scopes, with the compiler's choice of method when available |
 | Hover: the declaration and its doc comment | The same |
 | Completion: variables, items, fields, methods, variants, keywords | Names and scopes |
-| Find references | Names and scopes, over the workspace if the name is public |
+| Find references | Names and scopes, over the workspace if the name is public, with the compiler's choice of method when available |
 | Document symbols: fields in their type, methods in their `impl` | The text of the file |
 | Workspace symbols: search for a declaration by name | The outlines of the files in the workspace |
-| Rename | The same as references, and only where no place is in doubt |
+| Rename | Names and scopes, and only where no place is in doubt |
 
 ## Errors
 
@@ -42,8 +42,8 @@ Without a command, navigation uses names and scopes alone.
 ## Go to a method
 
 When two types have a method called `len`, the compiler can tell which one
-`x.len()` calls. To use its answer for go to definition and hover, run
-`analysis` as the check command.
+`x.len()` calls. To use its answer for go to definition, hover and find
+references, run `analysis` as the check command.
 
 ```
 lsp -- rattle analysis src/lib.rt --crate-name hello --output {analysis} --interface /path/to/core.interface
@@ -73,8 +73,12 @@ not search them for declarations.
 This covers ordinary calls to methods in the same crate. If a function calls a macro,
 the compiler reports no method targets for that function, even for calls
 outside the expansion. Those calls, calls through traits and calls with
-explicit type arguments can still give several answers. References and
-rename keep their usual rules.
+explicit type arguments can still give several answers.
+
+Find references works from either a method declaration or a call. For
+example, a search for `A::len` leaves out calls known to use `B::len`.
+Calls that the compiler could not distinguish remain possible references.
+Rename still needs to establish every use by name and scope.
 
 ## What it reads
 
