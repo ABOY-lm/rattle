@@ -53,6 +53,32 @@ impl<T> Arc<T> {
         Arc(with_one_owner(value))
     }
 
+    /// A value that can hold a weak pointer to itself.
+    ///
+    /// The closure gets a weak pointer to the allocation. Until this returns and the value is ready,
+    /// upgrading that weak pointer gives `None`.
+    pub fn new_cyclic<F>(data_fn: F) -> Arc<T>
+    where
+        F: FnOnce(&Weak<T>) -> T,
+    {
+        let inner = allocate_one::<ArcInner<T>>();
+        unsafe {
+            let place: *mut ArcInner<T> = intrinsics::retype(inner);
+            (*place).owners = 0;
+            (*place).observers = 1;
+        }
+        let weak = Weak::from_inner(inner);
+        let value = data_fn(&weak);
+        unsafe {
+            let place: *mut ArcInner<T> = intrinsics::retype(inner);
+            intrinsics::store(&raw mut (*place).value, value);
+            // The weak's observer count becomes the owners' sentinel.
+            intrinsics::swap_seq_cst(&raw mut (*place).owners, 1);
+        }
+        intrinsics::forget(weak);
+        Arc(inner)
+    }
+
     pub fn as_ref(&self) -> &T
         ensures { result.now ≡ self.now }
     {
