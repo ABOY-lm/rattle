@@ -410,6 +410,7 @@ impl<'a> View<'a> for BodyText<'a> {
 impl<'a> BodyText<'a> {
     ghost { from Rattle.syntax.specs.Views use body_text_of };
 
+    /// The brace block this body is written in, which the other methods read from.
     #[inline(always)]
     fn node(self) -> Subtree<'a>
         ensures { (result ≡ self.node) × Plays result Role.braces }
@@ -417,10 +418,12 @@ impl<'a> BodyText<'a> {
         self.node
     }
 
+    /// From the opening `{` to the closing `}`.
     pub fn span(self) -> Span {
         self.node().span()
     }
 
+    /// The body as an `Input` to parse or scan. Positions in it count bytes from the body's `{`.
     pub fn input(self) -> crate::Input<'a>
         ensures {
             (input_of result ≡ body_text_of self) × (length result.text.now ≤ MAX_FILE_BYTES)
@@ -429,6 +432,7 @@ impl<'a> BodyText<'a> {
         self.node().input()
     }
 
+    /// The body's text, from its `{` to its `}`, as `parse_body` reads it.
     pub fn as_str(self) -> &'a str
         ensures { length result.now ≤ MAX_FILE_BYTES }
     {
@@ -436,6 +440,7 @@ impl<'a> BodyText<'a> {
     }
 }
 
+/// A `struct` or `union` declaration, as `ItemKind::Struct` and `ItemKind::Union` hold it.
 #[derive(Clone, Copy)]
 pub struct Struct<'a> {
     name: Ident<'a>,
@@ -445,24 +450,28 @@ pub struct Struct<'a> {
 }
 
 impl<'a> Struct<'a> {
+    /// The name it is declared with, as in `struct NAME { .. }` or `union NAME { .. }`.
     pub fn name(self) -> Ident<'a>
         ensures { result ≡ self.name }
     {
         self.name
     }
 
+    /// Its generic parameters, those in `<..>`. Empty when there are none.
     pub fn generics(self) -> List<'a, Generic<'a>>
         ensures { result ≡ self.generics }
     {
         self.generics
     }
 
+    /// The parts of its `where` clause. Empty when there is no `where`.
     pub fn predicates(self) -> List<'a, Predicate<'a>>
         ensures { result ≡ self.predicates }
     {
         self.predicates
     }
 
+    /// Its fields: none for `struct S;`, tuple for `struct S(T);`, named for `struct S { x: T }`.
     pub fn fields(self) -> Fields<'a>
         ensures { result ≡ self.fields }
     {
@@ -470,6 +479,8 @@ impl<'a> Struct<'a> {
     }
 }
 
+/// The fields of a struct or a variant: `Unit` for `struct S;` or `V`, `Tuple` for `struct S(T);`
+/// or `V(T)`, and `Named` for `struct S { x: T }` or `V { x: T }`.
 #[derive(Clone, Copy)]
 pub enum Fields<'a> {
     Unit,
