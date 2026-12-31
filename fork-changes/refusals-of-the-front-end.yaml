@@ -33,3 +33,16 @@ files:
   - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
   - {"path": "rattle/compiler/typeck/src/context.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
   - {"path": "rattle/tests/language/README.md", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/bazel/dev.bzl", "change": "edited", "why": "A file name with a second = is refused in every step, by Rishi Jindal"}
+  - {"path": "rattle/bazel/proofs.bzl", "change": "edited", "why": "A file name with a second = is refused in every step, by Rishi Jindal"}
+  - {"path": "rattle/compiler/cli/verified/src/front.rt", "change": "edited", "why": "A file name with a second = is refused in every step, by Rishi Jindal"}
+  - {"path": "rattle/compiler/antt/src/lib.rt", "change": "edited", "why": "Each triple of a spec is about its own call, by Rishi Jindal"}
+  - {"path": "rattle/compiler/driver/src/passes/demands.rt", "change": "edited", "why": "A second try at a function starts without the first one's statics"}
+  - {"path": "rattle/compiler/interpreter/src/program.rt", "change": "edited", "why": "A second try at a function starts without the first one's statics"}
+  - {"path": "rattle/compiler/interpreter/src/machine/lazy_statics.rt", "change": "edited", "why": "A second try at a function starts without the first one's statics"}
+  - {"path": "rattle/compiler/interpreter/tests/src/generics.rt", "change": "edited", "why": "A second try at a function starts without the first one's statics"}
+  - {"path": "rattle/compiler/resolve/src/resolver.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
+  - {"path": "rattle/compiler/resolve/src/update.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
+  - {"path": "rattle/compiler/resolve/src/update/changes.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
+  - {"path": "rattle/compiler/resolve/src/update/file.rt", "change": "edited", "why": "An impl that only passes its calls on may be gone past, by Rishi Jindal, and an edit is followed"}
+  - {"path": "rattle/compiler/typeck/src/context/terms.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}

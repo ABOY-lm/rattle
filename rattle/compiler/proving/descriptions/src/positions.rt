@@ -221,7 +221,10 @@ fn brings_a_triple(import: &Import, spec: &str) -> bool
     panics_only_if { AnttMayPanic }
 {
     let marks = |it: char| it.is_whitespace() || ",;(){}⦃⦄.«»".contains(it);
-    for word in import.text.split(marks) {
+    let kept = syntax::antt_without_comments(import.text.as_bytes());
+    // A comment is made of whole characters, so this is always text.
+    let code = String::from_utf8(kept).unwrap_or_else(|_| import.text.clone());
+    for word in code.split(marks) {
         if ABOUT_A_RUN.contains(&word) {
             return true;
         }

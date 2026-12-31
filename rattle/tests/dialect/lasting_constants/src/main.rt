@@ -71,6 +71,25 @@ fn beside_a_pointer() -> bool {
     !pointer.is_null() && title.starts_with("sp")
 }
 
+const fn doubled(from: &[u64; 4]) -> [u64; 4] {
+    [from[0] * 2, from[1] * 2, from[2] * 2, from[3] * 2]
+}
+
+/// The first try keeps a static for `ONE`, and then fails at `TITLE`. The second keeps only the last two, which take the ids of the first try's.
+#[inline(never)]
+fn after_a_second_try() -> u64 {
+    let here = 5u8;
+    let pointer: *const u8 = &here;
+    let one = &ONE;
+    let title = &TITLE;
+    let many: &'static [u64; 4] = &MANY;
+    let twice: &'static [u64; 4] = &const { doubled(&MANY) };
+    if pointer.is_null() || title.is_empty() {
+        return 0;
+    }
+    *one + many[3] + twice[3]
+}
+
 /// Whether it is in this thread's stack, near this frame.
 #[inline(never)]
 fn is_in_stack(pointer: *const u64) -> bool {
@@ -93,4 +112,5 @@ fn main() {
     show("field", by_field());
     show("closure", by_closure());
     println!("beside: {}", beside_a_pointer());
+    println!("again: {}", after_a_second_try());
 }

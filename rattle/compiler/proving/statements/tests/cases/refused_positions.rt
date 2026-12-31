@@ -205,6 +205,18 @@ pub fn f(x: u8) -> u8
     x
 }
 
+// ---- A comment in an import names no triple: accepted
+
+ghost {
+    from RattleGenerated.Prelude.Allowed use any_effects as anything -- Not for total.
+};
+
+pub fn f(x: u8) -> u8
+    spec { λ run. partial (λ _ _. anything) (λ _ _. ⊤) run (λ _ x result. result ≡ x) }
+{
+    x
+}
+
 // ---- The run may have any name: accepted
 
 pub fn f(x: u8) -> u8

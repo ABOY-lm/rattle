@@ -78,15 +78,7 @@ impl Solver<'_> {
         requires ready { IsReady self.now inference.now }
         requires has { Has inference.now.table self_ty }
     {
-        for &id in self.impls().wide(trait_id) {
-            if let Some((item, header)) = candidate(self.items(), id, trait_id)
-                && !item.is_in_library()
-                && let Some(true) = self.match_widely(inference, item, header, self_ty, None)
-            {
-                return true;
-            }
-        }
-        false
+        !self.own_unsized_impls(inference, trait_id, self_ty).is_empty()
     }
 
     /// The impls that [`Self::has_own_unsized_impl`] finds.

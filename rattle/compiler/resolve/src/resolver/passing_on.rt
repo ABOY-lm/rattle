@@ -27,7 +27,12 @@ impl Resolver<'_> {
     pub(super) fn note_passing_on(&mut self, declared: &[(Kind, &Declared<'_>)])
         ensures { KeepsItems self.old self.new }
     {
-        self.definitions.passing_on = passing_methods(&self.definitions, declared);
+        let mut methods = passing_methods(&self.definitions, declared);
+        // One file's update declares only that file, and the others' methods stay as they were.
+        for &method in &self.definitions.passing_on {
+            methods.insert(method);
+        }
+        self.definitions.passing_on = methods;
     }
 }
 
@@ -130,6 +135,11 @@ fn has_bound(item: &Item, trait_id: ItemId, index: u32) -> bool {
         }
     }
     false
+}
+
+/// Whether the function's body only passes the call on, wherever the function is.
+pub(crate) fn passes_on(function: Function<'_>) -> bool {
+    has_passing_body(function.name().as_str(), function)
 }
 
 /// Whether the body is `(**self).name(..)`, with the method's own parameters in order.

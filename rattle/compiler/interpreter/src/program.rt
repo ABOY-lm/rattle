@@ -70,6 +70,15 @@ impl Program {
         self.statics.push(declaration);
     }
 
+    /// Lets [`Self::compute`] take another static with this id. Only use this on a program that isn't run whole.
+    pub fn forget_static(&mut self, id: ItemId) {
+        self.static_positions.remove(&id);
+        self.lazy.forget(id);
+        if self.conflict == Some(id) {
+            self.conflict = None;
+        }
+    }
+
     /// Names the only trait whose witnesses `IsSame` compares, in place of `core`'s.
     pub fn set_any_trait(&mut self, id: ItemId) {
         self.any_trait = Some(id);

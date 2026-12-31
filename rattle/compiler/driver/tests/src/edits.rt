@@ -15,14 +15,20 @@ const INNER: &str = "src/inner.rt";
 
 #[derive(Drop)]
 struct Editor {
+    krate: &'static str,
     session: Session,
     files: Memory,
 }
 
 impl Editor {
     fn new() -> Self {
+        Editor::of("std")
+    }
+
+    fn of(krate: &'static str) -> Self {
         Editor {
-            session: open(Mode::Incremental),
+            krate,
+            session: open_as(Mode::Incremental, krate),
             files: Memory::new(),
         }
     }
@@ -38,7 +44,7 @@ impl Editor {
 
     /// Also checks that the session gives a clean build's MIR or errors.
     fn compiles(&mut self) -> bool {
-        let clean = build(&mut open(Mode::OneShot), &self.files);
+        let clean = build(&mut open_as(Mode::OneShot, self.krate), &self.files);
         assert_eq!(build(&mut self.session, &self.files), clean);
         clean.is_ok()
     }
@@ -46,9 +52,13 @@ impl Editor {
 
 /// With this name, the crate can declare an intrinsic.
 fn open(mode: Mode) -> Session {
+    open_as(mode, "std")
+}
+
+fn open_as(mode: Mode, krate: &str) -> Session {
     Session::new(
         mode,
-        "std",
+        krate,
         CompilationConfig::default(),
         EffortConfig::default(),
         Vec::new(),
@@ -425,6 +435,33 @@ fn a_body_decides_whether_its_result_is_send() {
         );
     }
     assert!(matches!(interfaces.as_slice(), [a, b, c] if !a.is_same(b) && a.is_same(c)));
+}
+
+/// A call may go past an impl for a reference only while the impl's method just passes it on.
+#[test]
+fn a_caller_follows_whether_a_method_passes_its_calls_on() {
+    let mut editor = Editor::of("app");
+    let user = "pub fn user(text: &&str) -> u8 { text.passed(1, 2) }";
+    editor.save(ROOT, &format!("#![dialect(Rust)] mod inner; use inner::Passed; {user}"));
+
+    let declared = "pub trait Passed { fn passed(&self, first: u8, second: u8) -> u8; }";
+    let own = "impl Passed for str { fn passed(&self, first: u8, _second: u8) -> u8 { first } }";
+    for (arguments, more, compiles) in [
+        ("first, second", "", true),
+        ("second, first", "", false),
+        ("first, second", "", true),
+        ("first, second", "struct More;", true),
+        ("second, first", "struct More;", false),
+        ("second, first", "", false),
+        ("first, second", "struct More;", true),
+    ] {
+        let method = format!(
+            "fn passed(&self, first: u8, second: u8) -> u8 {{ (**self).passed({arguments}) }}"
+        );
+        let passing = format!("impl<T: ?Sized + Passed> Passed for &T {{ {method} }}");
+        editor.save(INNER, &format!("#![dialect(Rust)] {declared} {own} {passing} {more}"));
+        assert_eq!(editor.compiles(), compiles);
+    }
 }
 
 #[test]

@@ -13,7 +13,7 @@ pub(crate) mod interfaces;
 mod loaded;
 mod markers;
 mod outlines;
-mod passing_on;
+pub(crate) mod passing_on;
 mod privacy;
 mod rings;
 mod stages;
