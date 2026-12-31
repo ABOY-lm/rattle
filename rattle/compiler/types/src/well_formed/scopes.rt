@@ -523,9 +523,9 @@ impl<'a> In<'a> {
         self.table.has(ty) && self.is_bound_without(0, ty)
     }
 
-    /// Whether every bound of a `dyn` type is well formed: each leaves out `Self`, as a
-    /// `dyn` bound does, and its trait is no family. `has_arguments` asks this of the
-    /// children of a `Head::Dyn`, which must also carry exactly one lifetime.
+    /// Whether every bound of a `dyn` type leaves out `Self`, as a `dyn` bound does, and
+    /// its trait is no family. `has_arguments` asks this of the children of a
+    /// `Head::Dyn`, which must also carry exactly one lifetime.
     fn are_object_bounds(self, bounds: &[Ty]) -> bool
         requires { All (Has self.table.now) bounds.now }
         ensures {
@@ -618,9 +618,9 @@ impl<'a> In<'a> {
         matches!(self.table.head_at(ty), Head::Binding(_))
     }
 
-    /// Whether the first `count` parameters ask for no family: only an `Apply` shows one,
-    /// and the trait a parameter shows must be plain. The impl's witness check and the
-    /// item's kind check ask this before they read its parameters.
+    /// Whether the first `count` parameters ask for no family: a witness parameter shows
+    /// the trait its bound names, and each such trait must be plain. The impl's witness
+    /// check and the item's kind check each check the scope before asking this.
     pub fn asks_plainly(self, count: u64) -> bool
         ensures {
             IsTrue result
@@ -656,8 +656,9 @@ impl<'a> In<'a> {
         }
     }
 
-    /// Whether every lifetime is declared in these generics. An entry's lifetimes must
-    /// be, once its arguments pass.
+    /// Whether every `Declared` lifetime has an index below these generics' lifetime
+    /// count; other kinds pass. An entry's lifetimes are checked this way once its
+    /// arguments pass.
     pub fn are_declared(self, lifetimes: &[Lifetime]) -> bool
         ensures {
             IsTrue result
