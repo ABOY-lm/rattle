@@ -466,8 +466,12 @@ impl<'a> Values<'a> {
             }
             None => self.draft_other_pick(name, item, &anywhere),
         };
+        // A pick that a real type shows keeps the caller's lifetimes, as in the statement.
+        if self.shown_future(item).is_some() {
+            return picked;
+        }
 
-        // A type that a bound fixes may mention them too.
+        // In any other, a type that a bound fixes may mention the item's own lifetimes too.
         for region in &arguments.regions {
             if let Region::Named(lifetime) = region {
                 picked = draft(word("static")).let_in(&format!("{lifetime}-region"), picked);

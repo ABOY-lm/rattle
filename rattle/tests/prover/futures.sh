@@ -144,6 +144,12 @@ async fn hold<T, F: Fn(&T) -> &T + Drop>(f: F) { let _ = f; }
 pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> { part(p) }
 pub fn swapped(p: for<'a, 'b> fn(&'a u8, &'b u8) -> (&'b u8, &'a u8)) -> impl Future<Output = ()> { swap(p) }
 pub fn held<T: Drop>(p: fn(&T) -> &T) -> impl Future<Output = ()> { hold(p) }
+
+// The function has a lifetime of its own, which its other arguments may have too.
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+async fn drain<'a, I: Iterator<Item = &'a u8> + Drop>(i: I, u: &'a u8) { let _ = i; let _ = u; }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { join(t, u) }
+pub fn drained<'a>(i: core::slice::Iter<'a, u8>, u: &'a u8) -> impl Future<Output = ()> + 'a { drain(i, u) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
