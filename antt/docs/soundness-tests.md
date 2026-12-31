@@ -52,7 +52,7 @@ Faults of Rattle's own front end and driver are not here. They are in [`THREAT_M
 
 | Row | State | Cause | Test |
 |---|---|---|---|
-| [N3](soundness-record.md#native-extensions) | cured | a host's extension under one of AnTT's names is bound to the kernel's operations | [`another_program_s_extension_under_one_of_antt_s_names_is_refused`](../crates/antt-elab/src/tests/native_names.rs) |
+| [N3](soundness-record.md#native-extensions) | cured | a host's extension under one of AnTT's names is bound to the kernel's operations | [`another_program_s_extension_under_one_of_antt_s_names_is_refused`](../crates/antt-elab/src/tests/mod.rs) |
 
 ## Reading of text
 
@@ -161,7 +161,7 @@ Faults of Rattle's own front end and driver are not here. They are in [`THREAT_M
 | [E18](soundness-record.md#the-elaborator) | cured | `a_b` is held against `«a_b»` in some rules only | in part, that the marks are dropped in a module's name and in an item's: [`the_marks_of_an_escape_are_dropped_in_a_modules_name_and_in_an_items`](../crates/antt-elab/src/tests/modules.rs) |
 | [E19](soundness-record.md#the-elaborator) | cured | a `use` line that begins with an alias is read again from the top | [`a_name_for_a_module_stands_for_that_module_on_a_line_too`](../crates/antt-elab/src/tests/the_walk/from_below.rs) |
 | [E20](soundness-record.md#the-elaborator) | cured | one name for two constructors of a block: the order of the lines moves a value | [`one_name_for_two_constructors_of_a_block_fares_alike_in_both_orders_of_the_use_lines`](../crates/antt/tests/cured_by_the_new_matches.rs) |
-| [E21](soundness-record.md#the-elaborator) | cured | an axiom behind a name that a module only passes on isn't listed | [`each_way_that_a_name_travels_lists_its_axioms_in_each_verdict`](../crates/antt-elab/src/tests/axioms_passed_on.rs) |
+| [E21](soundness-record.md#the-elaborator) | cured | an axiom behind a name that a module only passes on isn't listed | [`each_way_that_a_name_travels_lists_its_axioms_in_each_verdict`](../crates/antt-elab/src/tests/mod.rs) |
 | [E22](soundness-record.md#the-elaborator) | cured | a `×` binder's operator isn't the one that the rest of the sequence uses | [`ASigmaBindersOperatorIsTheOneOfItsBody`](../fixtures/surface/accept/core/ASigmaBindersOperatorIsTheOneOfItsBody.antt) |
 | [E23](soundness-record.md#the-elaborator) | cured | a section of a `where` operator puts its open place at an implicit | [`ASectionOfAWhereOperatorLeavesItsImplicitOut`](../fixtures/surface/accept/core/ASectionOfAWhereOperatorLeavesItsImplicitOut.antt) |
 | [E24](soundness-record.md#the-elaborator) | cured | the order of two `use` lines moves what `search` finds | [`search_finds_the_same_in_every_order_of_the_lines_that_share_a_name`](../crates/antt-elab/src/tests/modules.rs) |
