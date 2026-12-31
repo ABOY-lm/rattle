@@ -4,6 +4,8 @@
 //! A constant's value is laid out once, so its type can't name a closure or a future whose size depends
 //! on a type parameter, even if only a variable that is never assigned does.
 
+#![dialect(Rust)]
+
 use std::future::ready;
 use std::marker::PhantomData;
 

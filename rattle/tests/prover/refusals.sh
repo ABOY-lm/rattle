@@ -31,6 +31,9 @@ echo 'fn main() -> u8 ensures { result ≡ result } { 7 }' > "$work/main.rt"
 step contracts
 refused "no function's name starts with" --only nothing
 
+# A word with a second `=` could be split in two ways, so it could read another file than it shows.
+refused 'with one `=`' --antt "Lib.antt=shown=$work/main.rt"
+
 echo 'fn main() -> u8 ensures { result ≡ 3 } { 7 }' > "$work/main.rt"
 refused "out of date"
 
