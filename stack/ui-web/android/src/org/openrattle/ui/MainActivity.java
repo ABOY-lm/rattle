@@ -192,10 +192,10 @@ public final class MainActivity extends Activity {
                 view.evaluateJavascript(
                         "(function(){"
                                 + "if(window.__rattleAndroidHistoryDepth!==undefined)return;"
-                                + "let depth=0;const history=window.history;"
-                                + "const push=history.pushState.bind(history);"
+                                + "var depth=0;var history=window.history;"
+                                + "var push=history.pushState;"
                                 + "history.pushState=function(){"
-                                + "const result=push.apply(history,arguments);"
+                                + "var result=push.apply(history,arguments);"
                                 + "depth++;window.__rattleAndroidHistoryDepth=depth;"
                                 + "return result;};"
                                 + "window.addEventListener('popstate',function(){"
