@@ -41,7 +41,6 @@ impl<T: HasKey> KeyedRefCell<T> {
 
     /// Runs `work` on the value, or gives it back if a closure that runs on this cell has the value.
     #[inline]
-    #[partial]
     pub fn try_with<R, F: FnOnce(&mut T) -> R>(&self, work: F) -> Result<R, F>
         requires allowed {
             (value : specs.MutValue T) → T-HasKey.key value.old ≡ T-HasKey.key self.now.first → F-FnOnce.pre work value
@@ -56,7 +55,14 @@ impl<T: HasKey> KeyedRefCell<T> {
             × F-FnOnce.post work value output
         }
         ensures busy { (it : F) → result ≡ Err it → it ≡ work }
-        panics_only_if { (value : specs.MutValue T) × F-FnOnce.call_once-allows this-call work value panic }
+        total_if {
+            (value : specs.MutValue T) → T-HasKey.key value.old ≡ T-HasKey.key self.now.first
+            → F-FnOnce.call_once-total_if this-call work value
+        }
+        panics_only_if {
+            (value : specs.MutValue T) × (T-HasKey.key value.old ≡ T-HasKey.key self.now.first)
+            × F-FnOnce.call_once-allows this-call work value panic
+        }
     {
         let Slot { first, value } = self.cell.replace(Slot { first: self.first.clone(), value: None });
         match value {
@@ -75,7 +81,6 @@ impl<T: HasKey> KeyedRefCell<T> {
     /// Runs `work` on the value. If a closure that runs on this cell has the value, there is no second `&mut`:
     /// the program ends, as a second `borrow_mut` of a `RefCell` panics.
     #[inline]
-    #[partial]
     pub fn with<R, F: FnOnce(&mut T) -> R>(&self, work: F) -> R
         requires allowed {
             (value : specs.MutValue T) → T-HasKey.key value.old ≡ T-HasKey.key self.now.first → F-FnOnce.pre work value
@@ -88,6 +93,11 @@ impl<T: HasKey> KeyedRefCell<T> {
             (value : specs.MutValue T) × (T-HasKey.key value.old ≡ T-HasKey.key self.now.first)
             × F-FnOnce.post work value result
         }
+        total_if {
+            (value : specs.MutValue T) → T-HasKey.key value.old ≡ T-HasKey.key self.now.first
+            → F-FnOnce.call_once-total_if this-call work value
+        }
+        panics_only_if { ⊤ }
     {
         match self.try_with(work) {
             Ok(output) => output,
