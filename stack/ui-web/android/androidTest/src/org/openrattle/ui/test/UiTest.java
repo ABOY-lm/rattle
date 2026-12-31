@@ -78,6 +78,14 @@ public final class UiTest extends Instrumentation {
         waitLandscape(false, 15000);
         waitText("Count: 1", 15000);
         waitWebState("/apk-test-route", false, 10000);
+        evalJavascript("window.history.back(); true");
+        waitWebState(null, true, 10000);
+        check("0".equals(evalJavascript("window.__rattleAndroidHistoryDepth")),
+                "browser Back restored the root history depth");
+        evalJavascript("window.history.forward(); true");
+        waitWebState("/apk-test-route", false, 10000);
+        check("1".equals(evalJavascript("window.__rattleAndroidHistoryDepth")),
+                "browser Forward restored the route history depth");
         check("true".equals(evalJavascript("window.__rattleAndroidHistoryDepth > 0")),
                 "WebView has browser history before Android Back");
         shell("input keyevent 4");
@@ -98,7 +106,7 @@ public final class UiTest extends Instrumentation {
             SystemClock.sleep(50);
         }
         check(activity.isFinishing(), "Android Back did not exit the app at its root");
-        return "PASS smoke: app id, label, version, WebView, Resources, state, rotation and Back";
+        return "PASS smoke: app id, label, version, WebView, Resources, state, rotation, browser Back/Forward and Android Back";
     }
 
     private void startApp() throws Exception {
