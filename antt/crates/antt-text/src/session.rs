@@ -630,7 +630,10 @@ impl<G: std::borrow::BorrowMut<Globals>> Session<G> {
                 // by the caller's `release_prepared`
                 table_mut(&mut self.globals).discard_open_terms();
                 return Err(FrontError {
-                    kind: FrontErrorKind::Parse,
+                    kind: match e.at_a_limit {
+                        true => FrontErrorKind::ResourceLimit,
+                        false => FrontErrorKind::Parse,
+                    },
                     message: format!("the module's binary form does not read back: {e}"),
                     pos: None,
                     span: None,

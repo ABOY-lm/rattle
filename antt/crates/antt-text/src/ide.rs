@@ -30,6 +30,8 @@ pub struct CoreText {
     /// the stack budget of the thread analyses run on (the pool's helpers take their own)
     stack: antt_terms::StackBudget,
     open: Box<Opens>,
+    /// the most steps that one task may take, where the caller chose it (`--step-limit`)
+    max_steps: Option<u64>,
 }
 
 /// Makes the session of one analysis out of fresh tables, with the kernel that decides behind them.
@@ -40,7 +42,18 @@ impl CoreText {
     /// caller's alone), the caller's checks probing `stack` — its thread's budget, which
     /// `antt_terms::with_large_stack` hands over (`StackBudget::UNLIMITED` to probe nothing).
     pub fn on(pool: Pool, stack: antt_terms::StackBudget, open: Box<Opens>) -> CoreText {
-        CoreText { pool, stack, open }
+        CoreText {
+            pool,
+            stack,
+            open,
+            max_steps: None,
+        }
+    }
+
+    /// The same, with each task held to `most` steps; `None`: the default.
+    pub fn with_step_limit(mut self, most: Option<u64>) -> CoreText {
+        self.max_steps = most;
+        self
     }
 }
 
@@ -53,7 +66,12 @@ impl FrontEnd for CoreText {
         path.ends_with(".core.antt")
     }
     fn analyze(&self, _path: &str, text: &str) -> Box<dyn Analysis> {
-        Box::new(analyze(text, &self.pool, self.stack, &self.open))
+        let arena = antt_terms::syntax::ArenaCapacity::for_this_process();
+        let mut limits = antt_terms::store::Limits::on(self.stack).with_arena(arena);
+        if let Some(most) = self.max_steps {
+            limits = limits.with_max_steps(most);
+        }
+        Box::new(analyze_under(text, &self.pool, limits, arena, &self.open))
     }
 }
 
@@ -109,11 +127,23 @@ pub fn analyze_in(
     arena: antt_terms::syntax::ArenaCapacity,
     open: &Opens,
 ) -> CoreAnalysis {
+    let limits = antt_terms::store::Limits::on(stack).with_arena(arena);
+    analyze_under(text, pool, limits, arena, open)
+}
+
+/// [`analyze_in`], under limits of which `arena` is the term arena's.
+fn analyze_under(
+    text: &str,
+    pool: &Pool,
+    limits: antt_terms::store::Limits,
+    arena: antt_terms::syntax::ArenaCapacity,
+    open: &Opens,
+) -> CoreAnalysis {
+    let stack = limits.stack;
     // Check the file on a fresh session, on `pool` and this thread. The kernel needs its large
     // stack; the language server already runs us on it (antt's `lsp` subcommand), and so does
     // every test through `with_large_stack`; the pool's threads have their own. `stack` is this
     // thread's budget: a definition too deep for it is a diagnostic, not a dead server.
-    let limits = antt_terms::store::Limits::on(stack).with_arena(arena);
     let mut session = match antt_terms::Globals::try_with_limits(limits) {
         Ok(globals) => open(globals),
         // nothing was checked: the one thing to show is why
