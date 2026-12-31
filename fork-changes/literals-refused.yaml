@@ -17,3 +17,4 @@ files:
   - {"path": "antt/crates/antt-appendvec/miri-checked", "change": "edited", "why": "Miri ran again after an element type that with_capacity cannot take was refused at compile time"}
   - {"path": "antt/crates/antt-native/tests/nat_fits_the_stack_margin.rs", "change": "edited", "why": "antt-native: a payload that is not canonical is an error and not a panic (anthropics/rattle#175)"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "A Hash written by hand owes the laws of its trait too, as a comparison does."}
+  - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "A function that follows a raw pointer is in the list of what needs a proof"}
