@@ -21,11 +21,11 @@ COMMIT and GITHUB_REPOSITORY come from the environment.
 
 Usage: source_build.py    prints run=ID for GITHUB_OUTPUT, or run= if there is none
 """
-import json
 import os
 import re
-import subprocess
 import sys
+
+import fork_table
 
 STARTS = ("schedule", "workflow_dispatch")
 # How a run made its compiler, and the name of the artifact that has it. What is built from source
@@ -34,7 +34,8 @@ MADE = {"from source": "rattle-{commit}", "by last-compiler.yml": "compiler"}
 
 
 def gh(path):
-    return json.loads(subprocess.run(["gh", "api", path], check=True, stdout=subprocess.PIPE, text=True).stdout)
+    # It waits when GitHub says that this repository has asked too much for now: many proofs start at once.
+    return fork_table.gh(path, every=False)
 
 
 def held(repo, run, api=gh):

@@ -4,7 +4,10 @@
 import re
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
+from unittest import mock
 
+import fork_table
 import source_build as S
 
 REPO, COMMIT = "o/r", "1" * 40
@@ -37,6 +40,16 @@ class Held(unittest.TestCase):
         self.assertEqual(self.held([]), {})
         self.assertEqual(self.held(files("compiler", f"rattle-{COMMIT}", expired=True)), {})
         self.assertEqual(self.held(files("rattle-" + "2" * 40, "stage1")), {})
+
+
+class Ask(unittest.TestCase):
+    def test_a_repository_that_asked_too_much_waits_and_asks_again(self):
+        answers = [CompletedProcess([], 1, "", "gh: API rate limit exceeded for installation. (HTTP 403)"),
+                   CompletedProcess([], 0, '{"workflow_runs": []}', "")]
+        with mock.patch.object(fork_table.subprocess, "run", side_effect=answers) as asked, \
+                mock.patch.object(fork_table, "wait_for", return_value=True) as waited:
+            self.assertIsNone(S.source_build(REPO, COMMIT))
+        self.assertEqual((asked.call_count, waited.call_count), (2, 1))
 
 
 class Find(unittest.TestCase):
