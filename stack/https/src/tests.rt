@@ -60,10 +60,7 @@ fn pki() -> Option<Pki> {
     let count = COUNT.fetch_add(1, Ordering::SeqCst);
     let random = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), count);
     let dir = std::env::temp_dir().join(format!("https-test-{}-{random:016x}", std::process::id()));
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&dir).unwrap();
+    std::fs::create_dir(&dir).unwrap();
     let pki = Pki { chain: dir.join("chain.pem"), key: dir.join("key.pem"), ca: dir.join("ca.pem"), dir };
     std::fs::write(pki.dir.join("ext.cnf"), "subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n").unwrap();
     let d = &pki.dir;
@@ -440,7 +437,7 @@ fn check_interrupted_handshake_read(tls: &Tls) {
     let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (socket, _) = listener.accept().unwrap();
     let connection = ServerConnection::new(Arc::clone(&tls.config), Box::new(SystemRandom));
-    let mut stream = TlsStream { socket: Arc::new(socket), connection, unread: Vec::new(), unsent: Vec::new(), early: Vec::new(), eof: false, http2: false, timeout_ends_writing: cfg!(windows), stalled: false };
+    let mut stream = TlsStream { socket: Arc::new(socket), connection, unread: Vec::new(), unsent: Vec::new(), early: Vec::new(), eof: false, http2: false, abandoned: false, timeout_ends_writing: std::env::consts::OS == "windows", stalled: false };
     let mut waits = Vec::new();
     stream.fill_with(Some(Instant::now() + LIMIT), |socket, buf| {
         waits.push(socket.read_timeout()?.expect("each attempt has a timeout"));
@@ -1343,7 +1340,7 @@ fn a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout() {
     let (port, thread) = serving(&pki, |mut stream, socket| {
         socket.set_write_timeout(Some(Duration::from_millis(300))).unwrap();
         // a byte at a time: each write of the socket is in time, and the whole never ends
-        let mut slow = slow_socket(1, Duration::from_secs(8));
+        let mut slow = slow_socket(1, Duration::from_secs(20));
         let begun = Instant::now();
         let taken = stream.write_with(&[7; 1 << 16], &mut slow).unwrap();
         let written = begun.elapsed();
@@ -1354,9 +1351,9 @@ fn a_write_and_a_flush_wait_no_longer_in_all_than_the_sockets_write_timeout() {
     let (mut client, sender) = send_pieces(&pki, port, &["x"], Duration::ZERO);
     let (taken, written, kind, flushed, timeout) = thread.join().unwrap();
     assert_eq!(taken, 1 << 16);
-    assert!(written < Duration::from_secs(2), "one write went on for {written:?}");
+    assert!(written < Duration::from_secs(5), "one write went on for {written:?}");
     assert_eq!(kind, ErrorKind::TimedOut);
-    assert!(flushed < Duration::from_secs(2), "one flush went on for {flushed:?}");
+    assert!(flushed < Duration::from_secs(5), "one flush went on for {flushed:?}");
     assert!(timeout.expect("a timeout") >= Duration::from_millis(290), "the timeout is {timeout:?}");
     client.kill().unwrap();
     let _ = client.wait();

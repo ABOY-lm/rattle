@@ -347,6 +347,7 @@ fn unexpected(reason: &'static str) -> Error {
     Error::new(AlertDescription::UnexpectedMessage, reason)
 }
 
+/// Takes at most `max` bytes off the front of `queue` and gives them to `copy` in two parts.
 // Both ends can read across the wrap in the queue. Take exactly the bytes
 // copied, whether the caller wants a new Vec or already has a buffer.
 pub(crate) fn take_queued<T>(queue: &mut VecDeque<u8>, max: usize, copy: impl FnOnce(&[u8], &[u8]) -> T) -> T {
@@ -358,6 +359,7 @@ pub(crate) fn take_queued<T>(queue: &mut VecDeque<u8>, max: usize, copy: impl Fn
     result
 }
 
+/// Moves bytes from the front of `queue` into `buf`, and says how many.
 pub(crate) fn copy_queued(queue: &mut VecDeque<u8>, buf: &mut [u8]) -> usize {
     take_queued(queue, buf.len(), |front, back| {
         let n = front.len() + back.len();

@@ -18,6 +18,7 @@ pub fn print(output: &Output, out: &mut impl Write) -> io::Result<()> {
     }
 }
 
+/// Writes the names of the columns, then each row, with tabs between.
 fn lines(output: &Output, out: &mut impl Write) -> io::Result<()> {
     if !output.columns.is_empty() {
         writeln!(out, "{}", output.columns.iter().map(|name| shown(name)).collect::<Vec<_>>().join("\t"))?;

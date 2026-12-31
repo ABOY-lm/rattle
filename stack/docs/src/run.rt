@@ -6,6 +6,7 @@
 //! writes the output.
 
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::links::Links;

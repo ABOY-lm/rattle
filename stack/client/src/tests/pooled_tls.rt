@@ -453,9 +453,11 @@ fn an_https_url_without_roots_is_refused_even_when_a_plain_connection_is_idle() 
 }
 
 // On Windows the reset that the close sends drops the answer the client had not read yet.
-#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
 #[test]
 fn an_answer_sent_before_the_body_was_read_still_counts_over_tls() {
+    if std::env::consts::OS == "windows" {
+        return;
+    }
     let pki = Pki::new();
     let roots = pki.roots();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

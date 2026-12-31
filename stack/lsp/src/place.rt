@@ -24,6 +24,7 @@ impl Lines {
         Lines { starts }
     }
 
+    /// How many lines there are; an empty text has one.
     pub fn count(&self) -> usize {
         self.starts.len()
     }

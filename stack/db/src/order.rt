@@ -82,6 +82,7 @@ pub fn put(terms: Terms, picks: &[Pick], order: &mut Vec<(Expr, bool)>, table: &
 /// columns it is when the pick is `*`.
 type Place = (usize, usize);
 
+/// The columns of an answer, for an `ORDER BY` that names or numbers one of them.
 struct Answer<'a> {
     picks: &'a [Pick],
     table: &'a Table,
@@ -114,10 +115,12 @@ impl<'a> Answer<'a> {
         Answer { picks, table, starts, width, names }
     }
 
+    /// The column with this name; an error when two different columns have it.
     fn named(&self, name: &str) -> Result<Place, String> {
         self.names.get(name).copied().flatten().map(|at| (at, 0)).ok_or_else(|| format!("column {name} is ambiguous"))
     }
 
+    /// The column with this number, the first being 1.
     fn numbered(&self, number: i64) -> Result<Place, String> {
         let place = usize::try_from(number).ok().and_then(|n| n.checked_sub(1)).filter(|place| *place < self.width);
         let place = place.ok_or_else(|| format!("ORDER BY {number}: the answer has columns 1 to {}", self.width))?;

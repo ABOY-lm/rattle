@@ -268,6 +268,7 @@ impl TlsStream {
         self.send_with(deadline, &mut to_socket)
     }
 
+    /// Sends what is unsent with `write`, until it is all out or `deadline` has come.
     fn send_with(&mut self, deadline: Option<Instant>, write: &mut impl FnMut(&TcpStream, &[u8]) -> io::Result<usize>) -> io::Result<()> {
         if self.stalled {
             return Err(io::Error::new(ErrorKind::TimedOut, "tls: a write timed out, and nothing more can be written"));
@@ -312,6 +313,7 @@ impl TlsStream {
         result
     }
 
+    /// `write` of the stream, with the write to the socket given, so that a test can slow it.
     fn write_with(&mut self, data: &[u8], write: &mut impl FnMut(&TcpStream, &[u8]) -> io::Result<usize>) -> io::Result<usize> {
         if data.is_empty() {
             return Ok(0);
@@ -336,6 +338,7 @@ impl TlsStream {
         Ok(taken)
     }
 
+    /// `flush` of the stream, with the write to the socket given.
     fn flush_with(&mut self, write: &mut impl FnMut(&TcpStream, &[u8]) -> io::Result<usize>) -> io::Result<()> {
         self.send_within(write)
     }

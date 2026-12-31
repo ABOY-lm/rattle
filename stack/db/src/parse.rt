@@ -278,6 +278,7 @@ impl Parser {
         Ok(out)
     }
 
+    /// An expression, at most `MAX_DEPTH` deep.
     fn expr(&mut self) -> Result<Expr, String> {
         // At the top level of a clause the depth is 0; nested calls (a
         // parenthesized subexpression, an aggregate argument) are checked

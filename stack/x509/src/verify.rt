@@ -304,6 +304,7 @@ struct Work {
 }
 
 impl Work {
+    /// No work done yet, with the limits for this purpose.
     fn new(purpose: Purpose<'_>) -> Work {
         let (most_signatures, most_candidates) = match purpose {
             Purpose::Server(_) => (MAX_SIGNATURE_CHECKS, MAX_CANDIDATES),

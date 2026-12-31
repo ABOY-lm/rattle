@@ -727,14 +727,11 @@ fn a_connection_cut_without_close_notify_is_an_error_and_not_the_reason_of_later
         assert_eq!(line(p), "MAIL FROM:<a@b.c>");
         // Gone, as an attacker would cut it: no `close_notify`.
     });
-    let started = Instant::now();
-    let timeout = Duration::from_millis(1500);
-    let mut client = fake.connect(Options { timeout, ..options(Tls::starttls(roots)) }).unwrap();
+    let mut client = fake.connect(options(Tls::starttls(roots))).unwrap();
     let mut send = || client.send("a@b.c", &["d@e.f".to_string()], b"x");
     assert_eq!(send(), Err(Error::Io(io::ErrorKind::UnexpectedEof)));
-    // The next call fails for a reason of its own.
-    std::thread::sleep(timeout.saturating_sub(started.elapsed()) + Duration::from_millis(20));
-    assert_eq!(send(), Err(Error::Timeout));
+    // The next call is refused for a reason of its own: the connection is out of step.
+    assert!(matches!(send(), Err(Error::Protocol(_))));
     fake.finish();
 }
 

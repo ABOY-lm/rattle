@@ -764,23 +764,23 @@ fn only_a_reader_that_has_gone_is_no_error() {
 fn a_file_that_names_itself_or_is_named_again_and_again_is_stopped() {
     // `#[path]` can lead back to the file that holds it, and name one file in as many modules as there are.
     for (files, reason) in [
-        (vec![("src/lib.rs", "#[path = \"lib.rs\"] mod a;")], "module a: src/lib.rs is inside itself"),
-        (vec![("src/lib.rs", "#[path = \"a.rs\"] mod a;"), ("src/a.rs", "#[path = \"lib.rs\"] mod b;")], "is inside itself"),
+        (vec![("src/lib.rt", "#[path = \"lib.rt\"] mod a;")], "module a: src/lib.rt is inside itself"),
+        (vec![("src/lib.rt", "#[path = \"a.rt\"] mod a;"), ("src/a.rt", "#[path = \"lib.rt\"] mod b;")], "is inside itself"),
     ] {
         let error = read(&files).err().unwrap_or_default();
         assert!(error.contains(reason), "{error}");
     }
     // A file in two modules that are not inside each other is fine, and so is a module of the file's own.
     let text = header_of(&[
-        ("src/lib.rs", "#[path = \"a.rs\"] mod a; #[path = \"a.rs\"] mod b; mod c { mod d; }"),
-        ("src/a.rs", "#[unsafe(no_mangle)] extern \"C\" fn f() {}"),
-        ("src/c/d.rs", "#[unsafe(no_mangle)] extern \"C\" fn g() {}"),
+        ("src/lib.rt", "#[path = \"a.rt\"] mod a; #[path = \"a.rt\"] mod b; mod c { mod d; }"),
+        ("src/a.rt", "#[unsafe(no_mangle)] extern \"C\" fn f() {}"),
+        ("src/c/d.rt", "#[unsafe(no_mangle)] extern \"C\" fn g() {}"),
     ])
     .header;
     has(&text, "void g(void);");
     // Seventy modules of one file of a megabyte are 70 MiB of source.
     let big = "// text\n".repeat(131_072);
-    let root: String = (0..70).map(|at| format!("#[path = \"big.rs\"] mod m{at}; ")).collect();
-    let error = read(&[("src/lib.rs", &root), ("src/big.rs", &big)]).err().unwrap_or_default();
+    let root: String = (0..70).map(|at| format!("#[path = \"big.rt\"] mod m{at}; ")).collect();
+    let error = read(&[("src/lib.rt", &root), ("src/big.rt", &big)]).err().unwrap_or_default();
     assert!(error.contains("more than"), "{error}");
 }
