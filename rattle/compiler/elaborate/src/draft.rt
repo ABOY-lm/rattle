@@ -743,7 +743,8 @@ fn empty_scope(spare: &mut Vec<Scope>) -> Scope
 }
 
 /// Classifies an opener operation into its statement kind.
-/// `Scope`, `Block`, `Loop` and `Await` map to their respective kinds; all other openers are `Choice`.
+/// `Scope`, `Block`, `Loop` map to `Kind::Scope`, `Kind::Block`, `Kind::Loop`.
+/// `Await` maps to `Kind::Cancel`. All other openers are `Kind::Choice`.
 fn kind_of(op: &Op) -> Kind {
     match *op {
         Op::Scope(_) => Kind::Scope,
