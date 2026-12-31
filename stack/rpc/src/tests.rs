@@ -570,10 +570,8 @@ fn a_protected_function_answers_401_until_the_caller_signs_in() {
 /// fixed value in a build with Rattle (rattle/library/std/README.md), so keys that collide can be chosen in advance.
 #[test]
 fn keys_from_the_wire_are_kept_in_no_set_with_a_fixed_hash() {
-    for (file, source) in [("format.rs", include_str!("format.rs"))] {
-        for (n, line) in source.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            assert!(!code.contains("HashMap") && !code.contains("HashSet"), "{file}:{}: {line}", n + 1);
-        }
+    for (n, line) in include_str!("format.rt").lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        assert!(!code.contains("HashMap") && !code.contains("HashSet"), "format.rt:{}: {line}", n + 1);
     }
 }

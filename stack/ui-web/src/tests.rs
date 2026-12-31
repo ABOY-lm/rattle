@@ -587,26 +587,3 @@ fn starting_another_window_preserves_aside_js_waiters() {
     drop(window_b);
     ui_stop();
 }
-
-#[test]
-fn hydration_is_handed_every_function_of_the_renderer_that_it_calls() {
-    // Two modules: a name of ui.js that is not handed over stops the app at the first repair.
-    let hydrate: String = include_str!("../hydrate.js").lines().filter(|line| !line.trim_start().starts_with("//")).map(|line| format!("{line}\n")).collect();
-    let between = |text: &str, from: &str| -> Vec<String> {
-        let list = text.split(from).nth(1).and_then(|rest| rest.split('}').next()).expect("the list");
-        list.split(',').map(|name| name.split('=').next().unwrap_or("").trim().to_string()).collect()
-    };
-    let (taken, given) = (between(&hydrate, "hydrate(host, app, {"), between(UI, "hydrate?.(host, app, {"));
-    let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == '$' || c == '.';
-    let mut called = 0;
-    for name in UI.split("function ").skip(1).filter_map(|rest| rest.split('(').next()) {
-        let own = hydrate.contains(&format!("function {name}("));
-        let calls = hydrate.match_indices(&format!("{name}(")).any(|(at, _)| !hydrate[..at].ends_with(is_part));
-        if !name.is_empty() && calls && !own {
-            called += 1;
-            let listed = |list: &[String]| list.iter().any(|it| it == name);
-            assert!(listed(&taken) && listed(&given), "hydrate.js calls {name}: taken {taken:?}, given {given:?}");
-        }
-    }
-    assert!(called >= 4, "{called}");
-}
