@@ -403,7 +403,7 @@ fn are_plain_parts(table: &Table, all: &[Part]) -> bool
 }
 
 /// Whether a trait part is plain enough for `admit`: a type part is, a witness
-/// part is only when its bound is well formed in `table`, and a family part is not.
+/// part is only when its bound names a `Bound` node in `table` that has children, and a family part is not.
 fn is_plain_part(table: &Table, part: &Part) -> bool
     ensures { result ≡ spec.is_plain_part table.now part.now }
 {
@@ -414,8 +414,8 @@ fn is_plain_part(table: &Table, part: &Part) -> bool
     }
 }
 
-/// Whether an item has the basic shape `admit` expects: its language tag matches
-/// its sort and its table's levels are intact.
+/// Whether an item has the basic shape `admit` expects: its language tag, if present,
+/// matches its sort, and its table's levels are intact.
 fn is_common(item: &Item) -> bool
     ensures { result ≡ spec.is_common item.now }
 {
@@ -433,7 +433,7 @@ fn suits_its_lang(item: &Item) -> bool
     }
 }
 
-/// Whether every parameter's bound, when present, is a well-formed bound node in `table`.
+/// Whether every parameter's bound, when present, names a `Bound` node in `table` that has children.
 fn are_bounds(table: &Table, all: &[Parameter]) -> bool
     ensures { result ≡ spec.are_bounds table.now all.now }
 {
