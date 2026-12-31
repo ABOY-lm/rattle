@@ -497,7 +497,7 @@ impl Exprs {
         self.add(Node::Hole(hole))
     }
 
-    /// Records `content` as the term that fills `hole`.
+    /// Records `content` as the term that fills `hole`. The first fill wins if the same hole is filled again.
     pub(crate) fn fill<'a>(&'a self, hole: Hole, content: Expr<'a>) {
         let content = share(content);
         self.filled.add(&hole, Filled { hole, content });
