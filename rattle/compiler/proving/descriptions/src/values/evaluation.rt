@@ -6,6 +6,7 @@
 use super::inherited::{fixed_at, open_routes};
 use super::{Arguments, Node, Region, Value, Values, fixed_part, if_described};
 use crate::Error;
+use crate::futures::is_of_future;
 use stack::Machine;
 use std::sync::Arc;
 use types::{Children, Head, HeadRef, Lifetime, PartRef, ShapeRef, TraitRef, TypeRef};
@@ -30,6 +31,8 @@ pub enum Frame<'a> {
     FixedType(Building<'a>, usize),
     /// A part of a witness that is given these lifetimes.
     UngivenPart(Vec<Region>),
+    /// A part of this fitted witness, with the part's index.
+    UnfittedPart(Value<'a>, usize),
 }
 
 /// A type that needs its first child's value apart from its arguments, which start with it too.
@@ -166,6 +169,9 @@ impl<'a> Values<'a> {
                 self.fix_types(building, next)
             }
             Frame::UngivenPart(regions) => Ok(Step::Done(Ok(self.given(&value, regions)))),
+            Frame::UnfittedPart(owner, index) => Ok(Step::Done(self.fit_part(
+                &owner, index, value,
+            ))),
         }
     }
 
@@ -291,8 +297,11 @@ impl<'a> Values<'a> {
                 ));
             }
         }
-        let built = Node::Built(head, building.gathered.arguments);
-        Ok(Step::Done(Ok(self.add(built))))
+        let arguments = building.gathered.arguments;
+        Ok(Step::Done(match head {
+            HeadRef::Named(it) if is_of_future(it.item()) => self.fitted_future(it, arguments),
+            _ => Ok(self.add(Node::Built(head, arguments))),
+        }))
     }
 
     fn left_open(&mut self, index: usize) -> Value<'a> {
@@ -348,6 +357,10 @@ impl<'a> Values<'a> {
                 found = Some(witness);
             }
         }
-        Ok(Step::Tail(Task::Evaluate(found.ok_or(Error::NotDescribedYet)?, Arc::new(arguments))))
+        let task = Task::Evaluate(found.ok_or(Error::NotDescribedYet)?, Arc::new(arguments));
+        if self.fitted.contains(&witness.id()) {
+            return Ok(Step::Call(task, Frame::UnfittedPart(witness.clone(), index)));
+        }
+        Ok(Step::Tail(task))
     }
 }

@@ -150,6 +150,15 @@ async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
 async fn drain<'a, I: Iterator<Item = &'a u8> + Drop>(i: I, u: &'a u8) { let _ = i; let _ = u; }
 pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { join(t, u) }
 pub fn drained<'a>(i: core::slice::Iter<'a, u8>, u: &'a u8) -> impl Future<Output = ()> + 'a { drain(i, u) }
+
+// The impl that an argument is passed with has the argument's lifetimes, and so has each type that it gives (#1379).
+async fn list<I: Iterator + Drop>(i: I) { let _ = i; }
+async fn last<I: DoubleEndedIterator + Drop>(i: I) -> Option<I::Item> where I::Item: Drop { let _ = i; None }
+async fn wait<F: Future + Drop>(f: F) where F::Output: Drop { let _ = f; }
+pub fn listed<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { list(i) }
+pub fn counted<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { list(i.enumerate()) }
+pub fn ended<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = Option<&'a u8>> + 'a { last(i) }
+pub fn waited<'a>(i: core::slice::Iter<'a, u8>) -> impl Future<Output = ()> + 'a { wait(last(i)) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"

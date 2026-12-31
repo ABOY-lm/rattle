@@ -1,17 +1,18 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! The trait solver finds the witnesses inside an impl without their lifetimes. This fills those in, from
-//! the bound that each witness meets. It replaces only what has a [`Region::Unknown`].
+//! The trait solver finds witnesses without their lifetimes. This gives each one those of the bound that it
+//! meets, whatever it has there.
 
 use super::{Arguments, Node, Region, Value, Values};
 use crate::Error;
-use types::{BoundRef, Head, HeadRef, ImplRef, Lifetime, ParameterRef, PartRef, TypeRef};
+use types::{BoundRef, DataRef, Head, HeadRef, ItemRef, Lifetime, ParameterRef, PartRef, TypeRef};
 
-/// An impl whose own witnesses are being fitted.
+/// An impl or a future's type, whose own witnesses are being fitted.
 #[derive(Drop)]
 struct Fitting<'a> {
-    it: ImplRef<'a>,
+    head: HeadRef<'a>,
+    item: ItemRef<'a>,
     at: Arguments<'a>,
     /// The index of the first parameter that isn't done.
     next: usize,
@@ -21,6 +22,16 @@ impl<'a> Values<'a> {
     /// Like [`Values::part`], but it fits a witness to the bound that the owner's trait declares.
     pub fn fitted_part(&mut self, owner: &Value<'a>, index: usize) -> Result<Value<'a>, Error> {
         let part = self.part(owner, index)?;
+        self.fit_part(owner, index, part)
+    }
+
+    /// `part` is what the owner's impl has there.
+    pub(super) fn fit_part(
+        &mut self,
+        owner: &Value<'a>,
+        index: usize,
+        part: Value<'a>,
+    ) -> Result<Value<'a>, Error> {
         if let Node::Built(HeadRef::Impl(it), at) = owner.as_added()
             && let Some(own) = it.with_trait()
             && let Some(PartRef::Witness(bound)) = own.bound.of.parts().get(index).copied()
@@ -33,6 +44,21 @@ impl<'a> Values<'a> {
             }
         }
         Ok(part)
+    }
+
+    /// Unlike a struct, a future's type depends on its witnesses' parts, and so on their lifetimes. A header has
+    /// `'static` for those.
+    pub(super) fn fitted_future(
+        &mut self,
+        future: DataRef<'a>,
+        at: Arguments<'a>,
+    ) -> Result<Value<'a>, Error> {
+        self.fit_witnesses(Fitting {
+            head: HeadRef::Named(future),
+            item: future.item(),
+            at,
+            next: 0,
+        })
     }
 
     fn is_known(&self, value: &Value<'a>) -> bool {
@@ -49,21 +75,27 @@ impl<'a> Values<'a> {
         let Node::Built(HeadRef::Impl(it), mut at) = self.node(witness) else {
             return Ok(None);
         };
-        if bound.binds > 0 || self.is_known(witness) {
+        if bound.binds > 0 {
             return Ok(None);
         }
 
         let header = it.implements().ok_or(Error::NotDescribedYet)?;
         let wanted = self.arguments_of(bound.ty, outer)?;
         self.match_types(match_lifetimes(header, &wanted, &mut at), &mut at);
-        Ok(Some(Fitting { it, at, next: 0 }))
+        Ok(Some(Fitting {
+            head: HeadRef::Impl(it),
+            item: it.item(),
+            at,
+            next: 0,
+        }))
     }
 
     fn fit_witnesses(&mut self, mut current: Fitting<'a>) -> Result<Value<'a>, Error> {
         let mut waiting = Vec::new();
         loop {
             let Some(argument) = current.at.values.get(current.next) else {
-                let fitted = self.add(Node::Built(HeadRef::Impl(current.it), current.at.clone()));
+                let fitted = self.add(Node::Built(current.head, current.at.clone()));
+                self.fitted.insert(fitted.id());
                 let Some((outer, bound)) = waiting.pop() else {
                     return Ok(fitted);
                 };
@@ -72,7 +104,7 @@ impl<'a> Values<'a> {
                 continue;
             };
 
-            let parameters = current.it.item().parameters();
+            let parameters = current.item.parameters();
             if let Some(ParameterRef::Witness(bound)) = parameters.get(current.next).copied()
                 && let Some(inner) = self.start_fitting(argument, bound, &current.at)?
             {
@@ -113,7 +145,6 @@ impl<'a> Values<'a> {
                 Head::Parameter(index) => {
                     if let Some(own) = at.values.get_mut(index as usize)
                         && self.trait_of(own).is_none()
-                        && !self.is_known(own)
                         && self.is_known(given)
                     {
                         *own = given.clone();
@@ -141,7 +172,7 @@ fn match_lifetimes<'v, 'a>(
     for (lifetime, region) in written.lifetimes().iter().zip(given.regions.iter()) {
         if let Lifetime::Declared(index) = *lifetime
             && let Some(own) = at.regions.get_mut(index as usize)
-            && *own == Region::Unknown
+            && *region != Region::Unknown
         {
             *own = region.clone();
         }
