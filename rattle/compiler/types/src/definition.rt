@@ -513,7 +513,8 @@ impl Definition {
         self.has_destructor
     }
 
-    /// Records that its `Drop` impl has a body of its own, so no pattern can take a value apart.
+    /// Records that its `Drop` impl has a body of its own, or that the type comes from Rust, so no
+    /// pattern can take a value apart.
     pub fn note_destructor(&mut self)
         ensures {
             (self.new.variants ≡ self.old.variants)
@@ -563,7 +564,7 @@ impl Definition {
     }
 
     /// Adds a rule for one marker trait with the conditions its arguments must meet. It does not
-    /// check whether the marker is already listed, so callers do.
+    /// check whether the marker is already listed.
     pub fn add_marker(&mut self, marker: ItemId, conditions: Vec<(u32, ItemId)>)
         ensures {
             (self.new.variants ≡ self.old.variants)
@@ -601,8 +602,8 @@ impl Definition {
         self.variances = List::from_vec(variances);
     }
 
-    /// Sets whether dropping it is more than dropping its fields (a written `Drop` impl, or a
-    /// foreign type that lists `Drop`), and for each parameter what dropping a value does with it.
+    /// Sets whether the type has a written `Drop` impl (or is a foreign type that lists `Drop`),
+    /// and for each parameter what dropping a value does with it.
     pub fn set_drop(&mut self, is_written: bool, uses: Vec<DropUse>)
         ensures {
             (self.new.variants ≡ self.old.variants)
