@@ -120,6 +120,7 @@ const PARTS: i32 = RECORD_BYTES;
 const ACTION: i32 = PARTS + 32;
 const FRAME_BYTES: i32 = ACTION + ACTION_BYTES;
 
+/// Where the handler's code is, and the addresses that Linux is told of.
 pub struct Handler {
     pub handler: usize,
     /// Where the handler returns to, which ends the signal.
@@ -426,8 +427,9 @@ fn follow_thread(code: &mut Code, selector: usize, begin: usize) -> Forward {
 /// After a call that makes a process, whose result is in `rax`: the new process, which gets 0,
 /// has Linux hand over its calls, and its record gets its own id. Gives the address after the
 /// handler, to land there.
-// Not handled: `clone` and `clone3` that give a child process a stack of its own aren't followed:
-// the child has no frame there. Send them to `follow_thread` if a program does that.
+///
+/// Not handled: `clone` and `clone3` that give a child process a stack of its own aren't followed:
+/// the child has no frame there. Send them to `follow_thread` if a program does that.
 fn follow_child(code: &mut Code, selector: usize, begin: usize) -> Forward {
     code.apply_number(CMP, RAX, 0);
     let is_parent = code.skip_if(NOT_EQUAL);

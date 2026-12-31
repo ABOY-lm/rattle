@@ -9,6 +9,7 @@
 
 #![dialect(Rust)]
 
+/// The name of the x86-64 Linux system call with this number, if it has one here.
 pub fn name(number: u64) -> Option<&'static str> {
     match number {
         0 => Some("read"),

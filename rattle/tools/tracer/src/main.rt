@@ -92,6 +92,7 @@ fn write_copy(program: &str, copy: &str, trace: &str, paths: &[String]) -> Resul
     fs::write(copy, &file).map_err(|error| format!("can't write {copy}: {error}"))
 }
 
+/// Writes a copy of `program` that records its system calls to `calls`.
 #[unconfined]
 fn write_recording(program: &str, copy: &str, calls: &str) -> Result<(), String> {
     let mut file = read(program)?;
@@ -99,6 +100,7 @@ fn write_recording(program: &str, copy: &str, calls: &str) -> Result<(), String>
     fs::write(copy, &file).map_err(|error| format!("can't write {copy}: {error}"))
 }
 
+/// The lines of a file of calls, or an error that names the file.
 #[unconfined]
 fn lines(calls: &str) -> Result<String, String> {
     calls::text(&read(calls)?).map_err(|reason| format!("{calls} {reason}"))

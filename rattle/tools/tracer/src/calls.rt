@@ -31,6 +31,7 @@ pub fn text(file: &[u8]) -> Result<String, String> {
     lines(file).map_err(|reason| String::from(reason))
 }
 
+/// The lines of a whole file, or the reason why it can't be read.
 fn lines(file: &[u8]) -> Result<String, &'static str> {
     if !file.starts_with(MAGIC.as_bytes()) {
         return Err("isn't a file of calls");
@@ -54,6 +55,7 @@ fn lines(file: &[u8]) -> Result<String, &'static str> {
     Ok(text)
 }
 
+/// The line of one call, and after an `exit_group` the line that says how the process ended.
 fn line(words: &[u64; HEADER_WORDS], payload: &[u8]) -> String {
     let (thread, number, arguments) = (words[0], words[1], &words[2..8]);
     let result = words[8] as i64;
