@@ -116,7 +116,7 @@ class PrePushHookTest(unittest.TestCase):
         steps, _ = check.before_ci(check.steps_for([".github/workflows/x.yml"], "BASE", None))
         said = [" ".join(step.cmd) for step in steps]
         self.assertTrue(any("ci_controls.py" in cmd for cmd in said), said)
-        self.assertTrue(any("discover -s .github/scripts" in cmd for cmd in said), said)
+        self.assertTrue(any("repo_tests.py run test_" in cmd for cmd in said), said)
 
 
 if __name__ == "__main__":
