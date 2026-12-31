@@ -23,6 +23,7 @@ use syntax::{
 use types::{Access, Head, Item, ItemKind, Items, LangItem, Parameter};
 
 impl Resolver<'_> {
+    /// Keeps which of the crate's methods only pass a call on.
     pub(super) fn note_passing_on(&mut self, declared: &[(Kind, &Declared<'_>)])
         ensures { KeepsItems self.old self.new }
     {
@@ -30,6 +31,7 @@ impl Resolver<'_> {
     }
 }
 
+/// The methods of the crate's impls that only pass a call on.
 fn passing_methods(definitions: &Definitions, declared: &[(Kind, &Declared<'_>)]) -> HashSet<ItemId> {
     let mut methods = HashSet::new();
     for &(_, entry) in declared {
@@ -64,6 +66,7 @@ fn passing_method(definitions: &Definitions, owner: ItemId, function: Function<'
     Some(definitions.items().find_child(owner, name)?.id())
 }
 
+/// How the method takes `self`, if it has one.
 fn receiver_of(function: Function<'_>) -> Option<Access> {
     match function.parameters().get(0)? {
         WrittenParameter::Receiver { access, .. } => access_of(access),
@@ -105,6 +108,7 @@ fn is_for_pointer_to_bound(items: &Items, owner: ItemId) -> bool {
         && has_bound(item, trait_id, index)
 }
 
+/// Whether it is the library's `Box`, `Rc` or `Arc`.
 fn is_library_pointer(items: &Items, id: ItemId) -> bool {
     matches!(
         items.find(id),
@@ -112,6 +116,7 @@ fn is_library_pointer(items: &Items, id: ItemId) -> bool {
     )
 }
 
+/// Whether the item's parameter at `index` has a bound of this trait.
 fn has_bound(item: &Item, trait_id: ItemId, index: u32) -> bool {
     let table = item.own_table();
     for parameter in item.generics().parameters() {
@@ -189,6 +194,7 @@ fn is_target_of_self(receiver: Expr<'_>) -> bool {
     )
 }
 
+/// The variable that a parameter binds, if its pattern is just that.
 fn name_of(parameter: WrittenParameter<'_>) -> Option<&str> {
     let WrittenParameter::Pattern { pattern, .. } = parameter else {
         return None;

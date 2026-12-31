@@ -127,6 +127,7 @@ fn mark_parameters(table: &Table, ty: Ty, known: &mut Known)
     }
 }
 
+/// Marks the parameters in a named impl's arguments as decided, but for the lifetimes in them.
 fn mark_up_to_lifetimes(table: &Table, witness: Ty, known: &mut Known)
     requires { Has table.now witness }
 {

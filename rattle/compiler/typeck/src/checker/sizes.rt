@@ -244,6 +244,7 @@ impl<'src> Checker<'src> {
         passed
     }
 
+    /// Adds what the impls of this trait for `ty` do that a type with no size would have.
     fn add_passed(&self, mut passed: Passed, trait_id: ItemId, ty: Ty, name: &str) -> Passed
         requires { HasTy self.now.cx ty }
     {
@@ -439,6 +440,7 @@ pub(super) enum Passed {
 }
 
 impl Passed {
+    /// What two steps go past together. Two traits, or any impl that does more, count as another method.
     pub(super) fn and(self, next: Passed) -> Passed {
         match (self, next) {
             (Passed::Nothing, other) | (other, Passed::Nothing) => other,

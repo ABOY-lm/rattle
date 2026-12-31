@@ -209,12 +209,14 @@ fn renames_a_triple(written: Written<'_>, function: syntax::Function<'_>, import
     false
 }
 
+/// Whether the import is from the libraries that define the triples.
 fn is_of_the_logic(import: &Import) -> bool {
     import.path.names().first().is_some_and(|it| {
         it.as_str() == "RattleGenerated" || it.as_str() == "RattleDescriptions"
     })
 }
 
+/// Whether this import has one of those names, or the spec writes one behind the module that it names.
 fn brings_a_triple(import: &Import, spec: &str) -> bool
     panics_only_if { AnttMayPanic }
 {

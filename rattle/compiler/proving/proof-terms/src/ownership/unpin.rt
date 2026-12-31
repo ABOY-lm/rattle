@@ -240,6 +240,7 @@ impl<'a> Builder<'a> {
         ))
     }
 
+    /// That one `pin` field may be moved: it is never pinned, or it is `Copy`.
     fn unpin_pin_field(&mut self, ty: &Type<'a>) -> Proof<'a> {
         if let Ok(never) = self.never_pinned(ty) {
             return Some(self.exprs.call("unpin_law", &[never]));
