@@ -27,6 +27,7 @@ pub struct Database {
     used: Instant,
 }
 
+/// What the store says of an error of the database.
 fn failed(error: postgres::Error) -> StoreError {
     StoreError(error.to_string())
 }
@@ -41,6 +42,7 @@ impl Database {
         Ok(database)
     }
 
+    /// The connection, opened again when it is broken or was idle for too long.
     fn connection(&mut self) -> Result<&mut Connection, StoreError> {
         if self.used.elapsed() > IDLE {
             self.connection = None;

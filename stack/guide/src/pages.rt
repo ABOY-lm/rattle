@@ -15,10 +15,12 @@ fn tag(name: &str, attrs: &[(&str, &str)], children: Vec<Element>) -> Element {
     Element::node(node.with_children(children).expect("constant children"))
 }
 
+/// A tag with only text in it.
 fn text(tag_name: &str, words: &str) -> Element {
     tag(tag_name, &[], vec![Element::text(words)])
 }
 
+/// A whole page with `title` and `body`.
 fn document(title: &str, body: Vec<Element>) -> String {
     let head = tag("head", &[], vec![tag("meta", &[("charset", "utf-8")], vec![]), text("title", title)]);
     let html = tag("html", &[("lang", "en")], vec![head, tag("body", &[], body)]);

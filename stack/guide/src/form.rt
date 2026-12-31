@@ -24,6 +24,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
     Ok(fields)
 }
 
+/// One name or value of a form: `+` is a space, and `%XX` is a byte.
 fn decode(part: &str) -> Result<String, &'static str> {
     percent_decode(&part.replace('+', " ")).ok_or("the form has a bad %-escape")
 }

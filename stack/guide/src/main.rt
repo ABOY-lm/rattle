@@ -16,6 +16,7 @@ use session::signed::Keys;
 use std::net::TcpListener;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The database that the environment names, or memory when it names none.
 fn store() -> Result<Box<dyn Store>, String> {
     let var = |name: &str| std::env::var(name).ok();
     let read = |path: &str| std::fs::read_to_string(path).map_err(|why| why.to_string());
