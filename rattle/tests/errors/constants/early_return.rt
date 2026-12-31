@@ -1,0 +1,13 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! A constant is no function, so it can't return.
+
+const EARLY: i32 = {
+    if true {
+        return;
+    }
+    4
+};

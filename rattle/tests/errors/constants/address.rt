@@ -1,0 +1,10 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! Where a static is, only the running program knows.
+
+static START: u8 = 1;
+
+const ADDRESS: usize = &raw const START as usize;
