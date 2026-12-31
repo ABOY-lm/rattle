@@ -127,6 +127,10 @@ pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store
 pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a { store(stored(p)) }
 pub fn stored_together<'a, 'b>(p: fn(&'a u8), q: fn(&'b mut u8)) -> impl Future<Output = ()> { store((p, q)) }
 
+// The result could live for `'b`, but then the pointer's lifetime would have to vary. So it lives for `'a`.
+fn mix<'m>(p: fn(&'m u8), x: &'m u8) -> &'m u8 { x }
+pub fn linked<'a, 'b: 'a>(p: fn(&'a u8), x: &'b u8) -> impl Copy + 'a { mix(p, x) }
+
 // The signature binds a lifetime, which the witness mentions too.
 async fn test<F: Fn(&u8) -> bool + Drop>(f: F) { let _ = f; }
 async fn change<F: FnMut(&mut u8, &str) + Drop>(f: F) { let _ = f; }
