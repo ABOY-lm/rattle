@@ -121,6 +121,12 @@ pub fn shared(p: fn()) -> impl Future<Output = ()> { take(p) }
 pub fn unique(p: fn(u8) -> u8) -> impl Future<Output = ()> { take_mut(p) }
 pub fn once(p: fn(u8, u8)) -> impl Future<Output = ()> { take_once(p) }
 
+// No lifetime varies inside a pointer's type in the logic. So the future's type keeps it (#1379).
+async fn store<T: Drop>(t: T) { let _ = t; }
+pub fn stored<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + Drop + 'a { store(p) }
+pub fn stored_again<'a>(p: fn(&'a u8)) -> impl Future<Output = ()> + 'a { store(stored(p)) }
+pub fn stored_together<'a, 'b>(p: fn(&'a u8), q: fn(&'b mut u8)) -> impl Future<Output = ()> { store((p, q)) }
+
 // The signature binds a lifetime, which the witness mentions too.
 async fn test<F: Fn(&u8) -> bool + Drop>(f: F) { let _ = f; }
 async fn change<F: FnMut(&mut u8, &str) + Drop>(f: F) { let _ = f; }
