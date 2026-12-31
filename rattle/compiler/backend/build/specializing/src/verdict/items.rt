@@ -433,7 +433,8 @@ impl<'a, 'c> Items<'a, 'c> {
         Ok(())
     }
 
-    /// Adds to `out` the declarations of these crates that are kept.
+    /// Adds to `out` the declarations of these crates that are kept, that
+    /// always stay, or that were compiled.
     pub(crate) fn kept_declarations(
         &self,
         crates: &[Unit],
@@ -453,7 +454,8 @@ impl<'a, 'c> Items<'a, 'c> {
         Ok(())
     }
 
-    /// Adds to `out` each of these declarations that is kept.
+    /// Adds to `out` each of these declarations that is kept, that always
+    /// stays, or that was compiled.
     fn add_declarations(
         &self,
         all: &[Named<PackedDeclaration>],
@@ -469,9 +471,10 @@ impl<'a, 'c> Items<'a, 'c> {
         Ok(())
     }
 
-    /// Adds one declaration to `out`. One that is kept, or that always stays, has
-    /// the items it names checked first; one that is not kept goes only when it was
-    /// compiled, since kept code may share its assumptions.
+    /// Adds one declaration to `out`. One that is kept, or that always stays
+    /// (neither a type nor an impl), has the items it names checked first. A
+    /// type or impl that is not kept is added without that check, and only if
+    /// it was compiled, since kept code may share its assumptions with it.
     fn add_declaration(
         &self,
         named: &Named<PackedDeclaration>,
