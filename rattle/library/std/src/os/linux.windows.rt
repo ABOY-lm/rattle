@@ -125,7 +125,7 @@ unsafe fn raw_setxattrat(directory: u32, path: *const u8, options: u32, name: *c
 pub fn read(number_1: u32, buffer_2: &mut [u8]) -> isize
     ensures { specs.linux.Made (specs.linux.request "read" [ number_1, length buffer_2.old ] []) [ (buffer_2.old, buffer_2.new) ] result }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "read") this-clauses run }
+    spec { λ run. limited_to (λ _ number_1 _. call_on "read" number_1) this-clauses run }
 
     always io { specs.io.Own (specs.linux.AppendsWithin (specs.linux.request "read" [ number_1, length buffer_2.old ] []) (length buffer_2.old) io.old) io.log }
     ensures io {

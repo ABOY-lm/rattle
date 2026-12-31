@@ -41,6 +41,7 @@ let back: Pin = json::from_str(&text)?;
 | A missing key is refused unless the field is an `Option<T>`; an explicit `null` is read normally | Optional fields stay optional, required ones stay required |
 | An integer is read only if it is whole, fits its type and is within ±(2^53 - 1) | A JSON number is an `f64` here, and 2^53 + 1 would be read as 2^53; a larger integer is written rounded, so send it as a `String` |
 | An enum is its variant's name, spelled exactly | `"park"` is not `Park` |
+| A `Mismatch` names the innermost field it is about, and never anything from the text | You can tell which field to fix, and may show the error to whoever sent the text |
 | A raw identifier is written and read without `r#` | `r#` is how Rust spells a keyword as a name; the name of `r#type` is `type` |
 
 For a type declared somewhere else, `json::wire_struct!(Ty { fields })` and `json::wire_enum!(Ty { variants })` add the same JSON form to it.

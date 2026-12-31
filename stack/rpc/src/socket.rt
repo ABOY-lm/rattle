@@ -93,7 +93,7 @@ impl<In: Wire, Out: Wire> Socket<In, Out> {
             }
         };
         let read = Format::Json.decode(text.as_bytes()).map_err(|m| format!("not JSON at byte {}: {}", m.at, m.why));
-        match read.and_then(|value| In::from_value(&value).map_err(|m| m.0.to_string())) {
+        match read.and_then(|value| In::from_value(&value).map_err(|m| m.why.to_string())) {
             Ok(message) => Ok(Some(message)),
             Err(why) => {
                 self.give_up(CloseCode::INVALID_DATA, "a message of the wrong type");

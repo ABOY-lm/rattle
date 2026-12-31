@@ -117,6 +117,8 @@ enforcement:
   branch-check-cancelled-as-an-orphan:
   - test:.github/scripts/test_ci_queue.py::test_a_run_started_by_hand_on_a_branch_is_never_cancelled
   - test:.github/scripts/test_ci_queue.py::test_the_gates_that_the_sweep_knows_are_those_our_workflows_start_on_a_branch
+  branch-check-past-its-time-limit:
+  - test:.github/scripts/test_check_branch.py::test_a_branch_check_ends_within_its_time_unless_the_whole_is_asked_for
   branch-switched-under-a-running-land:
   - gate:tools/maintainer/land-pr.sh
   broken-programs-seen-only-once-a-week:
@@ -706,6 +708,10 @@ lessons:
     cause: check-branch.yml checks a branch before it has a pull request, and the sweep cancels runs on a branch without one after 30 minutes; the check takes about 50, so none of the first nine finished (23 Dec 2026). The workflow was added without reading the rules that cancel runs. The first fix named that one workflow, and hours later the sweep cancelled a build of the compiler (bootstrap.yml) on such a branch
     prevention: Of the dispatched runs on a branch the sweep cancels only the pull request gates that our own workflows start there; every other one, new workflows included, is left to whoever started it, and a test wants a timeout on each of its jobs
     guards: [.github/scripts/test_ci_queue.py in the repo checks job, its planted bug in ci_controls.py]
+  branch-check-past-its-time-limit:
+    cause: 'check-branch.yml ran the whole tools/check.py by default. For a branch that changes the compiler that builds and tests Rattle, which the pull request''s CI does too, so the run was stopped at its limit of 240 minutes without an answer, and five more branches waited behind such runs for hours (31 Dec 2026). The same branch passed the short check in 5 minutes'
+    prevention: The branch check leaves to the pull request's CI what CI runs, unless the whole is asked for
+    guards: [.github/scripts/test_check_branch.py in the repo checks job, its planted bug in ci_controls.py]
   branch-switched-under-a-running-land:
     cause: 'A fork PR''s land ran its antt tests for minutes in the background on branch land-595, and a new topic branch was made in the same checkout meanwhile; it started from land-595, so landing it (#599) merged #595 before its tests had passed, and the moved tree made those tests read the old files'
     prevention: Run one landing at a time in the one checkout, and start no branch while a background land is running; wait for its notice first
