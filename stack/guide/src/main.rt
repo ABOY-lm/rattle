@@ -27,6 +27,7 @@ fn store() -> Result<Box<dyn Store>, String> {
     Ok(Box::new(Database::connect(config).map_err(|why| why.0)?))
 }
 
+/// Reads the settings, opens the database and serves until the program is stopped.
 fn run() -> Result<(), String> {
     let address = std::env::args().nth(1).unwrap_or_else(|| format!("0.0.0.0:{}", std::env::var("PORT").unwrap_or_else(|_| "8080".into())));
     let mut key = [0u8; 32];
