@@ -103,6 +103,7 @@ impl Numbers {
         true
     }
 
+    /// [`Self::never_fall`] for numbers of four bytes, two at a time.
     #[inline(never)]
     fn wide_never_fall(&self) -> bool
         requires { self.now.are_wide ≡ true }
