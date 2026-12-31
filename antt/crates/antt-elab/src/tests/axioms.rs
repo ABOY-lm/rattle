@@ -860,7 +860,7 @@ fn a_writer_that_drops_the_line_writes_no_file() {
 #[test]
 fn an_axiom_with_a_note_comes_back_once() {
     let room = Room::new("note");
-    let low = "pub data Two : Type 0 where\n  ff : Two\n\nabbrev s : Type 0\ns = Two\n\naxiom pub t : unfold s in Two\n";
+    let low = "pub data Two : Type 0 where\n  ff : Two\n\naxiom pub t : Id Two (hcom 0 1 ff [ 0 = 1 ↦ z. ff ]) ff\n";
     let rows = |c: &LibraryChecked| {
         let m = c.module("Low").expect("reported");
         let noted: Vec<String> = match &m.origin {
@@ -1360,7 +1360,7 @@ fn axiom_statements_forbid_tactics_unfold_and_synthesized_instances() {
         &format!("{inst_prelude}axiom bad_inst_said : Id ℕ (pick_from has_nat refl) zero\n"),
         "bad_inst_said",
         "instance-search-in-axiom-statement",
-        "pick_from",
+        "pick_from has_nat",
     );
     assert_code_and_span(
         &format!("{inst_prelude}mod _ (x : Id ℕ pick zero) where\n  axiom bad_inst_mod : ℕ\n"),
