@@ -188,6 +188,12 @@ next instruction, and a block goes on when all its threads wait at one barrier. 
 race is are those of the runs. `PTXModel/EmittedBlockSums.lean` has the kernel's instructions, with a `#guard` that they
 are what the reader gets from the file. The theorem is about these steps, not about the program that does the runs.
 
+`emitted/reductions.ptx` has eight more from the same place. They bring a whole array to one number: `sum_u32`,
+`sum_f32`, and `least_…` and `greatest_…` for `u32`, `i32` and `f32`. Each works like `block_sums`, for an array of any
+length, and is launched again on the blocks' results until one is left. The tests do these launches too, for lengths
+that fill no block and for none. They have a NaN in every place, and see that a sum of floats doesn't depend on the
+threads' turns. PTX leaves open which NaN an addition gives; here it is always the same one.
+
 The other kernels have runs, not theorems, and the model is stricter than PTX in two places. A thread that ends while
 others of its block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote.
 It is also simpler: memory has one order for all threads, so it can't judge a kernel that uses an atomic operation to
@@ -278,6 +284,27 @@ mismatches. Neither refusal counts as a race. The check covers the NVIDIA
 Rattle-to-PTX step of `compute-race-check` for these launches. The checklist
 still calls for the corresponding emission and model checks for other GPU
 vendors. Device execution and other launch dimensions are outside this check.
+
+### Run a freshly compiled matrix product on the CPU
+
+From the repository root, build the host reference with the Stack compiler and
+build `ptx-cosim` with Lean. Use matching `rattle` and `emit_ptx` executables.
+
+```sh
+STACK_OUT="$PWD/out" STACK_PROGRAMS=$'gpu_matmul_reference\tgpu-core/src/shapes/matmul_fixture.rt' \
+  bash stack/test.sh gpu-core
+(cd ptx-model && lake build ptx-cosim)
+python3 -B ptx-model/cosim/fresh_emitted.py matmul --reference out/asked/gpu_matmul_reference \
+  --rattle /path/to/rattle --emit-ptx /path/to/emit_ptx
+```
+
+One block selects an output row and one lane selects a column. Each active
+thread writes a three-term FP32 dot product. Both rectangular launches use
+`GemmShape` and the shape tests' FP64 reference. The driver compares every
+output word, both input buffers, the output sentinel and the global access
+count. A swapped store index must produce a distinct transpose. An overlapping
+store must identify both writers, and a short output buffer must identify the
+first unmapped address. A physical NVIDIA run is pending.
 
 ## Limits
 

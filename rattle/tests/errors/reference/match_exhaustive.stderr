@@ -1,4 +1,4 @@
-error: this `match` has no arm for some values
+error[missing-arm]: this `match` has no arm for some values
   --> match_exhaustive.rt:10:11
    |
 10 |     match n {
