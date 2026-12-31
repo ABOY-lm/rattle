@@ -9,6 +9,7 @@ use crate::engine::{self, Output, Tables};
 use crate::parse;
 use crate::value::Value;
 
+/// Runs one statement and gives its rows.
 fn run(tables: &mut Tables, sql: &str, params: &[Value]) -> Result<Output, String> {
     let (statement, wanted) = parse::parse(sql)?;
     assert_eq!(wanted, params.len(), "{sql}");
