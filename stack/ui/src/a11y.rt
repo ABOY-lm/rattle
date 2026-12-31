@@ -345,8 +345,10 @@ fn collect_text(element: &Element, out: &mut String, include_hidden: bool) {
     }
 }
 
-/// Finds the accessible name using the indexed labels and the wrapping
-/// label, if present. Returns an empty string if no source names the node.
+/// Takes the first nonempty name from `aria-labelledby`, `aria-label`,
+/// host markup, eligible content, `title`, and `placeholder`, in that order.
+/// For form fields, a nonempty indexed label comes before the wrapping label.
+/// Returns an empty string if no source names the node.
 fn name(node: &Node, role: &Role, index: &Index<'_>, label: Option<&str>) -> String {
     if let Some(ids) = attr(node, "aria-labelledby") {
         let mut name = String::new();
