@@ -76,7 +76,7 @@ pub mod websocket;
 use request::Request;
 use url::Url;
 use http::chunked::{Decoder, Limits};
-use response::{chunk_error, chunk_limits, framing, parse_head, Framing, Head, Parsed};
+use response::{chunk_error, chunk_limits, framing, parse_more, Framing, Head, Parsed};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -571,8 +571,9 @@ fn read_more(stream: &mut (impl Read + Explain), buf: &mut Vec<u8>) -> Result<us
 /// head, the answer's HTTP version, and the bytes read after it.
 fn read_head(stream: &mut (impl Read + Explain), options: &Options, mut interim: usize) -> Result<(Head, (u8, u8), Vec<u8>), Error> {
     let mut buf = Vec::new();
+    let mut seen = 0;
     let (head, used) = loop {
-        match parse_head(&buf, options)? {
+        match parse_more(&buf, options, &mut seen)? {
             Parsed::Done(head, used) if head.status < 200 => {
                 interim += 1;
                 if interim > MAX_INTERIM {
@@ -621,8 +622,9 @@ enum Interim {
 /// the answer, and dropping them would lose it.
 fn read_interim(stream: &mut (impl Read + Explain), options: &Options, skipped: &mut usize) -> Result<Interim, Error> {
     let mut buf = Vec::new();
+    let mut seen = 0;
     loop {
-        match parse_head(&buf, options)? {
+        match parse_more(&buf, options, &mut seen)? {
             Parsed::Done(head, used) if head.status == 100 => {
                 return Ok(Interim::Continue(buf.split_off(used)));
             }
