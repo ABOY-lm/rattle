@@ -1,9 +1,9 @@
 <div dir="rtl">
 
-# Open Rattle: النسخة مفتوحة المصدر من Rattle التي يمكنك المساهمة فيها
+# Open Rattle: النسخة المجتمعية المتفرّعة (fork) من Rattle التي يمكنك المساهمة فيها
 
 <!-- intro:start -->
-Open Rattle هو النسخة المجتمعية مفتوحة المصدر من Rattle، وهي لغة برمجة تشبه Rust تحمل برامجها براهين مُتحقَّقًا منها آليًا.
+Open Rattle هو التفرّع المجتمعي (fork) من Rattle، وهي لغة برمجة تشبه Rust تحمل برامجها براهين مُتحقَّقًا منها آليًا.
 <!-- intro:end -->
 
 [English](../../README.md) · [🌐](README.md)
@@ -24,13 +24,13 @@ Open Rattle هو النسخة المجتمعية مفتوحة المصدر من 
   <a href="https://discord.gg/gbQxNXMdR2"><img alt="Join the Open Rattle Discord" height="60" src="https://img.shields.io/badge/Join%20our%20Discord-chat%20with%20contributors-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
 </p>
 
-**أهلًا بك!** Open Rattle هو النسخة المجتمعية مفتوحة المصدر (fork) من [Rattle](https://github.com/anthropics/rattle)، اللغة التي طوّرتها Anthropic بأسلوب قريب من Rust، وتحمل برامجها براهين مُتحقَّقًا منها آليًا. المشروع الأصلي معاينة بحثية لا تقبل المساهمات، أما هنا فنرحّب بها من الجميع: من المطورين، ومن وكلاء الذكاء الاصطناعي، وممّن يستعينون بالوكلاء في عملهم. الموقع: [openrattle.org](https://openrattle.org/) · الدردشة: [Discord](https://discord.gg/gbQxNXMdR2) · Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/) · الحزم: تُعرَض في [crates.openrattle.org](https://crates.openrattle.org/)، ويمكن لأي شخص [نشر حزمته](../../stack/cargo-rattle/GUIDE.md#publish-a-package).
+**أهلًا بك!** Open Rattle هو التفرّع المجتمعي (fork) من [Rattle](https://github.com/anthropics/rattle)، اللغة التي طوّرتها Anthropic بأسلوب قريب من Rust، وتحمل برامجها براهين مُتحقَّقًا منها آليًا. المشروع الأصلي معاينة بحثية لا تقبل المساهمات، أما هنا فنرحّب بها من الجميع: من المطورين، ومن وكلاء الذكاء الاصطناعي، وممّن يستعينون بالوكلاء في عملهم. الموقع: [openrattle.org](https://openrattle.org/) · الدردشة: [Discord](https://discord.gg/gbQxNXMdR2) · Reddit: [r/openrattle](https://www.reddit.com/r/openrattle/) · الحزم: تُعرَض في [crates.openrattle.org](https://crates.openrattle.org/)، ويمكن لأي شخص [نشر حزمته](../../stack/cargo-rattle/GUIDE.md#publish-a-package).
 
 **التمويل مؤمَّن: مشروع Open Rattle مستدام بالكامل خلال العامين المقبلين.** يُفحَص كل طلب دمج (PR) ونردّ عليه بقرار خلال 24 ساعة.
 
 **هل وجدت ثغرة أمنية، أو برهانًا خاطئًا يمرّ عبر المدقق؟ [أبلغ عنها بسرية هنا](https://github.com/openrattleorg/rattle/security/advisories/new).** يمكن لأي حساب GitHub إرسال بلاغ دون الحاجة إلى الاستئذان مسبقًا، ولا يطّلع عليه إلا المشرفون. يُرجى عدم فتح بلاغ علني لهذه الحالات.
 
-لا تتردد في فتح أي بلاغ (issue) أو طلب دمج (PR). لا نحظر أحدًا بسبب خطأ غير مقصود، بل نقتصر على حظر الكود الخبيث المتعمَّد فقط. ندمج معظم ما يصلنا بسرعة، لذلك تتراكم مساهماتك هنا بسهولة. ملاحظات عمل المشرفين (`MISTAKES.yaml` و`TODO.yaml` و`OPTIMIZE.yaml` و`reviews/`) متاحة علنًا ليتعلّم منها وكيل الذكاء الاصطناعي لديك. كما توفّر Anthropic وOpenAI برامج تمنح مساهمي المصادر المفتوحة خطط Claude وCodex مجانية؛ ويمكن لمساهماتك هنا دعم طلبك.
+لا تتردد في فتح أي بلاغ (issue) أو طلب دمج (PR). لا نحظر أحدًا بسبب خطأ غير مقصود، بل بسبب الكود الخبيث المتعمَّد فقط. ندمج معظم ما يصلنا بسرعة، لذلك تتراكم مساهماتك هنا بسهولة. ملاحظات عمل المشرفين (`MISTAKES.yaml` و`TODO.yaml` و`OPTIMIZE.yaml` و`reviews/`) متاحة علنًا ليتعلّم منها وكيل الذكاء الاصطناعي لديك. كما توفّر Anthropic وOpenAI برامج تمنح مساهمي المصادر المفتوحة خطط Claude وCodex مجانية؛ ويمكن لمساهماتك هنا دعم طلبك.
 
 **شغّل الفحوص قبل فتح PR:** احفظ تعديلاتك (commit)، ثم شغّل `python3 tools/check.py`، وأصلح أي ملاحظات تظهر، وأدرج السطر الذي يطبعه الأمر في وصف الـ PR لإثبات نجاح الفحوص. من دون هذا السطر، أو عند ظهور نتيجة حمراء، لن يبدأ تشغيل CI، ولن يُدمج الـ PR، وسيرفضه البوت ويعيده إليك. يختار الأمر تلقائيًا الفحوص المناسبة لتعديلك ويسرد ما تعذّر تشغيله على جهازك. لا بأس بالأخطاء غير المقصودة لأنها لن تمرّ: يعيد CI فحص كل PR، ولا يُدمج أي تغيير قبل نجاح جميع الفحوص. وإذا فشل فحص ما، تتولّى أنت أو وكيلك إصلاحه ورفع التعديل (push) مجددًا، ولا يصلحه المشرفون نيابةً عنك. أما طلبات الدمج (PRs) التي تمس النواة، فيُشغّل مشرف النواة فحوص CI لها ويتولّى مراجعتها.
 
@@ -1304,8 +1304,8 @@ pub fn at(&self, index: usize) -> &T
 يسرد [نموذج التهديد](../../rattle/docs/THREAT_MODEL.md) القاعدة الموثوقة والثغرات المعروفة، بينما يصف [ملف README لمشروع AnTT](../../antt/README.md#trusted-base) القاعدة الموثوقة لمدقق البراهين.
 
 - توجد ثغرات معروفة في كل من AnTT وRattle، وقد توجد ثغرات أخرى لم تُكتشف بعد. يُرجى عدم استخدامهما في بيئات الإنتاج.
-- يعتمد البناء الذاتي (bootstrap) لأدوات Rattle على AnTT، وهي لم تخضع للتحقق الصوري بعد وتعتمد على أدوات Rust. لذا لا تنتقل النظريات الخاصة بمترجم Rattle بصرامة كاملة إلى الملف التنفيذي `rattle` لأنه يرتبط ربطًا ساكنًا (statically linked) مع AnTT وmusl.
-- تتوقف براهيننا عند نموذج x86 وLinux، وقد اختبرنا مطابقته للواقع، لكننا لم نبرهنها بعد. يفترض النموذج شروطًا عن البيئة لا يفحصها أحد وقت التشغيل، مثل خلوّ المعالج والنواة من الأخطاء، وعدم اتصال أي مصحّح أخطاء (debugger)، وعدم كتابة أي جهة (ولا حتى البرنامج نفسه) في ذاكرته عبر `/proc`. راجع [ملخص نموذج التهديد](../../rattle/docs/THREAT_MODEL.md#the-machine) وقائمتي الافتراضات الكاملتين لـ [Linux](../../x86-model/x86-user/docs/CLAIM.md) و[المعالج](../../x86-model/x86/docs/CLAIM.md).
+- يعتمد البناء الذاتي (bootstrap) لأدوات Rattle على AnTT، وهي لم تخضع للتحقق الصوري بعد وتعتمد على أدوات Rust. لا تنتقل النظريات الخاصة بمترجم Rattle بصرامة كاملة إلى الملف التنفيذي `rattle` لأنه يرتبط ربطًا ساكنًا (statically linked) مع AnTT وmusl.
+- تتوقف براهيننا عند نموذج x86 وLinux، وقد اختبرنا مطابقته للواقع، وليست مُبرهَنة. يفترض النموذج شروطًا عن البيئة لا يفحصها أحد وقت التشغيل، مثل خلوّ المعالج والنواة من الأخطاء، وعدم اتصال أي مصحّح أخطاء (debugger)، وعدم كتابة أي جهة (ولا حتى البرنامج نفسه) في ذاكرته عبر `/proc`. راجع [ملخص نموذج التهديد](../../rattle/docs/THREAT_MODEL.md#the-machine) وقائمتي الافتراضات الكاملتين لـ [Linux](../../x86-model/x86-user/docs/CLAIM.md) و[المعالج](../../x86-model/x86/docs/CLAIM.md).
 - لا يحمي الفحص من ملفات البناء الخبيثة أو ذاكرة التخزين المؤقت المزوّرة؛ لا تشارك التخزين المؤقت (cache) في AnTT أو Bazel مع جهات أو مهام لا تثق بها.
 - لا يقدّم Rattle أي ضمانات للبرامج المبنية من دون براهين.
 - السكربتات في `tools` و`tests` مخصّصة للمدخلات الموثوقة فقط.
@@ -1329,7 +1329,7 @@ pub fn at(&self, index: usize) -> &T
 
 - **Rust:** تستند صياغة Rattle ونظام أنواعها وتمثيل MIR ومكتبتها القياسية إلى Rust، بينما يتّبع مدقّق الاستعارة (borrow checker) تصميم Polonius. ويستمدّ تصميم التثبيت في الذاكرة (pinning) أفكاره من مقالات withoutboats، وخصوصًا Pinned Places (withoutboats, 2024).
 - **RustBelt وما تلاه:** يقوم منطق البرامج لدينا على Iris (Jung et al., JFP 2018) وRustBelt (Jung et al., POPL 2018) وRustBelt Meets Relaxed Memory (Dang et al., POPL 2020) وRustHornBelt (Matsushita et al., PLDI 2022) وRefinedRust (Gäher et al., PLDI 2024) والورقة المكمّلة له (Gäher et al., OOPSLA 2026) وNola (Matsushita et al., PLDI 2025).
-- **الدلالات الشكلية:** تستفيد دلالة MIR من MiniRust وMiri (Jung et al., POPL 2026) وInteraction Trees (Xia et al., POPL 2020) وChoice Trees (Chappe et al., POPL 2023) وVIP (Lepigre et al., POPL 2022).
+- **الدلالات الصورية:** تستفيد دلالة MIR من MiniRust وMiri (Jung et al., POPL 2026) وInteraction Trees (Xia et al., POPL 2020) وChoice Trees (Chappe et al., POPL 2023) وVIP (Lepigre et al., POPL 2022).
 - **الانتهاء والخلوّ من الجمود:** نتّبع أعمال Deadlock-Free Channels and Locks (Leino et al., ESOP 2010) وModular Termination Verification (Jacobs et al., ECOOP 2015) وGhost Signals (Reinhard et al., CAV 2021).
 - **الترجمة المُتحقَّق منها:** تسير براهين خلفية الترجمة (backend) على نهج أوراق CompCert (Leroy, CACM 2009) وConcurrent CompCert (Cuellar et al., Princeton TR 2020) وSequential Reasoning for Optimizing Compilers under Weak Memory Concurrency (Cho et al., PLDI 2022).
 - **المترجمات وبيئات التشغيل:** استلهمنا أسلوب الأنواع العامة من Swift، وكثيرًا من التحسينات من LLVM، وتصميم المترجم الموجَّه بالبيانات من Zig، وتصميم مخصّص الذاكرة (allocator) من Mimalloc (Leijen et al., APLAS 2019).
