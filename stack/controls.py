@@ -18198,6 +18198,10 @@ CONTROLS = [
     ('cbindgen', 'cbindgen/src/names.rt', 'if from_file && next.above.contains(&file) {', 'if false && next.above.contains(&file) {', 'a_file_that_names_itself_or_is_named_again_and_again_is_stopped'),
     ('cbindgen', 'cbindgen/src/names.rt', 'if total.get() > MAX_SOURCE {', 'if total.get() > MAX_SOURCE * 1_000_000 {', 'a_file_that_names_itself_or_is_named_again_and_again_is_stopped'),
     ('rpc', 'rpc/src/upload.rs', 'std::thread::Builder::new().spawn(move || started(upload))', 'Ok::<_, std::io::Error>(std::thread::spawn(move || started(upload)))', 'a_refused_thread_is_an_answer_and_not_the_end_of_the_server'),
+    ('server', 'server/src/lib.rs', '        set(left);\n    }\n    Ok(())', '        set(left.max(life.timeout));\n    }\n    Ok(())', 'the_socket_is_given_only_what_is_left_after_each_piece'),
+    ('server', 'server/src/lib.rs', '                set(left);\n            }\n        }\n        match stream.write(', '                set(left.max(life.timeout));\n            }\n        }\n        match stream.write(', 'the_socket_is_given_only_what_is_left_after_each_piece'),
+    ('rpc', 'rpc/src/form.rt', 'skip[usize::from(byte)] = last - i;', 'skip[usize::from(byte)] = last - i + 1;', ('a_boundary_is_found_wherever_it_starts', 'forms_read_as_browsers_write_them', 'a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script', 'a_form_full_of_boundaries_is_written_in_one_pass')),
+    ('rpc', 'rpc/src/form.rt', 'return Some(from + at);', 'return Some(at);', ('a_boundary_is_found_wherever_it_starts', 'forms_read_as_browsers_write_them', 'a_form_with_a_file_reaches_the_function_the_same_with_or_without_a_script', 'a_form_full_of_boundaries_is_written_in_one_pass')),
 ]
 
 
