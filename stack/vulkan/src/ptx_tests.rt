@@ -8,6 +8,7 @@ use crate::{Arg, Error, SPIRV_MAGIC, VulkanDevice, words_to_bytes};
 
 const DEVICE: &str = include_str!("testdata/device.ptx");
 
+/// A kernel `k` with one parameter and this body.
 fn module(body: &str) -> String {
     format!(".visible .entry k(\n    .param .u64 k_param_0\n)\n{{\n{body}}}\n")
 }

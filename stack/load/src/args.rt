@@ -39,6 +39,7 @@ soak only:
       --max-open-files-growth N  the most files and sockets may be added (default 16)
       --max-failures N    the most requests that may fail after the baseline (default 0)";
 
+/// What the command line asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Args {
     pub soak: bool,
@@ -94,6 +95,7 @@ pub fn parse_size(text: &str) -> Result<u64, String> {
     number.parse::<u64>().ok().and_then(|n| n.checked_mul(unit)).ok_or_else(bad)
 }
 
+/// Reads the number of the option `name`; zero is an error unless `zero_ok`.
 fn number<T: std::str::FromStr + PartialEq + Default>(name: &str, text: &str, zero_ok: bool) -> Result<T, String> {
     let n: T = text.parse().map_err(|_| format!("{name}: {text:?} is not a whole number"))?;
     if !zero_ok && n == T::default() {
@@ -102,6 +104,7 @@ fn number<T: std::str::FromStr + PartialEq + Default>(name: &str, text: &str, ze
     Ok(n)
 }
 
+/// Reads the words behind `load`, or says which of them is wrong.
 pub fn parse(words: &[String]) -> Result<Args, String> {
     let mut words = words.iter().cloned().peekable();
     let soak = words.peek().is_some_and(|w| w == "soak");

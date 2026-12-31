@@ -26,6 +26,7 @@ pub enum Arg<'a> {
     Word(u32),
 }
 
+/// Vulkan's `VkMemoryAllocateFlagsInfo`, with the fields and the layout of its C header.
 #[repr(C)]
 struct VkMemoryAllocateFlagsInfo {
     s_type: u32,
@@ -34,6 +35,7 @@ struct VkMemoryAllocateFlagsInfo {
     device_mask: u32,
 }
 
+/// Vulkan's `VkBufferDeviceAddressInfo`, with the fields and the layout of its C header.
 #[repr(C)]
 pub(super) struct VkBufferDeviceAddressInfo {
     s_type: u32,

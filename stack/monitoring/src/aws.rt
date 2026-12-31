@@ -54,10 +54,12 @@ pub struct AwsClient {
 }
 
 impl AwsClient {
+    /// A client with the default options.
     pub fn new(config: AwsConfig) -> AwsClient {
         AwsClient { config, options: Options::default() }
     }
 
+    /// A client with these options for its requests.
     pub fn with_options(config: AwsConfig, options: Options) -> AwsClient {
         AwsClient { config, options }
     }

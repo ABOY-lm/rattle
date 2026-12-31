@@ -10,6 +10,7 @@ use crate::ir::{
     validate_module,
 };
 
+/// The elements of a tensor, row by row.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TensorData {
     Float(Vec<f64>),
@@ -18,6 +19,7 @@ pub enum TensorData {
 }
 
 impl TensorData {
+    /// The count of elements.
     fn len(&self) -> usize {
         match self {
             TensorData::Float(v) => v.len(),
@@ -26,6 +28,7 @@ impl TensorData {
         }
     }
 
+    /// The elements, if they are floats.
     fn as_floats(&self) -> Result<&[f64], Error> {
         match self {
             TensorData::Float(v) => Ok(v),
@@ -33,6 +36,7 @@ impl TensorData {
         }
     }
 
+    /// The elements, if they are integers.
     fn as_ints(&self) -> Result<&[i64], Error> {
         match self {
             TensorData::Int(v) => Ok(v),
@@ -40,6 +44,7 @@ impl TensorData {
         }
     }
 
+    /// The elements, if they are booleans.
     fn as_bools(&self) -> Result<&[bool], Error> {
         match self {
             TensorData::Bool(v) => Ok(v),
@@ -56,6 +61,7 @@ pub struct TensorValue {
 }
 
 impl TensorValue {
+    /// An `f32` tensor, if the count of values fits the shape.
     pub fn f32(shape: Vec<usize>, values: Vec<f32>) -> Result<Self, Error> {
         let ty = TensorType::new(shape, ElemType::F32);
         let n = ty.numel()?;
@@ -72,6 +78,7 @@ impl TensorValue {
         })
     }
 
+    /// An `f64` tensor, if the count of values fits the shape.
     pub fn f64(shape: Vec<usize>, values: Vec<f64>) -> Result<Self, Error> {
         let ty = TensorType::new(shape, ElemType::F64);
         let n = ty.numel()?;
@@ -88,6 +95,7 @@ impl TensorValue {
         })
     }
 
+    /// An `i64` tensor, if the count of values fits the shape.
     pub fn i64(shape: Vec<usize>, values: Vec<i64>) -> Result<Self, Error> {
         let ty = TensorType::new(shape, ElemType::I64);
         let n = ty.numel()?;
@@ -104,6 +112,7 @@ impl TensorValue {
         })
     }
 
+    /// An `i1` tensor, if the count of values fits the shape.
     pub fn bool(shape: Vec<usize>, values: Vec<bool>) -> Result<Self, Error> {
         let ty = TensorType::new(shape, ElemType::I1);
         let n = ty.numel()?;
@@ -120,19 +129,23 @@ impl TensorValue {
         })
     }
 
+    /// The elements, if they are floats.
     pub fn as_floats(&self) -> Result<&[f64], Error> {
         self.data.as_floats()
     }
 
+    /// The elements, if they are integers.
     pub fn as_ints(&self) -> Result<&[i64], Error> {
         self.data.as_ints()
     }
 
+    /// The elements, if they are booleans.
     pub fn as_bools(&self) -> Result<&[bool], Error> {
         self.data.as_bools()
     }
 }
 
+/// The coordinates of this place in the flat list of elements.
 fn unravel(mut flat: usize, shape: &[usize]) -> Vec<usize> {
     let mut coords = vec![0usize; shape.len()];
     for i in (0..shape.len()).rev() {
@@ -143,6 +156,7 @@ fn unravel(mut flat: usize, shape: &[usize]) -> Vec<usize> {
     coords
 }
 
+/// The place of these coordinates in the flat list of elements.
 fn ravel(coords: &[usize], shape: &[usize]) -> usize {
     let mut idx = 0usize;
     for (&c, &d) in coords.iter().zip(shape.iter()) {
@@ -169,6 +183,7 @@ fn along(shape: &[usize], axes: &[usize]) -> Vec<usize> {
     found
 }
 
+/// Whether the elements are of the kind that `elem` needs.
 fn check_data_matches_elem(data: &TensorData, elem: ElemType) -> bool {
     match elem {
         ElemType::F32 | ElemType::F64 | ElemType::F16 | ElemType::BF16 => {
@@ -179,14 +194,17 @@ fn check_data_matches_elem(data: &TensorData, elem: ElemType) -> bool {
     }
 }
 
+/// Applies `f` to each pair of floats.
 fn eval_binary_float(a: &[f64], b: &[f64], f: impl Fn(f64, f64) -> f64) -> TensorData {
     TensorData::Float(a.iter().zip(b.iter()).map(|(&x, &y)| f(x, y)).collect())
 }
 
+/// Applies `f` to each pair of integers.
 fn eval_binary_int(a: &[i64], b: &[i64], f: impl Fn(i64, i64) -> i64) -> TensorData {
     TensorData::Int(a.iter().zip(b.iter()).map(|(&x, &y)| f(x, y)).collect())
 }
 
+/// The elements at these places, in this order.
 fn gather_by_index(data: &TensorData, indices: &[usize]) -> TensorData {
     match data {
         TensorData::Float(v) => TensorData::Float(indices.iter().map(|&i| v[i]).collect()),
@@ -195,6 +213,7 @@ fn gather_by_index(data: &TensorData, indices: &[usize]) -> TensorData {
     }
 }
 
+/// Compares as the operators do, so that a NaN equals nothing.
 fn cmp_values<T: PartialOrd>(a: T, b: T, dir: CompareDir) -> bool {
     match dir {
         CompareDir::Eq => a == b,
@@ -206,6 +225,7 @@ fn cmp_values<T: PartialOrd>(a: T, b: T, dir: CompareDir) -> bool {
     }
 }
 
+/// Compares in the total order of IEEE 754, where -0.0 is below 0.0 and a NaN has a place.
 fn cmp_total_order(a: f64, b: f64, dir: CompareDir) -> bool {
     let ord = a.total_cmp(&b);
     match dir {
@@ -218,6 +238,7 @@ fn cmp_total_order(a: f64, b: f64, dir: CompareDir) -> bool {
     }
 }
 
+/// The larger number; a NaN wins, and 0.0 is above -0.0.
 fn ieee_max(x: f64, y: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         f64::NAN
@@ -234,6 +255,7 @@ fn ieee_max(x: f64, y: f64) -> f64 {
     }
 }
 
+/// The smaller number; a NaN wins, and -0.0 is below 0.0.
 fn ieee_min(x: f64, y: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         f64::NAN
@@ -665,6 +687,7 @@ pub fn eval_module(module: &Module, args: &[TensorValue]) -> Result<TensorValue,
     Ok(values[module.result.0].clone())
 }
 
+/// Which input holds this coordinate of a concatenation, and where in that input.
 fn find_concat_owner(offsets: &[usize], coord: usize) -> (usize, usize) {
     // The offsets never fall: the owner is the last that is not past `coord`.
     let chosen = offsets.partition_point(|&off| off <= coord).saturating_sub(1);

@@ -24,6 +24,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
+/// Why a request got no answer that counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Failure {
     Refused,
@@ -39,6 +40,7 @@ impl Failure {
     pub const ALL: [Failure; 7] =
         [Failure::Refused, Failure::Timeout, Failure::Reset, Failure::Closed, Failure::Malformed, Failure::TooLarge, Failure::Other];
 
+    /// What a report calls this failure.
     pub fn name(self) -> &'static str {
         match self {
             Failure::Refused => "connect refused",
@@ -84,6 +86,7 @@ pub struct Outcome {
     pub retried: bool,
 }
 
+/// An answer that was read whole.
 pub struct Answered {
     pub status: u16,
     /// The bytes of the body.
@@ -104,6 +107,7 @@ pub struct Link {
 }
 
 impl Link {
+    /// A link to `addresses` with no connection open yet.
     pub fn new(spec: &Spec, addresses: Vec<SocketAddr>, keep_alive: bool, timeout: Duration) -> Link {
         Link {
             addresses,
@@ -205,6 +209,7 @@ pub(crate) struct Within<'a> {
 }
 
 impl Within<'_> {
+    /// The time until the deadline, or `TimedOut` when none is left.
     fn left(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() { Err(io::ErrorKind::TimedOut.into()) } else { Ok(left) }

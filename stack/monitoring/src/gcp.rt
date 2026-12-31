@@ -25,6 +25,7 @@ pub struct GcpConfig {
 }
 
 impl GcpConfig {
+    /// The settings from their three parts, or a client with the default options.
     pub fn new(endpoint: &str, project: &str, token: &str) -> GcpConfig {
         GcpConfig {
             endpoint: endpoint.to_string(),
@@ -51,10 +52,12 @@ pub struct GcpClient {
 }
 
 impl GcpClient {
+    /// The settings from their three parts, or a client with the default options.
     pub fn new(config: GcpConfig) -> GcpClient {
         GcpClient { config, options: Options::default() }
     }
 
+    /// A client with these options for its requests.
     pub fn with_options(config: GcpConfig, options: Options) -> GcpClient {
         GcpClient { config, options }
     }

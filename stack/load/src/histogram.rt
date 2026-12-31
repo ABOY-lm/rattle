@@ -43,6 +43,7 @@ fn bounds(index: usize) -> (u64, u64) {
     (low, low + ((1 << shift) - 1))
 }
 
+/// Counts of latencies in nanoseconds, in buckets as narrow as the module doc says.
 #[derive(Clone, Debug, Default)]
 pub struct Histogram {
     counts: Vec<u64>,
@@ -53,6 +54,7 @@ pub struct Histogram {
 }
 
 impl Histogram {
+    /// A histogram with no values.
     pub fn new() -> Histogram {
         Histogram::default()
     }
@@ -70,6 +72,7 @@ impl Histogram {
         self.sum += u128::from(value);
     }
 
+    /// How many values were recorded.
     pub fn count(&self) -> u64 {
         self.count
     }
@@ -84,6 +87,7 @@ impl Histogram {
         self.max
     }
 
+    /// The mean of the recorded values, or 0 if there are none.
     pub fn mean(&self) -> f64 {
         if self.count == 0 { 0.0 } else { self.sum as f64 / self.count as f64 }
     }

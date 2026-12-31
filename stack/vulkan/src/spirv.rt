@@ -58,6 +58,7 @@ const DEC_OFFSET: u32 = 35;
 
 const BUILT_IN_GLOBAL_INVOCATION_ID: u32 = 28;
 
+/// The parts of a SPIR-V module, in the order that the format wants.
 struct Emitter {
     next_id: u32,
     caps: Vec<u32>,
@@ -70,6 +71,7 @@ struct Emitter {
 }
 
 impl Emitter {
+    /// An empty module.
     fn new() -> Self {
         Self {
             next_id: 1,
@@ -83,18 +85,21 @@ impl Emitter {
         }
     }
 
+    /// A new id.
     fn fresh(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         id
     }
 
+    /// Appends an instruction with its length in front.
     fn emit_inst(dst: &mut Vec<u32>, opcode: u16, operands: &[u32]) {
         let word_count = (operands.len() + 1) as u32;
         dst.push((word_count << 16) | (opcode as u32));
         dst.extend_from_slice(operands);
     }
 
+    /// The text as words, with a zero byte at its end.
     fn encode_string(s: &str) -> Vec<u32> {
         let mut bytes = s.as_bytes().to_vec();
         bytes.push(0);
@@ -107,6 +112,7 @@ impl Emitter {
             .collect()
     }
 
+    /// The whole module as words.
     fn finish(self) -> Vec<u32> {
         let mut words = Vec::new();
         words.push(SPIRV_MAGIC);
@@ -125,12 +131,14 @@ impl Emitter {
     }
 }
 
+/// Which of the three shaders to write.
 enum KernelKind {
     VectorAdd,
     Saxpy,
     SquaredRelu,
 }
 
+/// Writes this shader with workgroups of `local_size_x`.
 fn emit_compute_kernel(kind: KernelKind, local_size_x: u32) -> Vec<u32> {
     assert!(local_size_x >= 1, "local_size_x must be >= 1");
     let mut e = Emitter::new();

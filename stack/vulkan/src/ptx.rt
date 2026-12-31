@@ -22,6 +22,7 @@ pub(crate) const SIGNED_ZERO_INF_NAN_PRESERVE: u32 = 4466;
 pub(crate) const MODE_DENORM_PRESERVE: u32 = 4459;
 pub(crate) const MODE_SIGNED_ZERO_INF_NAN_PRESERVE: u32 = 4461;
 
+/// What the kernel has that is not translated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsupported(pub String);
 
@@ -31,10 +32,12 @@ impl std::fmt::Display for Unsupported {
     }
 }
 
+/// The error that names what is not supported.
 fn no<T>(what: impl Into<String>) -> Result<T, Unsupported> {
     Err(Unsupported(what.into()))
 }
 
+/// The type of a register.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Ty {
     Bool,
@@ -44,12 +47,14 @@ enum Ty {
     F64,
 }
 
+/// One instruction, with the register that decides whether it runs.
 struct Line {
     guard: Option<(bool, String)>,
     op: String,
     args: Vec<String>,
 }
 
+/// A kernel as it was read: its parameters, registers and lines.
 struct Kernel {
     params: Vec<(Ty, String)>,
     registers: Vec<(Ty, String)>,
@@ -74,6 +79,7 @@ pub fn kernels(ptx: &str) -> Vec<String> {
         .collect()
 }
 
+/// The type that a `.reg` line names.
 fn register_type(text: &str) -> Result<Ty, Unsupported> {
     Ok(match text {
         ".pred" => Ty::Bool,
@@ -85,6 +91,7 @@ fn register_type(text: &str) -> Result<Ty, Unsupported> {
     })
 }
 
+/// Reads the kernel `name` out of the PTX.
 fn parse(ptx: &str, name: &str) -> Result<Kernel, Unsupported> {
     let head = format!(".visible .entry {name}(");
     let Some(start) = ptx.find(&head) else {
@@ -205,12 +212,14 @@ struct Module {
     constants: BTreeMap<(u32, u64), u32>,
 }
 
+/// Appends an instruction with its length in front.
 fn put(into: &mut Vec<u32>, opcode: u32, operands: &[u32]) {
     into.push(((operands.len() as u32 + 1) << 16) | opcode);
     into.extend_from_slice(operands);
 }
 
 impl Module {
+    /// A new id.
     fn id(&mut self) -> u32 {
         self.next += 1;
         self.next
@@ -230,6 +239,7 @@ impl Module {
         id
     }
 
+    /// The SPIR-V type of a register of this type.
     fn scalar(&mut self, ty: Ty) -> u32 {
         match ty {
             Ty::Bool => self.ty(20, &[]),
@@ -240,10 +250,12 @@ impl Module {
         }
     }
 
+    /// The type of a pointer to `to` in this storage class.
     fn pointer(&mut self, class: u32, to: u32) -> u32 {
         self.ty(32, &[class, to])
     }
 
+    /// The id of this constant, which is declared once.
     fn constant(&mut self, ty: Ty, bits: u64) -> u32 {
         let t = self.scalar(ty);
         if let Some(&id) = self.constants.get(&(t, bits)) {
@@ -268,11 +280,13 @@ impl Module {
         id
     }
 
+    /// Appends an instruction to the body.
     fn emit(&mut self, opcode: u32, operands: &[u32]) {
         put(&mut self.body, opcode, operands);
     }
 }
 
+/// A kernel on its way to SPIR-V.
 struct Translation<'a> {
     m: Module,
     kernel: &'a Kernel,
@@ -321,11 +335,13 @@ fn known(op: &str) -> bool {
 }
 
 impl Translation<'_> {
+    /// Notes that the register holds the address of this offset in the thread's own memory.
     fn hold(&mut self, register: &str, offset: u32) {
         self.local_addresses.insert(register.to_string(), offset);
         self.held_addresses.insert(register.to_string());
     }
 
+    /// The type and the variable of this register.
     fn register(&self, name: &str) -> Result<(Ty, u32), Unsupported> {
         self.registers.get(name).copied().ok_or_else(|| Unsupported(format!("the operand `{name}`")))
     }
@@ -386,6 +402,7 @@ impl Translation<'_> {
         }
     }
 
+    /// Stores the value in this register.
     fn write(&mut self, name: &str, value: u32, ty: Ty) -> Result<(), Unsupported> {
         let (into, variable) = self.register(name)?;
         if self.held_addresses.contains(name) {
@@ -439,6 +456,7 @@ impl Translation<'_> {
         self.m.value(120, p, &[address])
     }
 
+    /// Translates a load or a store.
     fn load_store(&mut self, line: &Line) -> Result<(), Unsupported> {
         let ty = suffix(&line.op)?;
         if ty == Ty::Bool {
@@ -586,6 +604,7 @@ impl Translation<'_> {
         }
     }
 
+    /// Translates a `setp`.
     fn compare(&mut self, line: &Line) -> Result<(), Unsupported> {
         let ty = suffix(&line.op)?;
         let signed = line.op.ends_with(".s32") || line.op.ends_with(".s64");
@@ -606,6 +625,7 @@ impl Translation<'_> {
         self.write(to, result, Ty::Bool)
     }
 
+    /// Translates one instruction, or says that it is not supported.
     fn instruction(&mut self, line: &Line) -> Result<(), Unsupported> {
         let op = line.op.as_str();
         if !known(op) {
@@ -679,6 +699,7 @@ impl Translation<'_> {
         }
     }
 
+    /// Translates an instruction with two operands and one result.
     fn binary(&mut self, line: &Line) -> Result<(), Unsupported> {
         let op = line.op.as_str();
         let [to, a, b] = line.args.as_slice() else { return no(op) };

@@ -20,6 +20,7 @@
 use client::url::Url;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
+/// The request that every connection sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spec {
     pub url: Url,
@@ -41,6 +42,7 @@ impl Spec {
         Ok(Spec { url, method: method.to_string(), headers: Vec::new(), body: Vec::new() })
     }
 
+    /// The same request with one more header field, or why the field is refused.
     pub fn header(mut self, name: &str, value: &str) -> Result<Spec, String> {
         let ours = ["host", "content-length", "transfer-encoding", "connection"];
         if !is_token(name) || ours.iter().any(|n| name.eq_ignore_ascii_case(n)) {
@@ -53,15 +55,18 @@ impl Spec {
         Ok(self)
     }
 
+    /// The same request with this body.
     pub fn body(mut self, body: Vec<u8>) -> Spec {
         self.body = body;
         self
     }
 
+    /// Whether the request has a body that is not empty.
     pub fn has_body(&self) -> bool {
         !self.body.is_empty()
     }
 
+    /// The method of the request.
     pub fn method(&self) -> &str {
         &self.method
     }
@@ -72,6 +77,7 @@ impl Spec {
         matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE" | "PUT" | "DELETE")
     }
 
+    /// The request as it goes over the wire.
     pub fn to_bytes(&self, keep_alive: bool) -> Vec<u8> {
         // `url` is public, so what `new` checked may have been changed since.
         let (target, authority) = (visible(&self.url.target), visible(&self.url.authority()));

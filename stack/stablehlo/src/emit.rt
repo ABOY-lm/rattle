@@ -2,6 +2,7 @@
 
 use crate::ir::{ConstantValue, Error, Module, Op, ValueId, validate_module};
 
+/// The name of a value in the text: `%arg0` for a parameter, `%0` for a result.
 fn val_name(param_count: usize, id: ValueId) -> String {
     if id.0 < param_count {
         format!("%arg{}", id.0)
@@ -10,6 +11,7 @@ fn val_name(param_count: usize, id: ValueId) -> String {
     }
 }
 
+/// The number as MLIR reads it; a NaN or an infinity is an error.
 fn format_float(v: f64) -> Result<String, Error> {
     if !v.is_finite() {
         return Err(Error::new(
@@ -24,6 +26,7 @@ fn format_float(v: f64) -> Result<String, Error> {
     }
 }
 
+/// The values from `offset` on as nested lists of this shape; `offset` moves behind them.
 fn format_dense_nested(vals: &[f64], shape: &[usize], offset: &mut usize) -> Result<String, Error> {
     if shape.is_empty() {
         let s = format_float(vals[*offset])?;
@@ -41,6 +44,7 @@ fn format_dense_nested(vals: &[f64], shape: &[usize], offset: &mut usize) -> Res
     Ok(out)
 }
 
+/// The numbers with commas between them.
 fn format_usize_list(items: &[usize]) -> String {
     items
         .iter()

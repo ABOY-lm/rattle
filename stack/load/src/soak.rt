@@ -33,7 +33,9 @@ pub struct Sample {
     pub fds: Option<u64>,
 }
 
+/// Something that can say how much a server uses now.
 pub trait Meter {
+    /// What the server uses now; a value that cannot be read is left out.
     fn sample(&mut self) -> Sample;
 }
 
@@ -43,6 +45,7 @@ pub struct ProcessMeter {
 }
 
 impl ProcessMeter {
+    /// A meter of the process with this id.
     pub fn new(pid: u32) -> ProcessMeter {
         ProcessMeter { pid }
     }
@@ -54,6 +57,7 @@ impl ProcessMeter {
 }
 
 impl Meter for ProcessMeter {
+    /// What the server uses now; a value that cannot be read is left out.
     fn sample(&mut self) -> Sample {
         if !ProcessMeter::supported() {
             return Sample::default();
@@ -83,6 +87,7 @@ pub struct Point {
     pub failed: u64,
 }
 
+/// What a server may do in a soak run and still pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
     /// Before this much time the server may still be filling its caches and pools.
@@ -101,6 +106,7 @@ impl Default for Bounds {
     }
 }
 
+/// What `judge` found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Verdict {
     /// Why the run failed; empty if it passed.
@@ -110,6 +116,7 @@ pub struct Verdict {
 }
 
 impl Verdict {
+    /// Whether no problem was found.
     pub fn passed(&self) -> bool {
         self.problems.is_empty()
     }

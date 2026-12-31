@@ -67,6 +67,7 @@ impl Schedule {
     }
 }
 
+/// What to send, to whom, and how.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub spec: Spec,
@@ -81,6 +82,7 @@ pub struct Config {
 }
 
 impl Config {
+    /// Says what is wrong with these settings, before anything is sent.
     pub fn check(&self) -> Result<(), String> {
         let Schedule { rate, duration, requests } = self.schedule;
         if self.connections == 0 {
@@ -111,6 +113,7 @@ struct Shared {
     stop: AtomicBool,
 }
 
+/// What one worker counted.
 #[derive(Default)]
 struct Partial {
     sent: u64,
@@ -126,6 +129,7 @@ struct Partial {
 }
 
 impl Partial {
+    /// Counts one request that has ended.
     fn record(&mut self, outcome: Outcome, latency: Duration, service: Duration) {
         self.sent += 1;
         self.connects += outcome.connects;
@@ -153,6 +157,7 @@ impl Partial {
     }
 }
 
+/// The time in nanoseconds, or the largest `u64` when it does not fit.
 fn nanos(d: Duration) -> u64 {
     u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
 }
@@ -218,10 +223,12 @@ impl Running {
         self.shared.failed.load(Ordering::SeqCst)
     }
 
+    /// How many requests were answered so far.
     pub fn answered(&self) -> u64 {
         self.shared.answered.load(Ordering::SeqCst)
     }
 
+    /// The time since the run started.
     pub fn elapsed(&self) -> Duration {
         self.start.elapsed()
     }
@@ -262,6 +269,7 @@ impl Running {
     }
 }
 
+/// What one worker does: takes the next request, waits until it is due, sends it and counts it.
 fn work(shared: &Shared, config: &Config, start: Instant, part: &mut Partial) {
     let mut link = Link::new(&config.spec, config.addresses.clone(), config.keep_alive, config.timeout);
     let open_loop = config.schedule.rate.is_some();

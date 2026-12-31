@@ -460,7 +460,6 @@ fn stopping_a_run_ends_it_before_its_requests_are_sent() {
     assert!(report.sent >= 1 && report.sent < 20, "{}", report.sent);
 }
 
-#[cfg(panic = "unwind")]
 #[test]
 fn a_worker_that_panics_ends_the_run_and_is_counted() {
     // A deadline further away than any clock can hold overflows, so each worker panics before

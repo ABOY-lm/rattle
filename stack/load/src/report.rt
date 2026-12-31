@@ -15,6 +15,7 @@ use std::time::Duration;
 /// The percentiles that are written, as `(name, percent)`.
 pub const PERCENTILES: [(&str, f64); 4] = [("p50", 50.0), ("p90", 90.0), ("p99", 99.0), ("p99.9", 99.9)];
 
+/// What a run found.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     /// From the start of the run to its last answer.
@@ -43,6 +44,7 @@ pub struct Report {
 }
 
 impl Report {
+    /// How many requests failed, of any kind.
     pub fn failed(&self) -> u64 {
         self.failures.values().sum()
     }
@@ -58,6 +60,7 @@ impl Report {
         self.statuses.range(500..).map(|(_, n)| n).sum()
     }
 
+    /// The report as the text that the command prints.
     pub fn render(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!(
@@ -93,6 +96,7 @@ impl Report {
     }
 }
 
+/// Writes the percentiles of `h` to `out`, one on each line.
 fn histogram_lines(out: &mut String, h: &Histogram) {
     if h.count() == 0 {
         out.push_str("  no answers\n");

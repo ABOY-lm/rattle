@@ -14,6 +14,7 @@ pub struct Error {
 }
 
 impl Error {
+    /// Makes one from its parts; nothing is checked yet.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -42,6 +43,7 @@ pub enum ElemType {
 }
 
 impl ElemType {
+    /// How the text spells this.
     pub fn mlir_name(self) -> &'static str {
         match self {
             ElemType::F32 => "f32",
@@ -54,10 +56,12 @@ impl ElemType {
         }
     }
 
+    /// Whether this is a floating-point type.
     pub fn is_float(self) -> bool {
         matches!(self, ElemType::F32 | ElemType::F64 | ElemType::F16 | ElemType::BF16)
     }
 
+    /// Whether this is an integer type; `i1` is not.
     pub fn is_integer(self) -> bool {
         matches!(self, ElemType::I32 | ElemType::I64)
     }
@@ -71,10 +75,12 @@ pub struct TensorType {
 }
 
 impl TensorType {
+    /// Makes one from its parts; nothing is checked yet.
     pub fn new(shape: Vec<usize>, elem: ElemType) -> Self {
         Self { shape, elem }
     }
 
+    /// The type of a tensor without dimensions.
     pub fn scalar(elem: ElemType) -> Self {
         Self {
             shape: Vec::new(),
@@ -82,10 +88,12 @@ impl TensorType {
         }
     }
 
+    /// The count of dimensions.
     pub fn rank(&self) -> usize {
         self.shape.len()
     }
 
+    /// The count of elements, or an error if it is over `MAX_ELEMENTS`.
     pub fn numel(&self) -> Result<usize, Error> {
         let mut n: usize = 1;
         for &d in &self.shape {
@@ -96,6 +104,7 @@ impl TensorType {
         Ok(n)
     }
 
+    /// The count of elements, or why the type is refused.
     pub fn validate(&self) -> Result<usize, Error> {
         if self.shape.len() > MAX_RANK {
             return Err(Error::new(format!(
@@ -112,6 +121,7 @@ impl TensorType {
         Ok(n)
     }
 
+    /// The type as the text spells it, such as `tensor<2x3xf32>`.
     pub fn mlir_type(&self) -> String {
         if self.shape.is_empty() {
             return format!("tensor<{}>", self.elem.mlir_name());
@@ -131,6 +141,7 @@ impl TensorType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ValueId(pub usize);
 
+/// The `precision` of a `dot_general`, which the text always says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Precision {
     Default,
@@ -139,6 +150,7 @@ pub enum Precision {
 }
 
 impl Precision {
+    /// How the text spells this.
     pub fn mlir_name(self) -> &'static str {
         match self {
             Precision::Default => "DEFAULT",
@@ -148,6 +160,7 @@ impl Precision {
     }
 }
 
+/// Which comparison `Op::Compare` makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareDir {
     Eq,
@@ -159,6 +172,7 @@ pub enum CompareDir {
 }
 
 impl CompareDir {
+    /// How the text spells this.
     pub fn mlir_name(self) -> &'static str {
         match self {
             CompareDir::Eq => "EQ",
@@ -171,6 +185,7 @@ impl CompareDir {
     }
 }
 
+/// How `Op::Compare` reads its operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareType {
     Float,
@@ -179,6 +194,7 @@ pub enum CompareType {
 }
 
 impl CompareType {
+    /// How the text spells this.
     pub fn mlir_name(self) -> &'static str {
         match self {
             CompareType::Float => "FLOAT",
@@ -188,6 +204,7 @@ impl CompareType {
     }
 }
 
+/// What `Op::Reduce` combines elements with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReduceOp {
     Add,
@@ -195,6 +212,7 @@ pub enum ReduceOp {
 }
 
 impl ReduceOp {
+    /// How the text spells this.
     pub fn mlir_name(self) -> &'static str {
         match self {
             ReduceOp::Add => "stablehlo.add",
@@ -203,6 +221,7 @@ impl ReduceOp {
     }
 }
 
+/// Which dimensions `Op::DotGeneral` pairs up, and which it sums over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DotDims {
     pub lhs_batching: Vec<usize>,
@@ -211,6 +230,7 @@ pub struct DotDims {
     pub rhs_contracting: Vec<usize>,
 }
 
+/// The elements of a constant: one for all of them, or each.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConstantValue {
     SplatF64(f64),
@@ -333,6 +353,7 @@ pub struct Builder {
 }
 
 impl Builder {
+    /// Makes one from its parts; nothing is checked yet.
     pub fn new(name: impl Into<String>, fn_name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -342,6 +363,7 @@ impl Builder {
         }
     }
 
+    /// Adds a parameter; all of them come before the first operation.
     pub fn param(&mut self, ty: TensorType) -> ValueId {
         assert!(self.ops.is_empty(), "parameters must be added before ops");
         let id = ValueId(self.params.len());
@@ -349,16 +371,19 @@ impl Builder {
         id
     }
 
+    /// Appends an operation and gives the id of its result.
     fn push(&mut self, op: Op) -> ValueId {
         let id = ValueId(self.params.len() + self.ops.len());
         self.ops.push(op);
         id
     }
 
+    /// Appends a constant of this type.
     pub fn constant(&mut self, value: ConstantValue, ty: TensorType) -> ValueId {
         self.push(Op::Constant { value, ty })
     }
 
+    /// Appends an `f32` constant with `value` everywhere.
     pub fn constant_splat_f32(&mut self, value: f32, shape: Vec<usize>) -> ValueId {
         self.constant(
             ConstantValue::SplatF64(value as f64),
@@ -366,6 +391,7 @@ impl Builder {
         )
     }
 
+    /// Appends an `f32` constant with these elements.
     pub fn constant_dense_f32(&mut self, values: Vec<f32>, shape: Vec<usize>) -> ValueId {
         self.constant(
             ConstantValue::DenseF64(values.into_iter().map(|v| v as f64).collect()),
@@ -373,46 +399,57 @@ impl Builder {
         )
     }
 
+    /// Appends the sum.
     pub fn add(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Add { lhs, rhs })
     }
 
+    /// Appends the difference.
     pub fn subtract(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Subtract { lhs, rhs })
     }
 
+    /// Appends the product of each pair.
     pub fn multiply(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Multiply { lhs, rhs })
     }
 
+    /// Appends the quotient.
     pub fn divide(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Divide { lhs, rhs })
     }
 
+    /// Appends the larger of each pair.
     pub fn maximum(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Maximum { lhs, rhs })
     }
 
+    /// Appends the smaller of each pair.
     pub fn minimum(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.push(Op::Minimum { lhs, rhs })
     }
 
+    /// Appends each element with the other sign.
     pub fn negate(&mut self, input: ValueId) -> ValueId {
         self.push(Op::Negate { input })
     }
 
+    /// Appends e to the power of each element.
     pub fn exponential(&mut self, input: ValueId) -> ValueId {
         self.push(Op::Exponential { input })
     }
 
+    /// Appends the natural logarithm of each element.
     pub fn log(&mut self, input: ValueId) -> ValueId {
         self.push(Op::Log { input })
     }
 
+    /// Appends the hyperbolic tangent of each element.
     pub fn tanh(&mut self, input: ValueId) -> ValueId {
         self.push(Op::Tanh { input })
     }
 
+    /// Appends a comparison, whose elements are `i1`.
     pub fn compare(
         &mut self,
         lhs: ValueId,
@@ -428,6 +465,7 @@ impl Builder {
         })
     }
 
+    /// Appends a choice: `on_true` where `pred` holds, `on_false` elsewhere.
     pub fn select(&mut self, pred: ValueId, on_true: ValueId, on_false: ValueId) -> ValueId {
         self.push(Op::Select {
             pred,
@@ -436,6 +474,7 @@ impl Builder {
         })
     }
 
+    /// Appends the same elements in another shape.
     pub fn reshape(&mut self, input: ValueId, target_shape: Vec<usize>) -> ValueId {
         self.push(Op::Reshape {
             input,
@@ -443,10 +482,12 @@ impl Builder {
         })
     }
 
+    /// Appends the input with its dimensions in the order of `permutation`.
     pub fn transpose(&mut self, input: ValueId, permutation: Vec<usize>) -> ValueId {
         self.push(Op::Transpose { input, permutation })
     }
 
+    /// Appends a broadcast: dimension `i` of the input becomes dimension `broadcast_dimensions[i]`.
     pub fn broadcast_in_dim(
         &mut self,
         input: ValueId,
@@ -460,6 +501,7 @@ impl Builder {
         })
     }
 
+    /// Appends the part from `starts` to before `limits`, by `strides`.
     pub fn slice(
         &mut self,
         input: ValueId,
@@ -475,10 +517,12 @@ impl Builder {
         })
     }
 
+    /// Appends the inputs one behind the other along `dim`.
     pub fn concatenate(&mut self, inputs: Vec<ValueId>, dim: usize) -> ValueId {
         self.push(Op::Concatenate { inputs, dim })
     }
 
+    /// Appends a product that sums over the contracting dimensions.
     pub fn dot_general(
         &mut self,
         lhs: ValueId,
@@ -494,6 +538,7 @@ impl Builder {
         })
     }
 
+    /// Appends the product of two matrices.
     pub fn matmul(&mut self, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.dot_general(
             lhs,
@@ -508,6 +553,7 @@ impl Builder {
         )
     }
 
+    /// Appends a reduction over `dimensions` that starts from `init`.
     pub fn reduce(
         &mut self,
         input: ValueId,
@@ -523,10 +569,12 @@ impl Builder {
         })
     }
 
+    /// Appends a change of the element type.
     pub fn convert(&mut self, input: ValueId, target_elem: ElemType) -> ValueId {
         self.push(Op::Convert { input, target_elem })
     }
 
+    /// The module that returns `result`, if all of it is valid.
     pub fn build(self, result: ValueId) -> Result<Module, Error> {
         let module = Module {
             name: self.name,
@@ -540,6 +588,7 @@ impl Builder {
     }
 }
 
+/// Whether the name can stand in the text without quotes.
 fn is_valid_ident(name: &str) -> bool {
     let mut bytes = name.bytes();
     let Some(first) = bytes.next() else {
@@ -551,12 +600,14 @@ fn is_valid_ident(name: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+/// The type of the value `id`, if it is defined before this place.
 fn lookup_type(types: &[TensorType], id: ValueId) -> Result<&TensorType, Error> {
     types
         .get(id.0)
         .ok_or_else(|| Error::new(format!("value %{}: out of scope", id.0)))
 }
 
+/// The type of both operands, if it is the same.
 fn check_same_type<'a>(
     types: &'a [TensorType],
     lhs: ValueId,
@@ -575,6 +626,7 @@ fn check_same_type<'a>(
     Ok(lt)
 }
 
+/// The type of both operands, if it is the same and not `i1`.
 fn check_numeric_same_type<'a>(
     types: &'a [TensorType],
     lhs: ValueId,
@@ -591,6 +643,7 @@ fn check_numeric_same_type<'a>(
     Ok(t)
 }
 
+/// Marks each axis of `rank` that is named; one named twice or too large is an error.
 fn check_unique_axes(axes: &[usize], rank: usize, label: &str) -> Result<Vec<bool>, Error> {
     let mut seen = vec![false; rank];
     for &axis in axes {

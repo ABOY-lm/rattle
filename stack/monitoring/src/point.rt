@@ -97,6 +97,7 @@ pub struct LogEntry {
     pub timestamp: DateTime,
 }
 
+/// Whether the host is this machine: `localhost`, or an address that never leaves it.
 fn is_loopback_host(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
