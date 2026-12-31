@@ -45,6 +45,7 @@ impl<'a> Builder<'a> {
         found
     }
 
+    /// The clause for the loop's invariant, or `None` if it is trivial or the author gives just a measure.
     pub(super) fn loop_invariant(&mut self, name: &str, outside: &State<'a>) -> Option<Clause<'a>> {
         // The converse of leaving out a `for` loop's measure. A missing field alone
         // says nothing: the author may have given the whole record by another name.

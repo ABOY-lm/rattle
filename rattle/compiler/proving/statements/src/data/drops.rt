@@ -66,6 +66,7 @@ impl ByFields {
     }
 }
 
+/// Whether the field is a mutable borrow that ends, so not a `'static` one.
 fn ends_a_loan(field: TypeRef<'_>) -> bool {
     field.head() == Head::Reference(Access::Unique)
         && !matches!(field.lifetimes(), [types::Lifetime::Static])
