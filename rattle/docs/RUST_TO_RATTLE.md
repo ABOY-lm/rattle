@@ -3,8 +3,8 @@
 The [guide](GUIDE.md) teaches Rattle in order and the
 [reference](REFERENCE.md) states the rules. This page is for the moment in
 between: you know Rust, you have a `.rt` file open, and you want to know
-what is different, what a clause means, and why a proof is stuck. Every
-row links to the page that explains it properly.
+what is different, what a clause means, and why a proof is stuck. The
+guide and the reference explain every row properly.
 
 ## The one-sentence version
 
@@ -97,9 +97,8 @@ only a special limit rules out running out of heap.
 | Closures are just values | Closures have contracts, so calling an `F: Fn(u8)` means proving its `requires`. `F: Unconditional` accepts only closures that can always be called. |
 | `unsafe` means "trust me" | `unsafe` marks where the borrow checker is not enough, so safety is proved in the logic instead — by hand, in separation logic, which is much more work. Prefer indices, `split_at_mut`, `Simd` or the library's collections. |
 
-Missing entirely: `static mut`, `union`, `repr(packed)`, `repr(C)` on
-enums, `asm!`, `core::arch`, `include_bytes!`, procedural macros, build
-scripts and a package manager. The library has most usual types but lacks
+Missing entirely: `asm!`, `core::arch`, procedural macros, build scripts
+and a package manager with an index. The library has most usual types but lacks
 rarer methods, cannot start a process, and most of it has no functional
 contracts yet — you cannot prove anything that depends on what some
 iterators yield. See [what is missing](GUIDE.md#what-is-missing).
