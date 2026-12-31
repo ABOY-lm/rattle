@@ -641,8 +641,8 @@ impl<'a> Ident<'a> {
     }
 }
 
-/// A bracketed token-tree node viewed as its inner text, without the surrounding delimiters.
-/// The delimiters may be parentheses, brackets, or braces.
+/// A piece of antt text, or a macro's arguments, without the surrounding delimiters
+/// (parentheses, brackets, or braces).
 #[derive(Clone, Copy)]
 pub struct Term<'a> {
     node: Subtree<'a>,
