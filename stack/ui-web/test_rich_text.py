@@ -284,6 +284,32 @@ def integration(chrome, url):
     print("rich text: app event forwarding, cancellation and caret scrolling passed")
 
 
+def hostile_paste(chrome):
+    """No script, handler or address that runs code gets from pasted HTML into the page."""
+    check(chrome, """(async () => {
+        window.hostile = [];
+        const text = pasteHtml(`<b onclick="hostile.push('click')">Bold</b><script>hostile.push('script')</script>`
+            + `<img src="data:image/png,no" onerror="hostile.push('image')">`
+            + `<svg onload="hostile.push('svg')"></svg><iframe srcdoc="<script>parent.hostile.push('frame')</script>"></iframe>`
+            + `<a href="java&#115;cript:hostile.push('link')">Script</a>`
+            + `<a href="https://example.org/" onmouseover="hostile.push('hover')">Web</a>`, 'Fallback');
+        // An image that the page makes itself has failed by now, so a pasted one would have too.
+        await new Promise(resolve => {
+            const image = new Image();
+            image.onerror = resolve;
+            image.src = 'data:image/png,no';
+        });
+        target.querySelector('strong').click();
+        const all = Array.from(target.querySelectorAll('*'));
+        return [text, target.querySelector('strong').textContent,
+            all.filter(node => ['script', 'img', 'svg', 'iframe'].includes(node.localName)).length,
+            all.flatMap(node => node.getAttributeNames()).filter(name => name.startsWith('on')),
+            Array.from(target.querySelectorAll('a'), link => [link.textContent, link.getAttribute('href')]), hostile];
+    })()""", ["BoldScriptWebOther editor", "Bold", 0, [], [["Web", "https://example.org/"]], []])
+    key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
+    check(chrome, "target.textContent", "Other editor")
+
+
 def transfers(chrome, url):
     chrome.page("Page.navigate", {"url": url})
     chrome.wait("document.querySelector('#second > div')?.textContent", "Other editor", "transfer editor ready")
@@ -329,6 +355,8 @@ def transfers(chrome, url):
         }})()""", ["ol", "", ""])
         key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
     check(chrome, "getSelection().collapse(target.firstChild.firstChild, 0); target.textContent", "Other editor")
+
+    hostile_paste(chrome)
 
     # Use the actual Rust limit and a multibyte comment to check UTF-8 bytes.
     check(chrome, """(() => {
