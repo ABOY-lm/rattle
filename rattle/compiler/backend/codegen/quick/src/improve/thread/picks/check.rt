@@ -613,6 +613,10 @@ fn is_value(kind: Kind) -> bool
     kind == Kind::Atomic || kind != Kind::Nothing && (kind as u8) < Kind::Store as u8
 }
 
+/// Reports whether an operation kind can be copied as part of a picked conditional-move span.
+///
+/// Returns `true` only for the simple value-producing kinds the picker accepts
+/// (`Get`, `Address`, `Alu`, `Multiply`, `Shift`, and `Compare`).
 #[inline(always)]
 pub fn is_copied(kind: Kind) -> bool
     ensures { result ≡ is_copied kind }

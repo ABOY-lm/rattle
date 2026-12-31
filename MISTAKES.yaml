@@ -77,6 +77,9 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-silent-panic-in-stds-own-file:
   - test:.github/scripts/test_unwinding_twins.py::test_a_twin_in_std_panics_so_that_it_can_be_caught
+  a-skipped-job-skipped-the-offer:
+  - test:.github/scripts/test_rattle_compiler.py::test_bootstrap_offers_what_it_built_on_main_and_compared
+  - gate:.github/scripts/ci_controls.py
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
   a-stop-was-not-seen-in-a-wait:
@@ -693,6 +696,10 @@ lessons:
     cause: 'Two files of std that stand in for others in an unwinding build wrote a bare panic!, which inside std is core''s macro. That one ends the program without a message and can''t be caught, so a scope with a failed thread and a poisoned Once stopped the program instead of panicking.'
     prevention: 'In a NAME.unwind.rt of std write crate::panic!. A test reads those files and refuses the bare macros.'
     guards: [test]
+  a-skipped-job-skipped-the-offer:
+    cause: 'The job that offers a new compiler to the pull requests'' tests had a condition without a word on the jobs before it. GitHub then skips a job when any job before it was skipped, however far back. When the test programs began to wait for the build after a push too, one of the two builds was always skipped, so the offer was as well, in a build from source on main that passed everything (29 Dec 2026)'
+    prevention: 'A job behind one that may be skipped starts its condition with !cancelled() and names the result of each job it needs'
+    guards: [.github/scripts/test_rattle_compiler.py, two planted bugs in ci_controls.py]
   a-slow-page-held-every-landing:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
