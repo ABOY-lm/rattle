@@ -1,10 +1,19 @@
 """What holds for the steps of every workflow file."""
 import re
+import subprocess
 import unittest
 
 import ci_slots as S
 
 PIPED = re.compile(r'\|\s*tee\b[^\n|]*\$GITHUB_OUTPUT')
+
+# Whose actions a workflow of this repository may run, the examples for a project of your own included.
+OWNERS = {"actions", "bazelbuild", "github", "openrattleorg", "Swatinem"}
+
+
+def other_owners(text: str) -> set[str]:
+    """The owners of actions in this workflow that are not in OWNERS. An action of our own starts with `./`."""
+    return set(re.findall(r"(?m)^[ -]*uses: *\W?([\w-]+)/", text)) - OWNERS
 
 
 def hides_a_crash(step: str, defaults: str) -> bool:
@@ -31,6 +40,18 @@ class Steps(unittest.TestCase):
         self.assertFalse(hides_a_crash("        shell: bash\n        " + step, ""))
         self.assertFalse(hides_a_crash(step, "    defaults:\n      run:\n        shell: bash\n"))
         self.assertFalse(hides_a_crash('run: python3 -B x.py >> "$GITHUB_OUTPUT"\n', ""))
+
+    def test_an_action_of_another_owner_is_not_used(self):
+        """Work that is taken from another project can bring that project's own actions, on its account."""
+        root = S.WORKFLOWS.parents[1]
+        listed = subprocess.run(["git", "ls-files", "*.yml", "*.yaml"], cwd=root, capture_output=True, text=True, check=True)
+        asked = 0
+        for name in listed.stdout.splitlines():
+            text = (root / name).read_text(encoding="utf-8")
+            asked += "uses:" in text
+            self.assertEqual(other_owners(text), set(), name)
+        self.assertGreater(asked, 0)
+        self.assertEqual(other_owners("      - uses: someone/setup@1 # v1\n        uses: ./.github/a\n"), {"someone"})
 
 
 if __name__ == "__main__":

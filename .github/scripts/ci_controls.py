@@ -153,6 +153,9 @@ CONTROLS = [
     # The question whether a change needs every platform crashes, and the builds are skipped with a green gate.
     ("workflows/platforms.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
      "test_workflow_steps", "test_an_answer_that_goes_through_a_pipe_fails_with_its_program"),
+    # A workflow that was taken from elsewhere runs an action of an account that is not ours.
+    ("workflows/slow-kernel.yml", "uses: Swatinem/rust-cache@", "uses: someone/rust-cache@",
+     "test_workflow_steps", "test_an_action_of_another_owner_is_not_used"),
     # Of two equal ids in a list the second goes unseen, or only the lists at the top are read.
     ("scripts/root_yaml.py", "            seen.add(one)", "            seen = {one}",
      "test_root_yaml", "test_an_id_used_twice_with_another_between_is_refused"),

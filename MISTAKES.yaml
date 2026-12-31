@@ -562,6 +562,8 @@ enforcement:
   - lint:.github/scripts/windows_paths.py
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
+  work-taken-with-its-authors-servers:
+  - test:.github/scripts/test_workflow_steps.py::test_an_action_of_another_owner_is_not_used
   workflow-group-not-stopped:
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
   workflow-lint-only-in-ci:
@@ -1183,6 +1185,10 @@ lessons:
     cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (#33)
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
     guards: [.github/scripts/windows_paths.py in the repo checks job, tools/hooks/pre-commit]
+  work-taken-with-its-authors-servers:
+    cause: 'Files that are taken from another project can bring its own actions and downloads. Then our checks and the projects that copy our examples would depend on an account that is not ours. Only the person who read each pick looked for it.'
+    prevention: 'A test holds the short list of the accounts whose actions any workflow file here may run, the examples included. A new account goes on that list by a decision, not with a pick.'
+    guards: ['.github/scripts/test_workflow_steps.py']
   workflow-group-not-stopped:
     cause: stack-cloud.yml (#206) was added with no entry in pr-closed.yml, and x86-run.yml (fd21adf04) with no concurrency group at all, so test_pr_closed.py failed the repo checks on main
     prevention: Give every workflow that runs on pull requests a concurrency group that keeps one run per pull request; no list is kept in pr-closed.yml any more, since ci-sweep.yml cancels a closed pull request's runs of every workflow
