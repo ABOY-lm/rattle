@@ -190,6 +190,7 @@ struct Shared {
     table: Mutex<Table>,
 }
 
+/// The buckets of all clients, by client and by the time each is full again.
 #[derive(Default)]
 struct Table {
     /// For each client, when its bucket is full again, in steps of the clock. A tree and not a hash table: a

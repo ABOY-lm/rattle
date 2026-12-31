@@ -291,7 +291,7 @@ fn an_item_ends_where_the_next_one_starts() {
         assert_eq!(calls, ["void before(void);", "void after(void);"], "{item}");
     }
     let written = header_of(&[(
-        "src/lib.rs",
+        "src/lib.rt",
         "
         #[unsafe(no_mangle)] asm fn sum() -> u32 for \"x86-64-v3\" { specs.sum } { 1 }
         impl Lanes<{ 4 }> { #[unsafe(no_mangle)] extern \"C\" fn method() {} }

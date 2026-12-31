@@ -828,10 +828,11 @@ fn progressive(width: u16, height: u16, run: u8, scans: &[(u8, u8, u8, &[u8])]) 
 
 #[test]
 fn a_coefficient_refined_past_what_a_block_may_hold_is_invalid() {
-    // One coefficient of -2^13, then one more bit of it at a time, in an order that no writer uses.
+    // One coefficient of -2^13, then one more bit of it at a time, in an order that no writer uses. The scan that
+    // sends a bit again is refused before its data is read, so the sum never leaves an i16.
     let new: &[u8] = &[0b0001_1111];
     let more: &[u8] = &[0b0111_1111];
     let scan = |shift: u8, data| (1, 1, (shift + 1) << 4 | shift, data);
     let file = progressive(8, 8, 0, &[scan(13, new), scan(12, more), scan(13, more), scan(11, more), scan(12, more), scan(13, more)]);
-    assert_eq!(decode(&file).map(drop), Err(Error::Invalid("coefficient out of range")));
+    assert_eq!(decode(&file).map(drop), Err(Error::Invalid("repeated or overlapping progressive scan")));
 }

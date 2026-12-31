@@ -272,6 +272,7 @@ impl TlsStream {
         self.fill_with(deadline, |mut socket, buf| socket.read(buf))
     }
 
+    /// The loop of `fill` with the read itself given, so that a test can interrupt it.
     fn fill_with(&mut self, deadline: Option<Instant>, mut read: impl FnMut(&TcpStream, &mut [u8]) -> io::Result<usize>) -> io::Result<()> {
         let mut chunk = [0u8; READ_SIZE];
         loop {
