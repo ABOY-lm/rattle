@@ -316,8 +316,8 @@ impl Context<'_> {
         self.solver.is_overridden(&self.inference, id, ty)
     }
 
-    /// Reports a mixing conflict for using item `id` at `arguments`, or for a named impl inside
-    /// those arguments. Returns `None` when no named impl is involved or no conflict is found.
+    /// Reports a mixing conflict for using item `id` at `arguments`, or for an impl inside those
+    /// arguments. Returns `None` when no named impl is involved or no conflict is found.
     #[inline]
     pub(crate) fn find_mixing(&mut self, id: ItemId, arguments: &[Ty]) -> Option<Mixing>
         requires { HasTys self.old arguments.now }
@@ -358,8 +358,8 @@ impl Context<'_> {
 
     // The causes of errors
 
-    /// Finds a bound that shows why `ty` does not implement `trait_id`, for diagnostics. Returns
-    /// `None` when there is no useful near miss.
+    /// Returns the bound that `ty` implements `trait_id` at any arguments, if the solver finds a
+    /// cause for its failure, so that an error can name it. Returns `None` if it finds none.
     pub(crate) fn near_miss(&mut self, trait_id: ItemId, ty: Ty) -> Option<Ty>
         requires { HasTrait self.old trait_id × HasTy self.old ty }
         ensures { Grows self.old self.new × HasAnyTy self.new result }
