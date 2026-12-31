@@ -170,6 +170,23 @@ proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
 proving_step typing app --contracts "$work/core.contracts" "$work/app.theorem"
 
+# With a false promise, these are refused for that and nothing else.
+cat > "$work/app.rt" << 'END'
+use core::future::Future;
+async fn keep<T: Drop>(t: T) { let _ = t; }
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn join<'a, T: Drop>(t: T, u: &'a u8) { let _ = t; let _ = u; }
+pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { keep((t, u)) }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> ensures { ⊥ } { part(p) }
+pub fn joined<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a ensures { ⊥ } { join(t, u) }
+END
+proving_step contracts app "${source[@]}"
+fails proving_step theorem app "${source[@]}" --contracts "$work/app.contracts" --antt "Lib.antt=$work/Lib.antt"
+if [ "$(grep -c 'error: ' "$work/errors")" != 3 ] || [ "$(grep -c 'goal returns, line .*⟦⊥⟧' "$work/errors")" != 3 ]; then
+  cat "$work/errors"
+  exit 1
+fi
+
 echo 'use core::future::Future;
 pub trait Pairs<B: Future>: Future { fn pair(self, other: B) -> (Self, B) { (self, other) } }' > "$work/app.rt"
 proving_step contracts app "${source[@]}"
