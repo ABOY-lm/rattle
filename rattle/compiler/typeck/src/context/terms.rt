@@ -419,8 +419,11 @@ impl Context<'_> {
 
     /// Like [`Self::make`], but with the levels of the type being made: one for each further
     /// level of the item `head` names, or the single level of a function pointer, whatever its
-    /// number of parameters. If every level is the bare level, none is stored and this is the
-    /// same as [`Self::make`].
+    /// number of parameters. A `Tuple` holding a function's or method's arguments can carry
+    /// those levels too, though its head names no item, so a caller copying one must keep
+    /// them. The slice may be shorter, even empty; a level it leaves out is the bare level,
+    /// which can differ from an explicit `None`. If every level is the bare level, none is
+    /// stored and this is the same as [`Self::make`].
     pub(crate) fn make_with_levels(
         &mut self,
         head: Head,
