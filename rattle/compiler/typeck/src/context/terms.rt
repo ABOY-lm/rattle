@@ -378,6 +378,9 @@ impl Context<'_> {
 
     // Making
 
+    /// Makes a type with this head, these lifetimes and these children, and returns it. The head
+    /// must be one the current item knows, with at least the children it requires, and every
+    /// child must already be known to the context.
     #[inline]
     pub(crate) fn make(&mut self, head: Head, lifetimes: &[Lifetime], children: &[Ty]) -> Ty
         requires { CanMake self.old head (length children.now) × HasTys self.old children.now }
@@ -413,6 +416,9 @@ impl Context<'_> {
         self.inference.make(counted, &[], arguments)
     }
 
+    /// Like [`Self::make`], but each child can carry a level of its own, as when a type with
+    /// levels is copied. If every level is the bare level, no level is stored and this is the
+    /// same as [`Self::make`].
     pub(crate) fn make_with_levels(
         &mut self,
         head: Head,
@@ -427,6 +433,9 @@ impl Context<'_> {
             .make_with_levels(head, lifetimes, levels, children)
     }
 
+    /// Makes the tuple type of these fields, or `()` when there are none. A tuple with more
+    /// fields than one row holds the first row followed by a tuple of the rest, which
+    /// [`Self::tuple_rows`] walks.
     pub(crate) fn tuple(&mut self, fields: &[Ty]) -> Ty
         requires { HasTys self.old fields.now }
         ensures { Makes self.old self.new result }
@@ -434,6 +443,8 @@ impl Context<'_> {
         self.inference.tuple(fields)
     }
 
+    /// Walks the rows of a tuple type: the tuple itself, then the tuple holding its fields past
+    /// the first row, and so on. A tuple that fits in one row has only itself.
     pub(crate) fn tuple_rows(&self, ty: Ty) -> SmallVec<Ty>
         requires { HasTy self.now ty }
         ensures { HasTys self.now result }
@@ -441,6 +452,8 @@ impl Context<'_> {
         self.inference.tuple_rows(ty)
     }
 
+    /// Undoes [`Self::tuple`]: returns the tuple's fields as one flat list, across all of its
+    /// rows.
     pub(crate) fn tuple_fields(&self, ty: Ty) -> SmallVec<Ty>
         requires { HasTy self.now ty }
         ensures { HasTys self.now result }
@@ -448,6 +461,9 @@ impl Context<'_> {
         self.inference.tuple_fields(ty)
     }
 
+    /// Returns the type of a pointer to a function with this signature. A signature too long
+    /// for one row has its later parameters packed into a tuple; a type that is not a function
+    /// is returned unchanged.
     pub(crate) fn pointer_to(&mut self, signature: Ty) -> Ty
         requires { HasTy self.old signature }
         ensures { Makes self.old self.new result }
@@ -455,6 +471,8 @@ impl Context<'_> {
         self.inference.pointer_to(signature)
     }
 
+    /// A function pointer's result followed by its parameters as the source lists them,
+    /// unpacking the rest tuple of a long pointer.
     pub(crate) fn pointer_parts(&self, pointer: Ty) -> SmallVec<Ty>
         requires { HasTy self.now pointer }
         ensures { HasTys self.now result }
@@ -462,6 +480,9 @@ impl Context<'_> {
         self.inference.pointer_parts(pointer)
     }
 
+    /// The tuple that holds a long tuple's fields past its first row, or `None` when the tuple
+    /// fits in one row. In a `#[long_tuples]` impl the rest is a type parameter, which counts as
+    /// one more field.
     pub(crate) fn rest_of_tuple(&self, ty: Ty) -> Option<Ty>
         requires { HasTy self.now ty }
         ensures { IfSome result (HasTy self.now) }
@@ -469,6 +490,9 @@ impl Context<'_> {
         self.inference.rest_of_tuple(ty)
     }
 
+    /// Makes the type that is just this head, with no children: a scalar, a parameter, a number,
+    /// `Never` or `Error`. Scalars, parameters and `Error` are kept and reused for the same
+    /// head.
     #[inline]
     pub(crate) fn leaf(&mut self, head: Head) -> Ty
         requires { CanMake self.old head 0 }
@@ -477,6 +501,8 @@ impl Context<'_> {
         self.inference.leaf(head)
     }
 
+    /// Makes a reference to a value of type `pointee`, with this access and a lifetime left to
+    /// inference.
     #[inline]
     pub(crate) fn reference(&mut self, access: Access, pointee: Ty) -> Ty
         requires { HasTy self.old pointee }
