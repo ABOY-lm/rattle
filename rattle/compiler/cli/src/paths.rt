@@ -32,7 +32,7 @@ pub fn slashed(path: &str) -> Result<String, String> {
     Ok(with_slashes(path))
 }
 
-/// The path with each `\\` as `/`, whatever its form.
+/// The path with each `\` as `/`, whatever its form.
 pub fn with_slashes(path: &str) -> String {
     let mut spelled = String::new();
     for c in path.chars() {
