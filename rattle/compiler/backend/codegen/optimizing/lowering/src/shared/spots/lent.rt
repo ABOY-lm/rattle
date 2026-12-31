@@ -94,9 +94,10 @@ fn takes_integers(layouts: &Layouts<'_>, ty: Ty) -> bool {
     }
 }
 
-/// Whether the local's own register points to its value, in memory that isn't the local's own:
-/// the plan wants it so or it is bare, it doesn't only point to storage, and `find` gives it no
-/// bytes of its own.
+/// Whether the local's own register is meant to hold the address of its value in memory that
+/// isn't the local's own: the plan wants it so or it is bare, it doesn't only point to storage,
+/// and `find` gives it no bytes of its own; `start` decides whether the address is usable, since
+/// that needs a live memory loan of the local.
 pub(crate) fn is_lent(pass: &Lowering<'_>, local: Local) -> bool
     ensures { result ≡ is_lent_in (fixed pass.now) local }
 {
