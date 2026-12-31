@@ -290,6 +290,27 @@ Rattle-to-PTX step of `compute-race-check` for these launches. The checklist
 still calls for the corresponding emission and model checks for other GPU
 vendors. Device execution and other launch dimensions are outside this check.
 
+### Run a freshly compiled matrix product on the CPU
+
+From the repository root, build the host reference with the Stack compiler and
+build `ptx-cosim` with Lean. Use matching `rattle` and `emit_ptx` executables.
+
+```sh
+STACK_OUT="$PWD/out" STACK_PROGRAMS=$'gpu_matmul_reference\tgpu-core/src/shapes/matmul_fixture.rt' \
+  bash stack/test.sh gpu-core
+(cd ptx-model && lake build ptx-cosim)
+python3 -B ptx-model/cosim/fresh_emitted.py matmul --reference out/asked/gpu_matmul_reference \
+  --rattle /path/to/rattle --emit-ptx /path/to/emit_ptx
+```
+
+One block selects an output row and one lane selects a column. Each active
+thread writes a three-term FP32 dot product. Both rectangular launches use
+`GemmShape` and the shape tests' FP64 reference. The driver compares every
+output word, both input buffers, the output sentinel and the global access
+count. A swapped store index must produce a distinct transpose. An overlapping
+store must identify both writers, and a short output buffer must identify the
+first unmapped address. A physical NVIDIA run is pending.
+
 ## Limits
 
 The companion AnTT abstraction is in `antt/` (#915). It uses natural numbers,

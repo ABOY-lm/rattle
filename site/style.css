@@ -174,3 +174,9 @@ nav.top li a.discord { animation: glow 2s ease-in-out infinite; }
   @keyframes nudge { 50% { transform: translateY(-6px); } }
 }
 @media (prefers-reduced-motion: reduce) { .discord-cta .point, nav.top li a.discord { animation: none; } }
+
+/* One sponsor to a row, each with its logo. */
+.sponsors ul { list-style: none; margin: 8px 0; padding: 0; }
+.sponsors li { margin: 0 0 10px; }
+.sponsors p { margin: 0 0 8px; }
+.sponsors img { display: block; max-width: 100%; height: auto; }
