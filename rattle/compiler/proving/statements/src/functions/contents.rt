@@ -28,7 +28,7 @@ fn names_for(function: FunctionRef<'_>) -> Option<(&'static str, &'static str, &
 }
 
 /// Only the derived equality method compares the two payloads.
-fn payload_eq(function: FunctionRef<'_>) -> Option<LangItem> {
+pub fn payload_eq(function: FunctionRef<'_>) -> Option<LangItem> {
     if function.item().name() == "eq"
         && matches!(function.get().implementation(), Implementation::Derived)
         && let OwnerRef::Impl(owner) = function.owner()

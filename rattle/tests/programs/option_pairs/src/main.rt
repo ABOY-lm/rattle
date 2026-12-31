@@ -22,6 +22,12 @@ fn is_empty<T: PartialEq + Drop>(value: &Option<T>) -> bool
     *value == None
 }
 
+fn left_empty<T: PartialEq + Drop>(value: &Option<T>) -> bool
+    total_if { ⊤ }
+{
+    None == *value
+}
+
 fn main() -> u8 {
     let none_left: Option<u8> = None;
     let none_right: Option<u8> = None;
@@ -33,5 +39,6 @@ fn main() -> u8 {
     let equal_some = same(&one_left, &one_right) && same(&one_right, &one_left);
     let unequal_some = !same(&one_left, &two) && !same(&two, &one_left);
     let empty = is_empty(&none_left) && !is_empty(&one_left);
+    let empty = empty && left_empty(&none_left) && !left_empty(&one_left);
     if none_none && mixed && equal_some && unequal_some && empty { 0 } else { 1 }
 }
