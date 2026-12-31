@@ -548,6 +548,10 @@ pub(crate) fn key_of(trait_id: ItemId, head: Head) -> ItemId {
     ItemId::from_bits(trait_id.to_bits().rotate_left(32) ^ code.rotate_right(12))
 }
 
+/// Lists each trait that has a core fallback impl, with that impl and the trait it needs `Self` to
+/// implement: for example `Clone` with `CloneForCopy`, which needs `Copy`. A trait is left out
+/// unless the crate declares all three of its lang items, so a crate without all of core gets only
+/// the fallbacks it can use.
 fn fallbacks(items: &Items) -> Vec<(ItemId, Fallback)> {
     let all = [
         (LangItem::Clone, LangItem::CloneForCopy, LangItem::Copy),
