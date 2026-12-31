@@ -378,10 +378,10 @@ impl Context<'_> {
 
     // Making
 
-    /// Makes a type with this head, these lifetimes and these children, and returns it. The head
-    /// must be one the current item knows, with at least the children it requires, and every
-    /// child must already be known to the context. An `Error` has to be made with
-    /// [`Self::leaf`], so that `has_error` sees it.
+    /// Makes a type with this head, these lifetimes and these children, and returns it. An item
+    /// that the head names must be among the context's items, with at least the children it
+    /// requires, and every child must already be known to the context. An `Error` has to be made
+    /// with [`Self::leaf`], so that `has_error` sees it.
     #[inline]
     pub(crate) fn make(&mut self, head: Head, lifetimes: &[Lifetime], children: &[Ty]) -> Ty
         requires { CanMake self.old head (length children.now) × HasTys self.old children.now }
