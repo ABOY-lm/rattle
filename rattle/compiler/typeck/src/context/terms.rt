@@ -567,8 +567,9 @@ impl Context<'_> {
     }
 
     /// Builds a generalized function type from `declared`, binding the function's own lifetimes
-    /// from `first_own` on except those named by trait bounds or those that appear only in the
-    /// result (which stay inferred), and adds any goals it creates.
+    /// from `first_own` on except those named by trait bounds or those treated as result-only
+    /// (including lifetimes that appear in parameters only inside associated-type projections),
+    /// which stay inferred. Adds any goals it creates.
     #[inline]
     pub(crate) fn generalize(
         &mut self,
