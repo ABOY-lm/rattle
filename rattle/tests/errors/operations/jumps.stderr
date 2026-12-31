@@ -1,0 +1,37 @@
+error: a constant or a `finally` block can't return
+  --> jumps.rt:10:9
+   |
+10 |         return;
+   |         ^^^^^^
+
+error: a jump here needs a label
+  --> jumps.rt:17:9
+   |
+17 |         break;
+   |         ^^^^^
+
+error: a jump here needs a label
+  --> jumps.rt:21:13
+   |
+21 |             continue;
+   |             ^^^^^^^^
+
+error: a `let` with an `else` needs a value
+  --> jumps.rt:27:20
+   |
+27 |     let found else {
+   |                    ^
+
+error: `let` can only be a statement or part of a condition
+  --> jumps.rt:34:20
+   |
+34 |     let is_some = (let Some(_) = value);
+   |                    ^^^^^^^^^^^^^^^^^^^
+
+error: `let` can only be a statement or part of a condition
+  --> jumps.rt:39:8
+   |
+39 |     if let Some(found) = value || true { 1 } else { 0 }
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+found 6 errors

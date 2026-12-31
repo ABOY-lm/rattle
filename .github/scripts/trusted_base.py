@@ -11,8 +11,10 @@ script and the CODEOWNERS list it would change, never by its own copies.
 A core maintainer may merge any PR with no second review (the ruleset lets
 the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
-does not name @openrattleorg/core-maintainers: .github/ (bar the templates),
-tools/, MAINTAINERS, the licence files, README.md and site/. Judging the author would leave a hole: a core maintainer could merge
+does not name @openrattleorg/core-maintainers: MAINTAINERS, the licence files,
+README.md, site/, and what guards the owner's login or the release key (the
+owner-only lines at the end of the .github/ and tools/ part of CODEOWNERS).
+Judging the author would leave a hole: a core maintainer could merge
 a second account's PR, or push to the owner's PR and merge it.
 
 It passes on those paths only when the owner has approved the PR's exact head
@@ -37,6 +39,10 @@ touched nothing.
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY, its number in $PR)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
 """
+import sys
+if __name__ == "__main__":  # no file beside this one can stand in for a standard module, with python3 -I or without
+    HERE = __file__.rpartition("/")[0] or "."
+    sys.path = [p for p in sys.path if p != HERE] + [HERE]
 import json
 import os
 import re

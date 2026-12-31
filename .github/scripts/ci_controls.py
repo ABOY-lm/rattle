@@ -348,7 +348,7 @@ CONTROLS = [
     ("scripts/tree_checks.py", '    Check("no build output or huge file is tracked", script("tracked_binaries.py")),  # MISTAKES.yaml build-output-committed\n', "",
      "test_tracked_binaries", "test_the_repo_checks_run_it"),
     # ... or leaves the landing, so it reaches main.
-    ("../tools/maintainer/land-pr.sh", "python3 -B .github/scripts/tree_checks.py --base origin/main --upstream refs/upstream/main\n", "",
+    ("../tools/maintainer/land-pr.sh", '"$sb" python3 -B .github/scripts/tree_checks.py --base origin/main --upstream refs/upstream/main\n', "",
      "test_tracked_binaries", "test_the_landing_runs_it_before_the_push"),
     # Only direct dependents count, so a change two crates down skips controls it can break.
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
@@ -587,6 +587,9 @@ CONTROLS = [
     # All branches checked from main share one run, and each new one cancels the last.
     ("workflows/check-branch.yml", "  group: check-branch-${{ inputs.branch && format('refs/heads/{0}', inputs.branch) || github.ref }}",
      "  group: check-branch-${{ github.ref }}", "test_check_branch", "test_one_checked_branch_does_not_cancel_another"),
+    # A branch check runs for hours what the pull request's CI runs too, and is stopped before it ends.
+    ("workflows/check-branch.yml", "        default: before-ci", "        default: whole",
+     "test_check_branch", "test_a_branch_check_ends_within_its_time_unless_the_whole_is_asked_for"),
     # The run checks whatever the branch's head is by then, under the name of another commit.
     ("workflows/check-branch.yml", 'if [ "$head" != "$COMMIT" ]; then', 'if [ -z "$head" ]; then',
      "test_check_branch.Merge", "test_only_the_named_head_of_a_branch_is_checked"),
@@ -999,7 +1002,7 @@ CONTROLS = [
      "test_land_pr.Landing.test_the_page_is_published_at_once_or_left_to_the_caller",
      "test_the_page_is_published_at_once_or_left_to_the_caller"),
     # The landing asks nothing when main moved while it waited for the checks.
-    ("../tools/maintainer/land-pr.sh", 'if [ "$(git rev-parse origin/main)" != "$main_before" ] &&', "if false &&",
+    ("../tools/maintainer/land-pr.sh", 'if [ "$(git rev-parse origin/main)" != "$main_before" ]; then\n  # The merge is made here', "if false; then\n  # The merge is made here",
      "test_land_pr.Landing.test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request",
      "test_main_that_moved_while_the_checks_ran_is_checked_with_the_pull_request"),
     # A refused checklist pull request leaves the bot's run green, so nobody hears of it.
@@ -1292,7 +1295,7 @@ CONTROLS = [
     ("scripts/review_hold.py", "WAIT_DAYS = 7 ", "WAIT_DAYS = 0 ",
      "test_review_hold", "test_substitute_before_seven_days_does_not_count"),
     # The landing merges on green checks alone.
-    ("../tools/maintainer/land-pr.sh", 'if ! python3 -B "$review_hold" "$repo" "$pr" "$head" "$roles" >&2; then', "if false; then",
+    ("../tools/maintainer/land-pr.sh", 'if ! python3 -I -B "$aside/review_hold.py" "$repo" "$pr" "$head" "$roles" >&2; then', "if false; then",
      "test_land_pr.Landing.test_standing_request_stops_the_merge_call", "test_standing_request_stops_the_merge_call"),
     # A pull request that takes a reviewer off MAINTAINERS is free of that reviewer's request.
     ("../tools/maintainer/land-pr.sh", 'git show "$main_before:MAINTAINERS" >"$roles"',
@@ -1362,7 +1365,7 @@ CONTROLS = [
     ("../tools/maintainer/ci_ok.py", "if started and tries < 2 and", "if False and",
      "test_land_pr", "test_a_run_that_never_starts_is_started_again"),
     # A refused landing says that something is red, and not what.
-    ("../tools/maintainer/land-pr.sh", 'is not green: $(python3 -B "$aside/why_red.py" "$head"', 'is not green: $(true',
+    ("../tools/maintainer/land-pr.sh", 'is not green: $(python3 -I -B "$aside/why_red.py" "$head"', 'is not green: $(true',
      "test_land_pr", "test_a_refused_landing_ends_with_the_reason"),
     # A status that anybody set counts as the owner's approval.
     ("../tools/maintainer/land-queue.py", 'return (status.get("creator") or {}).get("login") == OWNER', "return True",
@@ -1434,7 +1437,7 @@ CONTROLS = [
     ("scripts/ci_slots.py", 'require_landing=needed[number]', "require_landing=None",
      "test_ci_slots", "test_the_pump_rechecks_when_the_paths_no_longer_need_landing"),
     # The landing by hand does not look at the other workflows.
-    ("../tools/maintainer/land-pr.sh", ' || ! python3 -B "$red_runs" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
+    ("../tools/maintainer/land-pr.sh", ' || ! python3 -I -B "$aside/red_runs.py" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
      "test_land_pr.Landing", ("test_a_red_run_of_another_workflow_stops_the_landing",
                               "test_the_other_runs_are_waited_for_before_trusted_base_is_asked")),
     # A change to antt asks for no proof.
@@ -1740,7 +1743,8 @@ def run(control):
         (base / "stack").mkdir()
         for name in ("test.sh", "compiler.sh", "reach.sh", "rattle.sh"):  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
             shutil.copy2(ROOT / "stack" / name, base / "stack" / name)
-        for source in (ROOT / "stack").rglob("*.py"):
+        # test_check.py asks that each command which names test files finds one.
+        for source in [*(ROOT / "stack").rglob("*.py"), *(ROOT / "stack").glob("*/test_*.mjs")]:
             copy = base / source.relative_to(ROOT)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, copy)

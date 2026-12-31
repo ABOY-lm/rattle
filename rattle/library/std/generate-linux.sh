@@ -350,7 +350,7 @@ prove_case() {
   local passes=$passes plain=plain io=io post="plainly G _ $filled answer r" may='may_append x.1 (a.ghost.1).1 _ z.1.0.1'
   local limit=as_named
   case $call in
-  read) [ -z "$suffix" ] || rule=lending_within may='λ call is fits. may_append_within x.1 (a.ghost.1).1 _ _ z.1.0.1 call is fits.0' ;;
+  read) limit=as_on; [ -z "$suffix" ] || rule=lending_within may='λ call is fits. may_append_within x.1 (a.ghost.1).1 _ _ z.1.0.1 call is fits.0' ;;
   write) limit=as_on ;;
   esac
   if ((${#splits[@]})); then
@@ -447,12 +447,32 @@ wrap() {
   # io's read and write are written over these two, which therefore say more.
   local limit="λ _$(for _ in "${inputs[@]}"; do printf ' _'; done). call_named \"$call\"" step="Appends $request"
   case $call in
-  read) step="AppendsWithin $request (length buffer_2.old)" ;;
+  read) step="AppendsWithin $request (length buffer_2.old)" limit='λ _ number_1 _. call_on "read" number_1' ;;
   write) limit='λ _ number_1 _. call_on "write" number_1' ;;
   esac
 
   local doc=
   case $call in
+  getgid) doc='    /// Returns the calling process'\''s real group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  getegid) doc='    /// Returns the calling process'\''s effective group ID.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  getresuid) doc='    /// Writes the calling process'\''s real, effective, and saved user IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  getresgid) doc='    /// Writes the calling process'\''s real, effective, and saved group IDs into `buffer_1`, `buffer_2`, and `buffer_3` (4 bytes each).
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  capget) doc='    /// Reads and updates the Linux capability header in `buffer_1` (8 bytes) and capability data in `buffer_2` (24 bytes); prepare the header before the call.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  lsm_list_modules) doc='    /// Lists active Linux Security Modules into `buffer_1` (128 bytes) and writes the needed size into `buffer_2` (4 bytes, initially `[128, 0, 0, 0]`); `number_3` is flags.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  lsm_get_self_attr) doc='    /// Gets the calling thread'\''s LSM attribute `number_1` into `buffer_2` (128 bytes) and writes the size into `buffer_3` (4 bytes, initially `[128, 0, 0, 0]`); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  statmount) doc='    /// Reads mount information for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` bytes); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  listmount) doc='    /// Lists mount IDs for the request in `bytes_1` (128 bytes) into `buffer_2` (`number_3` 8-byte entries); `number_4` is flags and `number_5` must be 128.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
+  getgroups) doc='    /// Fills `buffer_2` with up to `number_1` supplementary group IDs, 4 bytes each.
+    /// Not supported on Windows; returns `-38` (`ENOSYS`).' ;;
   getpid) doc='    /// Returns the process ID of the calling process.' ;;
   gettid) doc='    /// Returns the thread ID of the calling thread.' ;;
   getppid) doc='    /// Returns the process ID of the parent of the calling process.' ;;
@@ -469,9 +489,9 @@ wrap() {
   esac
 
   declarations+="
-${doc:+
-$doc}
-    #[system_call = \"$call\"]
+
+${doc:+$doc
+}    #[system_call = \"$call\"]
     pub unsafe fn $call($(joined ', ' "${operands[@]}" "${last_operands[@]}")) -> isize;"
   wrappers+="
 
@@ -535,7 +555,16 @@ def repl(m):
     name = m.group(2)
     c = comments.get(name)
     return (m.group(1) or c or "") + f"    #[system_call = \"{name}\"]"
-sys.stdout.write(re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new))
+new = re.sub(r"((?:    ///[^\n]*\n)*)    #\[system_call = \"([^\"]+)\"\]", repl, new)
+wrap_comments = {}
+for m in re.finditer(r"((?:///[^\n]*\n)+)(?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\(", old):
+    wrap_comments[m.group(2)] = m.group(1)
+def repl_wrap(m):
+    name = m.group(2)
+    c = wrap_comments.get(name)
+    return (c + m.group(0)) if c else m.group(0)
+new = re.sub(r"^((?:#\[[^\n]*\n)*(?:pub(?:\(crate\))?(?: unsafe)? fn) (\w+)\()", repl_wrap, new, flags=re.MULTILINE)
+sys.stdout.write(new)
 ' "$1" <<< "$body")
   fi
   printf '%s\n' "$head$body" > "$1"

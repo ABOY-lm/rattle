@@ -47,6 +47,16 @@ class Models(unittest.TestCase):
     def test_an_error_in_another_folder_with_the_same_name_is_detected(self):
         self.assertEqual(self.check((0, ""), (1, "error: ././test/A64/Exec.lean:1:1: false\n")), [])
 
+    def test_a_model_that_imports_another_gets_both_folders(self):
+        seen = []
+
+        def run(command, folder):
+            seen.append(sorted(p.name for p in folder.parents[2].iterdir()))
+            return 1, ""
+
+        m.check("win-call", run)
+        self.assertEqual(seen, [["win-model", "x86-model"]])
+
     def test_every_plant_finds_its_line_once(self):
         for name, (build, _, (file, old, new)) in m.MODELS.items():
             text = (m.ROOT / build / file).read_text(encoding="utf-8")

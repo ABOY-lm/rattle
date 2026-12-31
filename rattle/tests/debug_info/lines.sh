@@ -5,18 +5,26 @@
 # Checks `rattle build -g`. At each level, the program is built with and without the tables, and:
 #  * every loaded segment, and so every byte that the program sees, is the same in both: the whole
 #    pages it maps, as the x86 model reads them;
-#  * the new sections, .debug_abbrev, .debug_info and .debug_line, are in no loaded segment;
+#  * the new sections, .debug_abbrev, .debug_info, .debug_line and .debug_frame, are in no loaded segment;
 #  * both programs run, and end the same;
 #  * where nothing is inlined, each function's address maps to the line and the column of its name, and
 #    `main`'s does at every level. The thunk of a generic function maps to that function;
 #  * there too, a function's entry has the types of its parameters and its result, and those types have
-#    the fields that the source gives them.
+#    the fields that the source gives them;
+#  * without a level, -g builds with the baseline generator and says so;
+#  * `.debug_frame` has an entry for a function that the baseline generator wrote, and none for one of an
+#    inlining dev build or an -O3 build, which don't write its prologue. Then the build says that a
+#    backtrace may stop early.
 # `lines.py` reads the tables, so no binutils are needed. If `addr2line` is there, it has to agree.
 # Steps and options that can't give line tables refuse `-g`. It runs the programs, so it needs a sandbox.
 set -euo pipefail
 
 rattle=$(realpath -s "$RATTLE")
-core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+if [[ -n ${RATTLE_STD:-} ]]; then
+    core=$(realpath -s "$RATTLE_STD")/core
+else
+    core=$(realpath -s "$(dirname "$0")/../../library/core/core")
+fi
 here=$(realpath -s "$(dirname "$0")")
 mkdir -p "$1"
 cd "$1"
@@ -70,7 +78,15 @@ same() {
     fi
 }
 
-for level in "" --baseline -O3 "--fuel 0"; do
+# Without a level, -g picks the baseline generator and says so. Its program loads what a plain
+# --baseline build loads.
+"$rattle" build --unproved -g --crate-name app --output app.picked "core=$core.rti" app=app.rt,core 2> picked.note
+grep -q 'note: -g builds with the baseline generator' picked.note || { echo "-g says nothing about the generator"; exit 1; }
+"$rattle" build --unproved --baseline --crate-name app --output app.plain "core=$core.rti" app=app.rt,core
+same app.plain app.picked
+maps app.picked app::main main
+
+for level in --baseline -O3 "--fuel 0"; do
     name=app${level// /}
     read -ra options <<< "$level"
     "$rattle" build --unproved "${options[@]}" --crate-name app --output "$name" "core=$core.rti" app=app.rt,core
@@ -78,6 +94,25 @@ for level in "" --baseline -O3 "--fuel 0"; do
         app=app.rt,core
     same "$name" "$name.g"
     maps "$name.g" app::main main
+done
+
+# framed PROGRAM SYMBOL ANSWER: whether the function has an entry to unwind by.
+framed() {
+    local found
+    found=$(python3 -B "$here/lines.py" framed "$1" "$2")
+    [[ $found == "$3" ]] || { echo "$1: an unwind entry for $2: $found, expected $3"; exit 1; }
+}
+framed app.picked app::main yes
+framed app.picked app::square yes
+framed app--baseline.g app::square yes
+framed app-O3.g app::main no
+for options in -O3 "--fuel 1"; do
+    read -ra words <<< "$options"
+    "$rattle" build --unproved -g "${words[@]}" --crate-name app --output app.noted "core=$core.rti" \
+        app=app.rt,core 2> frames.note
+    grep -q 'note: at this level some code has no unwind tables' frames.note ||
+        { echo "-g $options says nothing about unwinding"; exit 1; }
+    framed app.noted app::main no
 done
 
 for program in app--baseline.g app--fuel0.g; do
