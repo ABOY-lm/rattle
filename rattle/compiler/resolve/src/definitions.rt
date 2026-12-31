@@ -577,8 +577,9 @@ impl Definitions {
 
     /// Whether this impl is one of the library's checked versions: an impl in `lang::rust` whose
     /// self head is not a `lang::rust` named item (which includes trait impls for a type parameter
-    /// or an external head), or the lang impl of `f64` or a slice reference. A module whose
-    /// operations are checked sees these; other modules see the unchecked versions.
+    /// or an external head), or the lang impl of `f64` or a slice reference. Inherent-member lookup
+    /// (`is_in_use`) uses this to choose a version according to a module's `checked_operations`
+    /// setting, rather than the trait solver, which considers blanket impls either way.
     pub(crate) fn is_checked_version(&self, item: &Item) -> bool {
         // So does an inherent impl in `lang::rust` for a type from outside it.
         if is_loose_item(item)
