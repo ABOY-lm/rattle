@@ -76,6 +76,9 @@ enforcement:
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code
   - gate:.github/scripts/ci_controls.py
+  a-test-program-hid-the-crate-from-its-proof:
+  - test:.github/scripts/test_prove_crates.py::test_a_test_program_beside_a_library_is_not_the_crate
+  - gate:.github/scripts/ci_controls.py
   a-test-that-gave-no-verdict-caught-a-planted-bug:
   - test:.github/scripts/test_stack_controls.py::test_a_test_that_came_to_no_verdict_catches_no_bug
   - test:.github/scripts/test_stack_controls.py::test_a_test_runs_in_the_process_group_of_its_run
@@ -672,6 +675,10 @@ lessons:
     cause: 'stack/controls.py starts each test program in a process group of its own, so the signal that stopped the run never reached them. Two test programs of a run of 23 Dec 2026 still ran four days later, and each stopped run left its copies of stack/ in the temporary folder'
     prevention: 'A tool that starts programs in groups of their own ends every one of those groups itself when it is told to stop (SIGTERM, SIGINT, SIGHUP), starts nothing more, and leaves through the code that takes its temporary folder away'
     guards: [.github/scripts/test_stack_controls.py StopsTestsThatRunAway in the repo checks job]
+  a-test-program-hid-the-crate-from-its-proof:
+    cause: 'prove_crates.py counted every program of a package as a crate. #8933 put a program_test into the build file of std, so the proof of std was refused before it started, and the pull request could not land'
+    prevention: 'Beside a library, a program that a program_test runs is a test. A program that nothing runs still stops the proof run, since its own proof would be left out unseen'
+    guards: [.github/scripts/test_prove_crates.py, two planted bugs in ci_controls.py]
   a-test-that-gave-no-verdict-caught-a-planted-bug:
     cause: 'With Rattle as the judge of a planted bug, a test that ran out of time or was stopped by the system counted as a test that saw the bug, and the tests ran in process groups of their own, where the memory watch of controls.py did not see them. A reviewer found both on the pull request (26 Dec 2026, #2062).'
     prevention: 'Only the ways in which a test itself says no (a panic, an error, no panic where one is due) count as caught; any other end leaves the judgement to rustc. A test stays in the process group of its run.'
