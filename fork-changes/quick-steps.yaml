@@ -7,3 +7,4 @@ files:
   - {"path": "rattle/compiler/encoding/proofs/Answers/Numbers.antt", "change": "edited", "why": "The proof for reading wide offsets in pairs (Bryce!, anthropics/rattle#1635)"}
   - {"path": "rattle/compiler/encoding/src/numbers.rt", "change": "edited", "why": "Wide offsets are checked in pairs (Bryce!, anthropics/rattle#1635)"}
   - {"path": "rattle/compiler/encoding/src/spliced.rt", "change": "edited", "why": "A writer without a table of repeats (Bryce!, anthropics/rattle#1629)"}
+  - {"path": "rattle/compiler/cli/rattle/src/build/crates.rt", "change": "edited", "why": "A build visits only the crates that a crate names (Bryce!, anthropics/rattle#1165)"}
