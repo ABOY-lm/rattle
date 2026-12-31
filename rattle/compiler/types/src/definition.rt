@@ -985,10 +985,9 @@ impl Field {
         self.is_pinned
     }
 
-    /// The field's type, as an index into the type table.
-    ///
-    /// This is the type the resolver stored: in a `#[repr(packed)]` struct it may be a `core::moved`
-    /// wrapper, and in a union each field is a `[T; 0]` array.
+    /// This is the type the resolver stored, which can differ from the written one. In a
+    /// `#[repr(packed)]` struct, a field aligned to more than the limit is wrapped in `core`'s
+    /// `Moved`. In a union, each written field is a `[T; 0]`, and a last field is the room they share.
     #[total]
     pub fn ty(&self) -> Ty
         ensures { result ≡ self.now.ty }
