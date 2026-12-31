@@ -581,10 +581,47 @@ fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {
     })
 }
 
-fn keeps(filter: &Option<Expr>, table: &Table, scope: Scope, params: &[Value]) -> Result<bool, String> {
-    match filter {
-        None => Ok(true),
-        Some(expr) => Ok(truth(expr, table, scope, params)? == Some(true)),
+/// A WHERE, made ready to be asked of every row of one table.
+enum Filter<'a> {
+    /// There is none: every row stays.
+    All,
+    /// `column = value`, with a value of the column's own type: the column's position is found once, and a row
+    /// costs one comparison. NULL is never equal to `value`, so such a row goes, as it does when the answer is
+    /// unknown. Nothing here can be an error.
+    Equal(usize, &'a Value),
+    Other(&'a Expr),
+}
+
+impl<'a> Filter<'a> {
+    /// The condition of a statement, ready for the rows of `table`.
+    fn new(filter: &'a Option<Expr>, table: &Table, params: &'a [Value]) -> Filter<'a> {
+        let Some(expr) = filter else { return Filter::All };
+        Filter::equal(expr, table, params).unwrap_or(Filter::Other(expr))
+    }
+
+    /// `Equal`, where `expr` is that. Anything else, with every error it may be, is left to `eval`.
+    fn equal(expr: &'a Expr, table: &Table, params: &'a [Value]) -> Option<Filter<'a>> {
+        let Expr::Binary(Op::Eq, a, b) = expr else { return None };
+        let (name, value) = match (&**a, &**b) {
+            (Expr::Column(name), value) | (value, Expr::Column(name)) => (name, value),
+            _ => return None,
+        };
+        let value = match value {
+            Expr::Value(value) => value,
+            Expr::Param(at) => params.get(*at)?,
+            _ => return None,
+        };
+        let at = table.column(name).ok()?;
+        (*value != Value::Null && value.fits(table.columns[at].ty)).then_some(Filter::Equal(at, value))
+    }
+
+    /// Whether `row` stays: the condition is true on it.
+    fn keeps(&self, table: &Table, row: &[Value], params: &[Value]) -> Result<bool, String> {
+        match self {
+            Filter::All => Ok(true),
+            Filter::Equal(at, value) => Ok(row[*at] == **value),
+            Filter::Other(expr) => holds(expr, table, row, params),
+        }
     }
 }
 
@@ -787,9 +824,10 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
             }
             let mut updates: Vec<(usize, Vec<Value>)> = Vec::new();
             {
+                let wanted = Filter::new(filter, table, params);
                 let stage = |i: usize, updates: &mut Vec<(usize, Vec<Value>)>| -> Result<(), String> {
                     let old = &table.rows[i];
-                    if keeps(filter, table, Scope::Row(&old[..]), params)? {
+                    if wanted.keeps(table, old, params)? {
                         let mut new = old.clone();
                         for (target, expr) in &targets {
                             new[*target] = eval(expr, table, Scope::Row(&old[..]), params)?;
@@ -821,6 +859,7 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
             if let Some(f) = filter {
                 aggregate::check_columns(f, &table.columns)?;
             }
+            let wanted = Filter::new(filter, table, params);
             let keep = match primary_key_match(table, filter, params) {
                 PkMatch::None => return Ok(Output::default()),
                 PkMatch::Rows(indices) => {
@@ -831,14 +870,14 @@ pub fn run(tables: &mut Tables, statement: &Statement, params: &[Value]) -> Resu
                     }
                     let mut keep = vec![true; table.rows.len()];
                     for i in indices {
-                        keep[i] = !keeps(filter, table, Scope::Row(&table.rows[i][..]), params)?;
+                        keep[i] = !wanted.keeps(table, &table.rows[i], params)?;
                     }
                     keep
                 }
                 PkMatch::Scan => {
                     let mut keep = Vec::with_capacity(table.rows.len());
                     for row in &table.rows {
-                        keep.push(!keeps(filter, table, Scope::Row(&row[..]), params)?);
+                        keep.push(!wanted.keeps(table, row, params)?);
                     }
                     keep
                 }
@@ -876,6 +915,7 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                 || order.iter().any(|(e, _)| aggregate::has_agg(e));
             let bound_filter = if grouped { filter.as_ref().map(|expr| bind_expr(expr, table)).transpose()? } else { None };
             let bound = if grouped { Some(BoundExprs::bind(&exprs, table)?) } else { None };
+            let wanted = Filter::new(filter, table, params);
             let pk_match = if joins.is_empty() { primary_key_match(table, filter, params) } else { PkMatch::Scan };
             let mut rows: Vec<&[Value]> = Vec::new();
             match pk_match {
@@ -885,7 +925,7 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                         let keep = if grouped {
                             keeps_bound(bound_filter.as_ref(), Scope::Row(row), params)?
                         } else {
-                            keeps(filter, table, Scope::Row(row), params)?
+                            wanted.keeps(table, row, params)?
                         };
                         if keep {
                             rows.push(row);
@@ -899,7 +939,7 @@ pub fn select(tables: &Tables, statement: &Statement, params: &[Value]) -> Resul
                         let keep = if grouped {
                             keeps_bound(bound_filter.as_ref(), Scope::Row(row), params)?
                         } else {
-                            keeps(filter, table, Scope::Row(row), params)?
+                            wanted.keeps(table, row, params)?
                         };
                         if keep {
                             rows.push(row);

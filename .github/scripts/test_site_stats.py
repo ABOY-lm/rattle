@@ -475,7 +475,7 @@ import(process.argv[1]);
     @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "node is not installed")
     def test_a_later_partial_sweep_still_spends_only_one_round(self):
         def previous_table(git, bare, tmp):
-            (tmp / "data/README.md").write_text("| Fork | Its own work |\n", encoding="utf-8")
+            (tmp / "data/README.md").write_text("| # | Fork | Stars |\n", encoding="utf-8")
 
         with tempfile.TemporaryDirectory() as tmp:
             done, rounds, _ = self.publish(tmp, previous_table)
@@ -591,19 +591,19 @@ class Readme(unittest.TestCase):
         rows = self.rows(md)
         shown = [n for n in self.NUMBERS if "readme" in n["shown"]]
         self.assertTrue(shown)
+        most = max(r["ahead"] for r in doc["forks"]["rows"])
         self.assertEqual(rows[2:2 + len(shown)], [[n["label"], str(doc["repo"][n["key"]])] for n in shown])
         self.assertIn("Counted 20 December 2026, " + doc["as_of"][11:16] + " UTC.", md)
         for i, r in enumerate(doc["forks"]["rows"], 1):
             link = f"[{r['name']}](https://github.com/{r['name']})"
-            name = f"{i}. **{link}**" if r["name"] == "openrattleorg/rattle" else f"{i}. {link}"
-            work = [f"{n}&nbsp;{one if n == 1 else many}" for n, one, many in (
-                (r["ahead"], "commit", "commits"), (r["contributors"], "person", "people"), (r["stars"], "star", "stars"))]
-            self.assertIn([name, " · ".join(work)], rows)
+            ours = r["name"] == "openrattleorg/rattle"
+            full = max(1, int(10 * r["ahead"] / most + .5))  # a colour, and never none (the owner, 31 Dec 2026)
+            bar = "&#8288;".join(["🟩" if ours else "🟨"] * full + ["⬜"] * (10 - full))
+            self.assertIn([str(i), f"**{link}**" if ours else link, f"{bar}&nbsp;{r['ahead']:,}", str(r["contributors"]), str(r["stars"])], rows)
         # Text and nothing else: no picture, no raw HTML, nothing that loads or runs.
         self.assertNotRegex(md, r"!\[|<[a-zA-Z/!]|\.svg|\.png|javascript:")
-        # Two columns: three number columns beside a fork's name scroll sideways on GitHub's phone page (324px).
-        self.assertEqual({len(r) for r in rows}, {2})
-        self.assertRegex(md, r"\| \d+&nbsp;commits? · \d+&nbsp;(person|people) · \d+&nbsp;stars? \|")
+        # A column for each number: a table may scroll sideways on GitHub's phone page (the owner, 31 Dec 2026).
+        self.assertEqual({len(r) for r in rows}, {2, 5})
         self.assertTrue(md.endswith("\n") and not md.endswith("\n\n"))
 
     def test_the_readme_has_no_fork_table_until_every_fork_was_looked_at(self):
@@ -626,12 +626,12 @@ class Readme(unittest.TestCase):
         for bad in ("<script>alert(1)</script>/" + "x" * 60, "a/b](https://evil.example) [c", "a|b/c\n# Title", "@someone/`x`", "a/b/c"):
             doc["forks"]["rows"][1]["name"] = bad
             md = self.write(doc)
-            line = next(l for l in md.splitlines() if l.startswith("| 2. "))
-            self.assertEqual(line.count("|"), 3, line)        # still one row of two cells
+            line = next(l for l in md.splitlines() if l.startswith("| 2 | "))
+            self.assertEqual(line.count("|"), 6, line)        # still one row of five cells
             self.assertNotRegex(re.sub(r"&#\d+;", "", line), r"[<>\[\]()`@#*_~]|&(?!nbsp;)", line)  # nothing Markdown or HTML reads as markup, no mention
             self.assertEqual(len(md.splitlines()), len(self.write({**doc, "forks": {"complete": True, "rows": doc["forks"]["rows"][:1] + [dict(doc["forks"]["rows"][1], name="a/b")] + doc["forks"]["rows"][2:]}}).splitlines()))
         doc["forks"]["rows"][1]["name"] = "<script>alert(1)</script>/" + "x" * 60
-        self.assertIn("| 2. &#60;script&#62;alert&#40;1&#41;&#60;/script&#62;/" + "x" * 33 + "&#8230; | ", self.write(doc))
+        self.assertIn("| 2 | &#60;script&#62;alert&#40;1&#41;&#60;/script&#62;/" + "x" * 33 + "&#8230; | ", self.write(doc))
 
 
 if __name__ == "__main__":
