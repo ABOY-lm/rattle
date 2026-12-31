@@ -142,6 +142,7 @@ KEPT = {
     ".github/scripts/test_landing_guard.py": "tests of the shell and Python landing tools",
     ".github/scripts/test_sandboxed.py": "tests of the shell sandbox and of who calls it",
     ".github/scripts/test_build_site.py": "tests of the shell script that builds the page",
+    "stack/guide/test.py": "builds and starts the guide's programs through the shell, as a reader of the guide does",
 }
 HIDDEN = '#[cfg(panic = "unwind")]'
 # The same mark in each spelling, also with more conditions. stack/controls.py (Waiting.left_out) looks for it too, and
