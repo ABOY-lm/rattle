@@ -135,6 +135,8 @@ allowances = [
   ("hosted::executable", unrestricted),
   ("hosted::write_executable", unrestricted),
   ("inputs::Inputs::impl-Drop::drop", fallible_allocations),
+  ("inputs::copies",
+      calls_named [ "close", "fstat", "getcwd", "newfstatat", "openat", "read", "statx" ]),
   ("inputs::impl-Inputs::add_own_interfaces", unrestricted),
   ("inputs::impl-Inputs::check",
       calls_named [ "close", "fstat", "getcwd", "newfstatat", "openat", "read", "statx" ]),

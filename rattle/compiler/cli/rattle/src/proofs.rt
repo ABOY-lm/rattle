@@ -780,7 +780,7 @@ fn read_before<T: Encode + Drop>(
     let ((stored, value), checksum): ((StoredInputs, T), IdVec<(), u8>) = decode(
         known, path, &head,
     )?;
-    let inputs = Inputs::from_stored(stored);
+    let mut inputs = Inputs::from_stored(stored);
     inputs.check(path, arguments)?;
 
     let interface = StoredInterface {

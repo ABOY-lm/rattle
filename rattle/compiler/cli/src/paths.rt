@@ -83,7 +83,18 @@ pub fn copied_roots<'a>(old: &'a str, new: &'a str) -> Option<(&'a str, &'a str)
 }
 
 /// Where this path leads in the new tree, if it is in the old one.
-pub fn moved(path: &str, old: &str, new: &str) -> Option<String> {
+fn moved(path: &str, old: &str, new: &str) -> Option<String> {
     let rest = path.strip_prefix(old)?;
     if rest.starts_with('/') { Some(format!("{new}{rest}")) } else { None }
+}
+
+/// The new tree's copy of a file of the old one. `whole` is `path` as it reads from the root, by way of the current
+/// folder if `path` is relative. So a relative path already leads to the copy when that folder is in the new tree, and
+/// of two trees that lie in each other it is in the inner one.
+pub fn copy_of(path: &str, whole: &str, old: &str, new: &str) -> Option<String> {
+    let is_inside = |inner: &str, outer: &str| moved(inner, outer, outer).is_some();
+    if path != whole && is_inside(whole, new) && (is_inside(new, old) || !is_inside(whole, old)) {
+        return Some(String::from(whole));
+    }
+    moved(whole, old, new)
 }
