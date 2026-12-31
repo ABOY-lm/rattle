@@ -410,6 +410,9 @@ impl<'a> Known<'a> {
         self.inference.give_up();
     }
 
+    /// The first effort limit that a search has stopped at while elaborating this item, if any.
+    /// When this is `Some`, the pass has to refuse the item, or its output would depend on the
+    /// limit.
     pub fn limit_reached(&self) -> Option<limits::Limit> {
         self.inference.limit_reached()
     }
@@ -421,6 +424,9 @@ impl<'a> Known<'a> {
         self.inference.is_too_large(ty, self.limits())
     }
 
+    /// Makes a type with this head, these lifetimes and these children, and returns it. Every
+    /// child must already be known to the context, and the head must be one the item being
+    /// elaborated knows, given at least the arguments it takes.
     pub fn make(&mut self, head: Head, lifetimes: &[Lifetime], children: &[Ty]) -> Ty
         requires { CanMake self.old head (length children.now) × HasTys self.old children.now }
         ensures { Extends self.old self.new × HasTy self.new result }
@@ -428,6 +434,9 @@ impl<'a> Known<'a> {
         self.inference.make(head, lifetimes, children)
     }
 
+    /// The same as [`Self::make`], but each child can carry a level of its own, as when a type
+    /// with levels is copied. If every level is the bare level, none is stored, and it is the
+    /// same as [`Self::make`].
     pub fn make_with_levels(
         &mut self,
         head: Head,
@@ -442,6 +451,9 @@ impl<'a> Known<'a> {
             .make_with_levels(head, lifetimes, levels, children)
     }
 
+    /// Makes the tuple type of these fields, and `()` when there are none. A tuple with more
+    /// fields than one row holds the first row and then a tuple of the rest, which
+    /// [`Self::tuple_rows`] walks.
     pub fn tuple(&mut self, fields: &[Ty]) -> Ty
         requires { HasTys self.old fields.now }
         ensures { Extends self.old self.new × HasTy self.new result }
@@ -449,6 +461,8 @@ impl<'a> Known<'a> {
         self.inference.tuple(fields)
     }
 
+    /// The rows of a tuple type: the tuple itself, then the tuple that holds its fields past the
+    /// first row, and then the rest of that. A tuple that fits in one row has only itself.
     pub fn tuple_rows(&self, ty: Ty) -> SmallVec<Ty>
         requires { HasTy self.now ty }
         ensures { HasTys self.now result }
@@ -456,6 +470,8 @@ impl<'a> Known<'a> {
         self.inference.tuple_rows(ty)
     }
 
+    /// The tuple that holds a function pointer's arguments past its first row, or `None` when it
+    /// has none: an item's or a closure's signature never does.
     pub fn rest_of_pointer(&self, pointer: Ty) -> Option<Ty>
         requires { HasTy self.now pointer }
         ensures { IfSome result (HasTy self.now) }
@@ -463,6 +479,9 @@ impl<'a> Known<'a> {
         self.inference.rest_of_pointer(pointer)
     }
 
+    /// The tuple that holds a long tuple's fields past its first row, or `None` when the tuple
+    /// fits in one row. In a `#[long_tuples]` impl the rest is a type parameter, which counts as
+    /// one more field.
     pub fn rest_of_tuple(&self, ty: Ty) -> Option<Ty>
         requires { HasTy self.now ty }
         ensures { IfSome result (HasTy self.now) }
@@ -470,6 +489,9 @@ impl<'a> Known<'a> {
         self.inference.rest_of_tuple(ty)
     }
 
+    /// Makes the type that is just this head, with no children: a scalar, a parameter, a number,
+    /// `Never` or `Error`. Scalars, parameters and `Error` are kept, so the same head gives the
+    /// same type back.
     pub fn leaf(&mut self, head: Head) -> Ty
         requires { CanMake self.old head 0 }
         ensures { Extends self.old self.new × HasTy self.new result }
@@ -477,6 +499,8 @@ impl<'a> Known<'a> {
         self.inference.leaf(head)
     }
 
+    /// Makes a reference to a value of type `pointee`, with this access and a lifetime left to
+    /// inference.
     pub fn reference(&mut self, access: Access, pointee: Ty) -> Ty
         requires { HasTy self.old pointee }
         ensures { Extends self.old self.new × HasTy self.new result }
@@ -484,6 +508,8 @@ impl<'a> Known<'a> {
         self.inference.reference(access, pointee)
     }
 
+    /// Makes a new unknown type of this kind — any type, an integer or a float — that unification
+    /// can later bind to a concrete type.
     pub fn fresh(&mut self, kind: UnknownKind) -> Ty
         ensures { Extends self.old self.new × HasTy self.new result }
     {

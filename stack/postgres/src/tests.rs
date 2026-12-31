@@ -914,7 +914,7 @@ trait Channel: Read + Write + Send {
 
 impl Channel for TcpStream {
     fn set_timeout(&mut self, timeout: Duration) {
-        self.set_read_timeout(Some(timeout)).unwrap();
+        crate::unless_ended(self.set_read_timeout(Some(timeout))).unwrap();
     }
     fn nodelay(&mut self) {
         self.set_nodelay(true).unwrap();
@@ -1310,6 +1310,48 @@ fn a_fatal_error_ends_the_connection() {
     assert!(!conn.is_usable());
     assert_eq!(conn.query("SELECT 1", &[]), Err(Error::Unusable));
     fake.finish();
+}
+
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    let (signed_in, wait) = std::sync::mpsc::channel();
+    let fake = Fake::start(move |p| {
+        p.trust_login();
+        wait.recv().unwrap(); // so that the reason isn't read with the sign-in
+        p.send(&err_frame("57P01", "terminating connection due to administrator command"));
+        // Closes here. What the client sends next is answered with a reset.
+    });
+    let mut conn = connect(&fake);
+    signed_in.send(()).unwrap();
+    fake.finish();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    conn.wire.write(b"Q", deadline).unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // the reset comes back
+    let Ok(Backend::Error(e)) = conn.wire.read_message(deadline) else { panic!("the reason is lost") };
+    assert_eq!(e.sqlstate, "57P01");
+    // A write says that the connection is over, and not that a timeout was refused.
+    let Err(Error::Io(kind)) = conn.wire.write(b"Q", deadline) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn asking_for_tls_on_a_connection_that_was_reset_says_that_it_is_over() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    drop(listener.accept().unwrap());
+    stream.write_all(b"x").unwrap(); // answered with a reset
+    std::thread::sleep(Duration::from_millis(50));
+    let Err(Error::Io(kind)) = crate::request_tls(&mut stream, Instant::now() + Duration::from_secs(5)) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+    assert!(crate::unless_ended(Err(std::io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = crate::unless_ended(Err(std::io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 #[test]
