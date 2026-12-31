@@ -7,9 +7,4 @@ files:
   - {"path": "rattle/tools/tracer/src/instrument/code.rt", "change": "edited", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
   - {"path": "rattle/tools/tracer/src/instrument/elf.rt", "change": "edited", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
   - {"path": "rattle/tools/tracer/src/main.rt", "change": "edited", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
-  - {"path": "rattle/tools/tracer/src/calls.rt", "change": "added", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
-  - {"path": "rattle/tools/tracer/src/calls/names.rt", "change": "added", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
-  - {"path": "rattle/tools/tracer/src/record.rt", "change": "added", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
-  - {"path": "rattle/tools/tracer/src/record/handler.rt", "change": "added", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
-  - {"path": "rattle/tools/tracer/src/record/start.rt", "change": "added", "why": "tracer: record the system calls of any Linux program (anthropics/rattle#390)"}
   - {"path": "rattle/tools/tracer/tests/relay/trace_test.sh", "change": "edited", "why": "The test also records the calls of the program and reads them back"}
