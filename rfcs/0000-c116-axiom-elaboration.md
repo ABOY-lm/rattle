@@ -83,23 +83,23 @@ Implementation requirements (tracked and patched privately per `#1612` before pu
 
 ### What counts as choice-sensitive (`C`)
 
-Because an `unfolding` line can open a definition that is otherwise sealed (`f.@unfolding`, see `antt/crates/antt-elab/src/by_need.rs:13,125-140`), each declaration `d` carries **two separate bits** — **`type_choice_sensitive(d)`** and **`body_choice_sensitive(d)`** (each with a compact provenance witness `(kind, span, optional_dep)`):
+Because an `unfolding` line can open a definition that is otherwise sealed (`f.@unfolding`, see `antt/crates/antt-elab/src/by_need.rs:13,125-140`), each declaration `d` carries **two separate bits** — **`type_choice_sensitive(d)`** and **`body_choice_sensitive(d)`** — plus a **required** provenance witness `(kind, span, optional_dep)` whenever either bit is `true`:
 
 1. **Direct trigger during elaboration of `d`'s type (`type_choice_sensitive`) or body (`body_choice_sensitive`):**
-   - A tactic filled a goal or premise where a **data** value or unforced instance was chosen (`grind`, `grind_qf`, `search`, `simp`, `rw`, `rw⁻¹`, `grw`, `cc`, `omega`, `hlevel`, `assumption`, `reify`, or a plug-in tactic), unless the term is verified to be *purely propositional* (see Unresolved Question #1).
+   - A tactic filled a goal or premise where a **data** value or unforced instance was chosen (`grind`, `grind_qf`, `search`, `simp`, `rw`, `rw⁻¹`, `grw`, `cc`, `omega`, `hlevel`, `assumption`, `reify`, or a plug-in tactic). Under the v1 default, this applies to all tactic-filled terms including purely propositional (`IsProp`) proofs that hit no bound; see Unresolved Question #1 for a possible future exemption.
    - A tactic hit an internal bound/count/cut that changed which branch or lemma was tried (`chose-data`, `first_of` passing over a call that broke off at a ceiling or left an argument blank, `met_a_bound`).
    - An `unfold … in` occurred whose constant choice depends on free/idle variables or comparison size.
    - An instance lookup selected among multiple candidates by import/line order or fell back after a refusal.
 2. **Transitive propagation (cone rule):**
    - `type_choice_sensitive(d)` is set if `d`'s **type** mentions any item `e` with `type_choice_sensitive(e)` — or if `d`'s type opens `e`'s body via an `unfolding` / `abbrev` path and `body_choice_sensitive(e)` is set.
    - `body_choice_sensitive(d)` is set if `d`'s **body** mentions any item `e` with `type_choice_sensitive(e)` — or if `d`'s body opens `e`'s body (via `abbrev`, `unfoldable`, or an `unfolding` line) and `body_choice_sensitive(e)` is set.
-   - Crucially, a *sealed* theorem or lemma whose **type** is clean and whose **proof body** uses `grind`/`simp`/`first_of` records `type_choice_sensitive(d) = false` and `body_choice_sensitive(d) = true`: it does **not** taint an `axiom` unless an `unfolding` line actually opens `d`'s body beneath that `axiom`.
+   - Crucially, a *sealed* theorem or lemma whose **type** is clean and whose **proof body** uses `grind`/`simp`/`first_of` (including a purely propositional `simp` proof under the v1 default) records `type_choice_sensitive(d) = false` and `body_choice_sensitive(d) = true`: it does **not** taint an `axiom` unless an `unfolding` line actually opens `d`'s body beneath that `axiom`.
 
 ### How the checker records and persists it
 
-- Add two compact per-item flags (`type_choice_sensitive`, `body_choice_sensitive`) and optional provenance tags to declaration rows (`Declared` in `antt-tree`/`antt-elab`), defaulting to clean (`false`) for core `.core.antt` primitives.
-- Persist both bits (and optionally a short provenance record for diagnostics) in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `docs/packaging.md` §4.3a).
-- **Missing mark fails closed (format version bump):** an artifact or interface written before these marks existed — or produced by a tool that does not record them — is **refused by its format version** rather than ever read as clean.
+- Add two compact per-item flags (`type_choice_sensitive`, `body_choice_sensitive`) to declaration rows (`Declared` in `antt-tree`/`antt-elab`), defaulting to clean (`false`) for core `.core.antt` primitives, with a **required** provenance record for each flag that is `true` (clean declarations carry no provenance entry).
+- Persist both bits — and the required provenance record for every `true` mark — in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `docs/packaging.md` §4.3a).
+- **Missing mark fails closed (format version bump + row validation):** an artifact or interface written before these marks existed — or produced by a tool that does not record them — is **refused by its format version**. In addition, readers **must validate every applicable declaration row** even when the format version matches, refusing the artifact or interface if either `type_choice_sensitive` or `body_choice_sensitive` is absent or if a `true` mark lacks its provenance record (never reading a missing field as clean).
 - For **linked interfaces vs. sources**: because both bits are part of the checked interface summary, a downstream module checking against an `.iantt` interface enforces the exact same axiom cone rule as checking against source — without needing the upstream proof body.
 - When `antt print --standalone` or `antt report` runs on a project, include both flags in the trust/axiom diagnostics when an axiom is inspected or rejected.
 
@@ -160,3 +160,4 @@ Because an `unfolding` line can open a definition that is otherwise sealed (`f.@
 - 2026-12-30: first draft, informed by the `5c81bddb7` audit of `#1612`.
 - 2026-12-31: redacted live limit-drop file/line details from the public RFC text per `@manelsen` on `#1612` (reported privately via GitHub Security Advisories).
 - 2026-12-31: narrowed summary wording from "closes" to "narrows" `C116` (host ordering remains outside scope), filled in `RFC PR: #8991`, split Layer 3 taint into `type_choice_sensitive` and `body_choice_sensitive` (since `unfolding` can open a sealed definition via `f.@unfolding`), and specified that artifacts missing these marks are refused by format version bump.
+- 2026-12-31: aligned the v1 `IsProp` proof-body wording with Unresolved Question #1 (all tactic-filled terms are marked in v1 by default), required provenance persistence whenever a mark is `true`, and required per-row validation that both marks are present even when the format version matches.
