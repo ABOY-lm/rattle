@@ -150,12 +150,39 @@ mod windows {
         addresses: [u64; 3],
     }
 
+    /// SYSTEM_INFO
+    #[repr(C)]
+    #[derive(Default)]
+    struct SystemInfo {
+        oem_id: u32,
+        page_size: u32,
+        min_address: usize,
+        max_address: usize,
+        active_processor_mask: usize,
+        number_of_processors: u32,
+        processor_type: u32,
+        allocation_granularity: u32,
+        processor_level: u16,
+        processor_revision: u16,
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn VirtualAlloc(at: *mut c_void, len: usize, how: u32, access: u32) -> *mut c_void;
         fn VirtualFree(at: *mut c_void, len: usize, how: u32) -> i32;
         fn VirtualQuery(at: *const c_void, to: *mut Pages, size: usize) -> usize;
         fn GlobalMemoryStatusEx(to: *mut Status) -> i32;
+        fn GetSystemInfo(to: *mut SystemInfo);
+    }
+
+    pub(super) fn page_size() -> usize {
+        let mut info = SystemInfo::default();
+        // SAFETY: `GetSystemInfo` writes only to `info`.
+        unsafe { GetSystemInfo(&mut info) };
+        usize::try_from(info.page_size)
+            .ok()
+            .filter(|&p| p > 0)
+            .unwrap_or(4096)
     }
 
     /// At that address or nowhere, unless it is 0; `usize::MAX` if it fails. `map`'s addresses and lengths are whole
@@ -178,6 +205,27 @@ mod windows {
         at
     }
 
+    #[cfg(test)]
+    thread_local! {
+        static RELEASED: std::cell::RefCell<Vec<(usize, i32)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn take_released() -> Vec<(usize, i32)> {
+        RELEASED.with(|log| std::mem::take(&mut *log.borrow_mut()))
+    }
+
+    /// Calls `VirtualFree(..., MEM_RELEASE)` and, under test builds, records the call on the current thread
+    /// so tests verify release without racing another thread via a post-free `VirtualQuery`.
+    unsafe fn release(at: *mut c_void) -> i32 {
+        // SAFETY: caller ensures `at` is the base of a reservation owned by the mapping being freed.
+        let ok = unsafe { VirtualFree(at, 0, RELEASE) };
+        #[cfg(test)]
+        RELEASED.with(|log| log.borrow_mut().push((at as usize, ok)));
+        ok
+    }
+
     /// What was mapped in several steps is given back in as many: an allocation goes whole or not at all, and
     /// nothing goes unless `at` begins one. All of it is looked at first, since a heap keeps what is not given back.
     /// A single reservation split into committed and decommitted regions (for example after a failed recommit in
@@ -188,7 +236,10 @@ mod windows {
             let mut cur_alloc: *mut c_void = std::ptr::null_mut();
             while seen < len {
                 let mut pages = std::mem::MaybeUninit::<Pages>::uninit();
-                let from = (at + seen) as *mut c_void;
+                let Some(from_addr) = at.checked_add(seen) else {
+                    return -1;
+                };
+                let from = from_addr as *mut c_void;
                 // SAFETY: it writes to `pages` alone, and says how much; the caller's range is mapped.
                 let step = unsafe {
                     if VirtualQuery(from, pages.as_mut_ptr(), size_of::<Pages>()) == 0 {
@@ -204,29 +255,37 @@ mod windows {
                     if free
                         && !cur_alloc.is_null()
                         && pages.allocation != cur_alloc
-                        && VirtualFree(cur_alloc, 0, RELEASE) == 0
+                        && release(cur_alloc) == 0
                     {
                         return -1;
                     }
                     cur_alloc = pages.allocation;
                     pages.len
                 };
-                seen += step;
+                let Some(next) = seen.checked_add(step) else {
+                    return -1;
+                };
+                seen = next;
             }
             if !free && !cur_alloc.is_null() {
+                let Some(end) = len
+                    .checked_next_multiple_of(page_size())
+                    .and_then(|rounded| at.checked_add(rounded))
+                else {
+                    return -1;
+                };
                 let mut after = std::mem::MaybeUninit::<Pages>::uninit();
-                let end = (at + len) as *const c_void;
                 // SAFETY: it writes to `after` alone, and says how much.
                 let split = unsafe {
-                    VirtualQuery(end, after.as_mut_ptr(), size_of::<Pages>()) != 0
+                    VirtualQuery(end as *const c_void, after.as_mut_ptr(), size_of::<Pages>()) != 0
                         && after.assume_init().allocation == cur_alloc
                 };
-                // A range that ends inside an allocation would give back bytes past `at + len`.
+                // A range that ends inside an allocation would give back bytes past the rounded end.
                 if split {
                     return -1;
                 }
             }
-            if free && !cur_alloc.is_null() && unsafe { VirtualFree(cur_alloc, 0, RELEASE) } == 0 {
+            if free && !cur_alloc.is_null() && unsafe { release(cur_alloc) } == 0 {
                 return -1;
             }
         }
