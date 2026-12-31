@@ -606,32 +606,43 @@ impl<'a> Known<'a> {
         self.solver.mixing_in_impl(&mut self.inference, witness)
     }
 
+    /// Whether a witness may hold at only some lifetimes. It doesn't look inside a closure's
+    /// captures, so a caller with closures must check those itself.
     pub fn depends_on_lifetimes(&self, witness: Ty) -> bool
         requires { HasTy self.now witness }
     {
         self.solver.depends_on_lifetimes(&self.inference, witness)
     }
 
+    /// Whether the trait could be implemented for this type. A cheap possibility check, not a
+    /// proof that it is.
     pub fn has_candidate(&self, trait_id: ItemId, ty: Ty) -> bool
         requires { HasTy self.now ty }
     {
         self.solver.has_candidate(&self.inference, trait_id, ty)
     }
 
+    /// Whether the item assumes the trait of a type that is not a parameter, as a bound on a
+    /// concrete type is.
     pub fn assumes_of_compound(&self, trait_id: ItemId) -> bool {
         self.solver.assumes_of_compound(trait_id)
     }
 
+    /// Whether an imported impl may override this type's default impl of the trait.
     pub fn is_overridden(&self, trait_id: ItemId, ty: Ty) -> bool
         requires { HasTy self.now ty }
     {
         self.solver.is_overridden(&self.inference, trait_id, ty)
     }
 
+    /// Whether the item's module imports any named impls. When it has none, no import can override
+    /// a default.
     pub fn has_imports(&self) -> bool {
         !self.solver.imported().is_empty()
     }
 
+    /// Whether any part of the type or witness is a named impl, one that can be imported and
+    /// override a default.
     pub fn has_named_impl(&self, witness: Ty) -> bool
         requires { HasTy self.now witness }
     {
@@ -640,10 +651,14 @@ impl<'a> Known<'a> {
 
     // Closures
 
+    /// The number of closures in the item, drafted or not. Their paths are numbered from 1 up to
+    /// this, and the impls written for pointers to a `dyn Fn` come after them.
     pub fn closure_count(&self) -> usize {
         self.closures.len()
     }
 
+    /// Whether the item has any closures. When it has none, code that looks into closure captures
+    /// can be skipped.
     pub fn has_closures(&self) -> bool {
         !self.closures.is_empty()
     }
@@ -687,10 +702,14 @@ impl<'a> Known<'a> {
         Some(id)
     }
 
+    /// The statics made for constants that some body reads in place. They are added to the
+    /// elaborated output.
     pub fn statics(&self) -> &[Item] {
         &self.statics
     }
 
+    /// Takes the closures drafted since the last call and empties the list, so the caller elaborates
+    /// each one exactly once.
     pub fn take_drafted(&mut self) -> Vec<Drafted>
         ensures { Extends self.old self.new × HasDrafted self.new result }
     {
