@@ -567,9 +567,9 @@ impl Context<'_> {
     }
 
     /// Builds a generalized function type from `declared`, binding the function's own lifetimes
-    /// from `first_own` on except those named by trait bounds or those treated as result-only
-    /// (including lifetimes that appear in parameters only inside associated-type projections),
-    /// which stay inferred. Adds any goals it creates.
+    /// from `first_own` on except those named by trait bounds or those that appear in the result
+    /// but are not determined by parameters (a parameter projection such as `T::Of<'a>` does not
+    /// determine it), which stay inferred. Adds any goals it creates.
     #[inline]
     pub(crate) fn generalize(
         &mut self,
@@ -652,7 +652,8 @@ impl Context<'_> {
 
     /// Reports whether any type in the table is too large to infer under the current limits.
     /// When `with_witnesses` is true, impl and rule witnesses are included. Marks inference as
-    /// giving up when one is found.
+    /// giving up when one is found. A `false` result does not guarantee every type stays within
+    /// the limit when unknowns remain unresolved.
     pub(crate) fn any_is_too_large_to_infer(&mut self, with_witnesses: bool) -> bool
         ensures { self.new ≡ self.old }
     {
