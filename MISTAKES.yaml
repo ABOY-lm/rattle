@@ -541,6 +541,9 @@ enforcement:
   the-library-used-what-the-reference-refuses:
   - test:.github/scripts/test_library_consts.py::test_every_const_parameter_is_a_usize
   - test:.github/scripts/test_library_consts.py::test_every_macro_is_handed_on_by_its_full_path
+  the-pump-spent-the-requests-of-every-check:
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for
+  - test:.github/scripts/test_ci_slots.py::test_the_pump_reads_no_files_of_a_head_that_something_else_holds
   the-same-failed-runs-took-every-read:
   - test:.github/scripts/test_ci_slots.py::test_a_run_behind_a_dozen_failed_ones_is_read_within_two_sweeps
   the-slot-step-missed-a-new-import:
@@ -1195,6 +1198,10 @@ lessons:
     cause: 'std''s new _mm_prefetch copied Rust''s `const STRATEGY: i32`; rattle/reference reads no const parameter but usize, and a pull request''s checks start from a finished compiler, so only the daily build from source failed, after the merge (27 Dec 2026). Behind it stood a second one, `pub use is_x86_feature_detected;`, which olekspa found by running the reference on the fix'
     prevention: 'Write const parameters of the library and the compiler as usize, and hand a macro on as `pub use crate::NAME;`; after a change that uses a newer feature of the language in core, os, access, heap, global, alloc or std, start one build from source by hand'
     guards: [.github/scripts/test_library_consts.py in the repo checks job]
+  the-pump-spent-the-requests-of-every-check:
+    cause: The pump of ci_slots.py ran after every finished test run and read about 75 pages of GitHub's API each time, among them the files of every pull request that another check held anyway; on 31 Dec 2026 its 58 runs in one hour asked for several times the 1000 requests that all our workflows share, and trusted-base went red on finished pull requests because GitHub gave it no answer
+    prevention: A pass of the pump that another run's end sets off first asks how many requests are left, and leaves the work to the timer's pass when fewer than spare_requests of ci-budget.yaml remain; the files of a pull request are read only when nothing else holds it; before a job is started by an event, its requests times its runs in a busy hour are counted
+    guards: [.github/scripts/test_ci_slots.py and its planted bugs in ci_controls.py in the repo checks job]
   the-same-failed-runs-took-every-read:
     cause: The pump gave its job reads to whoever had waited longest among the failed runs, so a dozen that may not start again kept every other one unread at every sweep
     prevention: The line begins further on at every ten minutes and only its start is read, held by a test with more failed runs than reads

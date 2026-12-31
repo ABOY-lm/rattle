@@ -97,7 +97,7 @@ def load_budget(text: str) -> tuple[dict[str, int], dict[str, str]]:
             raise ValueError(f"ci-budget.yaml line {n}: not `key: number` or `  file.yml: kind`")
     need = {"slots", "pr_runs", "contributor_runs", "author_runs", "matrix_parallel", "long_jobs",
             "long_jobs_idle", "long_minutes", "light_minutes", "max_attempts", "max_waits", "max_starts",
-            "max_job_reads", "enforce_after_minutes", "stall_hours", "report_job_reads", "broken_after_failures",
+            "max_job_reads", "spare_requests", "enforce_after_minutes", "stall_hours", "report_job_reads", "broken_after_failures",
             "near_limit_percent"}
     if need - limits.keys():
         raise ValueError(f"ci-budget.yaml lacks {sorted(need - limits.keys())}")
@@ -509,6 +509,22 @@ def main_needs_run(main_runs: list[dict], tip: str, repo: str, jobs_of,
     return "the run of main's newest commit was cancelled", None
 
 
+def spares_requests(event: str, limits: dict, api) -> bool:
+    """Whether this pass of the pump leaves enough of the hour's API requests to the checks that every merge waits for.
+
+    One pass reads up to a hundred times. Only the passes that another run's end sets off are left out: the timer's
+    pass, every ten minutes, always goes on. GitHub does not count this question.
+    """
+    if event != "workflow_run":
+        return True
+    core = ((api("rate_limit", check=False) or {}).get("resources") or {}).get("core") or {}
+    if core.get("remaining", 0) >= limits["spare_requests"]:
+        return True
+    log(f"pump: {core.get('remaining', 'an unknown number')} of the hour's API requests are left, and "
+        f"{limits['spare_requests']} are kept for the checks: the timer's pass does this work")
+    return False
+
+
 def pump(repo: str, dry_run: bool, now: dt.datetime | None = None, api=None) -> int:
     api = api or gh
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -616,9 +632,13 @@ def pump(repo: str, dry_run: bool, now: dt.datetime | None = None, api=None) -> 
         number = by_head.get(sha)
         if number is None:
             return red_runs.main([repo, sha], lambda path: [api(path)])
+        # The files are read only when nothing else holds the head.
+        code = red_runs.main([repo, sha], lambda path: [api(path)], require_landing=False)
+        if code:
+            return code
         if number not in needed:
             needed[number] = landing_needed(repo, number, api)
-        return red_runs.main([repo, sha], lambda path: [api(path)], require_landing=needed[number])
+        return red_runs.main([repo, sha], lambda path: [api(path)], require_landing=True) if needed[number] else 0
 
     for run in ask_again(prs, gates, others, holds, limits):
         number = by_head.get(run["head_sha"])
@@ -1051,6 +1071,9 @@ def main(argv: list[str]) -> int:
     if cmd in ("pump", "watch", "report"):
         if not repo:
             sys.exit("GH_REPO is not set")
+        limits, _ = load_budget(BUDGET.read_text(encoding="utf-8"))
+        if cmd == "pump" and not spares_requests(os.environ.get("GITHUB_EVENT_NAME", ""), limits, gh):
+            return 0
         return {"pump": pump, "watch": watch, "report": report}[cmd](repo, dry)
     sys.exit(__doc__)
 
