@@ -76,7 +76,7 @@ impl GcpClient {
                 Value::Object(vec![
                     (
                         "metric".to_string(),
-                        Value::Object(vec![("type".to_string(), Value::String(metric_type))]),
+                        Value::Object(vec![("type".to_string(), Value::String(metric_type))].into()),
                     ),
                     (
                         "resource".to_string(),
@@ -87,9 +87,9 @@ impl GcpClient {
                                 Value::Object(vec![(
                                     "project_id".to_string(),
                                     Value::String(self.config.project.clone()),
-                                )]),
+                                )].into()),
                             ),
-                        ]),
+                        ].into()),
                     ),
                     (
                         "points".to_string(),
@@ -99,18 +99,18 @@ impl GcpClient {
                                 Value::Object(vec![(
                                     "endTime".to_string(),
                                     Value::String(p.timestamp.rfc3339()),
-                                )]),
+                                )].into()),
                             ),
                             (
                                 "value".to_string(),
-                                Value::Object(vec![("doubleValue".to_string(), Value::Number(p.value))]),
+                                Value::Object(vec![("doubleValue".to_string(), Value::Number(p.value))].into()),
                             ),
-                        ])]),
+                        ].into())]),
                     ),
-                ])
+                ].into())
             })
             .collect();
-        let body = json::encode(&Value::Object(vec![("timeSeries".to_string(), Value::Array(series))]));
+        let body = json::encode(&Value::Object(vec![("timeSeries".to_string(), Value::Array(series))].into()));
         if body.len() > MAX_BODY {
             return Err(Error::TooLarge("request body"));
         }
@@ -139,6 +139,6 @@ pub fn format_log_line(entry: &LogEntry) -> Result<String, Error> {
         ("severity".to_string(), Value::String(entry.severity.as_str().to_string())),
         ("message".to_string(), Value::String(entry.message.clone())),
         ("timestamp".to_string(), Value::String(entry.timestamp.rfc3339())),
-    ]);
+    ].into());
     Ok(json::encode(&obj))
 }

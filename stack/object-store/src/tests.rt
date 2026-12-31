@@ -723,14 +723,14 @@ fn a_presigned_get_carries_the_session_token_and_signs_it() {
     assert_eq!(value("X-Amz-Security-Token"), Some(token));
     assert_eq!(value("X-Amz-Signature"), Some("d43d343ecb5b7050b7a440001187960eb268de32d480061d3983fc28893dc83f"));
     // In the URL it is percent-encoded like every other value.
-    let store = Store::new(Config {
+    let store = Store::plain_http(Config {
         credentials: example_credentials().with_session_token(token),
         ..test_config("localhost:9000".to_string())
     });
     let url = store.presign_get("a", &example_date(), 60).unwrap();
     assert!(url.contains("&X-Amz-Security-Token=not-a-secret%2Fsts%2Btoken%3D%3D&"), "{url}");
     // Credentials that have no token put none in the URL.
-    let url = Store::new(test_config("localhost:9000".to_string())).presign_get("a", &example_date(), 60).unwrap();
+    let url = Store::plain_http(test_config("localhost:9000".to_string())).presign_get("a", &example_date(), 60).unwrap();
     assert!(!url.contains("X-Amz-Security-Token"), "{url}");
 }
 

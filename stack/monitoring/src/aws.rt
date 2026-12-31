@@ -194,13 +194,13 @@ impl AwsClient {
             events.push(Value::Object(vec![
                 ("timestamp".to_string(), Value::Number(ts_ms as f64)),
                 ("message".to_string(), Value::String(e.message.clone())),
-            ]));
+            ].into()));
         }
         let payload = Value::Object(vec![
             ("logGroupName".to_string(), Value::String(log_group.to_string())),
             ("logStreamName".to_string(), Value::String(log_stream.to_string())),
             ("logEvents".to_string(), Value::Array(events)),
-        ]);
+        ].into());
         let body = json::encode(&payload);
         if body.len() > MAX_BODY {
             return Err(Error::TooLarge("request body"));
@@ -291,7 +291,7 @@ pub fn format_emf(namespace: &str, points: &[MetricPoint], timestamp_ms: i64) ->
             Value::Object(vec![
                 ("Name".to_string(), Value::String(p.name.clone())),
                 ("Unit".to_string(), Value::String(unit.to_string())),
-            ])
+            ].into())
         })
         .collect();
     let aws_meta = Value::Object(vec![
@@ -302,12 +302,12 @@ pub fn format_emf(namespace: &str, points: &[MetricPoint], timestamp_ms: i64) ->
                 ("Namespace".to_string(), Value::String(namespace.to_string())),
                 ("Dimensions".to_string(), Value::Array(vec![Value::Array(vec![])])),
                 ("Metrics".to_string(), Value::Array(metric_defs)),
-            ])]),
+            ].into())]),
         ),
-    ]);
+    ].into());
     let mut fields = vec![("_aws".to_string(), aws_meta)];
     for p in points {
         fields.push((p.name.clone(), Value::Number(p.value)));
     }
-    Ok(json::encode(&Value::Object(fields)))
+    Ok(json::encode(&Value::Object(fields.into())))
 }

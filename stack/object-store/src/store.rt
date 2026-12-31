@@ -171,7 +171,7 @@ impl Store {
                 .header("x-amz-security-token", token)
                 .map_err(|_| Error::BadHeader("x-amz-security-token"))?;
         }
-        let request = request.body(body);
+        request = request.body(body);
         for header in headers {
             request = request.header(&header.name, &header.value).map_err(|_| Error::BadHeader("a name that is not one to set"))?;
         }

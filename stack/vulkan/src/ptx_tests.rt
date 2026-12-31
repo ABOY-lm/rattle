@@ -13,7 +13,7 @@ fn module(body: &str) -> String {
     format!(".visible .entry k(\n    .param .u64 k_param_0\n)\n{{\n{body}}}\n")
 }
 
-/// Runs `spirv-val`, where it is installed.
+/// Runs `spirv-val`, where it is installed and a program can be started.
 fn validate(words: &[u32], name: &str) {
     let path = std::env::temp_dir().join(format!("rattle-ptx-{}-{name}.spv", std::process::id()));
     std::fs::write(&path, words_to_bytes(words)).unwrap();
@@ -21,7 +21,10 @@ fn validate(words: &[u32], name: &str) {
     let _ = std::fs::remove_file(&path);
     match out {
         Ok(out) => assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr)),
-        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}"),
+        Err(error) => {
+            use std::io::ErrorKind::{NotFound, Unsupported};
+            assert!(matches!(error.kind(), NotFound | Unsupported), "{error}");
+        }
     }
 }
 

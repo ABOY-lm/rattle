@@ -98,7 +98,7 @@ impl AzureClient {
                     ("TimeGenerated".to_string(), Value::String(e.timestamp.rfc3339())),
                     ("Severity".to_string(), Value::String(e.severity.as_str().to_string())),
                     ("Message".to_string(), Value::String(e.message.clone())),
-                ])
+                ].into())
             })
             .collect();
         let body = json::encode(&Value::Array(records));
@@ -182,11 +182,11 @@ pub fn format_custom_metric(namespace: &str, point: &MetricPoint) -> Result<Stri
                             ("max".to_string(), Value::Number(point.value)),
                             ("sum".to_string(), Value::Number(point.value)),
                             ("count".to_string(), Value::Number(1.0)),
-                        ])]),
+                        ].into())]),
                     ),
-                ]),
-            )]),
+                ].into()),
+            )].into()),
         ),
-    ]);
+    ].into());
     Ok(json::encode(&payload))
 }

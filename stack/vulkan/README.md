@@ -15,8 +15,9 @@ compute launcher.
 `ptx::translate` turns the PTX that `emit_ptx` writes into a SPIR-V 1.5 compute shader for Vulkan 1.2
 (`PhysicalStorageBuffer` addresses, parameters in push constants, workgroups of 64). It reads only that subset:
 registers, loads and stores, integer and simple float arithmetic, comparisons and jumps. A kernel with anything
-else (shared memory, atomics, 8 and 16-bit values, a thread's own arrays) is refused with the reason. The output
-passes `spirv-val`.
+else (shared memory, atomics, 8 and 16-bit values, a thread's own arrays) is refused with the reason. The tests
+give the output to `spirv-val` where it is installed. No check of this repository installs it, and Rattle's
+`std` starts no program yet, so there only the words themselves are tested.
 
 `VulkanDevice::open_for_kernels` and `run_kernel` launch such a module: a buffer argument is passed as its address.
 It is `unsafe`, as nothing checks the addresses a kernel computes. A `trap` ends its thread and the launch is not
