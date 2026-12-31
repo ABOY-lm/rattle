@@ -476,6 +476,19 @@ pub trait Sem: Sized {
     fn takes_steps(&mut self, steps: usize) {
         let _ = steps;
     }
+    /// [`Declared::pick`], of which the steps are told: it looks through the constructors for each candidate, and a case is
+    /// written for each constructor, so the time of the cases goes by the square of their number.
+    fn picked<'d>(
+        &mut self,
+        declared: &'d Declared<Self::T>,
+        candidates: &[Con<Self>],
+    ) -> Option<(usize, usize, &'d ConDecl<Self::T>)> {
+        let looked_at = candidates.len().saturating_mul(declared.cons.len()) / 16;
+        if looked_at > 0 {
+            self.takes_steps(looked_at);
+        }
+        declared.pick(candidates)
+    }
     /// Told, and nothing is answered: the crate is about to put through a value the substitutions of steps that are past
     /// ([`crate::state::Carried`]). In a debug build the implementation holds that no face that [`Sem::assume`] has assumed is
     /// in force: there a substitution gives the value as the face restricts it.

@@ -889,3 +889,34 @@ fn a_response_built_again_can_carry_the_takeover_of_another_101() {
     assert!(!Response::new(200).with_takeover_of(&Response::new(101).switching(|_, _| {})).is_switching());
     assert!(!Response::new(101).with_takeover_of(&Response::new(101)).is_switching());
 }
+
+#[test]
+fn an_origin_is_this_site_by_its_host_and_over_tls_by_its_scheme_too() {
+    use crate::origin::is_this_site;
+    assert!(is_this_site("http://a.example", "a.example", false));
+    assert!(is_this_site("https://A.example:8443", "a.example:8443", false));
+    assert!(is_this_site("https://a.example", "a.example", true));
+    assert!(!is_this_site("http://a.example", "a.example", true));
+    for over_tls in [false, true] {
+        for origin in ["null", "", "https://", "a.example", "https://b.example", "https://a.example.b", "https://a.example/x", "ws://a.example"] {
+            assert!(!is_this_site(origin, "a.example", over_tls), "{origin}");
+        }
+    }
+}
+
+#[test]
+fn a_redirect_and_a_refusal_say_their_phrase_on_the_first_line() {
+    let phrases = [
+        (302, "Found"),
+        (303, "See Other"),
+        (401, "Unauthorized"),
+        (409, "Conflict"),
+        (415, "Unsupported Media Type"),
+        (422, "Unprocessable Content"),
+        (426, "Upgrade Required"),
+    ];
+    for (status, phrase) in phrases {
+        let head = String::from_utf8(Response::new(status).to_bytes()).unwrap();
+        assert_eq!(head, format!("HTTP/1.1 {status} {phrase}\r\nContent-Length: 0\r\n\r\n"));
+    }
+}

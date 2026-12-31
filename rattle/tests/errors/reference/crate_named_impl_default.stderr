@@ -1,4 +1,4 @@
-error: `u8` has no method `area` in scope
+error[missing-method]: `u8` has no method `area` in scope
   --> crate_named_impl_default.rt:17:20
    |
 17 |     let area = 3u8.area();
