@@ -590,9 +590,9 @@ impl<'a> In<'a> {
         false
     }
 
-    /// Whether none of `terms` is a binding. A bound's arguments are plain types; only the
-    /// children after them give values to the trait's parts. `is_bound_without` asks this
-    /// of the arguments.
+    /// Whether none of `terms` is a binding. A bound's arguments cannot be binding
+    /// nodes; only the children after them give values to the trait's parts.
+    /// `is_bound_without` asks this of the arguments.
     fn bind_nothing(self, terms: &[Ty]) -> bool
         requires { All (Has self.table.now) terms.now }
         ensures {
