@@ -136,7 +136,8 @@ fn group_by_with_min_max_avg_and_a_null_key() {
 }
 
 /// Checks `HAVING` on aggregate results and grouping keys, including
-/// when an aggregate makes the whole table one group.
+/// when an aggregate makes the whole table one group. A query with neither
+/// `GROUP BY` nor an aggregate rejects `HAVING`.
 #[test]
 fn having_keeps_only_the_groups_whose_condition_is_true() {
     let mut t = sale();
@@ -329,8 +330,9 @@ fn an_aggregate_nested_too_deep_is_refused() {
 
 // ---- the folding and the grouping rule itself ---------------------------
 
-/// Tests the fold directly, including text ordering, integer average
-/// truncation, and errors for text input to `SUM` or integer overflow.
+/// Checks that the fold skips NULLs and returns NULL on empty or all-NULL input.
+/// Also checks text ordering, integer average truncation, and errors for text
+/// input to `SUM` or integer overflow.
 #[test]
 fn fold_skips_nulls_and_gives_null_over_nothing() {
     assert_eq!(aggregate::fold(Agg::Sum, [int(1), Value::Null, int(2)].into_iter().map(Ok)).unwrap(), int(3));
