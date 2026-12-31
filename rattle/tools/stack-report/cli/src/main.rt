@@ -43,6 +43,7 @@ fn main() -> ExitCode {
     }
 }
 
+/// Prints why there is no report, and gives the exit code for that.
 fn fail(message: &str) -> ExitCode {
     eprintln!("{message}");
     ExitCode::from(NO_REPORT)

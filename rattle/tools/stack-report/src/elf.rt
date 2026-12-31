@@ -12,6 +12,7 @@ const RELATIVE: usize = 8;
 const FUNCTION: u8 = 2;
 const EXECUTABLE: usize = 1;
 
+/// What the report needs of an executable.
 pub struct Elf<'a> {
     pub entry: usize,
     segments: Vec<Segment<'a>>,
@@ -27,6 +28,7 @@ struct Segment<'a> {
     is_code: bool,
 }
 
+/// A function by its symbol. `end` is the address after its last byte.
 #[derive(Clone, Copy)]
 pub struct Function<'a> {
     pub name: &'a str,
@@ -34,10 +36,12 @@ pub struct Function<'a> {
     pub end: usize,
 }
 
+/// So many bytes from a place, or `None` if they are not all there.
 fn slice(bytes: &[u8], start: usize, size: usize) -> Option<&[u8]> {
     bytes.get(start..start.checked_add(size)?)
 }
 
+/// A number of `size` bytes, the lowest first.
 pub fn number_at(bytes: &[u8], at: usize, size: usize) -> Option<usize> {
     let mut number = 0;
     for byte in slice(bytes, at, size)?.iter().rev() {
@@ -46,6 +50,7 @@ pub fn number_at(bytes: &[u8], at: usize, size: usize) -> Option<usize> {
     Some(number)
 }
 
+/// The text from a place up to the next zero byte.
 fn string_at(bytes: &[u8], at: usize) -> Option<&str> {
     let rest = bytes.get(at..)?;
     std::str::from_utf8(&rest[..rest.iter().position(|it| *it == 0)?]).ok()
@@ -124,6 +129,7 @@ impl<'a> Elf<'a> {
             .filter(|it| address < it.end)
     }
 
+    /// Whether a function starts at this address.
     pub fn starts_function(&self, address: usize) -> bool {
         self.function_at(address)
             .is_some_and(|it| it.start == address)

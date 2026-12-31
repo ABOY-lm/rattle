@@ -101,6 +101,7 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// Ends a statement: keeps it, trimmed, unless it is empty.
 fn finish(current: &mut String, out: &mut Vec<String>) {
     let statement = current.trim();
     if !statement.is_empty() {

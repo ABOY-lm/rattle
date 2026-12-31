@@ -7,6 +7,7 @@ use crate::elf::{Elf, Function};
 use crate::walk::{self, Callee, Gap, Walk};
 use std::collections::BTreeMap;
 
+/// A function that is reached at one address, or the stand-in for calls through pointers.
 pub struct Node<'a> {
     /// `None` for the node that stands for a call through a pointer.
     pub place: Option<(usize, Function<'a>)>,
@@ -22,12 +23,14 @@ pub struct Node<'a> {
     pub next: Option<usize>,
 }
 
+/// A call of a node, and how far below the start of the caller it starts.
 #[derive(Clone, Copy)]
 pub struct Edge {
     pub to: usize,
     pub depth: i64,
 }
 
+/// All functions that the program can reach, and what joins them.
 pub struct Graph<'a> {
     pub nodes: Vec<Node<'a>>,
     pub cycles: Vec<Vec<usize>>,
@@ -105,6 +108,7 @@ pub fn build<'a>(elf: &Elf<'a>) -> Graph<'a> {
     graph
 }
 
+/// A node that nothing is known of yet.
 fn node<'a>(place: Option<(usize, Function<'a>)>) -> Node<'a> {
     Node {
         place,
@@ -133,6 +137,7 @@ impl<'a> Graph<'a> {
         Some(self.nodes.len() - 1)
     }
 
+    /// Lets a call through a pointer lead to this address.
     fn point_to(&mut self, elf: &Elf<'a>, places: &mut BTreeMap<usize, usize>, address: usize) {
         if let Some(to) = self.find(elf, places, address) {
             if !self.nodes[POINTER].calls.iter().any(|it| it.to == to) {
@@ -198,6 +203,7 @@ impl<'a> Graph<'a> {
         }
     }
 
+    /// Takes a finished component off the stack, and keeps it if it is a cycle.
     fn close(&mut self, first: usize, open: &mut Vec<usize>, is_open: &mut [bool]) {
         let mut cycle = Vec::new();
         while let Some(it) = open.pop() {

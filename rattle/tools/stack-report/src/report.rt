@@ -116,6 +116,7 @@ pub fn report(graph: &Graph) -> (bool, String) {
     (is_bounded, text)
 }
 
+/// The first few names, with two dots if there are more.
 fn shortened(names: &[&str]) -> String {
     let mut text = names[..names.len().min(NAMED)].join(", ");
     if names.len() > NAMED {

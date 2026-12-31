@@ -16,6 +16,7 @@ const MAX_VISITS: u32 = 64;
 /// A jump table has at most this many entries.
 const MAX_CASES: i64 = 1 << 16;
 
+/// What is known of a register.
 #[derive(Clone, Copy, PartialEq)]
 enum Value {
     Unknown,
@@ -41,6 +42,7 @@ enum Value {
 use Value::{Below, Elsewhere, FarBelow, Unknown, UpTo};
 
 impl Value {
+    /// What holds on both of two paths.
     fn join(self, other: Value) -> Value {
         match (self, other) {
             _ if self == other => self,
@@ -52,6 +54,7 @@ impl Value {
         }
     }
 
+    /// The value less a number.
     fn lowered(self, by: i64) -> Value {
         match self {
             Below(a, b) => Below(a.saturating_add(by), b.saturating_add(by)),
@@ -71,6 +74,7 @@ impl Value {
     }
 }
 
+/// What is known before an instruction.
 #[derive(Clone, Copy, PartialEq)]
 struct State {
     registers: [Value; REGISTERS],
@@ -82,6 +86,7 @@ struct State {
 }
 
 impl State {
+    /// Writes a register, so a comparison of it no longer counts.
     fn set(&mut self, register: u8, value: Value) {
         self.registers[register as usize] = value;
         if self.compared.is_some_and(|it| it.0 == register) {
@@ -89,10 +94,12 @@ impl State {
         }
     }
 
+    /// What is known of a register.
     fn get(&self, register: u8) -> Value {
         self.registers[register as usize]
     }
 
+    /// The address that an operand in memory stands for.
     fn sum(&self, at: Memory) -> Value {
         let base = match at.base {
             Some(it) => self.get(it),
@@ -110,6 +117,7 @@ impl State {
         }
     }
 
+    /// What holds on both of two paths.
     fn join(&mut self, other: &State) {
         for (mine, other) in self.registers.iter_mut().zip(&other.registers) {
             *mine = mine.join(*other);
@@ -144,12 +152,14 @@ pub enum Gap {
     UnknownJump,
 }
 
+/// Where a call leads.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Callee {
     At(usize),
     Pointer,
 }
 
+/// A call, or a jump to another function.
 #[derive(Clone, Copy)]
 pub struct Call {
     pub callee: Callee,
@@ -163,6 +173,7 @@ pub struct Call {
     pub moved_jump: Option<usize>,
 }
 
+/// What following a function gave.
 pub struct Walk {
     /// The furthest that the function itself moves `rsp`.
     pub depth: i64,
@@ -216,6 +227,7 @@ pub fn walk(elf: &Elf, function: Function, start: usize) -> Walk {
     walker.finish()
 }
 
+/// An address that a path has reached, and what the paths to it agree on.
 struct Visit {
     state: State,
     count: u32,
@@ -231,6 +243,7 @@ struct JumpTable {
     state: State,
 }
 
+/// The work of following a function.
 struct Walker<'a, 'b> {
     elf: &'a Elf<'b>,
     function: Function<'b>,
@@ -242,6 +255,7 @@ struct Walker<'a, 'b> {
 }
 
 impl Walker<'_, '_> {
+    /// Notes why the stack is not known, with the first address where that is so.
     fn gap(&mut self, gap: Gap, address: usize) {
         self.walk.gaps.entry(gap).or_insert(address);
     }
@@ -300,6 +314,7 @@ impl Walker<'_, '_> {
         }
     }
 
+    /// Notes a call, with how deep the callee starts.
     fn call(&mut self, callee: Callee, state: &State, jump: Option<usize>) {
         // A call pushes where to return.
         let pushed = if jump.is_some() { 0 } else { 8 };
@@ -322,12 +337,14 @@ impl Walker<'_, '_> {
         });
     }
 
+    /// The instruction at an address of the function.
     fn inst(&self, address: usize) -> Option<Inst> {
         let size = self.function.end.checked_sub(address)?;
         let bytes = self.elf.bytes_at(address)?;
         decode::decode(&bytes[..size.min(bytes.len())], address)
     }
 
+    /// Follows the instruction at an address, and goes on where it leads.
     fn step(&mut self, address: usize) {
         let Some(visit) = self.states.get_mut(&address) else {
             return;
@@ -500,6 +517,7 @@ impl Walker<'_, '_> {
         }
     }
 
+    /// Follows a jump through a register: over a jump table, over even steps, or to another function.
     fn jump_through(&mut self, address: usize, register: Option<u8>, state: &State) {
         match register.map(|it| state.get(it)) {
             Some(Value::Case(address, count)) => {

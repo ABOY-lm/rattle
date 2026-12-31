@@ -22,6 +22,7 @@ struct Route<H> {
     handler: H,
 }
 
+/// A part of a pattern between two slashes: text that has to match, or a name for what stands there.
 enum Segment {
     Literal(String),
     Param(String),
@@ -67,6 +68,7 @@ impl<H> Router<H> {
         self
     }
 
+    /// The handler for a method and a path, or the methods that the path has.
     pub fn find(&self, method: &str, path: &str) -> Found<'_, H> {
         let segments: Vec<&str> = split(path).collect();
         let mut allowed: Vec<String> = Vec::new();

@@ -13,6 +13,7 @@ pub const RBP: u8 = 5;
 /// How many registers `Op::Other` may name.
 pub const REGISTERS: usize = 16;
 
+/// The address that an instruction uses.
 #[derive(Clone, Copy)]
 pub struct Memory {
     pub base: Option<u8>,
@@ -23,6 +24,7 @@ pub struct Memory {
     pub is_plain: bool,
 }
 
+/// What an instruction does to the code that runs next and to registers.
 #[derive(Clone, Copy)]
 pub enum Op {
     Call(usize),
@@ -61,18 +63,21 @@ pub enum Op {
     Other(u16),
 }
 
+/// An instruction, as far as a stack pointer needs it.
 #[derive(Clone, Copy)]
 pub struct Inst {
     pub length: usize,
     pub op: Op,
 }
 
+/// A register, or a place in memory.
 #[derive(Clone, Copy)]
 enum Operand {
     Register(u8),
     Memory(Memory),
 }
 
+/// How many bytes of a number follow an instruction.
 #[derive(Clone, Copy)]
 enum Immediate {
     None,
@@ -82,12 +87,14 @@ enum Immediate {
     Usual,
 }
 
+/// The bytes of an instruction, and how many of them are read.
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
+    /// The next byte.
     fn byte(&mut self) -> Option<u8> {
         let byte = *self.bytes.get(self.at)?;
         self.at += 1;
@@ -125,6 +132,7 @@ struct Prefix {
     v: u8,
 }
 
+/// What the byte after an opcode, and those that belong to it, say.
 struct ModRm {
     /// The field for a register, or for more of the opcode, with and without its extension.
     register: u8,
@@ -134,6 +142,7 @@ struct ModRm {
     is_relative: bool,
 }
 
+/// Reads the operands that follow an opcode.
 fn mod_rm(reader: &mut Reader, prefix: &Prefix) -> Option<ModRm> {
     let byte = reader.byte()?;
     let (mode, digit, low) = (byte >> 6, byte >> 3 & 7, byte & 7);
@@ -185,10 +194,12 @@ fn mod_rm(reader: &mut Reader, prefix: &Prefix) -> Option<ModRm> {
     })
 }
 
+/// The bit of a register in `Op::Other`.
 fn bit(register: u8) -> u16 {
     1 << (register & 15) as u32
 }
 
+/// The bits of several registers in `Op::Other`.
 fn bits(registers: &[u8]) -> u16 {
     let mut all = 0;
     for it in registers {
@@ -205,6 +216,7 @@ fn written(operand: Operand, is_byte: bool, prefix: &Prefix) -> u16 {
     }
 }
 
+/// The register that an operand of 8 bits is a part of.
 fn narrowed(register: u8, is_byte: bool, prefix: &Prefix) -> u8 {
     if is_byte && !prefix.has_rex && register < 8 {
         register & 3
@@ -267,6 +279,7 @@ fn target(reader: &mut Reader, address: usize, size: usize) -> Option<usize> {
     Some((address + reader.at).wrapping_add(distance as usize))
 }
 
+/// The number at the end of an instruction.
 fn immediate(reader: &mut Reader, kind: Immediate, prefix: &Prefix) -> Option<i64> {
     reader.number(match kind {
         Immediate::None => 0,
@@ -291,6 +304,7 @@ fn placed(modrm: &ModRm, reader: &Reader, address: usize) -> Option<Memory> {
     Some(memory)
 }
 
+/// Reads what follows an opcode of one byte.
 fn first_map(reader: &mut Reader, address: usize, opcode: u8, prefix: &Prefix) -> Option<Op> {
     let low = opcode & 7 | prefix.b << 3;
     let is_byte = opcode & 1 == 0;
@@ -577,6 +591,7 @@ fn has_byte(opcode: u8) -> bool {
     matches!(opcode, 0x70..=0x73 | 0xa4 | 0xac | 0xba | 0xc2 | 0xc4..=0xc6)
 }
 
+/// Reads what follows a `0F`: the rest of the opcode and its operands.
 fn second_map(reader: &mut Reader, address: usize, prefix: &Prefix) -> Option<Op> {
     let opcode = reader.byte()?;
     match opcode {
