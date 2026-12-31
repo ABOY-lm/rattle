@@ -1,7 +1,7 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 """stack_scope.py: a pull request runs the stack controls its change can break, and no fewer."""
-import posixpath
+import os
 import re
 import subprocess
 import sys
@@ -39,17 +39,14 @@ class Graph(unittest.TestCase):
             self.assertLessEqual(deps, set(graph), folder)
         self.assertLessEqual(set(S.counts(S.load_controls(ROOT / "stack/controls.py"))), set(graph))
 
-    def test_every_tracked_link_out_of_stack_has_an_external_input(self):
-        # Git records links even on a sparse checkout or a system without symlinks.
-        entries = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", "stack/"], cwd=ROOT, text=True)
-        for entry in entries.split("\0"):
-            if not entry.startswith("120000 "):
-                continue
-            _, link = entry.split("\t", 1)
-            destination = subprocess.check_output(["git", "show", f":{link}"], cwd=ROOT, text=True)
-            target = posixpath.normpath(posixpath.join(posixpath.dirname(link), destination))
-            if target != "stack" and not target.startswith("stack/"):
-                self.assertIn(target, S.EXTERNAL_INPUTS, f"{link} points outside stack/ to {target}")
+    def test_every_link_out_of_stack_has_an_external_input(self):
+        # Read from the folder, since the copy in which bugs are planted is no Git checkout.
+        for folder, folders, files in os.walk(ROOT / "stack"):
+            for link in (Path(folder, name) for name in folders + files):
+                if link.is_symlink():
+                    target = os.path.relpath(os.path.normpath(link.parent / os.readlink(link)), ROOT).replace(os.sep, "/")
+                    if target.split("/")[0] != "stack":
+                        self.assertIn(target, S.EXTERNAL_INPUTS, f"{link} points outside stack/")
 
 
 class Scope(unittest.TestCase):
