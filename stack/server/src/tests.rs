@@ -1584,7 +1584,7 @@ fn the_socket_is_given_only_what_is_left_after_each_piece() {
         let (reads, writes) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
         let (read, write) = (|left| reads.borrow_mut().push(left), |left| writes.borrow_mut().push(left));
         let mut client = Slow::new(request.as_bytes(), 10, 10, pause);
-        let life = Life { stopping: &never, set_timeout: Some(&read), set_write_timeout: Some(&write), timeout, peer: None, can_switch: false, prior_knowledge: false, reserve: None };
+        let life = Life { stopping: &never, set_timeout: Some(&read), set_write_timeout: Some(&write), timeout, peer: None, can_switch: false, prior_knowledge: false, reserve: None, reserve_tunnel: None, release_tunnel: None };
         let began = Instant::now();
         run(&mut client, &big(), &life).map(drop).unwrap();
         let took = began.elapsed();

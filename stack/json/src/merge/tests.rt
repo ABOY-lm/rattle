@@ -52,7 +52,7 @@ fn nest(wraps: usize) -> Value {
 
 #[test]
 fn a_document_or_a_patch_that_is_too_deep_is_refused() {
-    let empty = Value::Object(Vec::new());
+    let empty = Value::Object(Vec::new().into());
     assert_eq!(apply(&empty, &nest(MAX_DEPTH)), Ok(nest(MAX_DEPTH)));
     assert_eq!(apply(&empty, &nest(MAX_DEPTH + 1)), Err(MergeError { why: "patch is too deep" }));
     assert_eq!(apply(&nest(MAX_DEPTH + 1), &empty), Err(MergeError { why: "document is too deep" }));
@@ -60,7 +60,7 @@ fn a_document_or_a_patch_that_is_too_deep_is_refused() {
 
 #[test]
 fn a_result_that_is_too_large_is_refused() {
-    let half = |key: &str| Value::Object(vec![(key.to_string(), Value::String("x".repeat(MAX_BYTES / 2 + 1)))]);
+    let half = |key: &str| Value::Object(vec![(key.to_string(), Value::String("x".repeat(MAX_BYTES / 2 + 1)))].into());
     assert_eq!(apply(&half("a"), &half("b")), Err(MergeError { why: "result is too large" }));
     // The same key replaces the string, so the result is no larger.
     assert_eq!(apply(&half("a"), &half("a")), Ok(half("a")));
