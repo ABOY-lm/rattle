@@ -380,7 +380,8 @@ impl Context<'_> {
 
     /// Makes a type with this head, these lifetimes and these children, and returns it. The head
     /// must be one the current item knows, with at least the children it requires, and every
-    /// child must already be known to the context.
+    /// child must already be known to the context. An `Error` has to be made with
+    /// [`Self::leaf`], so that `has_error` sees it.
     #[inline]
     pub(crate) fn make(&mut self, head: Head, lifetimes: &[Lifetime], children: &[Ty]) -> Ty
         requires { CanMake self.old head (length children.now) × HasTys self.old children.now }
@@ -416,8 +417,9 @@ impl Context<'_> {
         self.inference.make(counted, &[], arguments)
     }
 
-    /// Like [`Self::make`], but each child can carry a level of its own, as when a type with
-    /// levels is copied. If every level is the bare level, no level is stored and this is the
+    /// Like [`Self::make`], but with the levels of the type being made: one for each further
+    /// level of the item `head` names, or the single level of a function pointer, whatever its
+    /// number of parameters. If every level is the bare level, none is stored and this is the
     /// same as [`Self::make`].
     pub(crate) fn make_with_levels(
         &mut self,
@@ -482,7 +484,7 @@ impl Context<'_> {
 
     /// The tuple that holds a long tuple's fields past its first row, or `None` when the tuple
     /// fits in one row. In a `#[long_tuples]` impl the rest is a type parameter, which counts as
-    /// one more field.
+    /// one more field; it is not itself a tuple, so this returns `None` for it.
     pub(crate) fn rest_of_tuple(&self, ty: Ty) -> Option<Ty>
         requires { HasTy self.now ty }
         ensures { IfSome result (HasTy self.now) }
@@ -491,8 +493,9 @@ impl Context<'_> {
     }
 
     /// Makes the type that is just this head, with no children: a scalar, a parameter, a number,
-    /// `Never` or `Error`. Scalars, parameters and `Error` are kept and reused for the same
-    /// head.
+    /// `Never` or `Error`. Scalars and `Error` are kept, so the same head gives the same type
+    /// back; a parameter is kept only when its index is the current length of the parameter
+    /// cache.
     #[inline]
     pub(crate) fn leaf(&mut self, head: Head) -> Ty
         requires { CanMake self.old head 0 }
