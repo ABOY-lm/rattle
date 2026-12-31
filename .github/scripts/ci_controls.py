@@ -5,6 +5,7 @@
     python3 -B .github/scripts/ci_controls.py --list    # name them
     python3 -B .github/scripts/ci_controls.py MODULE... # only those of these test modules
     python3 -B .github/scripts/ci_controls.py none      # none: the change touches nothing that a control reads
+    python3 -B .github/scripts/ci_controls.py --stack   # plant nothing: does the list of stack/controls.py fit stack/?
 
 Which modules a change can turn is said by repo_tests.py (scope): a control runs
 in a copy that holds .github/ and the few other files of WORLD, so only a
@@ -25,6 +26,7 @@ This is the negative-control harness of the REDTEST-CHECKLIST.yaml check
 `ci-queue`; the repo checks job runs it.
 """
 
+import ast
 import concurrent.futures
 import pathlib
 import posixpath
@@ -54,6 +56,13 @@ RC = "scripts/rattle_compiler.py"
 CHECKER = "../docs/templates/project-yaml/check_project_yaml.py"
 
 CONTROLS = [
+    # A planted bug of the stack may name a test that is gone, and an hour later CI says so.
+    ("scripts/ci_controls.py", 'if name.split("::")[-1] ' "not in tests[crate]:", "if not tests[crate]:",
+     "test_ci_controls", "test_a_planted_bug_of_the_stack_names_a_test_of_its_crate"),
+    ("scripts/ci_controls.py", 'elif "tests::" ' "in name:", "elif False:",
+     "test_ci_controls", "test_a_planted_bug_of_the_stack_names_a_test_as_its_failure_is_told"),
+    ("scripts/ci_controls.py", "        if found != 1:\n" "            slips", "        if found == 0:\n            slips",
+     "test_ci_controls", "test_a_planted_bug_of_the_stack_changes_a_text_that_is_there_once"),
     # A pull request's own upload, named like main's, is taken for the compiler.
     (RC, 'and run.get("head_branch") == "main"', 'and run.get("head_branch")',
      "test_rattle_compiler", "test_only_an_artifact_of_a_run_on_main_of_this_repository_counts"),
@@ -1883,7 +1892,61 @@ def asked(controls, words):
     return [row for row in controls if module_of(row) in words]
 
 
+def stack_rows(text):
+    """The rows of CONTROLS in stack/controls.py, which is read and never run: a row may only hold text, tuples and
+    the names of tuples that stand above it."""
+    known = {}
+
+    def value(node):
+        if isinstance(node, ast.Name) and node.id in known:
+            return known[node.id]
+        if isinstance(node, ast.Tuple):
+            parts = []
+            for one in node.elts:
+                parts.extend(value(one.value) if isinstance(one, ast.Starred) else [value(one)])
+            return tuple(parts)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return value(node.left) + value(node.right)
+        return ast.literal_eval(node)
+
+    for node in ast.parse(text).body:
+        if not (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)):
+            continue
+        if node.targets[0].id == "CONTROLS":
+            return [value(row) for row in node.value.elts]
+        if isinstance(node.value, ast.Tuple):
+            known[node.targets[0].id] = value(node.value)
+    return []
+
+
+def stack_slips(root=ROOT):
+    """What no longer fits between the planted bugs of stack/ and its files. A run of the bugs finds the same, but
+    takes an hour, and a landing waits for it."""
+    stack, slips, texts, tests = root / "stack", [], {}, {}
+    rows = subjects.some("ci-controls", "planted bugs of the stack", stack_rows((stack / "controls.py").read_text("utf-8")))
+    for crate, path, old, _, named in rows:
+        if path not in texts:
+            texts[path] = (stack / path).read_text("utf-8") if (stack / path).is_file() else ""
+        found = texts[path].count(old)
+        if found != 1:
+            slips.append(f"stack/{path} has this text {found} times, not once: {old.strip()[:100]!r}")
+        if crate not in tests:
+            tests[crate] = {name for kind in ("*.rt", "*.rs") for file in (stack / crate).rglob(kind)
+                            for name in re.findall(r"\bfn\s+(\w+)", file.read_text("utf-8"))}
+        for name in (named,) if isinstance(named, str) else named:
+            name = name.removeprefix("?")
+            if name.split("::")[-1] not in tests[crate]:
+                slips.append(f"stack/{crate} has no test {name}, which a planted bug of {path} names")
+            elif "tests::" in name:
+                slips.append(f"a planted bug of stack/{path} names {name}: a failure is told without its module of tests")
+    return slips
+
+
 def main(argv):
+    if "--stack" in argv:
+        slips = stack_slips()
+        print("\n".join(f"stack/controls.py: {slip}" for slip in slips) or "stack/controls.py: every planted bug fits")
+        return 1 if slips else 0
     controls = subjects.some("ci-controls", "planted faults (rows of CONTROLS)", CONTROLS)
     if "--list" in argv:
         for rel, _, _, module, test in CONTROLS:
