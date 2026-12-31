@@ -1,7 +1,10 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 use core::cmp;
+
+ghost { from Rattle.core.specs.Traits.Cmp use Equal };
 
 fn pick(items: &[u8; 4], index: usize) -> u8 {
     if (0..4).contains(&index) { items[index] } else { 0 }
@@ -85,6 +88,24 @@ fn by_tens(first: u8, second: u8) -> (u8, u8)
     ensures { result ≡ (first, second) }
 {
     (cmp::min_by_key(first, second, |it| *it / 10), cmp::max_by_key(first, second, |it| *it / 10))
+}
+
+fn tied_min(first: &mut u8, second: &mut u8)
+    ensures chosen { first.new ≡ 7 }
+    ensures other { second.new ≡ second.old }
+{
+    *cmp::min_by(first, second, |_, _| -> cmp::Ordering
+        ensures { result ≡ Equal }
+    { cmp::Ordering::Equal }) = 7;
+}
+
+fn tied_max(first: &mut u8, second: &mut u8)
+    ensures chosen { second.new ≡ 7 }
+    ensures other { first.new ≡ first.old }
+{
+    *cmp::max_by(first, second, |_, _| -> cmp::Ordering
+        ensures { result ≡ Equal }
+    { cmp::Ordering::Equal }) = 7;
 }
 
 fn reversed(first: u8, second: u8) -> (u8, u8)

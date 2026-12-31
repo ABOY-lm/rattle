@@ -1,4 +1,5 @@
 // Copyright 2026 Anthropic PBC
+// Modified by the Rattle Foundation contributors, 2026.
 // SPDX-License-Identifier: Apache-2.0
 
 //! Of two equal values, the lesser is the first, and the greater is the second.
@@ -12,6 +13,11 @@ where
         (order : specs.cmp.Ordering)
         × F-FnOnce.post compare (record { now = first }, record { now = second }) order
         × (result ≡ specs.results.lesser order first second)
+    }
+    ensures discarded {
+        (order : specs.cmp.Ordering)
+        × F-FnOnce.post compare (record { now = first }, record { now = second }) order
+        × T-Drop.dropped (specs.results.greater order first second)
     }
 {
     if compare(&first, &second).is_gt() { second } else { first }
@@ -37,6 +43,11 @@ where
         (order : specs.cmp.Ordering)
         × F-FnOnce.post compare (record { now = first }, record { now = second }) order
         × (result ≡ specs.results.greater order first second)
+    }
+    ensures discarded {
+        (order : specs.cmp.Ordering)
+        × F-FnOnce.post compare (record { now = first }, record { now = second }) order
+        × T-Drop.dropped (specs.results.lesser order first second)
     }
 {
     if compare(&first, &second).is_gt() { first } else { second }
