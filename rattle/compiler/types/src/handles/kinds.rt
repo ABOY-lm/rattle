@@ -524,7 +524,8 @@ impl<'a> FunctionRef<'a> {
         }
     }
 
-    /// The module, trait, impl, or final trait that owns this function.
+    /// The module, trait, or impl this function is written in.
+    /// `OwnerRef::Final` means the trait of a `final fn`, which no impl can override.
     pub fn owner(self) -> OwnerRef<'a>
         ensures { ReadsOwner self.item self.signature.now.owner result }
     {
