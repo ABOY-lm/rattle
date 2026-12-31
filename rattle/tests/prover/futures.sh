@@ -136,6 +136,14 @@ pub fn gives<T: Drop, U: Drop>(p: fn(&T) -> Option<U>) -> impl Future<Output = (
 pub fn object<'a, T: Drop>(f: &'a dyn Fn(T)) -> impl Future<Output = ()> + 'a where T: 'a { keep(f) }
 pub fn both<'a>(t: &'a u8, u: &'a u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
 pub fn longer<'a>(t: &'a u8, u: &'static u8) -> impl Future<Output = ()> + 'a { keep((t, u)) }
+
+// The bound's `Output` is an argument too, and has the lifetime that the pointer binds.
+async fn part<F: Fn(&u8) -> &u8 + Drop>(f: F) { let _ = f; }
+async fn swap<F: for<'a, 'b> FnOnce(&'a u8, &'b u8) -> (&'b u8, &'a u8) + Drop>(f: F) { let _ = f; }
+async fn hold<T, F: Fn(&T) -> &T + Drop>(f: F) { let _ = f; }
+pub fn parted(p: fn(&u8) -> &u8) -> impl Future<Output = ()> { part(p) }
+pub fn swapped(p: for<'a, 'b> fn(&'a u8, &'b u8) -> (&'b u8, &'a u8)) -> impl Future<Output = ()> { swap(p) }
+pub fn held<T: Drop>(p: fn(&T) -> &T) -> impl Future<Output = ()> { hold(p) }
 END
 proving_step contracts app "${source[@]}"
 proving_step theorem app "${source[@]}" --contracts "$work/app.contracts"
