@@ -144,6 +144,18 @@ pub struct Config {
     pub tls: Option<Tls>,
 }
 
+/// What `DISCARD ALL` does, statement by statement as its page in the PostgreSQL docs lists them, without
+/// `DEALLOCATE ALL` and `DISCARD PLANS`: for a connection that keeps prepared statements, which would be lost.
+const RESET_KEEPING: [&str; 7] = [
+    "CLOSE ALL",
+    "SET SESSION AUTHORIZATION DEFAULT",
+    "RESET ALL",
+    "UNLISTEN *",
+    "SELECT pg_catalog.pg_advisory_unlock_all()",
+    "DISCARD TEMP",
+    "DISCARD SEQUENCES",
+];
+
 /// How long a pooled connection may take to answer `DISCARD ALL` when it goes back to the pool.
 pub(crate) const RESET_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -765,17 +777,36 @@ impl Connection {
 
     /// For the pool: ends everything that the last caller set up in the session (`SET` and `set_config`, a role,
     /// temporary tables, advisory locks, prepared statements) so that the next caller starts from a clean one.
+    /// With `Options::max_statements` above 0 the prepared statements stay (`RESET_KEEPING`).
     /// Only on a connection that is idle: `DISCARD ALL` cannot run inside a transaction.
     ///
     /// It runs in the thread of whoever drops the guard, so it has a time of its own, `RESET_TIMEOUT` or the
     /// statement timeout if that is shorter: a server that has stopped answering costs a moment, not the whole
     /// statement time, and the connection is closed.
     pub(crate) fn reset(&mut self) -> Result<(), Error> {
-        let saved = self.options.timeout;
-        self.options.timeout = saved.min(RESET_TIMEOUT);
-        let result = self.statement("DISCARD ALL", &[]).map(|_| ());
-        self.options.timeout = saved;
+        // Sent at once and answered in order: one round trip, also for several statements.
+        let statements: &[&str] = if self.statements.is_on() { &RESET_KEEPING } else { &["DISCARD ALL"] };
+        let result = self.run_each(statements, self.options.timeout.min(RESET_TIMEOUT));
+        match &result {
+            // Both forms end with nothing listened to.
+            Ok(()) => self.listen_stale = false,
+            Err(_) => self.make_unusable(),
+        }
         result
+    }
+
+    /// Writes all of `statements` in one go, each a call of its own, and reads their answers until `timeout`.
+    fn run_each(&mut self, statements: &[&str], timeout: Duration) -> Result<(), Error> {
+        let deadline = Instant::now().checked_add(timeout).ok_or(Error::BadRequest("the timeout is too long"))?;
+        let mut bytes = Vec::new();
+        for sql in statements {
+            bytes.extend(frontend::query(sql, &[])?);
+        }
+        for _ in statements {
+            let mut exchange = Exchange::new_with_format(Limits { max_rows: self.options.max_rows, max_bytes: self.options.max_result_bytes }, Format::Text);
+            self.converse(&std::mem::take(&mut bytes), &mut exchange, deadline, false)?.map_err(Error::Server)?;
+        }
+        Ok(())
     }
 
     /// Records that the session listens on `channel`, once.

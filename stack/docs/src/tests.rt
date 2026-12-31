@@ -617,7 +617,7 @@ fn a_text_of_a_million_open_brackets_is_not_read_a_million_times() {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let links = Links::new("k", &modules());
-        let place = Place { links: &links, module: &[], owner: None };
+        let place = Place { links: &links, krate: "k", module: &[], owner: None };
         let text = format!("{} and [`Top`]", "[".repeat(200_000));
         let html = page::doc_html(&text, &place);
         let _ = sender.send(html);

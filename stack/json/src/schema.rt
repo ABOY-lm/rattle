@@ -94,7 +94,7 @@ impl Defs {
         let mut defs = Defs { at: None, names: BTreeMap::new() };
         let Value::Object(entries) = root else { return defs };
         defs.at = entries.iter().position(|(key, _)| key == "$defs");
-        if let Some((_, Value::Object(list))) = defs.at.and_then(|at| entries.get(at)) {
+        if let Some((_, Value::Object(list))) = defs.at.and_then(|at| entries.as_slice().get(at)) {
             for (i, (name, _)) in list.iter().enumerate() {
                 defs.names.entry(name.clone()).or_insert(i);
             }
@@ -104,8 +104,8 @@ impl Defs {
 
     fn get<'a>(&self, root: &'a Value, name: &str) -> Option<&'a Value> {
         let Value::Object(entries) = root else { return None };
-        let (_, Value::Object(list)) = entries.get(self.at?)? else { return None };
-        list.get(*self.names.get(name)?).map(|(_, schema)| schema)
+        let (_, Value::Object(list)) = entries.as_slice().get(self.at?)? else { return None };
+        list.as_slice().get(*self.names.get(name)?).map(|(_, schema)| schema)
     }
 }
 

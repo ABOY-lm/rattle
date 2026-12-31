@@ -611,7 +611,7 @@ fn the_length_of_keys_paths_and_strings_counts_as_work() {
     let key = "k".repeat(256 * 1024);
     let text = Value::String(key.clone());
     // Every element of the list has a path of its own, with the long key in it.
-    let list = Value::Object(vec![(key.clone(), Value::Array(vec![Value::Null; 500]))]);
+    let list = Value::Object(vec![(key.clone(), Value::Array(vec![Value::Null; 500]))].into());
     let paths = r##"{"additionalProperties":{"items":true}}"##.to_string();
     // Every branch counts the characters of the same long string.
     let counted = |limit: &str| format!(r##"{{"allOf":[{}]}}"##, vec![limit; 500].join(","));
@@ -622,7 +622,7 @@ fn the_length_of_keys_paths_and_strings_counts_as_work() {
     // The same for the names of properties.
     let named: Vec<String> = candidates.iter().map(|name| format!("{name}:true")).collect();
     let properties = format!(r##"{{"$defs":{{"one":{{"properties":{{{}}}}}}},"allOf":[{branches}]}}"##, named.join(","));
-    let object = Value::Object(vec![(key, Value::Null)]);
+    let object = Value::Object(vec![(key, Value::Null)].into());
     let cases = [
         ("paths", paths, &list),
         ("minLength", counted(r##"{"minLength":1}"##), &text),
@@ -638,12 +638,12 @@ fn the_length_of_keys_paths_and_strings_counts_as_work() {
 fn a_long_text_and_a_long_list_are_within_the_work_limit() {
     let both = r##"{"items":{"type":"string","minLength":1,"maxLength":100000000}}"##;
     assert_eq!(schema(both).validate(&Value::Array(vec![Value::String("t".repeat(8 * 1024 * 1024))])), vec![]);
-    let list = Value::Object(vec![("items of a list".into(), Value::Array(vec![Value::Null; 50_000]))]);
+    let list = Value::Object(vec![("items of a list".into(), Value::Array(vec![Value::Null; 50_000]))].into());
     assert_eq!(schema(r##"{"additionalProperties":{"items":true}}"##).validate(&list), vec![]);
 }
 
 fn object(entries: Vec<(&str, Value)>) -> Value {
-    Value::Object(entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect())
+    Value::Object(entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect::<Vec<_>>().into())
 }
 
 fn string(text: &str) -> Value {
@@ -681,7 +681,7 @@ fn reading_many_refs_to_many_defs_takes_time_in_proportion() {
 
 #[test]
 fn reading_values_under_a_long_key_takes_time_in_proportion() {
-    let subschemas = (0..40_000).map(|i| (format!("p{i}"), Value::Bool(true))).collect();
+    let subschemas = (0..40_000).map(|i| (format!("p{i}"), Value::Bool(true))).collect::<Vec<_>>().into();
     let inner = object(vec![("properties", Value::Object(subschemas))]);
     let long = "k".repeat(1 << 25);
     let schema = object(vec![("properties", object(vec![(long.as_str(), inner)]))]);
@@ -709,11 +709,11 @@ fn required_names_against_an_empty_object_spend_work() {
     let names = (0..50_000).map(|i| string(&format!("name-{i}"))).collect();
     let required = object(vec![("required", Value::Array(names))]);
     let schema = Schema::read(&many_refs(vec![("r", required)], "r", 10_000)).unwrap();
-    let errors = quickly(|| schema.validate(&Value::Object(Vec::new())));
+    let errors = quickly(|| schema.validate(&Value::Object(Vec::new().into())));
     assert!(errors.len() == super::MAX_ERRORS && errors[0].keyword == "required", "{}", errors.len());
     let one = object(vec![("not", object(vec![("required", Value::Array((0..200_000).map(|i| string(&format!("n{i}"))).collect()))]))]);
     let schema = Schema::read(&one).unwrap();
-    let errors = schema.validate(&Value::Object(Vec::new()));
+    let errors = schema.validate(&Value::Object(Vec::new().into()));
     assert_eq!(errors, vec![issue("", "not", "limit reached while checking the negated schema")]);
 }
 

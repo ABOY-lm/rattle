@@ -104,6 +104,7 @@ KNOWN_TEST_FAILS=(
   "ui_desktop::tests::an_app_that_panics_leaves_the_previous_window_and_environment_in_place|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "ui_desktop::tests::tasks::work_that_panics_is_an_answer|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "app::tests::a_packaged_app_has_the_program_its_icon_and_its_files|it starts a process, which Rattle's std does not do yet"
+  "app::tests::an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded|it starts a process, which Rattle's std does not do yet"
   "app::tests::bash_completes_commands_options_folders_and_shells|it starts a process, which Rattle's std does not do yet"
   "app::tests::deb::dpkg_reads_the_package_and_its_program_runs|it starts a process, which Rattle's std does not do yet"
   "app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet"

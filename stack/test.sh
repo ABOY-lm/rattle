@@ -37,7 +37,7 @@ CRATES=(
   "uuid:uuid:crypto"
   "tls:tls:crypto"
   "x509:x509:crypto,tls"
-  "http3:http3:crypto,http2,tls"
+  "http3:http3:crypto,http,http2,tls"
   "ui-pwa:ui_pwa:json,crypto"
   "image:image:compress"
   "assets:assets:json,crypto,image"

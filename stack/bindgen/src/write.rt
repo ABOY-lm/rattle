@@ -533,7 +533,7 @@ pub fn module(source: &Source, wanted: &(dyn Fn(&str) -> bool + Sync), title: &s
     });
     match spawned {
         Ok(Ok(written)) => written,
-        Ok(Err(panic)) => std::panic::resume_unwind(panic),
+        Ok(Err(_)) => panic!("the thread that reads the header panicked"),
         // No address space for the stack: the thread of the caller will have to do.
         Err(_) => module_here(source, wanted, title),
     }

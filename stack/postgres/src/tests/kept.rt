@@ -903,14 +903,17 @@ fn the_second_try_has_what_is_left_of_the_one_deadline() {
 #[test]
 fn without_random_bytes_for_the_names_nothing_is_kept() {
     let fake = Fake::start(|p| {
-        p.trust_login();
+        // A server that asks for no password: the proof of one would need random bytes too.
+        p.startup();
+        p.send(&auth(0, &[]));
+        p.send(&ready(b'I'));
         for _ in 0..2 {
             assert_eq!(p.batch(), plain(A, &["1"]));
             p.answer(&[("a", 25)], &[vec![Some(&b"a"[..])]], "SELECT 1", b'I');
         }
         assert_eq!(p.msg().0, b'X');
     });
-    let mut conn = Connection::connect(&fake.config(), &Options { nonce: no_randomness, ..keeping(8) }).unwrap();
+    let mut conn = Connection::connect(&Config::new("127.0.0.1", fake.port, "alice"), &Options { nonce: no_randomness, ..keeping(8) }).unwrap();
     conn.query(A, &[&1]).unwrap();
     conn.query(A, &[&1]).unwrap();
     drop(conn);
@@ -919,6 +922,22 @@ fn without_random_bytes_for_the_names_nothing_is_kept() {
     let mut token = [0u8; 8];
     fixed_nonce(&mut token).unwrap();
     assert_eq!(token, TOKEN);
+}
+
+/// The reset of a connection that keeps statements: what `DISCARD ALL` does but for the prepared statements.
+fn reset_keeping(p: &mut Peer) {
+    for sql in [
+        "CLOSE ALL",
+        "SET SESSION AUTHORIZATION DEFAULT",
+        "RESET ALL",
+        "UNLISTEN *",
+        "SELECT pg_catalog.pg_advisory_unlock_all()",
+        "DISCARD TEMP",
+        "DISCARD SEQUENCES",
+    ] {
+        assert_eq!(p.batch(), plain(sql, &[]));
+        p.answer(&[], &[], "RESET", b'I');
+    }
 }
 
 #[test]
@@ -930,12 +949,14 @@ fn a_connection_that_goes_back_to_the_pool_keeps_its_statements() {
         // The pool asks the server for its channels with a plain unnamed query before reusing the connection.
         assert_eq!(p.batch(), plain("SELECT pg_catalog.pg_listening_channels()", &[]));
         p.answer(&[("pg_listening_channels", 25)], &[], "SELECT 0", b'I');
+        reset_keeping(p);
         // The next borrower has the same session, and with it the statement.
         assert_eq!(p.batch(), kept(&[], &name(1, A), &["2"]));
         p.answer_kept(0, &[("a", 25)], &[&["a"]], "SELECT 1", b'I');
         // The same plain channel check runs when the second borrower returns it.
         assert_eq!(p.batch(), plain("SELECT pg_catalog.pg_listening_channels()", &[]));
         p.answer(&[("pg_listening_channels", 25)], &[], "SELECT 0", b'I');
+        reset_keeping(p);
         assert_eq!(p.msg().0, b'X');
     });
     let pool = Pool::new(&many.config(), &keeping(8), &PoolOptions { max_size: 1, checkout_timeout: Duration::from_secs(5), max_lifetime: None, max_idle_age: None, check_listening: true }).unwrap();

@@ -978,9 +978,19 @@ impl Peer {
     /// password `pencil`, and a client with a password and no TLS refuses a server that does not prove it
     /// knows it, so this is SCRAM with that password.
     fn trust_login(&mut self) -> Vec<u8> {
+        self.login_saying("n,,")
+    }
+
+    /// The same over TLS: the client says that it saw no offer of channel binding.
+    fn trust_login_over_tls(&mut self) -> Vec<u8> {
+        self.login_saying("y,,")
+    }
+
+    /// The sign-in of a client that says `header` about channel binding.
+    fn login_saying(&mut self, header: &str) -> Vec<u8> {
         let start = self.startup();
         self.send(&auth(10, b"SCRAM-SHA-256\0\0"));
-        assert!(self.scram("pencil", false));
+        assert!(self.scram_with(MECHANISM, header, &[], "pencil", false));
         let mut status = cstr("server_version");
         status.extend(cstr("17.2"));
         self.send(&frame(b'S', &status));
@@ -1939,6 +1949,10 @@ fn a_notification_that_arrives_with_the_reset_does_not_reach_the_next_borrower()
             if &body[1..end] == b"DISCARD ALL" {
                 // NotificationResponse: pid 7, channel "c", payload "of the one before".
                 p.send(&frame(b'A', b"\0\0\0\x07c\0of the one before\0"));
+            }
+            if &body[1..end] == b"SELECT pg_catalog.pg_listening_channels()" {
+                p.answer(&[("pg_listening_channels", 25)], &[], "SELECT 0", b'I');
+                continue;
             }
             p.answer(&[("n", 23)], &[vec![Some(&b"1"[..])]], "SELECT 1", b'I');
         }

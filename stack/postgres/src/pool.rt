@@ -91,7 +91,6 @@
 
 use crate::error::Error;
 use crate::reuse::{self, Next, PoolOptions};
-use crate::message::TxStatus;
 use crate::{Config, Connection, Options, TxStatus};
 use std::collections::VecDeque;
 use std::fmt;

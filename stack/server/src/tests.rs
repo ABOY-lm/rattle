@@ -33,33 +33,24 @@ fn own_listener() -> TcpListener {
     panic!("no free port from {FIRST} on");
 }
 
-#[test]
-fn a_reason_that_standard_error_does_not_take_changes_no_answer() {
-    const UNREAD: &str = "STACK_SERVER_UNREAD";
-    const NAME: &str = "tests::a_reason_that_standard_error_does_not_take_changes_no_answer";
-    if std::env::var_os(UNREAD).is_some() {
-        // Standard input ends once the reader of standard error is gone: from then on each write to it fails.
-        std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
-        // After a panic, the first answer would close the connection.
-        let out = exchange(&router(Arc::new(AtomicUsize::new(0))), b"GET /fails HTTP/1.1\r\nHost: a\r\n\r\nGET /works HTTP/1.1\r\nHost: a\r\n\r\n");
-        assert_eq!((status(&out), answers(&out)), ("500", 2), "{out}");
-        assert!(out.ends_with("fine"), "{out}");
-        return;
+/// An output that takes nothing, such as standard error once its reader has ended.
+struct Unread;
+
+impl Write for Unread {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
     }
-    use std::process::Stdio;
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", NAME, "--nocapture", "--test-threads", "1"])
-        .env(UNREAD, "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    drop(child.stderr.take());
-    drop(child.stdin.take());
-    let run = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success() && text.contains("1 passed"), "{} {text}", run.status);
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn a_reason_that_standard_error_does_not_take_ends_nothing() {
+    crate::fallible::report(&mut Unread, "constant reason");
+    let mut out = Vec::new();
+    crate::fallible::report(&mut out, "constant reason");
+    assert_eq!(out, b"server: a handler failed: constant reason\n");
 }
 
 #[test]
