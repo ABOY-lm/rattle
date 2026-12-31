@@ -55,14 +55,22 @@ timeout -k 9 1 "$copy" 60 || status=$?
 # An error that comes after the path was read leaves it in the record.
 "$tracer" record "$(type -P cat)" "$copy" "$TEST_TMPDIR/calls"
 "$copy" "$TEST_TMPDIR/missing" 2> "$TEST_TMPDIR/output" && exit 1
-"$tracer" calls "$TEST_TMPDIR/calls" | expect ' openat\(.*missing.* = -2$'
-# A program keeps the stack that it gives its handlers, and a read at an offset shows the offset.
+"$tracer" calls "$TEST_TMPDIR/calls" | expect ' openat\(.*\\x6d\\x69\\x73\\x73\\x69\\x6e\\x67.* = -2$'
+# A program keeps the stack that it gives its handlers, also when it starts another one. A bad
+# address of such a stack is an error, and a read at an offset shows the offset.
 if python=$(type -P python3); then
   "$tracer" record "$python" "$copy" "$TEST_TMPDIR/calls"
   (ulimit -c 0; "$copy" -X faulthandler -c "import faulthandler, os
 os.pread(os.open('$program', 0), 4, 77)
 faulthandler._stack_overflow()") 2> "$TEST_TMPDIR/output" && exit 1
   expect '^Fatal Python error: Segmentation fault' < "$TEST_TMPDIR/output"
+  [[ $(timeout -k 9 60 "$copy" -X faulthandler -c "import ctypes, os
+print(os.waitpid(os.posix_spawn('/bin/true', ['true'], {}), 0)[1])
+libc = ctypes.CDLL(None, use_errno=True)
+for new, old in [(8, None), (None, 8)]:
+    print(libc.sigaltstack(*map(ctypes.c_void_p, (new, old))), ctypes.get_errno())") == $'0\n-1 14\n-1 14' ]]
+  "$copy" -c "import os
+os.pread(os.open('$program', 0), 4, 77)"
   "$tracer" calls "$TEST_TMPDIR/calls" | expect ' pread64\(.*, 4, 77\) = 4$'
 fi
 "$tracer" record "$trace" "$copy" "$TEST_TMPDIR/calls" && exit 1

@@ -1660,6 +1660,9 @@ CONTROLS = [
     # A script that hangs leaves its programs running.
     ("../rattle/tests/checks/run.py", "os.killpg(run.pid, signal.SIGKILL)", "run.kill()",
      "test_crate_checks", "test_a_script_that_hangs_ends_with_all_that_it_started"),
+    # A job that is cancelled leaves its scripts running.
+    ("../rattle/tests/checks/run.py", "for group in list(RUNNING):", "for group in []:",
+     "test_crate_checks", "test_a_run_that_is_stopped_ends_its_scripts_too"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),

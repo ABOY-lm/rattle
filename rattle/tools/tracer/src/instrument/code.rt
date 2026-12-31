@@ -125,6 +125,11 @@ impl Code {
         push(&mut self.bytes, if is_short { 1 } else { 4 }, offset as u64);
     }
 
+    /// `fxrstor64`: the x87 and SSE registers from the 512 bytes at an address that 16 divides.
+    pub fn restore_floats(&mut self, base: Register, offset: i32) {
+        self.with_memory(true, &[0x0f, 0xae], 1, base, offset);
+    }
+
     pub fn copy(&mut self, to: Register, from: Register) {
         self.with_register(0x8b, to.0, from);
     }

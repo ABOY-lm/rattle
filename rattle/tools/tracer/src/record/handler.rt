@@ -72,6 +72,8 @@ const CLOSED_STATUS: i32 = 122;
 const SIGSYS: i32 = 31;
 /// As 64 bits it has every bit but `SIGSYS`'s, which is bit 30.
 const NOT_SIGSYS: i32 = -0x4000_0001;
+/// `SA_SIGINFO`, `SA_RESTORER`, `SA_ONSTACK` and `SA_NODEFER`, for the handler's own action.
+const ACTION_FLAGS: i32 = 0x4c00_0004;
 /// What `rt_sigprocmask` takes to block the signals of a set. One more unblocks them.
 const SIG_BLOCK: i32 = 0;
 /// And this makes the set the mask.
@@ -84,11 +86,16 @@ const CLONE_VM: i32 = 0x100;
 const CLONE_VFORK: i32 = 0x4000;
 
 // Offsets into what `rt_sigaction` reads.
+const ACTION_HANDLER: i32 = 0;
+const ACTION_FLAGS_AT: i32 = 8;
+const ACTION_RESTORER: i32 = 16;
 const ACTION_MASK: i32 = 24;
 const ACTION_BYTES: i32 = 32;
 
 /// What a call gives for a buffer that the program can't read.
 const EFAULT: i32 = 14;
+/// A signal of the program came before the call did anything.
+const EINTR: i32 = 4;
 
 /// Errors of `openat` that Linux gives only once it has read the whole path: `ENOENT`, `EACCES`,
 /// `EEXIST`, `ENOTDIR`, `EISDIR` and `ELOOP`.
@@ -129,6 +136,8 @@ const CONTEXT_FIRST: i32 = 40;
 const CONTEXT_RBX: i32 = 128;
 const CONTEXT_RDX: i32 = 136;
 const CONTEXT_RCX: i32 = 152;
+/// The address of what `fxsave64` kept of the program's x87 and SSE registers.
+const CONTEXT_FLOATS: i32 = 224;
 /// The signals that are blocked when the handler returns.
 const CONTEXT_MASK: i32 = 296;
 
@@ -321,10 +330,10 @@ pub fn emit(code: &mut Code, selector: usize) -> Handler {
     code.land(is_no_vfork);
     code.enter_kernel();
     // A new thread has no frame, so this comes before anything is stored.
-    let thread_end = follow_thread(code, selector, restorer);
+    let thread_end = follow_thread(code, selector, handler, restorer);
     code.store(RSP, RESULT, RAX);
     code.store(RBX, CONTEXT_RAX, RAX);
-    let end = follow_child(code, selector, restorer);
+    let end = follow_child(code, selector, handler, restorer);
     payload(code);
     code.land(is_answered);
     code.land(is_stack);
@@ -415,8 +424,15 @@ fn change_mask(code: &mut Code) {
 /// `sigaltstack`, on the stack in the context: the first argument points to the new one, and the one
 /// as it was goes to the second. Either address may be 0. Gives the result in `rax`.
 ///
-/// The handler itself may run on that stack, where Linux would refuse every change.
+/// The handler itself may run on that stack, where Linux would refuse every change. So Linux is only
+/// asked whether the program can use each address, which it looks at first. What such a call changes
+/// is undone when the handler returns.
 fn change_stack(code: &mut Code) {
+    code.load(RDI, RSP, FIRST_ARGUMENT);
+    code.set(RSI, 0);
+    code.system_call(SYS_SIGALTSTACK);
+    code.apply_number(CMP, RAX, 0 - EFAULT);
+    let is_unreadable = code.skip_if(EQUAL);
     code.load(R8, RBX, CONTEXT_STACK);
     code.load_32(R9, RBX, CONTEXT_STACK + STACK_FLAGS);
     code.load(R10, RBX, CONTEXT_STACK + STACK_BYTES);
@@ -472,10 +488,19 @@ fn change_stack(code: &mut Code) {
     code.load(RSI, RSP, SECOND_ARGUMENT);
     code.apply_number(CMP, RSI, 0);
     let is_no_old = code.skip_if(EQUAL);
+    // Linux changes `r11` in every call.
+    code.copy(R15, R11);
+    code.set(RDI, 0);
+    code.system_call(SYS_SIGALTSTACK);
+    code.apply_number(CMP, RAX, 0);
+    let is_unwritable = code.skip_if(NOT_EQUAL);
+    code.load(RSI, RSP, SECOND_ARGUMENT);
     code.store(RSI, 0, R8);
-    code.store_32(RSI, STACK_FLAGS, R11);
+    code.store_32(RSI, STACK_FLAGS, R15);
     code.store(RSI, STACK_BYTES, R10);
     code.land(is_no_old);
+    code.land(is_unreadable);
+    code.land(is_unwritable);
     code.land(is_on);
     code.land(is_unknown);
     code.land(is_small);
@@ -514,13 +539,29 @@ fn unblock(code: &mut Code) {
 /// Gives the address after the handler, to land there.
 ///
 /// A `clone` that gives no stack never comes here: it was made as `fork`, and `r15` is 0.
-fn follow_thread(code: &mut Code, selector: usize, begin: usize) -> Forward {
+fn follow_thread(code: &mut Code, selector: usize, handler: usize, restorer: usize) -> Forward {
     code.apply_number(CMP, R15, 0);
     let is_no_thread = code.skip_if(EQUAL);
     code.apply_number(CMP, RAX, 0);
     let is_maker = code.skip_if(NOT_EQUAL);
 
-    let end = hand_over(code, selector, begin);
+    let end = hand_over(code, selector, handler, restorer);
+    // Linux takes the alternate stack from a new thread, but not from a child whose maker waits for
+    // it. There the maker's handler may be running on that stack, and the child's would write over
+    // it. So the child has none, and its handlers use its own stack.
+    code.set(RAX, 0);
+    code.push(&[RAX]);
+    code.set(RAX, SS_DISABLE);
+    code.push(&[RAX]);
+    code.set(RAX, 0);
+    code.push(&[RAX]);
+    code.copy(RDI, RSP);
+    code.set(RSI, 0);
+    code.system_call(SYS_SIGALTSTACK);
+    code.set_sum(RSP, RSP, 24);
+    // Linux gives a handler these registers as new, and the thread has its maker's.
+    code.load(RAX, RBX, CONTEXT_FLOATS);
+    code.restore_floats(RAX, 0);
     // It copied the handler's mask, which blocks everything.
     code.set(RDI, SIG_SETMASK);
     code.set_sum(RSI, RBX, CONTEXT_MASK);
@@ -565,7 +606,7 @@ fn follow_thread(code: &mut Code, selector: usize, begin: usize) -> Forward {
 ///
 /// Not handled: `clone` and `clone3` that give a child process a stack of its own aren't followed:
 /// the child has no frame there. Send them to `follow_thread` if a program does that.
-fn follow_child(code: &mut Code, selector: usize, begin: usize) -> Forward {
+fn follow_child(code: &mut Code, selector: usize, handler: usize, restorer: usize) -> Forward {
     code.apply_number(CMP, RAX, 0);
     let is_parent = code.skip_if(NOT_EQUAL);
     code.apply_number(CMP, R12, SYS_FORK);
@@ -579,7 +620,7 @@ fn follow_child(code: &mut Code, selector: usize, begin: usize) -> Forward {
     code.land(forks);
     code.land(vforks);
     code.land(clones);
-    let end = hand_over(code, selector, begin);
+    let end = hand_over(code, selector, handler, restorer);
     code.system_call(SYS_GETTID);
     code.store(RSP, THREAD, RAX);
     code.land(is_parent);
@@ -587,13 +628,36 @@ fn follow_child(code: &mut Code, selector: usize, begin: usize) -> Forward {
     end
 }
 
-/// Has Linux hand over this thread's calls, as the start does, from `begin` up to the address
+/// Makes the handler the action for `SIGSYS`. Gives the result in `rax`, and needs a stack.
+pub fn take_action(code: &mut Code, handler: usize, restorer: usize) {
+    // The addresses are known only when the copy runs, so the action is made on the stack.
+    code.set_sum(RSP, RSP, 0 - ACTION_BYTES);
+    code.set_address(RAX, handler);
+    code.store(RSP, ACTION_HANDLER, RAX);
+    code.set(RAX, ACTION_FLAGS);
+    code.store(RSP, ACTION_FLAGS_AT, RAX);
+    code.set_address(RAX, restorer);
+    code.store(RSP, ACTION_RESTORER, RAX);
+    code.set(RAX, NOT_SIGSYS);
+    code.store(RSP, ACTION_MASK, RAX);
+    code.set(RDI, SIGSYS);
+    code.copy(RSI, RSP);
+    code.set(RDX, 0);
+    code.set(R10, MASK_BYTES);
+    code.system_call(SYS_RT_SIGACTION);
+    code.set_sum(RSP, RSP, ACTION_BYTES);
+}
+
+/// Has Linux hand over this thread's calls, as the start does, from the restorer up to the address
 /// after the handler, which is where to land what this gives. Ends the program with the start's
 /// status if Linux refuses.
-fn hand_over(code: &mut Code, selector: usize, begin: usize) -> Forward {
+///
+/// It sets the action again too: with `CLONE_CLEAR_SIGHAND` a new process has lost it.
+fn hand_over(code: &mut Code, selector: usize, handler: usize, restorer: usize) -> Forward {
+    take_action(code, handler, restorer);
     code.set(RDI, PR_SET_SYSCALL_USER_DISPATCH);
     code.set(RSI, PR_SYS_DISPATCH_ON);
-    code.set_address(RDX, begin);
+    code.set_address(RDX, restorer);
     let end = code.set_address_ahead(R10);
     code.apply(SUB, R10, RDX);
     code.set_address(R8, selector);
@@ -678,7 +742,7 @@ fn payload(code: &mut Code) {
 
 /// Writes the record and then the payload, which is `r14` bytes at `r13`. The file appends, so
 /// one `writev` keeps them together among other threads' records. After a short one, it writes
-/// the rest, and after a failure it stops.
+/// the rest, and after a failure it stops, unless only a signal of the program came between.
 fn write_record(code: &mut Code) {
     // `r8` and `r9` are what is left of the record.
     code.copy(R8, RSP);
@@ -692,6 +756,8 @@ fn write_record(code: &mut Code) {
     code.set_sum(RSI, RSP, PARTS);
     code.set(RDX, 2);
     code.system_call(SYS_WRITEV);
+    code.apply_number(CMP, RAX, 0 - EINTR);
+    code.jump_if(EQUAL, again);
     code.apply_number(CMP, RAX, 0);
     let failed = code.skip_if(NOT_GREATER);
     code.apply(CMP, RAX, R9);

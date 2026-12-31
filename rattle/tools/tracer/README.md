@@ -120,6 +120,8 @@ What it doesn't record, or gets wrong:
 - A `close_range` over descriptor 1000 ends the program with 122 even with `CLOSE_RANGE_CLOEXEC`, which would have closed nothing.
 - A bad address for the set or the old set of `rt_sigprocmask`, the action of `rt_sigaction` or the argument of `clone3` ends the program with `SIGSEGV`, where Linux gives `EFAULT`.
 - An `rt_sigaction` for signal 31, which is `SIGSYS`, doesn't write the old action.
+- A child process that shares its maker's memory and gets a stack of its own, as `posix_spawn` makes it, has no alternate stack for its handlers until it sets one.
+- A new thread has its maker's x87 and SSE registers. The upper halves of wider ones are 0.
 - A child process that `clone` or `clone3` gives a stack of its own isn't followed, and neither is a child that `clone3` has share its maker's memory with no stack. Either is likely to crash.
 - The program mustn't need descriptor 1000, or a limit on descriptors below 1,001.
 - Two runs at once need two copies, with different paths.

@@ -6,16 +6,15 @@
 
 #![dialect(Rust)]
 
-use super::handler::{CALLS_FILE, Handler};
+use super::handler::{CALLS_FILE, Handler, take_action};
 use crate::calls::MAGIC;
 use crate::instrument::code::{
-    CMP, Code, EQUAL, LESS, NOT_EQUAL, R8, R10, R11, RAX, RCX, RDI, RDX, RSI, RSP, Register,
+    CMP, Code, EQUAL, LESS, NOT_EQUAL, R8, R10, R11, RAX, RCX, RDI, RDX, RSI, Register,
 };
 
 const SYS_WRITE: i32 = 1;
 const SYS_OPEN: i32 = 2;
 const SYS_CLOSE: i32 = 3;
-const SYS_RT_SIGACTION: i32 = 13;
 const SYS_PRCTL: i32 = 157;
 const SYS_EXIT_GROUP: i32 = 231;
 const SYS_DUP3: i32 = 292;
@@ -23,20 +22,6 @@ const SYS_DUP3: i32 = 292;
 /// `O_WRONLY`, `O_CREAT`, `O_TRUNC`, `O_APPEND` and `O_CLOEXEC`.
 const OPEN_FLAGS: i32 = 0x8_0641;
 const O_CLOEXEC: i32 = 0x8_0000;
-
-const SIGSYS: i32 = 31;
-/// `SA_SIGINFO`, `SA_RESTORER`, `SA_ONSTACK` and `SA_NODEFER`.
-const ACTION_FLAGS: i32 = 0x4c00_0004;
-/// As 64 bits it has every bit but `SIGSYS`'s, which is bit 30.
-const EVERY_OTHER_SIGNAL: i32 = -0x4000_0001;
-const MASK_BYTES: i32 = 8;
-
-// Offsets into what `rt_sigaction` reads.
-const ACTION_HANDLER: i32 = 0;
-const ACTION_FLAGS_AT: i32 = 8;
-const ACTION_RESTORER: i32 = 16;
-const ACTION_MASK: i32 = 24;
-const ACTION_BYTES: i32 = 32;
 
 const PR_SET_SYSCALL_USER_DISPATCH: i32 = 59;
 const PR_SYS_DISPATCH_ON: i32 = 1;
@@ -97,22 +82,7 @@ pub fn emit(
     code.apply(CMP, RAX, RDX);
     code.jump_if(NOT_EQUAL, unopened);
 
-    // The addresses are known only when the copy runs, so the action is made on the stack.
-    code.set_sum(RSP, RSP, -ACTION_BYTES);
-    code.set_address(RAX, handler.handler);
-    code.store(RSP, ACTION_HANDLER, RAX);
-    code.set(RAX, ACTION_FLAGS);
-    code.store(RSP, ACTION_FLAGS_AT, RAX);
-    code.set_address(RAX, handler.restorer);
-    code.store(RSP, ACTION_RESTORER, RAX);
-    code.set(RAX, EVERY_OTHER_SIGNAL);
-    code.store(RSP, ACTION_MASK, RAX);
-    code.set(RDI, SIGSYS);
-    code.copy(RSI, RSP);
-    code.set(RDX, 0);
-    code.set(R10, MASK_BYTES);
-    code.system_call(SYS_RT_SIGACTION);
-    code.set_sum(RSP, RSP, ACTION_BYTES);
+    take_action(code, handler.handler, handler.restorer);
     code.apply_number(CMP, RAX, 0);
     code.jump_if(NOT_EQUAL, no_dispatch);
 

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -63,16 +64,36 @@ sh_test(name = "source", srcs = ["recorded.sh"])
 ERRORS = '[errors_test(name = name + "_test", src = name + ".rt", expected = name + ".stderr") for name in ["first", "second"]]\n'
 
 
+def tree(folder, files):
+    """Writes a tree with these files and its compiler."""
+    rattle, compiler = Path(folder, "rattle"), Path(folder, "compiler")
+    for name, text in (CRATES | files).items():
+        path = rattle / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    compiler.write_text(COMPILER)
+    os.chmod(compiler, 0o755)
+    return rattle, compiler
+
+
+def hanging(started):
+    """A script that waits for a program that it started, whose number it writes to this file."""
+    return {"a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/words.txt": "words\n",
+            "a/recorded.sh": f"sleep 60 &\necho $! > {started}.new\nmv {started}.new {started}\nwait\n"}
+
+
+def wait_for(path):
+    """Waits until this file is there, at most 30 seconds."""
+    for _ in range(600):
+        if path.exists():
+            return
+        time.sleep(0.05)
+
+
 class Checks(unittest.TestCase):
     def run_checks(self, files, *patterns):
         with tempfile.TemporaryDirectory() as folder:
-            rattle, compiler = Path(folder, "rattle"), Path(folder, "compiler")
-            for name, text in (CRATES | files).items():
-                path = rattle / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text)
-            compiler.write_text(COMPILER)
-            os.chmod(compiler, 0o755)
+            rattle, compiler = tree(folder, files)
             said, summary = io.StringIO(), Path(folder, "summary")
             with contextlib.redirect_stdout(said):
                 status = checks.main(["--summary", str(summary), str(compiler), str(Path(folder, "cache")), *(patterns or ["..."])], rattle)
@@ -125,22 +146,46 @@ class Checks(unittest.TestCase):
         self.assertEqual(status, 0, summary)
         self.assertIn("skipped //a:said: ", summary)
 
-    def test_a_script_that_hangs_ends_with_all_that_it_started(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch("run.SCRIPT_SECONDS", 1):
-            began = time.monotonic()
-            status, _, summary = self.run_checks({
-                "a/BUILD.bazel": SCRIPT, "a/src/main.rt": "", "a/words.txt": "words\n",
-                "a/recorded.sh": f"sleep 30 &\necho $! > {folder}/started\nwait\n"})
-            self.assertLess(time.monotonic() - began, 20)
-            started = int(Path(folder, "started").read_text())
-        self.assertEqual(status, 1)
-        self.assertIn("FAILED //a:said: the script ran for 1 seconds", summary)
+    def assert_ends(self, started):
         # Whoever adopts it may take a moment to collect it.
         for _ in range(100):
             if subprocess.run(["ps", "-o", "stat=", "-p", str(started)], capture_output=True, text=True).stdout.strip()[:1] in ("", "Z"):
                 return
             time.sleep(0.05)
         self.fail("what the script started still runs")
+
+    def test_a_script_that_hangs_ends_with_all_that_it_started(self):
+        with tempfile.TemporaryDirectory() as folder:
+            started = Path(folder, "started")
+
+            class Hangs(subprocess.Popen):
+                """Its time begins when the script has started its program, however slow the machine is."""
+                def communicate(self, *given, **named):
+                    if "recorded.sh" in str(self.args) and named.get("timeout"):
+                        wait_for(started)
+                    return super().communicate(*given, **named)
+
+            began = time.monotonic()
+            with mock.patch("run.SCRIPT_SECONDS", 1), mock.patch("run.subprocess.Popen", Hangs):
+                status, _, summary = self.run_checks(hanging(started))
+            self.assertLess(time.monotonic() - began, 50)
+            program = int(started.read_text())
+        self.assertEqual(status, 1)
+        self.assertIn("FAILED //a:said: the script ran for 1 seconds", summary)
+        self.assert_ends(program)
+
+    def test_a_run_that_is_stopped_ends_its_scripts_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            started = Path(folder, "started")
+            rattle, compiler = tree(folder, hanging(started))
+            code = "import sys, pathlib, run; run.end_scripts_too(); run.main(sys.argv[2:], pathlib.Path(sys.argv[1]))"
+            with subprocess.Popen([sys.executable, "-B", "-c", code, rattle, compiler, Path(folder, "cache"), "..."],
+                                  env=os.environ | {"PYTHONPATH": str(ROOT / "rattle/tests/checks")}) as run:
+                wait_for(started)
+                program = int(started.read_text())
+                run.terminate()
+                self.assertEqual(run.wait(30), -signal.SIGTERM)
+        self.assert_ends(program)
 
     def test_a_message_with_a_line_too_many_fails_the_run(self):
         status, _, summary = self.run_checks({

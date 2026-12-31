@@ -14,6 +14,7 @@ printed with the test's name, and each test that can't run here with the reason.
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
+import contextlib
 import difflib
 import os
 import re
@@ -30,6 +31,8 @@ RATTLE = Path(__file__).resolve().parents[2]
 PATTERNS = ["compiler/...", "examples/...", "library/...", "tests/...", "tools/..."]
 SECONDS = 60
 SCRIPT_SECONDS = 300
+# The scripts that run now. Each leads a process group, which no signal to this process reaches.
+RUNNING = set()
 
 
 def check_errors(builder, test):
@@ -110,6 +113,7 @@ def check_script(builder, test):
     with tempfile.TemporaryDirectory() as scratch:
         run = subprocess.Popen(["bash", str(script), *words], cwd=graph.rattle, env=os.environ | {"TEST_TMPDIR": scratch},
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        RUNNING.add(run.pid)
         try:
             said, _ = run.communicate(timeout=SCRIPT_SECONDS)
         except subprocess.TimeoutExpired:
@@ -117,9 +121,24 @@ def check_script(builder, test):
             os.killpg(run.pid, signal.SIGKILL)
             run.communicate()
             raise Failure(f"the script ran for {SCRIPT_SECONDS} seconds") from None
+        finally:
+            RUNNING.discard(run.pid)
     if run.returncode:
         raise Failure(f"the script ended with {run.returncode}: {shown(said)}")
     return 1
+
+
+def end_scripts_too():
+    """From here on, a signal that ends this process ends the scripts first, with all that they started."""
+    def end(number, _):
+        for group in list(RUNNING):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(group, signal.SIGKILL)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, end)
 
 
 CHECKS = {"errors_test": check_errors, "rattle_test": check_unit_tests, "sh_test": check_script}
@@ -179,4 +198,5 @@ def main(words, rattle=RATTLE):
 
 
 if __name__ == "__main__":
+    end_scripts_too()
     sys.exit(main(sys.argv[1:]))
