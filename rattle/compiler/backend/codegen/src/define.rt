@@ -309,7 +309,7 @@ fn define_static(
 {
     let (contents, slots) = x64_backend::compile_static(item, layouts)?;
     define_startup(declared, item, &slots, contents.pointers(), out)?;
-    define_with_section(declared, Symbol::Static(item.id), contents, None, out);
+    define(declared, Symbol::Static(item.id), contents, out);
     Ok(())
 }
 
@@ -343,19 +343,6 @@ pub fn define(declared: &Declaration, symbol: Symbol, contents: Contents, out: &
     ensures { Adds out.old out.new (HasPart (symbol, contents)) }
 {
     out.push(definition(declared, symbol, contents));
-}
-
-#[never_panics]
-pub fn define_with_section(
-    declared: &Declaration,
-    symbol: Symbol,
-    contents: Contents,
-    section: Option<Name>,
-    out: &mut Vec<Definition>,
-)
-    ensures { Adds out.old out.new (HasPart (symbol, contents)) }
-{
-    out.push(definition(declared, symbol, contents).with_section(section));
 }
 
 #[never_panics]
