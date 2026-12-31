@@ -354,6 +354,7 @@ impl Response {
 /// The reason phrase for the codes this stack sends; others get none.
 pub fn reason(status: u16) -> &'static str {
     match status {
+        101 => "Switching Protocols",
         200 => "OK",
         201 => "Created",
         204 => "No Content",
