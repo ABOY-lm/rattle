@@ -26,6 +26,7 @@ order of the list.
 import concurrent.futures
 import contextlib
 import glob
+import importlib.util
 import os
 import queue
 import re
@@ -37,6 +38,20 @@ import tempfile
 import time
 
 STACK = os.path.dirname(os.path.abspath(__file__))
+_SHARED = None
+
+
+def _shared():
+    """Load .github/scripts/subjects.py lazily so standalone copies (stack_scope.py) still import CONTROLS."""
+    global _SHARED
+    if _SHARED is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, ".github", "scripts", "subjects.py")
+        spec = importlib.util.spec_from_file_location("_stack_controls_subjects", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SHARED = module
+    return _SHARED
 
 # The tests of tls that talk to a real `openssl`. A control that names them fails where they pass on a broken
 # client or server. Other controls may break them too: only a control that names one looks at them.
@@ -143,6 +158,83 @@ CONTROLS = [
      "self.gpu.finish_blas(GEMM_EX, code)",
      "status(GEMM_EX, code)?;\n        self.gpu.finish_blas(GEMM_EX, code)",
      "gemm_f16_checks_buffers_passes_cublas_arguments_and_waits"),
+    ("gpu", "gpu/src/reduction.rt",
+     "Launch::over(count, THREADS)",
+     "Launch::over(count, THREADS / 2)",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "launch.shared_bytes = THREADS * 4;",
+     "launch.shared_bytes = THREADS * 8;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "gpu.buffer::<T>(blocks as usize)?",
+     "gpu.buffer::<T>(blocks as usize + 1)?",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "count = blocks;",
+     "count = blocks - 1;",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "let arguments = [from.arg(), to.arg(), Arg::U32(*count)];",
+     "let arguments = [input.arg(), to.arg(), Arg::U32(*count)];",
+     ("reductions::whole_buffer_reductions_check_launches_and_errors",
+      "?reductions::whole_buffer_reductions_match_the_cpu")),
+    ("gpu", "gpu/src/reduction.rt",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) {",
+     "if !std::ptr::eq(input.gpu.context, gpu.context) && !input.is_empty() {",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let mut count = u32::try_from(input.len()).map_err(|_| Error::TooLarge)?;",
+     "let mut count = input.len() as u32;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "let waited = gpu.synchronize();\n        started?;",
+     "started?;\n        let waited = gpu.synchronize();",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/reduction.rt",
+     "started?;\n        waited?;",
+     "waited?;\n        started?;",
+     "reductions::whole_buffer_reductions_check_launches_and_errors"),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, h, w)",
+     "(self.set_tensor)(tensor, 1, FLOAT, n, c, h, w)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, h, w)",
+     "(self.set_tensor)(tensor, NCHW, FLOAT, n, c, w, h)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "(self.api.set_math_type)(conv, FMA_MATH)", "(self.api.set_math_type)(conv, 0)",
+     ("convolution_checks_arguments_and_cleans_up_in_order", "?cudnn_matches_host_cross_correlation")),
+    ("gpu", "gpu/src/dnn.rt",
+     "buffer.matching(elements)?;", "let _ = buffer.matching(elements);",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "if buffer.gpu.context != self.gpu.context {", "if false && buffer.gpu.context != self.gpu.context {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "if actual != expected {", "if false && actual != expected {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "status(FORWARD, dispatched).and(waited).and(freed)",
+     "let _ = (FORWARD, dispatched); waited.and(freed)",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     'let waited = result("cuCtxSynchronize", unsafe { (self.gpu.api.context_synchronize)() });',
+     'let waited = if dispatched != 0 { Ok(()) } else {\n'
+     '                result("cuCtxSynchronize", unsafe { (self.gpu.api.context_synchronize)() })\n'
+     '            };',
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "let freed = if bytes != 0 {", "let freed = if bytes != 0 && dispatched == 0 {",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
+    ("gpu", "gpu/src/dnn.rt",
+     "outcome = outcome.and(factory.destroy(handle));",
+     "if outcome.is_ok() { outcome = factory.destroy(handle); }",
+     "convolution_checks_arguments_and_cleans_up_in_order"),
     ("ui-native", "ui-native/src/lib.rt",
      "let fraction_units = numerator * 64;", "let fraction_units = numerator * 63;",
      ("decimals_use_integer_units_and_refuse_exponents", "media_precision_matches_both_sides_of_the_viewport")),
@@ -5357,13 +5449,18 @@ CONTROLS = [
      'let ["method", file, start, end, target, from, to]',
      'let [_, file, start, end, target, from, to]',
      "the_compiler_distinguishes_methods_with_the_same_name"),
+    ("lsp", "lsp/src/lookup.rt",
+     "if !matches!(self.reach, Reach::Dot(_)) {", "if self.reach != Reach::Dot(None) {",
+     "calls_on_self_stay_with_their_impl"),
     ("lsp", "lsp/src/uses.rt",
      "crate::lookup::with_calls(workspace, path, offset, methods)", "definitions(workspace, path, offset)",
-     ("the_compiler_distinguishes_methods_with_the_same_name", "method_offsets_exclude_a_leading_byte_order_mark_in_either_file")),
+     ("the_compiler_distinguishes_methods_with_the_same_name", "calls_on_self_stay_with_their_impl",
+      "method_offsets_exclude_a_leading_byte_order_mark_in_either_file")),
     ("lsp", "lsp/src/uses.rt",
      "crate::lookup::narrow(finder.workspace, &mut found, method);",
      "crate::lookup::narrow(finder.workspace, &mut found, method.filter(|_| false));",
-     ("the_compiler_distinguishes_methods_with_the_same_name", "a_change_on_disk_invalidates_method_answers")),
+     ("the_compiler_distinguishes_methods_with_the_same_name", "calls_on_self_stay_with_their_impl",
+      "a_change_on_disk_invalidates_method_answers")),
     ("lsp", "lsp/src/uses.rt",
      "let method = if targets.len() == 1 {", "let method = if !targets.is_empty() {",
      "an_unresolved_call_keeps_references_beyond_the_definition_limit"),
@@ -7123,7 +7220,8 @@ CONTROLS = [
     ("ws", "ws/src/blocking.rt",
      "if let Some(frame) = self.connection.answer(&event) {",
      "if let Some(frame) = Some(self.connection.answer(&event)).filter(|_| false).flatten() {",
-     "blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close"),
+     ("blocking::recv_gives_messages_in_order_and_answers_pings_and_the_close",
+      "blocking::a_close_from_a_peer_that_is_gone_ends_the_messages_and_a_ping_from_it_is_an_error")),
     ("ws", "ws/src/blocking.rt",
      "while self.connection.state() == State::CloseSent {",
      "if self.connection.state() == State::CloseSent {",
@@ -7147,7 +7245,8 @@ CONTROLS = [
     ("client", "client/src/websocket.rt",
      "Socket::new(stream, Connection::client(Limits::new(options.max_body), keys), early)",
      "Socket::new(stream, Connection::client(Limits::new(options.max_body), keys), { let _ = early; Vec::new() })",
-     "websocket::a_frame_sent_with_the_101_is_the_first_message"),
+     ("websocket::a_frame_sent_with_the_101_is_the_first_message",
+      "websocket::what_a_server_says_before_it_resets_the_connection_is_read")),
     ("ws", "ws/src/encode.rt",
      "out.extend(payload.iter().enumerate().map(|(i, b)| b ^ key[i % 4]));",
      "out.extend(payload.iter().enumerate().map(|(i, b)| b ^ key[(i + 1) % 4]));",
@@ -8515,7 +8614,8 @@ CONTROLS = [
       "address::whatever_is_put_into_an_address_what_comes_out_is_one_address")),
     ("mail", "mail/src/address.rt",
      "if part != start {\n                wrong", "if part != start && word.text.len() > 1000 {\n                wrong",
-     ("address::a_mistake_in_a_list_is_placed_in_the_whole_text", "address::each_mistake_has_its_place_and_its_reason")),
+     ("address::a_mistake_in_a_list_is_placed_in_the_whole_text", "address::each_mistake_has_its_place_and_its_reason",
+      "a_quoted_display_name_is_encoded_without_its_syntax")),
     ("mail", "mail/src/address.rt",
      "if word_start != start {\n                    return",
      "if word_start != start && self.text.len() > 1000 {\n                    return",
@@ -9475,7 +9575,8 @@ CONTROLS = [
       "the_whole_buffer_functions_write_what_they_wrote_on_main",
       "every_cut_of_the_input_gives_the_same_stream_and_it_reads_back",
       "the_encoder_holds_a_bounded_part_of_the_input",
-      "a_block_that_starts_inside_a_byte_takes_the_form_that_ends_first")),
+      "a_block_that_starts_inside_a_byte_takes_the_form_that_ends_first",
+      "every_short_length_round_trips_on_both_sides_of_the_direct_search")),
     ("compress", "compress/src/deflate.rt",
      "if fixed.len() <= stored_len { fixed } else { stored_blocks(data) }", "if fixed.len() <= stored_len || true { fixed } else { stored_blocks(data) }",
      ("repetitive_text_gets_smaller_and_noise_stays_near_its_size",
@@ -9606,7 +9707,8 @@ CONTROLS = [
       "every_cut_of_the_input_gives_the_same_stream_and_it_reads_back",
       "repeats_are_found_from_far_back_and_over_a_flush", "the_encoder_holds_a_bounded_part_of_the_input",
       "a_block_that_starts_inside_a_byte_takes_the_form_that_ends_first",
-      "a_split_empty_gzip_member_can_finish_after_a_complete_member")),
+      "a_split_empty_gzip_member_can_finish_after_a_complete_member",
+      "every_short_length_round_trips_on_both_sides_of_the_direct_search")),
     ("compress", "compress/src/inflate.rs",
      "if *left == 0 {\n                            return Err(Error::TooLarge);", "if *left == usize::MAX {\n                            return Err(Error::TooLarge);",
      ("the_limit_is_kept_exactly_for_every_split",
@@ -10327,7 +10429,8 @@ CONTROLS = [
      "a_header_block_spans_continuations_and_nothing_may_interleave"),
     ("http2", "http2/src/conn.rt",
      "&& input[3] == 0x1 {", "&& input[3] == 0x2 {",
-     ("a_broken_header_block_ends_the_connection_with_compression_error", "after_go_away_frames_on_new_streams_are_dropped_and_open_streams_go_on")),
+     ("a_broken_header_block_ends_the_connection_with_compression_error", "after_go_away_frames_on_new_streams_are_dropped_and_open_streams_go_on",
+      "complete_frames_and_an_unfinished_tail_survive_every_read_size")),
     ("http2", "http2/src/conn.rt",
      "                if padding > 0 {", "                if padding > 6 {",("request_bodies_are_flow_controlled_and_padding_is_given_back",
       "a_connection_that_marks_no_tunnel_writes_the_bytes_it_always_wrote",
@@ -18579,10 +18682,12 @@ def run(control, work, clean, package):
     source = os.path.join(work, path)
     with open(source) as f:
         text = f.read()
-    if text.count(old) != 1:
+    try:
+        mutated = _shared().replace_once(text, old, new, path)
+    except ValueError:
         return "errored: the text to change is not in %s exactly once" % path
     with open(source, "w") as f:
-        f.write(text.replace(old, new))
+        f.write(mutated)
     out = os.path.join(work, ".out")
     # With a server, the live tests of orm would fail as well, and no control names them.
     environment = {name: value for name, value in os.environ.items() if name != "ORM_POSTGRES"}
@@ -18693,12 +18798,13 @@ def main():
     bad = 0
     took = {}  # crate: the seconds of each of its controls
     end_when_told()
+    shared = _shared()
     with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for job in range(jobs):
             work = os.path.join(tmp, str(job), "stack")
-            shutil.copytree(STACK, work, ignore=shutil.ignore_patterns(".out"))
+            shared.copy_tree(STACK, work, (".out",))
             # (rattle.sh takes the harness from beside stack/)
-            shutil.copytree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
+            shared.copy_tree(os.path.join(os.path.dirname(STACK), HARNESS), os.path.join(tmp, str(job), HARNESS))
             copies.put(work)
         # The clean libraries, built once from the first copy.
         clean = os.path.join(tmp, "clean")

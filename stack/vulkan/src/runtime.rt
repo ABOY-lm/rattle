@@ -23,6 +23,7 @@ const VK_ERROR_INITIALIZATION_FAILED: i32 = -3;
 const VK_ERROR_INCOMPATIBLE_DRIVER: i32 = -9;
 const VK_API_VERSION_1_0: u32 = 1 << 22;
 const VK_API_VERSION_1_2: u32 = (1 << 22) | (2 << 12);
+const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: u32 = 1_000_059_000;
 const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: u32 = 51;
 /// The places of `shaderFloat64` and `shaderInt64` in `VkPhysicalDeviceFeatures`, of 55 flags, and of
 /// `bufferDeviceAddress` among the 47 of `VkPhysicalDeviceVulkan12Features`.
@@ -153,6 +154,11 @@ impl RawPhysDevProps {
         Self { data: [0u8; 4096] }
     }
 
+    /// The Vulkan API version supported by the physical device.
+    fn api_version(&self) -> u32 {
+        u32::from_ne_bytes([self.data[0], self.data[1], self.data[2], self.data[3]])
+    }
+
     /// The kind of the device: `VkPhysicalDeviceType`.
     fn device_type(&self) -> u32 {
         u32::from_ne_bytes([self.data[16], self.data[17], self.data[18], self.data[19]])
@@ -231,6 +237,36 @@ struct VkDeviceQueueCreateInfo {
     queue_family_index: u32,
     queue_count: u32,
     p_queue_priorities: *const f32,
+}
+
+/// Vulkan's `VkPhysicalDeviceFeatures2`, with its 55 feature flags inline.
+#[repr(C)]
+struct VkPhysicalDeviceFeatures2 {
+    s_type: u32,
+    p_next: *mut c_void,
+    features: [u32; 55],
+}
+
+/// Returns the API version or feature names required by `open_for_kernels` that this device lacks.
+pub(crate) fn missing_kernel_requirements(
+    api_version: u32,
+    features: &[u32; 55],
+    features_1_2: &[u32; 47],
+) -> Vec<&'static str> {
+    if api_version < VK_API_VERSION_1_2 {
+        return vec!["Vulkan 1.2"];
+    }
+    let mut missing = Vec::new();
+    if features[FEATURE_FLOAT64] == 0 {
+        missing.push("shaderFloat64");
+    }
+    if features[FEATURE_INT64] == 0 {
+        missing.push("shaderInt64");
+    }
+    if features_1_2[FEATURE_BUFFER_DEVICE_ADDRESS] == 0 {
+        missing.push("bufferDeviceAddress");
+    }
+    missing
 }
 
 /// Vulkan's `VkPhysicalDeviceVulkan12Features`, with its switches as a list.
@@ -503,6 +539,8 @@ type FnEnumeratePhysicalDevices =
     unsafe extern "system" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> i32;
 type FnGetPhysicalDeviceProperties =
     unsafe extern "system" fn(VkPhysicalDevice, *mut RawPhysDevProps);
+type FnGetPhysicalDeviceFeatures2 =
+    unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceFeatures2);
 type FnGetPhysicalDeviceMemoryProperties =
     unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceMemoryProperties);
 type FnGetPhysicalDeviceQueueFamilyProperties =
@@ -845,6 +883,12 @@ impl VulkanDevice {
             let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceProperties")?;
             unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceProperties>(p) }
         };
+        let get_features2: Option<FnGetPhysicalDeviceFeatures2> = if kernels {
+            let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceFeatures2")?;
+            Some(unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceFeatures2>(p) })
+        } else {
+            None
+        };
         let get_mem_props: FnGetPhysicalDeviceMemoryProperties = {
             let p = load_inst_fn(get_inst, instance, c"vkGetPhysicalDeviceMemoryProperties")?;
             unsafe { transmute::<*mut c_void, FnGetPhysicalDeviceMemoryProperties>(p) }
@@ -879,6 +923,7 @@ impl VulkanDevice {
         })?;
 
         let mut chosen: Option<(VkPhysicalDevice, u32, String, bool, u32, u32)> = None;
+        let mut skipped_for_kernels: Vec<String> = Vec::new();
         for &pd in &devs[..dev_count as usize] {
             let mut qcount: u32 = 0;
             unsafe { get_qprops(pd, &mut qcount, ptr::null_mut()) };
@@ -905,8 +950,36 @@ impl VulkanDevice {
 
             let mut props = RawPhysDevProps::zeroed();
             unsafe { get_props(pd, &mut props) };
-            let is_discrete = props.device_type() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             let dev_name = props.device_name();
+            if let Some(get_features2) = get_features2 {
+                let api_version = props.api_version();
+                if api_version < VK_API_VERSION_1_2 {
+                    skipped_for_kernels.push(format!("{dev_name} (missing Vulkan 1.2)"));
+                    continue;
+                }
+                let mut queried_1_2 = Vulkan12Features {
+                    s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+                    p_next: ptr::null(),
+                    flags: [0; 47],
+                };
+                let mut queried = VkPhysicalDeviceFeatures2 {
+                    s_type: VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                    p_next: (&raw mut queried_1_2).cast(),
+                    features: [0; 55],
+                };
+                // SAFETY: `pd` belongs to this instance and both feature structs have the Vulkan 1.2 layout.
+                unsafe { get_features2(pd, &mut queried) };
+                let missing = missing_kernel_requirements(
+                    api_version,
+                    &queried.features,
+                    &queried_1_2.flags,
+                );
+                if !missing.is_empty() {
+                    skipped_for_kernels.push(format!("{dev_name} (missing {})", missing.join(", ")));
+                    continue;
+                }
+            }
+            let is_discrete = props.device_type() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             let max_storage_buffer_range = props.max_storage_buffer_range();
             let max_compute_work_group_count_x = props.max_compute_work_group_count_x();
             if chosen.is_none() || (is_discrete && !chosen.as_ref().unwrap().3) {
@@ -930,9 +1003,15 @@ impl VulkanDevice {
             max_compute_work_group_count_x,
         )) = chosen
         else {
-            return Err(Error::Unavailable(
-                "no Vulkan device with a compute queue family".to_string(),
-            ));
+            let message = if kernels && !skipped_for_kernels.is_empty() {
+                format!(
+                    "no Vulkan 1.2 device with kernel features: {}",
+                    skipped_for_kernels.join("; ")
+                )
+            } else {
+                "no Vulkan device with a compute queue family".to_string()
+            };
+            return Err(Error::Unavailable(message));
         };
 
         let mut mem_props = VkPhysicalDeviceMemoryProperties {
