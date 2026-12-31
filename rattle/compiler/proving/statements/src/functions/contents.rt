@@ -38,6 +38,7 @@ pub fn payload_eq(function: FunctionRef<'_>) -> Option<LangItem> {
     {
         return match ty.item().lang()? {
             LangItem::Option => Some(LangItem::Option),
+            LangItem::Poll => Some(LangItem::Poll),
             LangItem::Result => Some(LangItem::Result),
             _ => None,
         };
@@ -76,8 +77,12 @@ impl<'w, 'a> Function<'w, 'a> {
                 // Check the order used by the projections in the default proof.
                 let bounds = self.terms.scope.assumed();
                 let (inner, clause) = match (kind, bounds.as_slice()) {
-                    (LangItem::Option, [value]) => {
-                        let text = "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })";
+                    (LangItem::Option | LangItem::Poll, [value]) => {
+                        let text = if kind == LangItem::Poll {
+                            "(x y : _) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y → inner (record { now = x }) (record { now = y })"
+                        } else {
+                            "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })"
+                        };
                         let clause = Term::Snippet(antt::Snippet::new(text, 0, location));
                         (self.equality_bound(value, "T-PartialEq", this_call)?, clause)
                     }

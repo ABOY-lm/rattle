@@ -91,6 +91,7 @@ pub fn payload_eq(written: Written<'_>, function: FunctionRef<'_>) -> Option<Ter
     }
     let kind = ty.item().lang()?;
     let text = match kind {
+        LangItem::Poll => "(x y : _) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y → inner (record { now = x }) (record { now = y })",
         LangItem::Option => "(x y : _) → left.now ≡ Some x → right.now ≡ Some y → inner (record { now = x }) (record { now = y })",
         LangItem::Result => "((x y : _) → left.now ≡ Ok x → right.now ≡ Ok y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ Err x → right.now ≡ Err y → error-eq (record { now = x }) (record { now = y }))",
         _ => return None,
