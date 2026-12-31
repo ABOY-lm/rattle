@@ -108,7 +108,6 @@ files:
   - {"path": "rattle/library/third_party/rust/alloc/src/vec.rt", "change": "edited", "why": "Give Vec borrowed slice and iterator impls for any allocator"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/removing.rt", "change": "edited", "why": "Keep the predicate’s writes in the contract of Vec::pop_if; prove which writes and elements Vec::dedup_by keeps"}
   - {"path": "rattle/library/third_party/rust/core/src/option.rt", "change": "edited", "why": "Give callers the drop postcondition of Option::ok_or; say when Option::and and Option::or drop the right value"}
-  - {"path": "rattle/library/third_party/rust/core/src/slice/nested.rt", "change": "edited", "why": "Add into_raw_parts and the unchecked slice chunks (issue 21 of the author's repository)"}
   - {"path": "rattle/library/third_party/rust/std/src/collections/vec_deque/capacity.rt", "change": "edited", "why": "Say what give_back, neighbors_mut and as_mut_ptr return"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/mutex.rt", "change": "edited", "why": "The Rust dialect's lock, relock, read and write never panic"}
   - {"path": "rattle/library/third_party/rust/std/src/lang/rust/sync/rw_lock.rt", "change": "edited", "why": "The Rust dialect's lock, relock, read and write never panic"}
