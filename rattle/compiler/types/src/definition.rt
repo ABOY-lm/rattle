@@ -795,7 +795,7 @@ impl Variant {
     /// Creates a variant with the given name, shape, and fields.
     ///
     /// The variant starts as not the default and as complete in every visibility. `has_hidden_fields`
-    /// records whether fields from another crate were left out.
+    /// records whether some fields are hidden from other crates.
     pub fn new(name: Name, form: Form, fields: Vec<Field>, has_hidden_fields: bool) -> Self
         ensures { result.fields ≡ fields }
     {
@@ -809,7 +809,7 @@ impl Variant {
         }
     }
 
-    /// The variant's name as written.
+    /// The variant's name.
     pub fn name(&self) -> &str {
         self.name.as_str()
     }
@@ -820,7 +820,7 @@ impl Variant {
         matches!(self.fields().last(), Some(field) if field.name() == UNION_ROOM)
     }
 
-    /// The shape of the variant as it was written.
+    /// The shape of this variant's body.
     pub fn form(&self) -> Form {
         self.form
     }
@@ -866,7 +866,7 @@ impl Variant {
         self.complete_in
     }
 
-    /// Returns this variant with the given visibility as the place where its field list is complete.
+    /// Returns this variant with the given visibility as the place where code may rely on there being no more fields.
     pub fn with_complete_in(mut self, complete_in: Visibility) -> Self
         ensures { result.fields ≡ self.fields }
     {
@@ -903,7 +903,7 @@ impl Encode for Variant {
     }
 }
 
-/// The shape of a struct or enum-variant body as it was written.
+/// The shape of a struct or enum-variant body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
     Unit,
@@ -963,7 +963,7 @@ impl Clone for Field {
 }
 
 impl Field {
-    /// Creates a field with its name, source position, visibility, pinned flag, and stored type.
+    /// Creates a field with its name, stored position, visibility, pinned flag, and stored type.
     pub fn new(name: Name, position: u32, visibility: Visibility, is_pinned: bool, ty: Ty) -> Self
         ensures { result.ty ≡ ty }
     {
@@ -986,7 +986,7 @@ impl Field {
         self.position
     }
 
-    /// The visibility written for this field.
+    /// The stored visibility of this field.
     pub fn visibility(&self) -> Visibility {
         self.visibility
     }
