@@ -194,6 +194,10 @@ impl Places {
         self.entries[place.0 as usize].flag = Some(flag);
     }
 
+    /// The place one `step` from `parent`, or a new one if it is not there yet, so that
+    /// equal places share one handle. `highest` must rank the entries as they stand: the
+    /// search only goes as far as it ranks for the parent (see [`ranked_child`]), and a
+    /// new place raises the parent's rank and takes a slot of its own.
     pub(crate) fn intern(
         &mut self,
         highest: &mut Vec<u64>,
