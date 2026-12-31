@@ -596,7 +596,7 @@ lessons:
   a-constants-error-hid-the-rest-of-the-test:
     cause: "On 30 Dec 2026 two error tests came in with a batch of taken commits and never passed here: each held one wrong constant and several wrong functions, and our compiler stops after the errors of constants. bootstrap.yml on main was red for a day, and descriptions called the two failures known. The tell was a list of red tests that nobody had a repair for."
     prevention: "An error test holds mistakes that one stage of the compiler reports. Run a taken error test with our compiler before the pull request opens. A test that is red on main gets a repair the same day, not a mention."
-    guards: ["rattle/tests/errors/BUILD.bazel: every program there must print exactly its expected errors"]
+    guards: ["rattle/tests/errors/BUILD.bazel, where every program must print exactly its expected errors"]
   a-faster-compiler-did-not-make-the-tests-faster:
     cause: 'The planted bugs went from rustc to Rattle to make a part faster, and a part still took 24 minutes: rattle.sh ran the tests of a crate one after the other, many of which wait for a clock, built the changed crate twice and linked programs that nothing reads. The time of each step had not been measured before the change.'
     prevention: 'The tests of a crate run side by side, and a run for one planted bug builds only what judges it. controls.py prints where the time of a part went, crate by crate, so the next slow step is read and not guessed.'
