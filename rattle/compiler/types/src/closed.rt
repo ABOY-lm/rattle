@@ -446,9 +446,10 @@ impl Items {
         true
     }
 
-    /// Whether every entry in the table names a known item of the right sort and has enough
-    /// children for the parameters the head references. See [`Self::knows_entry`]. This does
-    /// not check the full arity of each node; the caller checks that separately.
+    /// Whether every entry in the table is a known node: a head that names an item names a
+    /// known item of the right sort, and there are enough children for the parameters the head
+    /// references. See [`Self::knows_entry`]. This does not check the full arity of each node;
+    /// `has_all_children` does.
     pub fn knows_table(&self, table: &Table) -> bool
         ensures { IsTrue result ↔ Knows self.now table.now }
     {
@@ -468,11 +469,11 @@ impl Items {
         self.knows_node(table.head_at(ty), table.children_at(ty).len())
     }
 
-    /// Whether this head names a known item of the right sort (see [`Self::knows_head`]) and
-    /// there are at least as many children as the head needs: all of a named type's or impl's
-    /// parameters, or a bound's trait parameters less its witness and less `Self` when it does
-    /// not bind `Self`. This does not check the node's full arity; the caller checks that
-    /// separately.
+    /// Whether this head names a known item of the right sort when it names one (see
+    /// [`Self::knows_head`]), and there are at least as many children as the head needs: all of
+    /// a named type's or impl's parameters, or a bound's trait parameters less its witness and
+    /// less `Self` when it does not bind `Self`. This does not check the node's full arity;
+    /// `has_all_children` does.
     #[inline(always)]
     fn knows_node(&self, head: Head, children: usize) -> bool
         ensures { IsTrue result ↔ KnowsNode self.now head children }
