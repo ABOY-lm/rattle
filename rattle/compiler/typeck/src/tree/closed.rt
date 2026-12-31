@@ -333,6 +333,10 @@ impl<'a> ClosedTree<'a> {
         &self.tree.arms[run.start as usize..run.end as usize]
     }
 
+    /// The subpatterns of the patterns in this run, as pairs of a position and the pattern
+    /// there: a field index for a constructor, tuple or struct pattern, or an element index
+    /// for an array or slice pattern. Callers match the position against the fields they
+    /// expect, so the pairs may be out of order; `run` must be a subpatterns run.
     pub fn subpatterns(&self, run: Run) -> &'a [(u32, Pattern)]
         requires { HasRun self.now Column.subpatterns run }
         ensures { All (HasSubpattern self.now) result.now }
@@ -342,6 +346,9 @@ impl<'a> ClosedTree<'a> {
     }
 }
 
+/// Records that the variable at `index` is addressed, setting its entry to `true`.
+/// Grows the list with `false` entries when the index is past its end, so the list
+/// always covers every index marked so far.
 fn mark(marks: &mut Vec<bool>, index: usize) {
     if index < marks.len() {
         marks[index] = true;
