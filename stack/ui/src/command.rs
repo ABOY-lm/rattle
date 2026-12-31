@@ -33,9 +33,12 @@ impl Streams<'_> {
         }
     }
 
+    /// Says `message`, and gives `status` back, or 1 for a 0 if it can't be written: then a warning would be lost.
     fn fail(&mut self, message: &str, status: i32) -> i32 {
-        let _ = writeln!(self.err, "ui: {message}");
-        status
+        match writeln!(self.err, "ui: {message}").and_then(|()| self.err.flush()) {
+            Err(error) if error.kind() != ErrorKind::BrokenPipe => status.max(1),
+            _ => status,
+        }
     }
 
     fn read(&mut self) -> Result<String, i32> {
@@ -68,18 +71,18 @@ pub fn run(words: &[String], mut streams: Streams<'_>) -> i32 {
 
 fn html(streams: &mut Streams<'_>) -> Result<i32, i32> {
     let translation = crate::html::to_markup(&streams.read()?);
-    let status = streams.answer(&translation.code, 0);
+    let mut status = streams.answer(&translation.code, 0);
     for flag in &translation.flags {
-        streams.fail(&format!("{flag:?}"), 0);
+        status = streams.fail(&format!("{flag:?}"), status);
     }
     Ok(status)
 }
 
 fn fmt(streams: &mut Streams<'_>) -> Result<i32, i32> {
     let formatted = crate::format::format(&streams.read()?);
-    let status = streams.answer(&formatted.text, 0);
+    let mut status = streams.answer(&formatted.text, 0);
     for line in &formatted.skipped {
-        streams.fail(&format!("line {line}: markup! left as written"), 0);
+        status = streams.fail(&format!("line {line}: markup! left as written"), status);
     }
     Ok(status)
 }

@@ -116,6 +116,25 @@ fn a_reader_that_has_gone_is_no_error_and_a_full_disk_is_one() {
 }
 
 #[test]
+fn a_warning_that_cannot_be_written_is_an_error() {
+    for (line, input) in [("fmt", "markup!(div { else });"), ("html", "<!-- a note --><p>Hi</p>")] {
+        let (status, _, err) = ui(line, &mut input.as_bytes());
+        assert!(status == 0 && err.starts_with("ui: "), "{line} warns: {status} {err}");
+        for (left, late) in [(0, false), (1, false), (0, true)] {
+            for (kind, status) in [(ErrorKind::BrokenPipe, 0), (ErrorKind::StorageFull, 1)] {
+                let mut out = Vec::new();
+                let streams = Streams { input: &mut input.as_bytes(), out: &mut out, err: &mut Ends { left, late, kind } };
+                assert_eq!(run(&[line.to_string()], streams), status, "{line}, {left}, {late}, {kind}");
+                assert!(!out.is_empty(), "{line} answers all the same");
+            }
+        }
+    }
+    // A command that fails keeps its own status.
+    let streams = Streams { input: &mut Waits, out: &mut Vec::new(), err: &mut Ends { left: 0, late: false, kind: ErrorKind::StorageFull } };
+    assert_eq!(run(&["help".to_string()], streams), 2);
+}
+
+#[test]
 fn standard_input_that_is_not_text_is_an_error() {
     for line in ["", "html", "fmt", "lint"] {
         let (status, out, err) = ui(line, &mut b"<p>\xff</p>".as_slice());
