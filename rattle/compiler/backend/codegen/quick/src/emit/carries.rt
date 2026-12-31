@@ -98,6 +98,7 @@ where
     }
 }
 
+/// Adds the two values with an `add` into the register `to`. It may change `rax` and `r11` on the way, as its contract says.
 fn sum<level l>(out: &mut Encoder, width: u8, left: Place, right: Place, to: u8)
 where
     l >= 1,
