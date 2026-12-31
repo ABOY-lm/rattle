@@ -962,6 +962,8 @@ impl Encode for Part {
     }
 }
 
+/// An impl block for a type, either inherent or implementing a trait.
+/// Name, namesakes, witnesses, the unsized-trait marker, and wide-head data are left unset by `new` and filled in later.
 #[derive(Clone, Drop, PartialEq)]
 pub struct Impl {
     self_ty: Ty,
