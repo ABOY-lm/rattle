@@ -230,3 +230,36 @@ fn register_names_that_take_too_many_bytes_are_refused_before_any_is_made() {
     // These would take hundreds of gigabytes if they were made.
     refused(&[(1 << 20, 524_287)]);
 }
+
+#[test]
+fn kernel_device_requirements_report_missing_version_and_features() {
+    let vk_1_0 = 1u32 << 22;
+    let vk_1_1 = (1u32 << 22) | (1u32 << 12);
+    let vk_1_2 = (1u32 << 22) | (2u32 << 12);
+    let mut full = [0u32; 55];
+    full[39] = 1; // shaderFloat64
+    full[40] = 1; // shaderInt64
+    let mut full_1_2 = [0u32; 47];
+    full_1_2[38] = 1; // bufferDeviceAddress
+
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_2, &full, &full_1_2), Vec::<&str>::new());
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_0, &full, &full_1_2), vec!["Vulkan 1.2"]);
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_1, &full, &full_1_2), vec!["Vulkan 1.2"]);
+
+    let mut no_f64 = full;
+    no_f64[39] = 0;
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_2, &no_f64, &full_1_2), vec!["shaderFloat64"]);
+
+    let mut no_i64 = full;
+    no_i64[40] = 0;
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_2, &no_i64, &full_1_2), vec!["shaderInt64"]);
+
+    let mut no_bda = full_1_2;
+    no_bda[38] = 0;
+    assert_eq!(runtime::missing_kernel_requirements(vk_1_2, &full, &no_bda), vec!["bufferDeviceAddress"]);
+
+    assert_eq!(
+        runtime::missing_kernel_requirements(vk_1_2, &[0u32; 55], &[0u32; 47]),
+        vec!["shaderFloat64", "shaderInt64", "bufferDeviceAddress"]
+    );
+}
