@@ -95,6 +95,7 @@ fn main() {
     match mode.as_deref() {
         Some("flex") => flex_boxes::run(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
         Some("flex-margins") => flex_boxes::margins(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
+        Some("flex-lines") => flex_boxes::wrap(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
         Some("flex-padded-shrink") => show_flex(node("main", "page", "display:flex;width:100px;gap:10px", vec![
             node("div", "first", "flex:0 1 80px;padding:0 5px", vec![]),
             node("div", "second", "flex:0 1 40px;padding:0 10px", vec![]),
@@ -126,11 +127,10 @@ fn main() {
             node("main", "page", "display:flex;width:0.015625px", vec![node("div", "first", "", vec![])]),
             &[("page", &[]), ("first", &[0])], "#first{flex:.49 0 0px}", "#first{flex:0 0 0px}"),
         Some("flex-order") => show_flex_order(),
-        Some("flex-wrap") => show_refused_sheet(node("main", "page", "width:100px", vec![
+        Some("flex-wrap") => show_flex(node("main", "page", "width:100px", vec![
             node("div", "first", "width:60px;height:10px", vec![]),
             node("div", "second", "width:60px;height:10px", vec![]),
-        ]), &[("page", &[]), ("first", &[0]), ("second", &[1])],
-            "main{display:flex;flex-wrap:wrap}", "main{display:block}"),
+        ]), "main{display:flex;flex-wrap:wrap}"),
         Some("tiny") => {
             let root = node("main", "page", "", vec![
                 node("div", "first", "height:0.99999999px", vec![]),

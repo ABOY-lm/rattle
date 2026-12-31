@@ -9,6 +9,7 @@ use crate::style::{Binary32, FontSize, Length, SCALE, decimal, space};
 // With six fractional digits, the smallest positive factor has exponent -43
 // in Binary32. Use that step as a common denominator for factor arithmetic.
 const ONE: i64 = 1 << 43;
+const MAX_LINE_ITEMS: usize = 256;
 
 /// The input that supplies a flex item’s initial main size.
 #[derive(Clone, Copy)]
@@ -58,11 +59,34 @@ impl Align {
     }
 }
 
+/// The alignment of wrapped lines in the cross axis.
+#[derive(Clone, Copy)]
+struct ContentAlign { align: Align, safe: bool }
+
+impl ContentAlign {
+    /// Parses the line distributions and positional alignments.
+    fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split(space).filter(|word: &&str| !word.is_empty());
+        let first = words.next()?;
+        let qualified = matches!(first, "safe" | "unsafe");
+        let position = if qualified { words.next()? } else { first };
+        if words.next().is_some() { return None; }
+        let align = match position {
+            "space-between" if !qualified => Align::Between,
+            "space-around" if !qualified => Align::Around,
+            "space-evenly" if !qualified => Align::Evenly,
+            "normal" | "stretch" if qualified => return None,
+            _ => Align::parse(position, false)?,
+        };
+        Some(Self { align, safe: first == "safe" })
+    }
+}
+
 /// The CSS properties that participate in flex layout.
 #[derive(Clone, Copy)]
 pub(super) enum Key {
-    Direction, Grow, Shrink, Basis, Flex, Wrap, Gap, GapSide(usize),
-    Align, ItemAlign, Justify, Min(usize), Max(usize),
+    Direction, Grow, Shrink, Basis, Flex, Wrap, Flow, Gap, GapSide(usize),
+    Align, ItemAlign, Justify, ContentAlign, Min(usize), Max(usize),
 }
 
 /// The typed value of a flex declaration.
@@ -70,7 +94,8 @@ pub(super) enum Key {
 enum Value {
     Direction(usize), Grow(i64), Shrink(i64), Basis(Basis), Flex(i64, i64, Basis),
     Gap([Length; 2]), GapSide(usize, Length), Align(Align), ItemAlign(Option<Align>),
-    Justify(Align), Min(usize, Option<Length>), Max(usize, Option<Length>), Nowrap,
+    Justify(Align), ContentAlign(ContentAlign), Min(usize, Option<Length>), Max(usize, Option<Length>),
+    Wrap(bool), Flow(usize, bool),
 }
 
 /// A flex declaration ready for the cascade.
@@ -81,6 +106,7 @@ pub(super) struct Setting(Value);
 #[derive(Clone, Copy)]
 pub(super) struct Properties {
     main: usize,
+    wrap: bool,
     grow: i64,
     shrink: i64,
     basis: Basis,
@@ -88,14 +114,16 @@ pub(super) struct Properties {
     align: Align,
     item_align: Option<Align>,
     justify: Align,
+    content_align: ContentAlign,
     min: [Option<Length>; 2],
     max: [Option<Length>; 2],
 }
 
 impl Default for Properties {
     fn default() -> Self {
-        Self { main: 0, grow: 0, shrink: ONE, basis: Basis::Auto, gap: [Length::default(); 2],
-               align: Align::Stretch, item_align: None, justify: Align::Start, min: [None; 2], max: [None; 2] }
+        Self { main: 0, wrap: false, grow: 0, shrink: ONE, basis: Basis::Auto, gap: [Length::default(); 2],
+               align: Align::Stretch, item_align: None, justify: Align::Start,
+               content_align: ContentAlign { align: Align::Stretch, safe: false }, min: [None; 2], max: [None; 2] }
     }
 }
 
@@ -135,6 +163,37 @@ fn gap(text: &str) -> Option<Length> {
     if text == "normal" { Some(Length::default()) } else { Length::parse(text, false) }
 }
 
+/// Reads a supported flex direction.
+fn direction(text: &str) -> Option<usize> {
+    match text {
+        "row" => Some(0),
+        "column" => Some(1),
+        _ => None,
+    }
+}
+
+/// Reads a supported flex wrapping mode.
+fn wrapping(text: &str) -> Option<bool> {
+    match text {
+        "nowrap" => Some(false),
+        "wrap" => Some(true),
+        _ => None,
+    }
+}
+
+/// Expands flex-flow in either order, resetting omitted longhands.
+fn flow(text: &str) -> Option<Value> {
+    let mut main = None;
+    let mut wrap = None;
+    for word in text.split(space).filter(|word: &&str| !word.is_empty()) {
+        if let Some(axis) = direction(word) {
+            if main.replace(axis).is_some() { return None; }
+        } else if wrap.replace(wrapping(word)?).is_some() { return None; }
+    }
+    if main.is_none() && wrap.is_none() { return None; }
+    Some(Value::Flow(main.unwrap_or(0), wrap.unwrap_or(false)))
+}
+
 impl Key {
     /// Finds the flex property with this CSS name.
     pub(super) fn named(name: &str) -> Option<Self> {
@@ -145,12 +204,14 @@ impl Key {
             "flex-basis" => Self::Basis,
             "flex" => Self::Flex,
             "flex-wrap" => Self::Wrap,
+            "flex-flow" => Self::Flow,
             "gap" => Self::Gap,
             "column-gap" => Self::GapSide(0),
             "row-gap" => Self::GapSide(1),
             "align-items" => Self::Align,
             "align-self" => Self::ItemAlign,
             "justify-content" => Self::Justify,
+            "align-content" => Self::ContentAlign,
             "min-width" => Self::Min(0),
             "min-height" => Self::Min(1),
             "max-width" => Self::Max(0),
@@ -164,15 +225,13 @@ impl Key {
         let lower = text.to_ascii_lowercase();
         let text = lower.as_str();
         Some(Setting(match self {
-            Self::Direction if text == "row" => Value::Direction(0),
-            Self::Direction if text == "column" => Value::Direction(1),
-            Self::Direction => return None,
+            Self::Direction => Value::Direction(direction(text)?),
             Self::Grow => Value::Grow(factor(text)?),
             Self::Shrink => Value::Shrink(factor(text)?),
             Self::Basis => Value::Basis(Basis::parse(text)?),
             Self::Flex => shorthand(text)?,
-            Self::Wrap if text == "nowrap" => Value::Nowrap,
-            Self::Wrap => return None,
+            Self::Wrap => Value::Wrap(wrapping(text)?),
+            Self::Flow => flow(text)?,
             Self::Gap => {
                 let mut words = text.split(space).filter(|word: &&str| !word.is_empty());
                 let row = gap(words.next()?)?;
@@ -185,6 +244,7 @@ impl Key {
             Self::ItemAlign if text == "auto" => Value::ItemAlign(None),
             Self::ItemAlign => Value::ItemAlign(Some(Align::parse(text, false)?)),
             Self::Justify => Value::Justify(Align::parse(text, true)?),
+            Self::ContentAlign => Value::ContentAlign(ContentAlign::parse(text)?),
             Self::Min(axis) if text == "auto" => Value::Min(axis, None),
             Self::Max(axis) if text == "none" => Value::Max(axis, None),
             Self::Min(axis) => Value::Min(axis, Some(Length::parse(text, false)?)),
@@ -212,12 +272,14 @@ impl Key {
             Self::Shrink => Value::Shrink(props.shrink),
             Self::Basis => Value::Basis(props.basis),
             Self::Flex => Value::Flex(props.grow, props.shrink, props.basis),
-            Self::Wrap => Value::Nowrap,
+            Self::Wrap => Value::Wrap(props.wrap),
+            Self::Flow => Value::Flow(props.main, props.wrap),
             Self::Gap => Value::Gap(props.gap),
             Self::GapSide(axis) => Value::GapSide(axis, props.gap[axis]),
             Self::Align => Value::Align(props.align),
             Self::ItemAlign => Value::ItemAlign(props.item_align),
             Self::Justify => Value::Justify(props.justify),
+            Self::ContentAlign => Value::ContentAlign(props.content_align),
             Self::Min(axis) => Value::Min(axis, props.min[axis]),
             Self::Max(axis) => Value::Max(axis, props.max[axis]),
         })
@@ -247,9 +309,11 @@ impl Properties {
             Value::Align(align) => self.align = align,
             Value::ItemAlign(align) => self.item_align = align,
             Value::Justify(justify) => self.justify = justify,
+            Value::ContentAlign(align) => self.content_align = align,
             Value::Min(axis, value) => self.min[axis] = value,
             Value::Max(axis, value) => self.max[axis] = value,
-            Value::Nowrap => {}
+            Value::Wrap(wrap) => self.wrap = wrap,
+            Value::Flow(main, wrap) => { self.main = main; self.wrap = wrap; }
         }
     }
 
@@ -330,6 +394,9 @@ impl Item {
         let [start, end] = self.margin[axis];
         self.inset[axis] + start.unwrap_or(0) + end.unwrap_or(0)
     }
+
+    /// Measures the size used to collect this item into a line.
+    fn hypothetical(&self, main: usize) -> i64 { self.target + self.outer_extra(main) }
 }
 
 /// Resolves positive free space for auto margins in whole layout units.
@@ -394,16 +461,123 @@ fn distribute(items: &mut [Item], room: i64) -> Option<()> {
     Some(())
 }
 
+type PlanError = (Option<usize>, &'static str);
+
+/// A consecutive run of items and its used cross size.
+struct Line {
+    end: usize,
+    cross_size: i64,
+}
+
+/// Collects by hypothetical outer size, allowing an oversized first item.
+fn collect_lines(items: &[Item], main: usize, gap: i64, limit: i64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut used = 0;
+    for (index, item) in items.iter().enumerate() {
+        let outer = item.hypothetical(main);
+        if index > start && used + gap + outer > limit {
+            lines.push(Line { end: index, cross_size: 0 });
+            start = index;
+            used = 0;
+        }
+        used += outer;
+        if index > start { used += gap; }
+    }
+    lines.push(Line { end: items.len(), cross_size: 0 });
+    lines
+}
+
+/// Measures a line from the largest outer hypothetical cross size.
+fn measure_cross(items: &[Item], slots: &[(usize, usize)], cross: usize) -> Result<i64, PlanError> {
+    let mut cross_size = 0;
+    for (item, &(slot, _)) in items.iter().zip(slots) {
+        let natural = item.cross.or(item.natural_cross).ok_or((Some(slot), "unresolved automatic cross size"))?;
+        cross_size = cross_size.max(natural.clamp(item.cross_bounds[0], item.cross_bounds[1]) + item.outer_extra(cross));
+    }
+    Ok(cross_size)
+}
+
+/// Stretches the lines or checks the precision of their alignment offsets.
+fn align_lines(lines: &mut [Line], align: Align, free: i64, definite: bool) -> Result<i64, PlanError> {
+    let count = lines.len() as i64;
+    if align == Align::Stretch && free > 0 {
+        if !definite { return Err((None, "align-content stretch with an indefinite cross size")); }
+        if free % count != 0 { return Err((None, "fractional align-content stretch")); }
+        for line in lines { line.cross_size += free / count; }
+        return Ok(0);
+    }
+    let divisor = match align {
+        Align::Center => 2,
+        Align::Between if free > 0 && count > 1 => count - 1,
+        Align::Around if free > 0 => 2 * count,
+        Align::Evenly if free > 0 => count + 1,
+        _ => 1,
+    };
+    if free % divisor != 0 { return Err((None, "fractional align-content offset")); }
+    Ok(free)
+}
+
+/// Resolves flexible lengths and places the items within one line.
+fn place_line(items: &mut [Item], slots: &[(usize, usize)], props: Properties,
+              main_size: i64, gap: i64, cross_size: i64, cross_at: i64,
+              children: &mut Vec<Placement>) -> Result<(), PlanError> {
+    let (main, cross) = (props.main, 1 - props.main);
+    let gaps = gap * items.len().saturating_sub(1) as i64;
+    let extras = items.iter().map(|item: &Item| item.outer_extra(main)).sum::<i64>();
+    let room = main_size - gaps - extras;
+    distribute(items, room).ok_or((None, "fractional limit on free flex space"))?;
+    let free = room - items.iter().map(|item: &Item| item.target).sum::<i64>();
+    let autos = items.iter().flat_map(|item: &Item| item.margin[main]).filter(|side| side.is_none()).count() as i64;
+    let share = auto_margin(free, autos).ok_or_else(|| {
+        let index = items.iter().position(|item: &Item| item.margin[main].contains(&None)).unwrap();
+        (Some(slots[index].0), "fractional main-axis auto margin")
+    })?;
+    let free = free - share * autos;
+    let count = items.len() as i64;
+    let mut starts_at = 0;
+    for (index, (item, &(slot, _))) in items.iter().zip(slots).enumerate() {
+        let [cross_start, cross_end] = item.margin[cross];
+        let cross_autos = i64::from(cross_start.is_none()) + i64::from(cross_end.is_none());
+        let stretches = item.align == Align::Stretch && item.auto_cross && cross_autos == 0;
+        let natural = if stretches {
+            (cross_size - item.outer_extra(cross)).max(0)
+        } else {
+            item.cross.or(item.natural_cross).ok_or((Some(slot), "unresolved textless cross size"))?
+        };
+        let cross_content = natural.clamp(item.cross_bounds[0], item.cross_bounds[1]);
+        let cross_free = cross_size - cross_content - item.outer_extra(cross);
+        let cross_offset = if cross_autos == 0 {
+            cross_start.unwrap_or(0) + item.align.offset(cross_free, 0, 1)
+        } else {
+            let share = auto_margin(cross_free, cross_autos).ok_or((Some(slot), "fractional cross-axis auto margin"))?;
+            cross_start.unwrap_or(share)
+        };
+        let [start, end] = item.margin[main].map(|side| side.unwrap_or(share));
+        let mut child = Placement { pos: [0; 2], size: [0; 2] };
+        child.size[main] = item.target;
+        child.size[cross] = cross_content;
+        child.pos[main] = starts_at + start + props.justify.offset(free, index as i64, count);
+        child.pos[cross] = cross_at + cross_offset;
+        starts_at += start + item.target + item.inset[main] + end + gap;
+        children.push(child);
+    }
+    Ok(())
+}
+
 impl Plan {
     /// Sizes and places the visible children of a flex container.
     pub(super) fn make(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height: Option<Px>,
-                       height_bounds: [i64; 2]) -> Result<Self, (Option<usize>, &'static str)> {
+                       height_bounds: [i64; 2]) -> Result<Self, PlanError> {
         let props = node.style.flex;
         let (main, cross) = (props.main, 1 - props.main);
         let available = [Some(width), height];
-        if node.children.len() > 256 { return Err((None, "more than 256 items on a flex line")); }
+        let definite_main = available[main].map(|px| px.units() as i64);
+        let definite_cross = available[cross].map(|px| px.units() as i64);
+        if (!props.wrap || definite_main.is_none()) && node.children.len() > MAX_LINE_ITEMS {
+            return Err((None, "more than 256 items on a flex line"));
+        }
         let gap = length(Some(props.gap[main]), available[main]).ok_or((None, "gap outside the layout range"))?.unwrap_or(0);
-        let gaps = gap * node.children.len().saturating_sub(1) as i64;
         let mut items = Vec::new();
         for &(slot, index) in &node.children {
             let child = &tree[index];
@@ -436,56 +610,54 @@ impl Plan {
                 frozen: false, violation: 0,
             });
         }
-        let extras = items.iter().map(|item: &Item| item.outer_extra(main)).sum::<i64>();
-        let natural_main = items.iter().map(|item: &Item| item.target).sum::<i64>() + gaps + extras;
-        let main_size = available[main].map_or(natural_main.clamp(height_bounds[0], height_bounds[1]), |px| px.units() as i64);
-        distribute(&mut items, main_size - gaps - extras)
-            .ok_or((None, "fractional limit on free flex space"))?;
-        let mut cross_size = available[cross].map_or(0, |px| px.units() as i64);
-        if available[cross].is_none() {
-            for (index, item) in items.iter().enumerate() {
-                let natural = item.cross.or(item.natural_cross)
-                    .ok_or((Some(node.children[index].0), "unresolved automatic cross size"))?;
-                cross_size = cross_size.max(natural.clamp(item.cross_bounds[0], item.cross_bounds[1]) + item.outer_extra(cross));
+        let main_size = if let Some(main_size) = definite_main { main_size } else {
+            let natural_main = items.iter().map(|item: &Item| item.hypothetical(main)).sum::<i64>()
+                + gap * items.len().saturating_sub(1) as i64;
+            if props.wrap && items.len() > 1 && natural_main > height_bounds[1] && height_bounds[1] < MAX as i64 {
+                return Err((None, "wrapping a column with auto height limited by max-height"));
             }
-            cross_size = cross_size.clamp(height_bounds[0], height_bounds[1]);
+            natural_main.clamp(height_bounds[0], height_bounds[1])
+        };
+        let mut lines = if props.wrap && definite_main.is_some() {
+            collect_lines(&items, main, gap, main_size)
+        } else {
+            vec![Line { end: items.len(), cross_size: 0 }]
+        };
+        let count = lines.len() as i64;
+        let cross_gap = if count > 1 {
+            length(Some(props.gap[cross]), available[cross]).ok_or((None, "gap outside the layout range"))?.unwrap_or(0)
+        } else { 0 };
+        let mut start = 0;
+        let mut natural_cross = cross_gap * (count - 1);
+        for line in &mut lines {
+            if line.end - start > MAX_LINE_ITEMS { return Err((None, "more than 256 items on a flex line")); }
+            line.cross_size = match (props.wrap, definite_cross) {
+                (false, Some(cross_size)) => cross_size,
+                _ => measure_cross(&items[start..line.end], &node.children[start..line.end], cross)?,
+            };
+            natural_cross += line.cross_size;
+            start = line.end;
         }
-        let free = main_size - gaps - extras - items.iter().map(|item: &Item| item.target).sum::<i64>();
-        let autos = items.iter().flat_map(|item: &Item| item.margin[main]).filter(|side| side.is_none()).count() as i64;
-        let share = auto_margin(free, autos).ok_or_else(|| {
-            let index = items.iter().position(|item: &Item| item.margin[main].contains(&None)).unwrap();
-            (Some(node.children[index].0), "fractional main-axis auto margin")
-        })?;
-        let free = free - share * autos;
-        let count = items.len() as i64;
-        let mut starts_at = 0;
+        let cross_size = definite_cross.unwrap_or(natural_cross.clamp(height_bounds[0], height_bounds[1]));
+        let mut align = Align::Start;
+        let mut free = 0;
+        if props.wrap {
+            free = cross_size - natural_cross;
+            align = if props.content_align.safe && free < 0 { Align::Start } else { props.content_align.align };
+            free = align_lines(&mut lines, align, free, definite_cross.is_some())?;
+        } else {
+            // The lone line fills the definite cross size or the clamped auto cross size.
+            lines[0].cross_size = cross_size;
+        }
+        let mut cross_at = 0;
+        let mut start = 0;
         let mut children = Vec::new();
-        for (index, item) in items.into_iter().enumerate() {
-            let slot = node.children[index].0;
-            let [cross_start, cross_end] = item.margin[cross];
-            let cross_autos = i64::from(cross_start.is_none()) + i64::from(cross_end.is_none());
-            let stretches = item.align == Align::Stretch && item.auto_cross && cross_autos == 0;
-            let natural = if stretches {
-                (cross_size - item.outer_extra(cross)).max(0)
-            } else {
-                item.cross.or(item.natural_cross).ok_or((Some(slot), "unresolved textless cross size"))?
-            };
-            let cross_content = natural.clamp(item.cross_bounds[0], item.cross_bounds[1]);
-            let cross_free = cross_size - cross_content - item.outer_extra(cross);
-            let cross_offset = if cross_autos == 0 {
-                cross_start.unwrap_or(0) + item.align.offset(cross_free, 0, 1)
-            } else {
-                let share = auto_margin(cross_free, cross_autos).ok_or((Some(slot), "fractional cross-axis auto margin"))?;
-                cross_start.unwrap_or(share)
-            };
-            let [start, end] = item.margin[main].map(|side| side.unwrap_or(share));
-            let mut child = Placement { pos: [0; 2], size: [0; 2] };
-            child.size[main] = item.target;
-            child.size[cross] = cross_content;
-            child.pos[main] = starts_at + start + props.justify.offset(free, index as i64, count);
-            child.pos[cross] = cross_offset;
-            starts_at += start + item.target + item.inset[main] + end + gap;
-            children.push(child);
+        for (index, line) in lines.into_iter().enumerate() {
+            let position = cross_at + align.offset(free, index as i64, count);
+            place_line(&mut items[start..line.end], &node.children[start..line.end], props,
+                       main_size, gap, line.cross_size, position, &mut children)?;
+            cross_at += line.cross_size + cross_gap;
+            start = line.end;
         }
         let height = if main == 1 { main_size } else { cross_size };
         size(height).ok_or((None, "flex height outside the layout range"))?;

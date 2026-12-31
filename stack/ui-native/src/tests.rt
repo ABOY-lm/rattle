@@ -1030,18 +1030,254 @@ fn flex_min_and_max_constraints_refreeze_the_line() {
     assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(30, 0, 70, 1));
 }
 
-/// Checks that unresolved intrinsic sizes and wrapping are diagnosed.
+/// Checks that unresolved intrinsic sizes name the item.
 #[test]
-fn unresolved_intrinsic_sizes_and_wrapping_are_diagnosed() {
+fn unresolved_intrinsic_flex_sizes_are_diagnosed() {
     let root = node("main", "display:flex", vec![
         node("div", "", vec![node("div", "width:50%", vec![])]),
     ]);
     let error = layout(&page(&root)).unwrap_err();
     assert_eq!(error.diagnostics()[0].at, At::Node(vec![0]));
     assert_eq!(error.diagnostics()[0].name, "flex");
-    let root = node("main", "display:flex; flex-wrap:wrap", vec![]);
+}
+
+#[test]
+fn reverse_and_invalid_flex_flow_keep_their_declaration_locations() {
+    let root = node("main", "display:flex", vec![]);
+    for (property, value) in [
+        ("flex-wrap", "wrap-reverse"), ("flex-flow", "column wrap-reverse"),
+        ("flex-flow", "row column"), ("flex-flow", "wrap nowrap"),
+        ("align-content", "safe space-around"), ("align-content", "last baseline"),
+    ] {
+        let css = format!("main {{ width:100px; {property}:{value} }}");
+        let sheet = Sheet::parse(&css).unwrap();
+        let error = layout(&page(&root).sheet(&sheet)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].name, property);
+        assert_eq!(error.diagnostics()[0].value, value);
+        assert_eq!(error.diagnostics()[0].at, At::Sheet { sheet: 0, offset: css.find(property).unwrap() });
+    }
+}
+
+#[test]
+fn wrapping_uses_outer_hypothetical_sizes_and_keeps_an_exact_fit() {
+    for (min, x, y, height) in [("55px", 2881, 0, 7), ("55.015625px", 0, 10, 15)] {
+        let root = node("main", "display:flex;width:100.015625px;flex-wrap:wrap;row-gap:3px;column-gap:5px", vec![
+            node("div", "flex:0 0 70px;max-width:38px;padding-left:1px;margin-right:1.015625px;height:7px", vec![]),
+            node("div", &format!("flex:0 0 10px;min-width:{min};height:5px"), vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        let second = boxes.border_box(boxes.find(&[1]).unwrap());
+        assert_eq!([second.x, second.y], [Px::from_units(x), Px::whole(y)]);
+        let container = boxes.border_box(boxes.find(&[]).unwrap());
+        assert_eq!([container.width, container.height], [Px::from_units(6401), Px::whole(height)]);
+    }
+}
+
+#[test]
+fn an_oversized_item_wraps_alone_before_shrinking() {
+    let root = node("main", "display:flex;width:20px;flex-wrap:wrap;row-gap:2px", vec![
+        node("div", "width:35px;height:5px", vec![]),
+        node("div", "width:0;height:4px", vec![]),
+        node("div", "width:20px;height:5px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 20, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 7, 0, 4));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(0, 7, 20, 5));
+}
+
+#[test]
+fn each_wrapped_line_distributes_its_own_rounded_flex_shares() {
+    let root = node("main", "display:flex;width:65px;flex-wrap:wrap;column-gap:3px", vec![
+        node("div", "flex:1 1 20px;height:3px", vec![]),
+        node("div", "flex:2 1 20px;height:5px", vec![]),
+        node("div", "flex:1 1 45px;height:4px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    let first = boxes.border_box(boxes.find(&[0]).unwrap());
+    let second = boxes.border_box(boxes.find(&[1]).unwrap());
+    assert_eq!([first.width.units(), second.x.units(), second.width.units()], [1749, 1941, 2219]);
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(0, 5, 65, 4));
+}
+
+#[test]
+fn align_content_distributes_the_cross_space_between_lines() {
+    for (align, first, second) in [
+        ("normal", 0, 34), ("stretch", 0, 34), ("start", 0, 10), ("flex-start", 0, 10),
+        ("end", 24, 34), ("flex-end", 24, 34), ("center", 12, 22),
+        ("space-between", 0, 34), ("space-around", 6, 28), ("space-evenly", 8, 26),
+    ] {
+        let css = format!("display:flex;width:40px;height:46px;flex-wrap:wrap;row-gap:2px;align-content:{align}");
+        let root = node("main", &css, vec![
+            node("div", "width:30px;height:8px", vec![]),
+            node("div", "width:30px;height:12px;align-self:end", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, first, 30, 8), "{align}");
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, second, 30, 12), "{align}");
+    }
+}
+
+#[test]
+fn a_wrapping_container_with_one_line_uses_its_natural_cross_size() {
+    for (mode, y) in [("nowrap", 30), ("wrap", 0)] {
+        let root = node("main", &format!("display:flex;flex-wrap:{mode};height:40px;align-content:start"), vec![
+            node("div", "width:20px;height:10px;align-self:end", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, y, 20, 10));
+        assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 40));
+    }
+    let empty = node("main", "display:flex;flex-wrap:wrap", vec![]);
+    let boxes = layout(&page(&empty)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 100, 0));
+}
+
+#[test]
+fn stretched_lines_subtract_cross_margins_before_stretching_items() {
+    let root = node("main", "display:flex;width:50px;height:40px;flex-wrap:wrap", vec![
+        node("div", "width:30px;margin:2px 0 4px", vec![]),
+        node("div", "width:30px;height:10px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 2, 30, 12));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 18, 30, 10));
+}
+
+#[test]
+fn definite_columns_wrap_with_gaps_in_their_own_axes() {
+    let root = node("main", "display:flex;width:80px;height:60px;flex-flow:wrap column;row-gap:10%;column-gap:10%;align-content:start", vec![
+        node("div", "width:30px;height:25px", vec![]),
+        node("div", "width:20px;height:25px", vec![]),
+        node("div", "width:10px;height:25px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 31, 20, 25));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(38, 0, 10, 25));
+}
+
+#[test]
+fn an_auto_height_column_has_one_line() {
+    let root = node("main", "display:flex;width:80px;max-height:100px;flex-flow:column wrap;row-gap:5px;align-content:start", vec![
+        node("div", "width:30px;height:25px", vec![]),
+        node("div", "width:20px;height:25px", vec![]),
+        node("div", "width:10px;height:25px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 80, 85));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(0, 60, 10, 25));
+}
+
+#[test]
+fn wrapped_rows_use_zero_for_a_cyclic_percentage_gap() {
+    let root = node("main", "display:flex;width:40px;flex-wrap:wrap;row-gap:10%", vec![
+        node("div", "width:30px;height:25px", vec![]), node("div", "width:30px;height:25px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 25, 30, 25));
+    assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()), rect(0, 0, 40, 50));
+}
+
+#[test]
+fn overflowing_wrapped_lines_follow_the_alignment_fallback() {
+    for (align, y) in [
+        ("safe center", 26), ("unsafe center", 20),
+        ("space-around", 26), ("space-evenly", 26), ("space-between", 26),
+    ] {
+        let root = node("main", &format!(
+            "display:flex;width:40px;height:8px;padding-top:16px;flex-wrap:wrap;align-content:{align}"
+        ), vec![
+            node("div", "width:30px;height:10px", vec![]), node("div", "width:30px;height:10px", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, y, 30, 10), "{align}");
+    }
+}
+
+#[test]
+fn wrapped_lines_resolve_auto_margins_independently_and_keep_input_slots() {
+    let root = node("main", "display:flex;width:40px;flex-wrap:wrap", vec![
+        node("div", "width:30px;height:5px;margin-left:auto", vec![]),
+        node("div", "display:none;width:90px", vec![]),
+        node("div", "width:30px;height:5px;margin-right:auto", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(10, 0, 30, 5));
+    assert!(boxes.find(&[1]).is_none());
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(0, 5, 30, 5));
+}
+
+#[test]
+fn flex_flow_inherits_both_longhands_and_resets_omitted_values() {
+    let children = || vec![
+        node("div", "flex:none;width:40px;height:25px", vec![]),
+        node("div", "flex:none;width:40px;height:25px", vec![]),
+    ];
+    for (css, height, expected) in [
+        ("flex-flow:inherit", 80, rect(0, 25, 40, 25)),
+        ("flex-flow:inherit", 40, rect(40, 0, 40, 25)),
+        ("flex-wrap:wrap;flex-flow:column", 40, rect(0, 25, 40, 25)),
+        ("flex-direction:column;flex-flow:wrap", 40, rect(0, 25, 40, 25)),
+        ("flex-flow:inherit;flex-flow:unset", 40, rect(40, 0, 40, 25)),
+    ] {
+        let root = node("main", "flex-flow:column wrap", vec![
+            node("div", &format!("display:flex;width:60px;height:{height}px;align-content:start;{css}"), children()),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), expected, "{css}");
+    }
+}
+
+#[test]
+fn line_distribution_fallbacks_apply_to_a_single_wrapped_line() {
+    for (align, y) in [("space-between", 0), ("space-around", 15), ("space-evenly", 15)] {
+        let root = node("main", &format!("display:flex;height:40px;flex-wrap:wrap;align-content:{align}"), vec![
+            node("div", "width:20px;height:10px", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, y, 20, 10));
+    }
+}
+
+#[test]
+fn a_nested_wrapping_flex_container_uses_its_own_lines() {
+    let root = node("main", "display:flex;width:60px;flex-wrap:wrap", vec![
+        node("div", "display:flex;width:40px;height:20px;min-width:0;flex-wrap:wrap;align-content:start", vec![
+            node("div", "width:30px;height:5px", vec![]), node("div", "width:30px;height:5px", vec![]),
+        ]),
+        node("div", "width:30px;height:7px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), rect(0, 5, 30, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 20, 30, 7));
+}
+
+#[test]
+fn the_flex_item_limit_applies_to_each_wrapped_line() {
+    let children = || (0..257).map(|_| node("div", "width:1px;height:1px", vec![])).collect();
+    let root = node("main", "display:flex;width:1px;flex-wrap:wrap", children());
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[256]).unwrap()), rect(0, 256, 1, 1));
+    let root = node("main", "display:flex;width:400px;flex-wrap:wrap", children());
     let error = layout(&page(&root)).unwrap_err();
-    assert_eq!(error.diagnostics()[0].name, "flex-wrap");
+    assert_eq!(error.diagnostics()[0].value, "more than 256 items on a flex line");
+}
+
+#[test]
+fn ambiguous_line_alignment_and_column_limits_are_diagnosed() {
+    for (css, issue) in [
+        ("height:20.015625px;align-content:stretch", "fractional align-content stretch"),
+        ("height:20.015625px;align-content:space-around", "fractional align-content offset"),
+        ("min-height:20px", "align-content stretch with an indefinite cross size"),
+        ("max-height:5px;flex-direction:column", "wrapping a column with auto height limited by max-height"),
+    ] {
+        let root = node("main", &format!("display:flex;width:10px;flex-wrap:wrap;{css}"), vec![
+            node("div", "width:10px;height:5px", vec![]), node("div", "width:10px;height:5px", vec![]),
+        ]);
+        let error = layout(&page(&root)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].value, issue);
+        assert_eq!(error.diagnostics()[0].at, At::Node(vec![]));
+    }
 }
 
 /// Checks that overflowing distributed alignment starts at the content edge.
