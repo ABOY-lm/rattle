@@ -626,8 +626,8 @@ impl<'a> Plan<'a> {
     }
 
     /// Returns `true` if the callee's summary marks it as releasing a lock (via `releases_a_lock`).
-    /// This check excludes plain contracts and releasing drops; those are handled separately by
-    /// `takes_and_drops`.
+    /// Plain contracts are excluded, including releasing drops; `takes_and_drops` accounts for those
+    /// (together with account-binding triples) only when a lock is also acquired.
     fn is_a_release(&self, id: ItemId) -> bool {
         matches!(self.callee(id), Some(callee) if callee.releases_a_lock())
     }
