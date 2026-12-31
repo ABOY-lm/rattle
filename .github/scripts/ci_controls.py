@@ -1470,7 +1470,8 @@ CONTROLS = [
                        "test_trusted_base_asks_again_for_stale_duplicate_red_runs")),
     # A missing landing run at a head that no longer needs the gate keeps trusted-base red.
     ("scripts/ci_slots.py", "require_landing=True) if needed[number] else 0", "require_landing=True)",
-     "test_ci_slots", "test_the_pump_rechecks_when_the_paths_no_longer_need_landing"),
+     "test_ci_slots", ("test_one_pass_of_the_pump_starts_trusted_base_again",
+                       "test_the_pump_rechecks_when_the_paths_no_longer_need_landing")),
     # The landing by hand does not look at the other workflows.
     ("../tools/maintainer/land-pr.sh", ' || ! python3 -I -B "$aside/red_runs.py" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
      "test_land_pr.Landing", ("test_a_red_run_of_another_workflow_stops_the_landing",
