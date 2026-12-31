@@ -54,7 +54,7 @@ fn write(document: &Document) -> Result<Value, Error> {
         };
         fields.push((name.clone(), object(vec![value])));
     }
-    Ok(Value::Object(fields))
+    Ok(Value::Object(fields.into()))
 }
 
 fn read(found: &Value) -> Result<Document, Error> {

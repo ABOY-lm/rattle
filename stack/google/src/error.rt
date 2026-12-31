@@ -8,6 +8,10 @@ use std::fmt;
 pub enum Error {
     /// Refused before anything was sent.
     BadInput(&'static str),
+    /// The data is larger than the service takes.
+    TooLarge,
+    /// No access token could be had. Says why.
+    NoToken(String),
     /// The exchange did not happen or was cut: the network, TLS or the answer's framing.
     Client(client::Error),
     /// The service said no. `code` is the name of its error, such as `PERMISSION_DENIED`.
@@ -20,6 +24,8 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::BadInput(what) => write!(f, "bad input: {what}"),
+            Error::TooLarge => f.write_str("the data is too large"),
+            Error::NoToken(why) => write!(f, "no access token: {why}"),
             Error::Client(error) => write!(f, "the request failed: {error:?}"),
             Error::Service { status, code } => write!(f, "Google answered {status} {code}"),
             Error::Answer(what) => write!(f, "unexpected answer: {what}"),

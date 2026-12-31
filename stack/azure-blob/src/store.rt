@@ -143,7 +143,6 @@ impl Store {
                 client::Error::Io(_) => "the connection failed",
                 client::Error::Malformed(_) => "the answer is malformed",
                 client::Error::TooLarge(_) => "the answer is too large",
-                client::Error::Tunnel(_) => "the proxy refused the tunnel",
                 client::Error::Tls(_) => "the connection could not be secured",
             })
         })?;

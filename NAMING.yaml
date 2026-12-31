@@ -24,8 +24,8 @@ words:
   - {"word": "assets", "meaning": "Static files an app serves"}
   - {"word": "auth", "meaning": "Authentication"}
   - {"word": "aws", "meaning": "Amazon Web Services"}
-  - {"word": "bindgen", "meaning": "Rust declarations from a C header, as Rust's bindgen makes"}
   - {"word": "azure", "meaning": "Microsoft Azure, a cloud"}
+  - {"word": "bindgen", "meaning": "Rust declarations from a C header, as Rust's bindgen makes"}
   - {"word": "blob", "meaning": "A blob in Azure Blob Storage, a named piece of data"}
   - {"word": "cargo", "meaning": "Rust's package tool; ours is run through it"}
   - {"word": "cbindgen", "meaning": "A C header from a crate's exports, as Rust's cbindgen makes"}
@@ -49,7 +49,6 @@ words:
   - {"word": "foreign", "meaning": "Code from another language"}
   - {"word": "google", "meaning": "Google's cloud services"}
   - {"word": "gpu", "meaning": "Graphics processing unit"}
-  - {"word": "google", "meaning": "Google Cloud, a cloud"}
   - {"word": "gtk", "meaning": "GTK, the library that draws windows on Linux"}
   - {"word": "http", "meaning": "HTTP"}
   - {"word": "https", "meaning": "HTTP over TLS"}

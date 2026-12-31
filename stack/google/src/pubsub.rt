@@ -7,7 +7,7 @@
 
 use crate::{object, string, Error, Google};
 use json::Value;
-use secrets::base64;
+use crate::base64;
 
 const SERVICE: &str = "pubsub";
 
@@ -86,7 +86,7 @@ pub fn publish(google: &Google, topic: &str, data: &[u8], attributes: &[(&str, &
             }
             fields.push((key.to_string(), string(value)));
         }
-        message.push(("attributes", Value::Object(fields)));
+        message.push(("attributes", Value::Object(fields.into())));
     }
     let body = object(vec![("messages", Value::Array(vec![object(message)]))]);
     let answer = google.call(SERVICE, "POST", &path, Some(&body))?;
@@ -122,7 +122,7 @@ fn received(entry: &Value) -> Result<Message, Error> {
     };
     let data = match message.get("data") {
         None => Vec::new(),
-        Some(value) => value.as_str().and_then(|text| base64::decode(text).ok()).ok_or(Error::Answer("data"))?,
+        Some(value) => value.as_str().and_then(|text| base64::decode(text)).ok_or(Error::Answer("data"))?,
     };
     let attributes = match message.get("attributes") {
         None => Vec::new(),

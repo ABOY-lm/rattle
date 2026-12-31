@@ -1,33 +1,35 @@
 // Copyright 2026 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
-//! `google`: clients for Google Cloud APIs: Firestore (documents), BigQuery (queries), Cloud Storage (objects) and Pub/Sub
-//! (messages).
+
+#![dialect(Rust)]
+
+//! `google`: clients for Google Cloud APIs: Firestore (documents), BigQuery (queries) and Pub/Sub (messages).
+//! `google-storage` has Cloud Storage (objects).
 //!
 //! Owns: [`Google`] (a project, its access tokens and the options of `client`) and [`Error`]. Every call
 //! goes to `https://{service}.googleapis.com` with the token as `Authorization: Bearer`. The host is
 //! fixed here and is never taken from the caller, so the token can't be sent anywhere else. The one
 //! other address is `http://127.0.0.1`, for tests ([`Google::loopback`]).
 //!
-//! A token is the caller's (`Google::new`), or comes from the metadata server of the machine and is renewed
-//! before it ends ([`token::Tokens`]). A key file of a service account can't be used: it takes RSA signing, which
-//! `crypto` doesn't have. The certificates to trust are the caller's: `Options.tls`. Without them nothing is sent.
+//! A token is the caller's (`Google::new`), or one of [`Tokens`] of `google-storage`, which renews it before it
+//! ends: that of the machine's service account, or of a key file. The certificates to trust are the caller's:
+//! `Options.tls`. Without them nothing is sent.
 
+mod base64;
 pub mod bigquery;
-pub mod checksum;
 mod error;
 pub mod firestore;
 pub mod pubsub;
-pub mod storage;
-pub mod token;
 
 pub use error::Error;
 
 use client::request::Request;
 use client::{Options, Response};
+use google_storage::{Token, Tokens};
 use json::Value;
 use std::fmt;
 use std::sync::Arc;
-use token::{Token, Tokens};
+use std::time::Duration;
 
 /// The project to work in and the tokens of one of its principals.
 pub struct Google {
@@ -47,10 +49,10 @@ impl Google {
     /// Refuses a project ID that is not 6 to 30 lower-case letters, digits and hyphens, from a letter to
     /// a letter or a digit: it becomes part of a path. Refuses a token that could not be a header value.
     pub fn new(project: &str, token: &str, options: Options) -> Result<Google, Error> {
-        if token.is_empty() || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(Error::BadInput("not an access token"));
-        }
-        Google::with_tokens(project, Arc::new(Tokens::fixed(Token::new(token)?)), options)
+        let token = Token::new(token).map_err(|_| Error::BadInput("not an access token"))?;
+        // It is the only one, so the source gives it again whenever it is asked.
+        let same = Tokens::new(move || Ok((token.clone(), Duration::from_secs(3600))));
+        Google::with_tokens(project, Arc::new(same), options)
     }
 
     /// The same with tokens that are renewed, such as `Tokens::of_this_machine()` on Google Cloud.
@@ -95,7 +97,7 @@ impl Google {
             Some(port) => format!("http://127.0.0.1:{port}{path}"),
             None => format!("https://{service}.googleapis.com{path}"),
         };
-        let mut token = self.tokens.get()?;
+        let mut token = self.tokens.get().map_err(no_token)?;
         let mut again = true;
         loop {
             let mut request = Request::new(method, &url).map_err(Error::Client)?;
@@ -113,7 +115,7 @@ impl Google {
             if response.status == 401 {
                 self.tokens.forget(&token);
                 if std::mem::take(&mut again) {
-                    let next = self.tokens.get()?;
+                    let next = self.tokens.get().map_err(no_token)?;
                     if next != token {
                         token = next;
                         continue;
@@ -123,6 +125,11 @@ impl Google {
             return Err(Error::Service { status: response.status, code: error_code(&response) });
         }
     }
+}
+
+/// Why there is no token. It is the text of `google-storage`, which never holds one.
+fn no_token(error: google_storage::Error) -> Error {
+    Error::NoToken(error.to_string())
 }
 
 fn decode(body: &[u8]) -> Result<Value, Error> {
@@ -160,7 +167,5 @@ pub(crate) fn string(value: &str) -> Value {
     Value::String(value.to_string())
 }
 
-#[cfg(test)]
-mod storage_tests;
 #[cfg(test)]
 mod tests;

@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! A client for Azure Blob Storage: GET, PUT, HEAD and DELETE of a blob over
 //! `stack/client`, signed with the account's Shared Key, and links that let a
 //! browser read one blob for a while (a service shared access signature).
