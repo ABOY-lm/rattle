@@ -20,6 +20,8 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-check-ran-a-file-nobody-owns:
   - test:.github/scripts/test_tree_checks.py::test_every_file_a_check_runs_has_an_owner
+  a-compiler-test-landed-that-no-run-had-compiled:
+  - test:rattle/compiler/driver/tests/src/selection.rt::a_twin_arrives_changes_and_leaves
   a-constants-error-hid-the-rest-of-the-test:
   - gate:rattle/tests/errors/BUILD.bazel
   a-faster-compiler-did-not-make-the-tests-faster:
@@ -609,6 +611,10 @@ lessons:
     cause: A check of the whole tree ran a program that CODEOWNERS gave no owner, so a change of it needed no person to read it
     prevention: Every program that a check runs has an owner, held by a test over the list of checks
     guards: [.github/scripts/test_tree_checks.py in the repo checks job]
+  a-compiler-test-landed-that-no-run-had-compiled:
+    cause: "A batch of taken commits brought tests of the driver that call `Session::set_windows`, a method that had become `set_platform` a week before. The checks of a pull request do not compile the unit tests of the compiler, so it landed on 30 Dec 2026, and every bootstrap run on demand was red after it, also those of changes that were right"
+    prevention: "A change to a test crate under rattle/compiler gets a green bootstrap run of its own branch before it lands, and a red job of that run is read to its first error message instead of being called known"
+    guards: ["bootstrap.yml with from=last on the branch, job unit tests and error messages of rattle"]
   a-constants-error-hid-the-rest-of-the-test:
     cause: "On 30 Dec 2026 two error tests came in with a batch of taken commits and never passed here: each held one wrong constant and several wrong functions, and our compiler stops after the errors of constants. bootstrap.yml on main was red for a day, and descriptions called the two failures known. The tell was a list of red tests that nobody had a repair for."
     prevention: "An error test holds mistakes that one stage of the compiler reports. Run a taken error test with our compiler before the pull request opens. A test that is red on main gets a repair the same day, not a mention."
