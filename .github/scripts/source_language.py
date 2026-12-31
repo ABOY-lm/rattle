@@ -133,6 +133,8 @@ OPEN_BEFORE_THE_REFUSAL = (
 KEPT = {
     "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
     "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
+    "win-model/win-load/trace/check_image.py": "writes an .exe as an AnTT project, on any machine and with no compiler there, like win-user/trace",
+    "win-model/win-load/trace/record_entry.py": "stops a program under a debugger on a Windows machine that has no compiler, like win-user/trace",
     ".github/scripts/language_reference.py": "a check of tree_checks.py, which runs on any machine and in the merge bot, with no compiler there",
     ".github/scripts/test_language_reference.py": "tests of that check",
     ".github/scripts/test_landing_guard.py": "tests of the shell and Python landing tools",
