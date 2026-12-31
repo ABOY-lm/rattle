@@ -1656,6 +1656,10 @@ CONTROLS = [
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
+    # A proof run fails because GitHub says once that the repository asked too much.
+    ("scripts/source_build.py", "if not left or ", "if True or ",
+     "test_source_build.Ask", ("test_a_repository_that_asked_too_much_waits_and_asks_again",
+                               "test_another_refusal_is_not_waited_out_and_the_wait_ends")),
     # A file that a fork's pull request made is taken for the commit's compiler.
     ("scripts/source_build.py", "if not own or run", "if run",
      "test_source_build.Find", "test_a_run_that_does_not_count_is_passed_over"),
