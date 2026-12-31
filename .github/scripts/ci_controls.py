@@ -1647,6 +1647,12 @@ CONTROLS = [
     # A crate with `proved = False` is given to Bazel as if it had a theorem, and is called failed.
     ("scripts/prove_crates.py", 'if ask(bazel, workspace, crate, f"attr(proved, 0, {label})").strip():', "if False:",
      "test_prove_crates.Prove", "test_a_crate_without_proofs_is_not_called_failed"),
+    # A test program beside a library counts as a second crate, so the library's proof can't start.
+    ("scripts/prove_crates.py", 'if kind == "_library" or label not in run]', "]",
+     "test_prove_crates.Target", "test_a_test_program_beside_a_library_is_not_the_crate"),
+    # A program that stands alone is taken for a test of nothing, so its own proof can't start.
+    ("scripts/prove_crates.py", 'if any(kind == "_library" for kind, _ in found):', "if True:",
+     "test_prove_crates.Target", "test_a_test_program_beside_a_library_is_not_the_crate"),
     # A program is given to a theorem_test, which takes only a library, so its proof is never tried.
     ("scripts/prove_crates.py", 'if kind == "_binary":', "if False:",
      "test_prove_crates.Prove", "test_a_program_is_proved_by_its_verdict"),
