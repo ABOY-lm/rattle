@@ -593,6 +593,7 @@ enum Filter<'a> {
 }
 
 impl<'a> Filter<'a> {
+    /// The condition of a statement, ready for the rows of `table`.
     fn new(filter: &'a Option<Expr>, table: &Table, params: &'a [Value]) -> Filter<'a> {
         let Some(expr) = filter else { return Filter::All };
         Filter::equal(expr, table, params).unwrap_or(Filter::Other(expr))
@@ -614,6 +615,7 @@ impl<'a> Filter<'a> {
         (*value != Value::Null && value.fits(table.columns[at].ty)).then_some(Filter::Equal(at, value))
     }
 
+    /// Whether `row` stays: the condition is true on it.
     fn keeps(&self, table: &Table, row: &[Value], params: &[Value]) -> Result<bool, String> {
         match self {
             Filter::All => Ok(true),
