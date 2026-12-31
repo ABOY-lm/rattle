@@ -78,6 +78,8 @@ explicit type arguments can still give several answers.
 Find references works from either a method declaration or a call. For
 example, a search for `A::len` leaves out calls known to use `B::len`.
 Calls that the compiler could not distinguish remain possible references.
+The compiler checks one configuration at a time, so a call can refer to a
+different method under another `#[cfg]`.
 Rename still needs to establish every use by name and scope.
 
 ## What it reads

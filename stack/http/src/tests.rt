@@ -208,6 +208,30 @@ fn a_fallback_gets_what_no_route_takes_and_never_what_a_route_takes() {
 }
 
 #[test]
+fn a_route_with_a_space_or_a_letter_beyond_ascii_matches_what_a_browser_sends() {
+    let router = Router::new()
+        .route("GET", "/café", 1)
+        .route("GET", "/our team/:id", 2)
+        .route("GET", "/admin", 4)
+        .route("GET", "/50%C3%A8", 5);
+    let find = |path: &str| router.find("GET", path);
+    assert_eq!(find("/caf%C3%A9"), Found::Route(&1, vec![]));
+    assert_eq!(find("/caf%C3%A9/"), Found::Route(&1, vec![]));
+    assert_eq!(find("/our%20team/7"), Found::Route(&2, vec![("id".into(), "7".into())]));
+    assert_eq!(find("/admin"), Found::Route(&4, vec![]));
+    assert_eq!(find("/50%C3%A8"), Found::Route(&5, vec![]));
+    assert_eq!(router.find("GET", "/café"), Found::Route(&1, vec![]));
+    assert_eq!(router.find("POST", "/caf%C3%A9"), Found::NotAllowed(vec!["GET".into()]));
+    // What can be sent as it is has no second spelling, and nothing is decoded twice.
+    for path in ["/%61dmin", "/bdmin", "/%63af%C3%A9", "/%6Fur%20team/7", "/our+team/7", "/our%20team%2F7", "/caf%25C3%25A9"] {
+        assert_eq!(find(path), Found::NotFound, "{path}");
+    }
+    for path in ["/caf", "/caf%", "/caf%C3", "/caf%C3%A9%A9", "/caf%C3%A9s", "/caf%c3%a9", "/50%25C3%25A8"] {
+        assert_eq!(find(path), Found::NotFound, "{path}");
+    }
+}
+
+#[test]
 fn percent_decoding_refuses_broken_escapes() {
     assert_eq!(percent_decode("a%2Fb%c3%A9").as_deref(), Some("a/bé"));
     // With nothing to decode, the text comes back as it is.

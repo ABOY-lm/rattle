@@ -85,7 +85,9 @@ A function that limits its effects, as by ruling out the heap's abort, can't cal
 
 Only integers, `NonZero`, `char`, `String` and an array that is made from a slice or a `Vec` say what `try_from` gives. An impl says what its `from` gives only if it sets `from_gives`, as those between integers and those to floats do. `into` and `try_into` say the same as the impls that they rest on.
 
-A contract sees nothing of what a `Cell`, a `RefCell` or a `OnceCell` holds, even while it is owned. A `KeyedCell` keeps a key of its content, and has only `new`, `replace` and `into_inner`. A `KeyedOnce` is the same for threads: a contract sees the key that it was made for, and it holds only a value that suits that key.
+A contract sees no current value in a `Cell`, `RefCell` or `OnceCell`, even while it is owned. A call can still tell you what happened. For example, `RefCell::replace_with` returns the old value **after** the closure has had its `&mut`, not necessarily the value it first saw. `Cell::update` gives the closure's postcondition without claiming that another read will see its result. With exclusive access to an `UnsafeCell`, `get_mut` relates both the initial and final values of the borrow to the cell.
+
+A `KeyedCell` keeps a key of its content, and has only `new`, `replace` and `into_inner`. A `KeyedRefCell` can lend the value to a closure that preserves the key. To prove that `try_with` ends without panicking, consider only inputs with that key. A nested call gets its closure back; `with` panics instead. A `KeyedOnce` is the same idea for threads: a contract sees the key that it was made for, and it holds only a value that suits that key.
 
 A cell has only the loose comparisons of `lang::rust`, since no function of what a contract sees gives the answer.
 
