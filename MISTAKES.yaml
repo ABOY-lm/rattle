@@ -75,6 +75,9 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-silent-panic-in-stds-own-file:
   - test:.github/scripts/test_unwinding_twins.py::test_a_twin_in_std_panics_so_that_it_can_be_caught
+  a-skipped-job-skipped-the-offer:
+  - test:.github/scripts/test_rattle_compiler.py::test_bootstrap_offers_what_it_built_on_main_and_compared
+  - gate:.github/scripts/ci_controls.py
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
   a-stop-was-not-seen-in-a-wait:
@@ -572,6 +575,8 @@ enforcement:
   - lint:.github/scripts/windows_paths.py
   - workflow:.github/workflows/antt.yml::The quick checks of the whole tree (tree_checks.py)
   - gate:tools/hooks/pre-commit
+  work-taken-with-its-authors-servers:
+  - test:.github/scripts/test_workflow_steps.py::test_an_action_of_another_owner_is_not_used
   workflow-group-not-stopped:
   - test:.github/scripts/test_pr_closed.py::test_each_group_is_stopped
   workflow-lint-only-in-ci:
@@ -685,6 +690,10 @@ lessons:
     cause: 'Two files of std that stand in for others in an unwinding build wrote a bare panic!, which inside std is core''s macro. That one ends the program without a message and can''t be caught, so a scope with a failed thread and a poisoned Once stopped the program instead of panicking.'
     prevention: 'In a NAME.unwind.rt of std write crate::panic!. A test reads those files and refuses the bare macros.'
     guards: [test]
+  a-skipped-job-skipped-the-offer:
+    cause: 'The job that offers a new compiler to the pull requests'' tests had a condition without a word on the jobs before it. GitHub then skips a job when any job before it was skipped, however far back. When the test programs began to wait for the build after a push too, one of the two builds was always skipped, so the offer was as well, in a build from source on main that passed everything (29 Dec 2026)'
+    prevention: 'A job behind one that may be skipped starts its condition with !cancelled() and names the result of each job it needs'
+    guards: [.github/scripts/test_rattle_compiler.py, two planted bugs in ci_controls.py]
   a-slow-page-held-every-landing:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
@@ -1209,6 +1218,10 @@ lessons:
     cause: Upstream has con.rs and Names/Con.antt; CON is a reserved device name, so Windows cannot check them out (#33)
     prevention: Never add a path with a reserved name, a bad character, a trailing dot or space, or a case-only clash
     guards: [.github/scripts/windows_paths.py in the repo checks job, tools/hooks/pre-commit]
+  work-taken-with-its-authors-servers:
+    cause: 'Files that are taken from another project can bring its own actions and downloads. Then our checks and the projects that copy our examples would depend on an account that is not ours. Only the person who read each pick looked for it.'
+    prevention: 'A test holds the short list of the accounts whose actions any workflow file here may run, the examples included. A new account goes on that list by a decision, not with a pick.'
+    guards: ['.github/scripts/test_workflow_steps.py']
   workflow-group-not-stopped:
     cause: stack-cloud.yml (#206) was added with no entry in pr-closed.yml, and x86-run.yml (fd21adf04) with no concurrency group at all, so test_pr_closed.py failed the repo checks on main
     prevention: Give every workflow that runs on pull requests a concurrency group that keeps one run per pull request; no list is kept in pr-closed.yml any more, since ci-sweep.yml cancels a closed pull request's runs of every workflow
