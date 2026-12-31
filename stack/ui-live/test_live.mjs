@@ -22,7 +22,7 @@ const realUiUrl = pathToFileURL(join(here, "../ui-web/src/ui.js")).href;
 copyFileSync(join(here, "src/live.js"), join(folder, "live.js"));
 writeFileSync(join(folder, "ui.js"),
     `export {encodeEvent} from ${JSON.stringify(realUiUrl)};\n` +
-    "export const apply = () => {};\n" +
+    "export const apply = (host, change, pending) => { (globalThis.__applied ??= []).push(pending); };\n" +
     "export const build = () => {};\n" +
     "export const childSpace = () => {};\n" +
     "export const inputValue = (target) => target?.value;\n" +
@@ -61,6 +61,7 @@ function reset() {
     FakeSocket.instances = [];
     timers = new Map();
     globalThis.__synced = [];
+    globalThis.__applied = [];
     let next = 1;
     globalThis.setTimeout = (fn, ms) => { const id = next++; timers.set(id, {fn, ms}); return id; };
     globalThis.clearTimeout = (id) => { timers.delete(id); };
@@ -180,6 +181,27 @@ test("a newer queued input on the same field still defers restoring it", () => {
     stop();
 });
 
+test("a draft isn't sent if a patch made another field of its field", () => {
+    for (const rebound of [true, false]) {
+        reset();
+        const {host, field} = eventHost();
+        const stop = connect(host, url, {retry: 1000});
+        const socket = FakeSocket.instances[0];
+        socket.onmessage({data: JSON.stringify({seq: 0, patches: []})});  // the first frame
+        host.send({type: "input"});
+        host.send({type: "input"});  // waits for the answer, and so does the key
+        host.send({type: "keydown", key: "Enter"});
+        // What `apply` does with the draft of a field that is another record's now.
+        if (rebound) globalThis.__applied = {push: pending => pending.delete(field)};
+        const answer = {data: JSON.stringify({seq: 0, patches: [["attrs", [], {}]]})};
+        socket.onmessage(answer);
+        socket.onmessage(answer);
+        const kinds = socket.sent.slice(1).map(bytes => new DataView(bytes.buffer).getUint32(4, true));
+        assert.deepEqual(kinds, rebound ? [3] : [1, 3], "the kinds of the events sent after the first");
+        stop();
+    }
+});
+
 test("closing because the session moved stops reconnecting and cleans up", () => {
     reset();
     const {host: h} = eventHost();
@@ -203,6 +225,20 @@ test("closing because the session moved stops reconnecting and cleans up", () =>
         FakeSocket.instances[0].onclose(event);
         assert.equal(timers.size, 1, `close ${JSON.stringify(event)} stopped reconnecting`);
     }
+});
+
+test("the patches of an answer leave a draft that is still queued alone", () => {
+    reset();
+    const {host, field} = eventHost();
+    const stop = connect(host, url, {retry: 1000});
+    const socket = FakeSocket.instances[0];
+    host.send({type: "input"});
+    host.send({type: "input"});  // a newer draft of the same field, still waiting to be sent
+    socket.onmessage({data: JSON.stringify({seq: 0, patches: [["attrs", [], {}]]})});
+    const [pending] = globalThis.__applied;
+    assert.ok(pending instanceof Set && pending.has(field),
+        "the answer's patches were applied as if no draft was waiting");
+    stop();
 });
 
 // Mirrors `ui_web::event` / `ui_web::read` / `typed.rt` decoding rules so every
