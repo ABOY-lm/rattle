@@ -664,8 +664,8 @@ impl Tables {
         self.last_callee = value;
     }
 
-    /// The origin most recently yielded by `next_found`. Before the first `next_found` in a new
-    /// search, this is still the previous search's result.
+    /// The origin most recently yielded by `next_found`. `new` and `clear` initialize it to the
+    /// first origin; before the first `next_found` in a new search it keeps its previous value.
     #[inline]
     pub fn found(&self) -> OriginId
         ensures { HasOrigin self.now result }
