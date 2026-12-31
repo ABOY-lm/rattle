@@ -1,10 +1,10 @@
 - Start date: 2026-12-30
-- RFC PR: (fill in after opening)
+- RFC PR: #8991
 - Tracking issue: #1612
 
 # Summary
 
-This RFC closes soundness class `C116` (`antt/docs/soundness-record.md:18,412`) in three layers: (1) forbidding tactics, `unfold … in`, and budget/cache-sensitive instance search directly inside `axiom` signatures; (2) enforcing fail-closed propagation of kernel and elaborator resource limits (`⊥`) across conversion, batched clause checks, and tactic proof checks so a limit can never trigger a fallback branch; and (3) tracking a transitive `choice-sensitive` taint bit on admitted definitions so that any `axiom` whose signature or `unfolding` cone depends on a budget- or order-sensitive elaboration choice is rejected with a provenance chain naming the exact offending construct and dependency path.
+This RFC narrows soundness class `C116` (`antt/docs/soundness-record.md:18,412`) in three layers: (1) forbidding tactics, `unfold … in`, and budget/cache-sensitive instance search directly inside `axiom` signatures; (2) enforcing fail-closed propagation of kernel and elaborator resource limits (`⊥`) across conversion, batched clause checks, and tactic proof checks so a limit can never trigger a fallback branch; and (3) tracking transitive `choice-sensitive` taint bits separately for each definition's type and body so that any `axiom` whose signature or `unfolding` cone depends on a budget- or order-sensitive elaboration choice is rejected with a provenance chain naming the exact offending construct and dependency path. Host-supplied file/library ordering remains outside this RFC.
 
 # Motivation
 
@@ -83,29 +83,29 @@ Implementation requirements (tracked and patched privately per `#1612` before pu
 
 ### What counts as choice-sensitive (`C`)
 
-A declaration `d` receives the bit **`choice_sensitive(d) = true`** (with a compact provenance witness `(kind, span, optional_dep)`) if **any** of the following holds:
+Because an `unfolding` line can open a definition that is otherwise sealed (`f.@unfolding`, see `antt/crates/antt-elab/src/by_need.rs:13,125-140`), each declaration `d` carries **two separate bits** — **`type_choice_sensitive(d)`** and **`body_choice_sensitive(d)`** (each with a compact provenance witness `(kind, span, optional_dep)`):
 
-1. **Direct trigger during elaboration of `d`'s type or unfoldable body:**
+1. **Direct trigger during elaboration of `d`'s type (`type_choice_sensitive`) or body (`body_choice_sensitive`):**
    - A tactic filled a goal or premise where a **data** value or unforced instance was chosen (`grind`, `grind_qf`, `search`, `simp`, `rw`, `rw⁻¹`, `grw`, `cc`, `omega`, `hlevel`, `assumption`, `reify`, or a plug-in tactic), unless the term is verified to be *purely propositional* (see Unresolved Question #1).
    - A tactic hit an internal bound/count/cut that changed which branch or lemma was tried (`chose-data`, `first_of` passing over a call that broke off at a ceiling or left an argument blank, `met_a_bound`).
    - An `unfold … in` occurred whose constant choice depends on free/idle variables or comparison size.
    - An instance lookup selected among multiple candidates by import/line order or fell back after a refusal.
-   - A `mutual` or sealed definition whose **type** or **exposed `unfolding` / `abbrev` body** contains any of the above.
 2. **Transitive propagation (cone rule):**
-   - `d`'s **type** mentions a `choice_sensitive` item `e`, **or**
-   - `d` is `abbrev` / `unfoldable` / exposes a body on an `unfolding` line and that body mentions a `choice_sensitive` item `e`.
-   - Crucially, a *sealed* (opaque) theorem or lemma whose **type** is clean and whose **proof body** uses `grind`/`simp`/`first_of` does **not** taint `d` — because no `axiom` can unfold its body.
+   - `type_choice_sensitive(d)` is set if `d`'s **type** mentions any item `e` with `type_choice_sensitive(e)` — or if `d`'s type opens `e`'s body via an `unfolding` / `abbrev` path and `body_choice_sensitive(e)` is set.
+   - `body_choice_sensitive(d)` is set if `d`'s **body** mentions any item `e` with `type_choice_sensitive(e)` — or if `d`'s body opens `e`'s body (via `abbrev`, `unfoldable`, or an `unfolding` line) and `body_choice_sensitive(e)` is set.
+   - Crucially, a *sealed* theorem or lemma whose **type** is clean and whose **proof body** uses `grind`/`simp`/`first_of` records `type_choice_sensitive(d) = false` and `body_choice_sensitive(d) = true`: it does **not** taint an `axiom` unless an `unfolding` line actually opens `d`'s body beneath that `axiom`.
 
 ### How the checker records and persists it
 
-- Add a compact per-item flag and provenance tag to declaration rows (`Declared` in `antt-tree`/`antt-elab`), defaulting to clean (`false`) for core `.core.antt` primitives.
-- Persist the taint bit (and optionally a short provenance record for diagnostics) in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `docs/packaging.md` §4.3a).
-- For **linked interfaces vs. sources**: because `choice_sensitive` is part of the checked interface summary, a downstream module checking against an `.iantt` interface enforces the exact same axiom cone rule as checking against source — without needing the upstream proof body.
-- When `antt print --standalone` or `antt report` runs on a project, include `choice_sensitive` in the trust/axiom diagnostics when an axiom is inspected or rejected.
+- Add two compact per-item flags (`type_choice_sensitive`, `body_choice_sensitive`) and optional provenance tags to declaration rows (`Declared` in `antt-tree`/`antt-elab`), defaulting to clean (`false`) for core `.core.antt` primitives.
+- Persist both bits (and optionally a short provenance record for diagnostics) in `.oantt` module artifacts and `.iantt` interface files (`antt-formats` envelope bump, per `docs/packaging.md` §4.3a).
+- **Missing mark fails closed (format version bump):** an artifact or interface written before these marks existed — or produced by a tool that does not record them — is **refused by its format version** rather than ever read as clean.
+- For **linked interfaces vs. sources**: because both bits are part of the checked interface summary, a downstream module checking against an `.iantt` interface enforces the exact same axiom cone rule as checking against source — without needing the upstream proof body.
+- When `antt print --standalone` or `antt report` runs on a project, include both flags in the trust/axiom diagnostics when an axiom is inspected or rejected.
 
 ### When the checker refuses
 
-- **Only at `axiom` admission** (not when defining helper lemmas or functions): after `d`'s signature (and its group's `unfolding` line, if any) is elaborated, check every referenced item `e` in `d`'s type and unfolding cone. If `choice_sensitive(e)` is true, reject `d` with `ChoiceSensitiveAxiomCone` and print the shortest provenance chain from `d` to the originating construct and source span.
+- **Only at `axiom` admission** (not when defining helper lemmas or functions): after `d`'s signature (and its group's `unfolding` line, if any) is elaborated, check every referenced item `e` in `d`'s type and unfolding cone. If `type_choice_sensitive(e)` is true — or `body_choice_sensitive(e)` is true for any `e` whose body is opened in `d`'s cone — reject `d` with `ChoiceSensitiveAxiomCone` and print the shortest provenance chain from `d` to the originating construct and source span.
 - **No silent downgrade:** an `axiom` that depends on a choice-sensitive definition cannot be allowed by `--allow-axioms` unless an explicit, separate flag is introduced (see Unresolved Question #3; default is **hard refusal**).
 
 ## Implementation plan (reviewable PRs)
@@ -159,3 +159,4 @@ A declaration `d` receives the bit **`choice_sensitive(d) = true`** (with a comp
 
 - 2026-12-30: first draft, informed by the `5c81bddb7` audit of `#1612`.
 - 2026-12-31: redacted live limit-drop file/line details from the public RFC text per `@manelsen` on `#1612` (reported privately via GitHub Security Advisories).
+- 2026-12-31: narrowed summary wording from "closes" to "narrows" `C116` (host ordering remains outside scope), filled in `RFC PR: #8991`, split Layer 3 taint into `type_choice_sensitive` and `body_choice_sensitive` (since `unfolding` can open a sealed definition via `f.@unfolding`), and specified that artifacts missing these marks are refused by format version bump.
