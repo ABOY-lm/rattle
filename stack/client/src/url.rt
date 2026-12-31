@@ -111,6 +111,7 @@ impl Url {
         Ok(url)
     }
 
+    /// The scheme in lowercase, without its `://`.
     fn scheme(&self) -> &'static str {
         if self.secure { "https" } else { "http" }
     }
