@@ -101,6 +101,12 @@ CONTROLS = [
     # A compiler is offered before its two builds are compared.
     ("workflows/bootstrap.yml", "    needs: [same, programs]", "    needs: second",
      "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A job before it that is skipped in every build skips the offer too, so no build offers a compiler.
+    ("workflows/bootstrap.yml", "!cancelled() && needs.same.result == 'success' && ", "needs.same.result == 'success' && ",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A compiler whose test programs failed is offered.
+    ("workflows/bootstrap.yml", " && needs.programs.result == 'success' && github.ref", " && github.ref",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
     # After a push to main the new compiler runs none of its test programs.
     ("workflows/bootstrap.yml", " || needs.last.result == 'success')", ")",
      "test_rattle_compiler", "test_the_programs_run_after_every_build_of_the_compiler"),
@@ -431,7 +437,7 @@ CONTROLS = [
                        "test_what_changed_beside_the_tested_commit_is_planted_again",
                        "test_what_the_merge_changes_and_the_run_did_not_is_planted")),
     # Another compiler, or another program that runs the tests, is believed on the word of the one before.
-    ("scripts/stack_scope.py", ".github/rattle-compiler.json\"}", "\"}",
+    ("scripts/stack_scope.py", ".github/rattle-compiler.json\", \".github/scripts/subjects.py\"}", ".github/scripts/subjects.py\"}",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
     ("scripts/stack_scope.py", " or f.startswith(HARNESS)", "",
      "test_ci_queue", "test_another_compiler_or_harness_plants_everything_again"),
@@ -562,6 +568,9 @@ CONTROLS = [
     ("scripts/automerge_bot.py", "            except subprocess.CalledProcessError as e:\n                reason",
      "            except ZeroDivisionError as e:\n                reason",
      "test_automerge_bot.HeadAndCaps", "test_a_run_that_github_refuses_to_start_holds_up_no_other"),
+    # Claims of documentation use up the ten of the other issues.
+    ("scripts/claim.py", " and (DOCS in _labels(item)) == docs:", ":",
+     "test_claim", "test_documentation_issues_have_a_larger_limit_and_are_counted_apart"),
     # /claim releases and /release claims.
     ("scripts/claim.py", '    if first == "/claim":\n        return claim(', '    if first == "/release":\n        return claim(',
      "test_claim.Commands", "test_each_command_does_its_own_work_and_other_text_does_none"),
@@ -851,6 +860,9 @@ CONTROLS = [
     # A not-planned cell shows a count, as if the work were coming.
     ("scripts/support_matrix.py", "cells.append([status, note, issue, NOT_PLANNED])", 'cells.append([status, note, issue, "0/0 features"])',
      "test_support_matrix", "test_a_not_planned_cell_says_so_and_counts_nothing"),
+    # A README cell with one feature done of many shows no green at all.
+    ("scripts/support_matrix.py", "size - 1), min(done, 1))", "size - 1), 0)",
+     "test_support_matrix", "test_a_readme_cell_shows_its_share_in_colour"),
     # Our own work is counted as the original Rattle's.
     ("scripts/support_matrix.py", 'r["origin"] == "upstream" for r in done', 'r["origin"] != "" for r in done',
      "test_support_matrix", "test_the_original_rattle_is_counted_by_origin_in_a_table_of_its_own"),
@@ -1131,6 +1143,12 @@ CONTROLS = [
     # The pump gives maintainers' waiting runs the last slot too.
     (S, 'core_going >= limits["pr_runs"] - limits["contributor_runs"])]', 'core_going >= limits["pr_runs"])]',
      "test_ci_slots", "test_maintainers_never_take_the_last_slot"),
+    # The pump spends the hour's last API requests, and trusted-base is red without an answer.
+    (S, 'if core.get("remaining", 0) >= limits["spare_requests"]:', 'if True:',
+     "test_ci_slots", "test_the_pump_leaves_requests_to_the_checks_a_merge_waits_for"),
+    # The pump reads every waiting pull request's files, also of one that is red anyway.
+    (S, "        if code:\n            return code\n        if number not in needed:", "        if number not in needed:",
+     "test_ci_slots", "test_the_pump_reads_no_files_of_a_head_that_something_else_holds"),
     # The pump starts the longest wait first, whoever it is.
     (S, 'c["core"],\n                                      count[c["who"]], c["since"]', 'count[c["who"]], c["since"]',
      "test_ci_slots", "test_people_who_are_not_maintainers_go_first"),
@@ -1276,8 +1294,8 @@ CONTROLS = [
     (S, 'return pr_box.problem(pr) is None and pr_box.waits(pr) is None', 'return True',
      "test_ci_slots", "test_a_run_held_by_the_box_starts_once_the_description_is_right"),
     # The merge bot's own reading of CODEOWNERS knows fewer forms than trusted_base.py's.
-    (G, "return any(form.match(pat) for form in trusted_base.FORMS) and",
-     "return any(form.match(pat) for form in trusted_base.FORMS[:-1]) and",
+    ("scripts/trusted_base.py", "return any(form.match(pat) for form in FORMS) and",
+     "return any(form.match(pat) for form in FORMS[:-1]) and",
      "test_automerge_gate", "test_the_licence_files_never_count_as_ownerless"),
     # A licence file is the owner's only where its name is LICENSE and nothing more.
     ("scripts/trusted_base.py", 'if ("/" + path).find("/" + part[:-1]) >= 0:', 'if path.endswith("/" + part[:-1]):',
@@ -1454,8 +1472,9 @@ CONTROLS = [
                        "test_the_pump_rechecks_when_the_paths_no_longer_need_landing",
                        "test_trusted_base_asks_again_for_stale_duplicate_red_runs")),
     # A missing landing run at a head that no longer needs the gate keeps trusted-base red.
-    ("scripts/ci_slots.py", 'require_landing=needed[number]', "require_landing=None",
-     "test_ci_slots", "test_the_pump_rechecks_when_the_paths_no_longer_need_landing"),
+    ("scripts/ci_slots.py", "require_landing=True) if needed[number] else 0", "require_landing=True)",
+     "test_ci_slots", ("test_one_pass_of_the_pump_starts_trusted_base_again",
+                       "test_the_pump_rechecks_when_the_paths_no_longer_need_landing")),
     # The landing by hand does not look at the other workflows.
     ("../tools/maintainer/land-pr.sh", ' || ! python3 -I -B "$aside/red_runs.py" "$repo" "$head" --wait --landing-paths "$landing_paths" >&2 ||\n', " ||\n",
      "test_land_pr.Landing", ("test_a_red_run_of_another_workflow_stops_the_landing",
@@ -1485,12 +1504,19 @@ CONTROLS = [
                                   "test_the_library_may_be_split_between_two_machines",
                                   "test_the_library_may_have_passed_in_another_run_that_counts")),
     # A commit that changes proved code keeps the proof run of before it.
-    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(changed)[0]", "return True",
+    ("scripts/landing_proofs.py", "return changed is not None and not tree.needs(with_code(changed, tree_of(parent), tree_of(commit)))[0]", "return True",
      "test_landing_proofs.Verdict", ("test_a_proof_from_before_a_commit_that_a_proof_reads_does_not_count",
+                                     "test_a_proof_from_before_a_commit_of_comments_alone_counts",
                                      "test_a_proof_from_before_a_commit_that_no_proof_reads_counts")),
     ("scripts/review_hold.py", "if len(parents) == 1 and untouched and untouched(parents[0], heads[-1]):",
      "if len(parents) == 1 and untouched:",
      "test_review_hold.Merged", "test_a_commit_of_its_own_counts_only_when_the_caller_says_it_matters_not"),
+    # A line in a string is taken for a comment, so a change of what a program says would ask for no proof.
+    ("scripts/landing_proofs.py", '|"(?:[^"\\\\]|\\\\.)*"|', '|"|',
+     "test_landing_proofs.Comments", "test_what_only_looks_like_a_comment_is_code"),
+    ("scripts/landing_proofs.py", "code_of(before) == code_of(after)", "True",
+     "test_landing_proofs.Verdict", ("test_a_change_of_comments_alone_asks_for_no_proof",
+                                     "test_a_proof_from_before_a_commit_of_comments_alone_counts")),
     # The command for a fork's commit is one that the workflow refuses.
     ("scripts/landing_proofs.py", "    if not is_fork:\n", "    if True:\n",
      "test_landing_proofs.Verdict", "test_a_forks_commit_gets_commands_that_do_not_run_on_main"),
@@ -1748,7 +1774,7 @@ CONTROLS = [
      "    return sorted(f for f in found if not f.endswith(planted) and not planted.endswith(f))",
      "test_model_checks", "test_an_error_in_another_folder_with_the_same_name_is_seen"),
     # A pull request assigned to a person counts as one of their open claims.
-    ("scripts/claim.py", 'if item.get("pull_request") is None:', 'if True:',
+    ("scripts/claim.py", 'if item.get("pull_request") is None and', 'if',
      "test_claim", "test_open_claims_counts_only_open_claimed_issues_for_the_person"),
     # Scoring a review bot (tools/maintainer/review-score).
     # The findings in a renamed file's old text are refused, and the whole review with them.
@@ -1795,10 +1821,10 @@ CONTROLS = [
 
 def apply(base, rel, old, new):
     path = base / ".github" / rel
-    text = path.read_text()
-    if text.count(old) != 1:
-        raise SystemExit(f"ci-controls: the text of a control on {rel} occurs {text.count(old)} times, not once; repair the control")
-    path.write_text(text.replace(old, new, 1))
+    try:
+        path.write_text(subjects.replace_once(path.read_text(), old, new, rel))
+    except ValueError as error:
+        raise SystemExit(f"ci-controls: {error}; repair the control") from None
 
 
 RESULT = re.compile(r"^(FAIL|ERROR): (\w+) \(", re.M)
@@ -1837,7 +1863,7 @@ def world(base, root=ROOT):
     """Makes the copy in the folder base: every file of root that in_world names, and no other."""
     root = pathlib.Path(root)
     for folder in WORLD_FOLDERS:
-        shutil.copytree(root / folder, base / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        subjects.copy_tree(root / folder, base / folder, ("__pycache__",))
     for source in [root / name for name in WORLD_FILES] + sorted(
             [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs")]):
         copy = base / source.relative_to(root)
