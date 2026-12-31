@@ -32,6 +32,7 @@ impl fmt::Display for ServerError {
     }
 }
 
+/// Why a call failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     /// The host did not resolve or nothing accepted the connection.
