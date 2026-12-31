@@ -40,12 +40,15 @@ class Client {
     }
 
     // The result, or null if the server refuses or ends.
-    ask(method, params) {
+    ask(method, params, token) {
         const id = ++this.last;
-        return new Promise((answer) => {
+        const reply = new Promise((answer) => {
             this.waiting.set(id, answer);
             this.send({id, method, params});
         });
+        if (!token) return reply;
+        const listener = token.onCancellationRequested(() => this.tell("$/cancelRequest", {id}));
+        return reply.finally(() => listener.dispose());
     }
 
     // The result, or null if the server ends; rejects with the server's message if it refuses.
