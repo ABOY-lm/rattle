@@ -103,7 +103,7 @@ let errors = schema.validate(&json::decode(r#"{"age":3}"#).expect("instance text
 | Annotation keywords (`title`, `description`, `$schema`, ...) are read and ignored | They constrain nothing |
 | `minLength` counts characters, not bytes | `"é"` is one character |
 | Object keywords apply only to objects, array keywords only to arrays, and so on | As the specification has it |
-| Schema and value nesting, `$ref` hops on one value, validation work and reported errors are capped | A hostile schema or instance cannot hang or overflow the stack; hitting a cap is reported as an error, and a combinator that hit a cap reports it instead of guessing |
+| Schema and value nesting, `$ref` hops on one value, validation work (long keys, paths and strings count by their length) and reported errors are capped | A hostile schema or instance cannot hang or overflow the stack; hitting a cap is reported as an error, and a combinator that hit a cap reports it instead of guessing |
 
 ```sh
 stack/test.sh json

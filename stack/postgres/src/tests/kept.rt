@@ -977,6 +977,31 @@ fn count(db: &mut Connection, sql: &str) -> i64 {
 
 #[test]
 #[ignore = "needs a PostgreSQL server: PGHOST, PGPORT; run with --ignored"]
+fn a_pool_leaves_a_real_session_clean_and_keeps_its_statements() {
+    let seen = "SELECT coalesce(current_setting('app.tenant', true), '') || '|' || (SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()) || '|' || coalesce(to_regclass('pg_temp.reset_probe')::text, '')";
+    let ours = "SELECT count(*) FROM pg_prepared_statements WHERE name LIKE 'rattle\\_%'";
+    for (kept, options) in [(0, Options::default()), (1, Options { max_statements: 8, ..Options::default() })] {
+        let pool = Pool::new(&real_config(), &options, &PoolOptions { max_size: 1, checkout_timeout: Duration::from_secs(5), max_lifetime: None, max_idle_age: None, check_listening: true }).unwrap();
+        let pid = {
+            let mut db = pool.get().unwrap();
+            for sql in ["SELECT set_config('app.tenant', 'a', false)", "CREATE TEMP TABLE reset_probe (n int)", "DO $$ BEGIN PERFORM pg_advisory_lock(7); END $$"] {
+                db.query(sql, &[]).unwrap();
+            }
+            assert_eq!(first(&db.query(seen, &[]).unwrap()), Some("a|1|reset_probe"));
+            db.backend_pid()
+        };
+        let mut db = pool.get().unwrap();
+        assert_eq!(db.backend_pid(), pid, "the same session");
+        // The statements of the first borrower are still there, or none is.
+        assert_eq!(count(&mut db, ours) > 0, kept == 1);
+        assert_eq!(first(&db.query(seen, &[]).unwrap()), Some("|0|"));
+        drop(db);
+        pool.close();
+    }
+}
+
+#[test]
+#[ignore = "needs a PostgreSQL server: PGHOST, PGPORT; run with --ignored"]
 fn statements_kept_on_a_real_server_run_once_and_follow_the_table() {
     let ours = "SELECT count(*) FROM pg_prepared_statements WHERE name LIKE 'rattle\\_%'";
     let mut db = Connection::connect(&real_config(), &Options { max_statements: 2, ..Options::default() }).unwrap();

@@ -249,6 +249,8 @@ let list = markup!(ul { class: "todo",
   with rustc's "a constant with a similar name exists" suggestion. A value
   that is not an attribute value or a child fails there too.
 - Text is escaped when rendered, as all text is: no value becomes markup.
+- A `javascript:` link is refused (and left out by the `head` calls, which cannot fail), since a link often comes from a visitor and
+  would run as a script on a click.
 - The text of a `<script>` is code, so it goes in as written. One that holds
   `</script` or `<!--` is escaped, and then fails or runs with a changed text:
   in a string, write that `<` as `\u003c`. A visitor's text has a place there
