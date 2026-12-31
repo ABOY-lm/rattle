@@ -6,7 +6,7 @@ This crate turns a function's derivation into its goals, and a proof of the func
 
 | | |
 |---|---|
-| `NAME-given` | What the author states: each loop's invariant and measure. A `for` needs no measure (`flow/loops/items_left.rt`). |
+| `NAME-given` | What the author states: each loop's invariant and measure. A `for` needs no measure (`flow/loops/items_left.rt`). In a total function a loop given just its measure has invariant `⊤` (`flow/loops/invariants.rt`). |
 | `NAME-LOOP-measure-given` | The measure of a loop under a lock, in a function that needn't end. Giving `NAME-LOOP-measure` is what asks for it. |
 | `NAME-LOOP-bound-given` | A number that a loop's measure starts within, so that it may read a last value. Giving `NAME-LOOP-bound` is what asks for it. |
 | `NAME-needs` | What the author proves. Each goal takes a record of what is known on the way to it. |

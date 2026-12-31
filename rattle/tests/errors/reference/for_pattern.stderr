@@ -1,4 +1,4 @@
-error: this pattern may not match
+error[refutable-pattern]: this pattern may not match
  --> for_pattern.rt:9:9
   |
 9 |     for 1 in 0..3 {

@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::lex;
 use crate::names::{self, Crate};
+use crate::parse::Type;
 use crate::run;
+use crate::value;
 use crate::write::{self, Written};
 
 /// The crate whose files are these, the root first.
@@ -363,6 +365,26 @@ fn each_module_has_one_file() {
         let error = read(&files).err().unwrap_or_default();
         assert!(error.contains(reason), "{error}");
     }
+}
+
+#[test]
+fn integer_ranges_include_both_endpoints() {
+    assert_eq!(value::range("i8"), Some((-128, 127)));
+    assert_eq!(value::range("u64"), Some((0, 18_446_744_073_709_551_615)));
+    assert_eq!(value::range("f64"), None);
+}
+
+#[test]
+fn integer_ranges_follow_aliases_in_their_own_module() {
+    let source = "
+        type Width = u8;
+        mod widths { pub type Width = i16; pub type Size = Width; }
+        type Size = widths::Size;
+    ";
+    let all = read(&[("src/lib.rt", source)]).unwrap();
+    let size = Type::Path(vec!["Size".to_string()], Vec::new());
+    assert_eq!(value::range_of(&all, 0, &size, 0), Some((-32_768, 32_767)));
+    assert_eq!(value::range_of(&all, 0, &Type::Unit, 0), None);
 }
 
 #[test]

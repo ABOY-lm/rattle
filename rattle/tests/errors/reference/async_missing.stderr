@@ -1,4 +1,4 @@
-error: `&pin mut Option<Ready<u32>>` has no method `as_pin_mut` in scope
+error[missing-method]: `&pin mut Option<Ready<u32>>` has no method `as_pin_mut` in scope
   --> async_missing.rt:15:21
    |
 15 |     pinned.as_mut().as_pin_mut();
@@ -16,19 +16,19 @@ error: this call takes 1 argument, but has 2
 20 |     unsafe { Waker::new(ptr::null(), table) }
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error: `&Waker` has no method `data` in scope
+error[missing-method]: `&Waker` has no method `data` in scope
   --> async_missing.rt:24:11
    |
 24 |     waker.data();
    |           ^^^^
 
-error: `&Waker` has no method `vtable` in scope
+error[missing-method]: `&Waker` has no method `vtable` in scope
   --> async_missing.rt:25:11
    |
 25 |     waker.vtable();
    |           ^^^^^^
 
-error: `Poll<Option<Result<u32, u32>>>` has no method `map_ok` in scope
+error[missing-method]: `Poll<Option<Result<u32, u32>>>` has no method `map_ok` in scope
   --> async_missing.rt:29:18
    |
 29 |     let _ = poll.map_ok(|it| it + 1);
@@ -46,7 +46,7 @@ error: `Box<dyn Future<Output = u32> + Drop + Unpin>` doesn't implement `Future`
 34 |     boxed.await;
    |     ^^^^^^^^^^^
 
-error: `Ready<i32>` has no method `into_inner` in scope
+error[missing-method]: `Ready<i32>` has no method `into_inner` in scope
   --> async_missing.rt:35:22
    |
 35 |     future::ready(1).into_inner();

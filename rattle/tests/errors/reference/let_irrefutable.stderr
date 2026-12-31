@@ -1,4 +1,4 @@
-error: this pattern may not match
+error[refutable-pattern]: this pattern may not match
  --> let_irrefutable.rt:9:9
   |
 9 |     let Some(number) = Some(1);

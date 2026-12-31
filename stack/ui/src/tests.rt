@@ -592,3 +592,18 @@ fn svg_integration_points_and_prefixed_names_follow_the_parser() {
         assert_eq!(attr_namespace(name, HTML_NS), None, "{name}");
     }
 }
+
+#[test]
+fn children_namespace_keeps_svg_inside_an_ordinary_svg_element() {
+    use crate::svg::{SVG_NS, children_namespace};
+    let circle = Node::new("circle").unwrap();
+    assert_eq!(children_namespace(&circle, SVG_NS), SVG_NS);
+}
+
+#[test]
+fn children_namespace_keeps_a_non_svg_namespace_at_a_title() {
+    use crate::svg::children_namespace;
+    let title = Node::new("title").unwrap();
+    let parent_space = "urn:example:parent";
+    assert_eq!(children_namespace(&title, parent_space), parent_space);
+}
