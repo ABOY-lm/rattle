@@ -8,8 +8,9 @@ public import PTXModel.EmittedBlockSumsProof
 /-!
 What `exchanges_u32` of `emitted/group.ptx` does, for every launch and every order of its threads' instructions.
 
-Its loop ends in every order, without asking for a fair one. A compare-and-exchange fails only if the counter isn't what
-the thread saw last, so another thread has counted since. Each thread counts once, which bounds the tries of all.
+Its loop ends in every order, without asking for a fair one. A thread's first try takes the counter to be 0 and may fail
+for that alone. A later one fails only if the counter isn't what the thread saw last, so another thread has counted
+since. Each thread counts once, which bounds the tries of all.
 -/
 
 @[expose] public section

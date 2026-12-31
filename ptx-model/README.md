@@ -188,7 +188,7 @@ next instruction, and a block goes on when all its threads wait at one barrier. 
 race is are those of the runs. `PTXModel/EmittedBlockSums.lean` has the kernel's instructions, with a `#guard` that they
 are what the reader gets from the file. The theorem is about these steps, not about the program that does the runs.
 
-In `exchanges_u32` each thread adds one to a counter with compare-and-exchange, in a loop until it succeeds, and then
+In `exchanges_u32` each thread with a number below `n` adds one to a counter with compare-and-exchange, in a loop until it succeeds, and then
 exchanges its number, from 1, with what `last` holds and keeps that. The theorem `exchanges` of
 `PTXModel/EmittedExchangesProof.lean`:
 
@@ -198,8 +198,8 @@ exchanges its number, from 1, with what `last` holds and keeps that. The theorem
 > number of threads that count, wrapping. These threads have an order in which each has kept the number of the one before
 > it, the first what `last` held at the start, and `last` holds the number of the final one. No other cell has changed.
 
-No order has to be a fair one for the loop to end. A try fails only if another thread has counted since the last look,
-and each counts once.
+No order has to be a fair one for the loop to end. A thread's first try takes the counter to be 0, so it may fail for
+that alone. A later one fails only if another thread has counted since the last look, and each counts once.
 
 `emitted/reductions.ptx` has eight more from the same place. They bring a whole array to one number: `sum_u32`,
 `sum_f32`, and `least_…` and `greatest_…` for `u32`, `i32` and `f32`. Each works like `block_sums` for an array of any
