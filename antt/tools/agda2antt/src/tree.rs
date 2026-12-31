@@ -48,7 +48,8 @@ pub fn only_mod_lines(text: &str) -> bool {
 /// one could be outside the tree. Asked before the first file of a run is written or removed, so
 /// that a link does not stop a run half way. A tree that is not there yet has none.
 pub fn refuse_links(root: &Path) -> std::io::Result<()> {
-    let mut paths = vec![root.to_path_buf()];
+    // (a `/` or `/.` at the end would have the system look at what a link leads to)
+    let mut paths = vec![root.components().collect::<std::path::PathBuf>()];
     while let Some(path) = paths.pop() {
         let kind = match std::fs::symlink_metadata(&path) {
             Ok(m) => m.file_type(),
@@ -300,7 +301,9 @@ mod tests {
         std::fs::write(src.join("P").join("C.antt"), "pub c : T\n").unwrap();
         assert!(lay(&src).is_err());
         symlink(&src, dir.join("linked")).unwrap();
-        assert!(lay(&dir.join("linked")).is_err());
+        for end in ["", "/", "/."] {
+            assert!(lay(Path::new(&format!("{}{end}", dir.join("linked").display()))).is_err());
+        }
         let read = |at: &str| std::fs::read_to_string(outside.join(at)).unwrap();
         assert_eq!(read("A.antt"), "pub mod Gone\n");
         assert_eq!(read("P.antt"), "pub p : T\n");

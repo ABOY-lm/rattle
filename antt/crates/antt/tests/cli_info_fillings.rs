@@ -1469,6 +1469,9 @@ fn the_step_limit_holds_for_the_check_of_a_core_text() {
     };
     assert!(said(&["tokens", "--step-limit", "1", "C.core.antt"]));
     assert!(said(&["info", "--step-limit", "1", "C.core.antt:1:1"]));
-    assert!(!said(&["tokens", "C.core.antt"]));
+    let whole = antt(&dir, &["tokens", "C.core.antt"]);
+    assert_eq!(whole.status.code(), Some(0), "{whole:?}");
+    assert!(!String::from_utf8_lossy(&whole.stdout).contains("ResourceLimit"));
+    json_of(&whole);
     std::fs::remove_dir_all(&dir).ok();
 }

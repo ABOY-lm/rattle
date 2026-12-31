@@ -1966,6 +1966,8 @@ fn check_modules_once(
         };
         match below::remove_the_parts(&cache.dir) {
             Ok(()) => refused,
+            // (they are away under another name, which nothing reads, and only that folder could not be deleted)
+            Err(_) if std::fs::symlink_metadata(cache.dir.join(below::CARRIED)).is_err() => refused,
             Err(e) => SessionRefused::NotApart(format!(
                 "{refused}. The parts that this check wrote cannot be moved away either ({e}), and a check above would read them: remove {}",
                 cache.dir.join(below::CARRIED).display()

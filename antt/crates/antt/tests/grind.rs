@@ -2047,6 +2047,9 @@ w l a two first i y here = grind_qf
 
 x : (known : record {{l : List ℕ; bits : ℕ; two : 1 < len l; below : (i a : ℕ) → at l i ≡ some a → a < 2 ^ bits; it : record {{value : ℕ; is : at l 0 ≡ some value}}}}) → (i y : ℕ) → at known.l i ≡ some y → y ≤ known.it.value
 x known = grind_qf
+
+y : (l : List ℕ) (i j u v : ℕ) → at l i ≡ some u → at l j ≡ some v → i ≡ j
+y l i j u v one other = grind_qf
 "
     );
     let said = report("optional-elements", &text);
@@ -2056,6 +2059,7 @@ x known = grind_qf
         ("v", "`a` = `"),
         ("w", "`at l i` = `some 1`"),
         ("x", "`at known.l i` = `some 1`"),
+        ("y", "`i` = `1`, `j` = `0`"),
     ] {
         let (_, code, words) = &said[name];
         assert_eq!(code, "grind-goal-fails", "{name}: {words}");
