@@ -673,6 +673,8 @@ fn has_closure_at(arguments: Arguments<'_>, index: usize) -> bool {
     index < arguments.len() && is_closure(arguments.element(index))
 }
 
+/// Whether `source` is a closure, asynchronous or not. Its parameter types may have to be
+/// inferred from the rest of the call, so it is checked after the other arguments.
 #[inline]
 fn is_closure(source: syntax::Expr<'_>) -> bool {
     matches!(source.kind(), syntax::ExprKind::Closure(_) | syntax::ExprKind::AsyncClosure(_))
