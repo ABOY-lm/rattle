@@ -107,9 +107,25 @@ def pick_port(adb):
     raise SystemExit("no free emulator console port in 5554..5678")
 
 
+def gpu_renderer_failed(log):
+    lowered = log.lower()
+    return any(marker in lowered for marker in (
+        "could not start renderer",
+        "could not initialize emulated framebuffer",
+        "failed to initialize gl emulation",
+        "failed to initialize framebuffer",
+        "your gpu cannot be used for hardware rendering",
+        "failed to create vulkan instance",
+        "vk_error_incompatible_driver",
+        "failed to get egl display",
+        "failed to open display",
+    ))
+
+
 class Emulator:
     def __init__(self, work, build, adb, emulator, avdmanager, system_image,
-                 memory_mb, cores, avd_device, existing_avd=None):
+                 memory_mb, cores, avd_device, gpu_mode, allow_gpu_fallback=True,
+                 existing_avd=None):
         self.work = work
         self.build = build
         self.adb = adb
@@ -119,6 +135,8 @@ class Emulator:
         self.memory_mb = memory_mb
         self.cores = cores
         self.avd_device = avd_device
+        self.gpu_mode = gpu_mode
+        self.allow_gpu_fallback = allow_gpu_fallback
         self.avd_home = None
         self.existing_avd = existing_avd
         self.serial = None
@@ -131,7 +149,9 @@ class Emulator:
         if self.existing_avd:
             self.name = self.existing_avd
             return
-        self.avd_home = self.work / "avd"
+        if self.avd_home is not None:
+            return
+        self.avd_home = self.work / ("avd-" + self.gpu_mode)
         self.avd_home.mkdir()
         self.name = "rattle-ui-test"
         env = os.environ.copy()
@@ -184,7 +204,7 @@ class Emulator:
             env["ANDROID_AVD_HOME"] = str(self.avd_home)
         command = [self.emulator, "-avd", self.name, "-port", str(port),
                    "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot",
-                   "-gpu", "swiftshader_indirect", "-no-metrics",
+                   "-gpu", self.gpu_mode, "-no-metrics",
                    "-memory", str(self.memory_mb), "-cores", str(self.cores)]
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         env=env, cwd=self.work)
@@ -192,7 +212,25 @@ class Emulator:
         self.log_thread.start()
         # A cold Android 16 image can remain offline during its multi-minute first
         # boot, especially under WSL. Give the emulator time to expose its ADB device.
-        self.adb_run("wait-for-device", timeout=360)
+        try:
+            self.wait_for_device(timeout=360)
+        except RuntimeError:
+            log = self.log_tail(65536)
+            if (self.gpu_mode != "host" or not self.allow_gpu_fallback
+                    or not gpu_renderer_failed(log)):
+                raise
+            print("Host GPU renderer failed to start; retrying this private test AVD with SwiftShader.",
+                  file=sys.stderr, flush=True)
+            self.serial = None
+            if self.process and self.process.poll() is None:
+                self.process.terminate()
+            self.stop()
+            self.gpu_mode = "swiftshader"
+            self.avd_home = None
+            self.name = None
+            with self.log_lock:
+                self.log_data.clear()
+            return self.start()
         deadline = time.time() + 180
         while time.time() < deadline:
             if self.process.poll() is not None:
@@ -227,6 +265,22 @@ class Emulator:
         else:
             raise RuntimeError("launcher did not get window focus: " + focus)
         time.sleep(0.5)
+
+    def wait_for_device(self, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.process.poll() is not None:
+                raise RuntimeError("emulator exited with " + str(self.process.returncode))
+            if gpu_renderer_failed(self.log_tail(65536)):
+                raise RuntimeError("emulator GPU renderer did not initialize")
+            devices = subprocess.run([self.adb, "devices"], capture_output=True, text=True,
+                                     timeout=10)
+            for line in devices.stdout.splitlines():
+                fields = line.split()
+                if len(fields) >= 2 and fields[0] == self.serial and fields[1] == "device":
+                    return
+            time.sleep(1)
+        raise RuntimeError(f"{self.serial} did not become available through ADB in {timeout} seconds")
 
     def adb_run(self, *args, check=True, timeout=180, binary=False):
         command = [self.adb, "-s", self.serial, *args]
@@ -613,6 +667,13 @@ def self_test(build):
 
     emulator_args = parse_args([])
     assert emulator_args.serial is None and emulator_args.pairing_address is None
+    assert emulator_args.gpu == "host"
+    assert parse_args(["--gpu", "auto"]).gpu == "auto"
+    assert parse_args(["--gpu", "swiftshader"]).gpu == "swiftshader"
+    assert parse_args(["--require-hardware-gpu"]).require_hardware_gpu
+    assert gpu_renderer_failed("ERROR | Could not start renderer")
+    assert gpu_renderer_failed("Failed to create Vulkan instance: VK_ERROR_INCOMPATIBLE_DRIVER")
+    assert not gpu_renderer_failed("Guest GLES Driver: Auto")
     physical_args = parse_args(["--serial", "127.0.0.1:39303"])
     assert physical_args.serial == "127.0.0.1:39303"
     physical_args = parse_args([
@@ -779,6 +840,10 @@ def parse_args(argv):
                         help="emulator RAM cap in MiB (default: 2048)")
     parser.add_argument("--cores", type=int, default=2,
                         help="emulator CPU core cap (default: 2)")
+    parser.add_argument("--gpu", choices=("auto", "host", "swiftshader"), default="host",
+                        help="GPU renderer: host uses host GPU; auto selects a supported renderer; swiftshader is software (default: host)")
+    parser.add_argument("--require-hardware-gpu", action="store_true",
+                        help="fail instead of falling back to SwiftShader if host GPU rendering cannot start")
     parser.add_argument("--self-test", action="store_true",
                         help="run APK packaging and device-selection helpers without a device")
     args = parser.parse_args(argv)
@@ -786,6 +851,8 @@ def parse_args(argv):
         parser.error("--pairing-address needs --serial")
     if args.serial and (args.avd or args.private_avd):
         parser.error("--serial selects a physical device and cannot be combined with emulator options")
+    if args.require_hardware_gpu and args.gpu != "host":
+        parser.error("--require-hardware-gpu requires --gpu host")
     return args
 
 
@@ -861,10 +928,21 @@ def main(argv):
         else:
             emulator_driver = Emulator(work, build, adb, emulator, avdmanager,
                                        args.system_image, args.memory_mb, args.cores, args.avd_device,
+                                       args.gpu, not args.require_hardware_gpu,
                                        existing_avd=existing_avd)
             try:
                 emulator_driver.start()
-                print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name}", flush=True)
+                print(f"booted {emulator_driver.serial} with AVD {emulator_driver.name} "
+                      f"(GPU mode: {emulator_driver.gpu_mode})",
+                      flush=True)
+                surface_flinger = emulator_driver.adb_run(
+                    "shell", "dumpsys", "SurfaceFlinger", timeout=60).stdout
+                renderer = next((line.strip() for line in surface_flinger.splitlines()
+                                 if "GLES:" in line or "GL Renderer:" in line), None)
+                if renderer:
+                    print(f"SurfaceFlinger renderer: {renderer}", flush=True)
+                else:
+                    print("SurfaceFlinger did not report a GLES renderer", flush=True)
                 for package in (APP_ID, TEST_PACKAGE):
                     emulator_driver.adb_run("uninstall", package, check=False, timeout=60)
                 emulator_driver.adb_run("install", "-r", "-t", str(app_apk), timeout=120)

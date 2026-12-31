@@ -53,7 +53,12 @@ root that contains `stack/ui-web/android/build.py`.
 system image. The default image is
 `system-images;android-36;default;arm64-v8a`. Pass
 `--system-image`, `--memory-mb` and `--cores` to select the
-image and cap emulator resources. The emulator remains the default target.
+image and cap emulator resources. The emulator remains the default target and
+uses `--gpu host` to request the host GPU. If host rendering cannot start, the
+test retries its private AVD with SwiftShader and reports the selected
+renderer. Pass `--require-hardware-gpu` to fail instead of falling back. Pass
+`--gpu auto` to let the emulator choose a renderer, or `--gpu swiftshader` to
+force software rendering.
 
 To run the same instrumentation fixture on one already-connected Android
 device, pass its exact ADB serial. A wireless device uses the `HOST:PORT`
