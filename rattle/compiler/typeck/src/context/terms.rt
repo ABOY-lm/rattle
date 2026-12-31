@@ -642,6 +642,8 @@ impl Context<'_> {
 
     // Setting unknowns
 
+    /// Makes two types equal by setting their unknowns. Returns whether it could. Some unknowns
+    /// may have been set even when it returns false.
     #[inline]
     pub(crate) fn unify(&mut self, left: Ty, right: Ty) -> bool
         requires { HasTy self.old left × HasTy self.old right }
@@ -650,16 +652,22 @@ impl Context<'_> {
         self.inference.unify(left, right)
     }
 
+    /// How many changes are recorded so far, which `change` accepts as an index.
     #[inline]
     pub(crate) fn change_count(&self) -> usize {
         self.inference.change_count()
     }
 
+    /// The unknown that was set at `index`, and one it may have limited to numbers, if any.
+    /// It may also name unknowns that didn't change. Only a `rewind` takes changes back, and
+    /// then only its own.
     #[inline]
     pub(crate) fn change(&self, index: usize) -> Option<(u32, Option<u32>)> {
         self.inference.change(index)
     }
 
+    /// Points each unknown straight at its type. No checkpoint made before this may be used
+    /// afterwards.
     pub(crate) fn shorten_chains(&mut self)
         ensures { self.new ≡ self.old }
     {

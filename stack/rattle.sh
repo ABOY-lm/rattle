@@ -73,6 +73,7 @@ KNOWN_PROGRAM=()
 KNOWN_TEST_FAILS=(
   "notes::tests::with_tls_the_same_routes_are_served_over_https_and_without_it_over_http|starts openssl, and Rattle's std starts no program yet"
   "notes::tests::over_tls_the_limits_on_sign_in_attempts_hold_as_they_do_over_http|starts openssl, and Rattle's std starts no program yet"
+  "load::tests::a_worker_that_panics_ends_the_run_and_is_counted|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "jobs::tests::a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "log::tests::a_writer_that_panics_is_a_lost_line_and_the_sink_goes_on|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "log::tests::a_5xx_is_an_error_line_and_a_panic_is_500_and_goes_on_to_the_server|a panic aborts the process under Rattle, so catch_unwind catches nothing"
@@ -230,9 +231,9 @@ link_program() {
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
   "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
   objects+=("$into/$name.rto")
-  # Programs using gpu or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
+  # Programs using gpu, vulkan or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
   local image=()
-  if [[ "$seen " == *" gpu "* || "$seen " == *" foreign_gtk "* ]]; then
+  if [[ "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* ]]; then
     "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
     "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
     image=(--image "$into/$name.image")
@@ -337,7 +338,9 @@ check_gpu_borrow() {
     echo "the host could read the output before the stream waited"
     return 1
   fi
-  grep -Fxq 'error: this is borrowed while it is mutably borrowed' "$dir/error" || { cat "$dir/error"; return 1; }
+  # The pinned compiler omits the code that newer compilers print.
+  local message='this is borrowed while it is mutably borrowed'
+  grep -Fxq -e "error: $message" -e "error[borrow-conflict]: $message" "$dir/error" || { cat "$dir/error"; return 1; }
 }
 
 run_crate() {
@@ -408,9 +411,10 @@ done
 direct=
 for spec in "${CRATES[@]}"; do
   IFS=: read -r folder name deps <<< "$spec"
+  [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ] || continue
   if [ -n "${want// /}" ]; then
     [[ $want == *" $folder "* ]] && direct+=" $name"
-  elif [ "$(cat "$out/log/$name.lib" 2> /dev/null)" = ok ]; then
+  else
     direct+=" $name"
   fi
 done

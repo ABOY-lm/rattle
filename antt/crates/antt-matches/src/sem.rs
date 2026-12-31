@@ -18,9 +18,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::judge::Key;
-use crate::state::Nodes;
+use crate::state::{Nodes, Slot};
 use crate::stop::{Stop, Stopped};
-use crate::text::{ClauseId, FieldLabel, FunctionId, Kids, PatPlace, PatVar};
+use crate::text::{ClauseId, FieldLabel, FunctionId, Kids, PatPlace, PatStep, PatVar};
 use crate::why::{FailedOf, WhyEntry};
 
 /// What an operation that can stop gives back (19.7). The only use of a [`Stop`] is `?`.
@@ -475,6 +475,19 @@ pub trait Sem: Sized {
     /// implementation counts them against the task's limit, so that a search that does not end in time ends as at any limit (18.5).
     fn takes_steps(&mut self, steps: usize) {
         let _ = steps;
+    }
+    /// [`Declared::pick`], of which the steps are told: it looks through the constructors for each candidate, and a case is
+    /// written for each constructor, so the time of the cases goes by the square of their number.
+    fn picked<'d>(
+        &mut self,
+        declared: &'d Declared<Self::T>,
+        candidates: &[Con<Self>],
+    ) -> Option<(usize, usize, &'d ConDecl<Self::T>)> {
+        let looked_at = candidates.len().saturating_mul(declared.cons.len()) / 16;
+        if looked_at > 0 {
+            self.takes_steps(looked_at);
+        }
+        declared.pick(candidates)
     }
     /// Told, and nothing is answered: the crate is about to put through a value the substitutions of steps that are past
     /// ([`crate::state::Carried`]). In a debug build the implementation holds that no face that [`Sem::assume`] has assumed is
@@ -1272,6 +1285,22 @@ pub struct Leaf<T: Types> {
     /// the constructor that stands there at this leaf, or none where a record was opened. Empty: the clause holds as it is written.
     /// Under a written motive column 0 is the matched value. No verdict of this crate's reads it.
     pub covers: Covers<T>,
+    /// Under a written motive (12.1): the constructor whose fields are the label's columns, and the slot of the matched value if the
+    /// case does not write that constructor.
+    pub case_of: Option<(T::Con, Option<Slot>)>,
+}
+
+impl<T: Types> Leaf<T> {
+    /// The label's slot at a place of [`Leaf::covers`].
+    pub fn slot_at(&self, place: &PatPlace<T>) -> Option<Slot> {
+        let label = &self.nodes.label;
+        match (self.case_of, &place.path[..]) {
+            (None, path) => label.slot_at(place.column, path),
+            (Some((_, whole)), []) => whole,
+            (Some((c, _)), [PatStep::Con(d, k), path @ ..]) if c == *d => label.slot_at(*k, path),
+            _ => None,
+        }
+    }
 }
 
 /// See [`Leaf::covers`].
