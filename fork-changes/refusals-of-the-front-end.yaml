@@ -29,3 +29,7 @@ files:
   - {"path": "rattle/logic/typing/tests/src/Pins.antt", "change": "edited", "why": "Prove the overwriting of a pinned field that is Copy, by Farouk Umar"}
   - {"path": "rattle/tests/runner/expectations/report.txt", "change": "edited", "why": "A test that exits with status 50 fails, by Rishi Jindal"}
   - {"path": "rattle/third_party/rust/compiler/traits/src/check/constrained.rt", "change": "edited", "why": "The lifetimes of a named impl decide no associated type, by AlxcBTW"}
+  - {"path": "rattle/compiler/typeck/src/checker/constants/promotion/pointers.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/compiler/typeck/src/checker/finish.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/compiler/typeck/src/context.rt", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}
+  - {"path": "rattle/tests/language/README.md", "change": "edited", "why": "A plain borrowed constant beside a raw pointer gets a static in the dialect, by AlxcBTW"}

@@ -3,6 +3,8 @@
 
 //! A pointer to a borrowed constant stays valid, wherever the borrow became a pointer.
 
+#![dialect(Rust)]
+
 const ONE: u64 = 42;
 const MANY: [u64; 4] = [1, 2, 3, 4];
 
