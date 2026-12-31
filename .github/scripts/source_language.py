@@ -133,6 +133,8 @@ OPEN_BEFORE_THE_REFUSAL = (
 KEPT = {
     "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
     "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
+    "rattle/tests/debug_info/gdb.sh": "drives gdb, a program of the system, as lines.sh beside it drives addr2line",
+    "rattle/tests/debug_info/gdb_planted.sh": "runs gdb.sh on a damaged program and reads how it fails",
     ".github/scripts/language_reference.py": "a check of tree_checks.py, which runs on any machine and in the merge bot, with no compiler there",
     ".github/scripts/test_language_reference.py": "tests of that check",
     ".github/scripts/test_landing_guard.py": "tests of the shell and Python landing tools",
