@@ -33,6 +33,7 @@ macro_rules! signed {
                 self.get().trailing_zeros()
             }
 
+            /// The number whose bits are only the lowest one of this one's.
             #[inline]
             pub const fn isolate_lowest_one(self) -> Self
                 ensures {
@@ -43,6 +44,7 @@ macro_rules! signed {
                 self.cast_unsigned().isolate_lowest_one().cast_signed()
             }
 
+            /// The number whose bits are only the highest one of this one's.
             #[inline]
             pub const fn isolate_highest_one(self) -> Self
                 ensures {
