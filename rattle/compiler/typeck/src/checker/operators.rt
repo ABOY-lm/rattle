@@ -557,8 +557,9 @@ impl<'src> Checker<'src> {
     }
 
     /// Starts checking `source as written`: resolves the target type and checks the operand with
-    /// `Rest::Cast`. A literal operand is given a hint (a literal cast to a pointer is checked as
-    /// `usize`, and one cast to a `char` as `u8`), and a closure is checked against the cast's type.
+    /// `Rest::Cast`. A literal operand gets a hint when the target type is known: the target type
+    /// itself, except that a pointer target hints `usize` and a `char` target hints `u8`. A closure
+    /// is checked against the cast's type.
     pub(super) fn cast(
         &mut self,
         span: Span,
@@ -646,9 +647,10 @@ impl<'src> Checker<'src> {
     }
 
     /// Builds the conversion of an already-checked `operand` to `to`. Most cases are a coercion,
-    /// with special cases: scalars and pointers go through `usize` when needed, an enum with an
-    /// integer target becomes its discriminant, and a reference to an array cast to a pointer to
-    /// its element goes through a pointer to the array (a pointer to the whole array is a coercion).
+    /// with special cases: scalars and pointers go through `usize` when needed, a castable enum
+    /// with an integer target becomes its discriminant, and a reference to an array cast to a
+    /// pointer to its element goes through a pointer to the array (a pointer to the whole array is
+    /// a coercion).
     fn cast_operand(&mut self, span: Span, operand: Expr, to: Ty) -> Expr
         requires { HasExpr self.old.cx operand × HasTy self.old.cx to }
         ensures { Builds self.old.cx self.new.cx result }
