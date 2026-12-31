@@ -957,7 +957,12 @@ impl PackHeader {
                     );
                     break;
                 }
-                other => return Err(format!("unknown header key {other}")),
+                other => {
+                    return Err(format!(
+                        "unknown header key {}",
+                        antt_formats::head::plain(other)
+                    ));
+                }
             }
         }
         let body_len = body_len.ok_or("damaged: the header ends before its body line")?;

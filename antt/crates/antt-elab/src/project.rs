@@ -331,13 +331,15 @@ fn stands_below(src: &Path, path: &Path, look: &mut Look<'_>) -> Option<std::fs:
     look(path).filter(|_| misspelled_below(src, path).is_none())
 }
 
-/// What a check goes by at a path: what stands there, of a folder only whether it is a link; and whether a link leads to a file.
-type Stood = (Option<std::fs::FileType>, bool);
+/// What a check goes by at a path: what stands there, of a folder only whether it is a link; whether a link leads to a file; and
+/// whether what stands there is spelled otherwise.
+type Stood = (Option<std::fs::FileType>, bool, bool);
 
 fn stood(path: &Path, it: Option<std::fs::FileType>) -> Stood {
     let a_link = it.is_some_and(|it| it.is_symlink());
     let counts = a_link || path.extension().is_some();
-    (it.filter(|_| counts), a_link && path.is_file())
+    let otherwise = it.is_some() && is_spelled_otherwise(path);
+    (it.filter(|_| counts), a_link && path.is_file(), otherwise)
 }
 
 /// For an editor ([`Looked::noted`]): each path that was looked at for a module's file, with the module and what stood there. `None`: not the same at each look. Copies share it.
@@ -359,6 +361,16 @@ impl Looked {
         }
     }
 
+    /// Notes what stands at `path` below `src`, and at each folder on the way.
+    fn note_below(&self, module: &str, src: &Path, path: &Path, it: Option<std::fs::FileType>) {
+        if self.0.is_some() {
+            for folder in path.ancestors().skip(1).take_while(|it| *it != src) {
+                self.note(module, folder, what_is_at(folder));
+            }
+            self.note(module, path, it);
+        }
+    }
+
     /// [`what_is_at`] `path`, looked at for `module`.
     pub(crate) fn at(&self, module: &str, path: &Path) -> Option<std::fs::FileType> {
         let it = what_is_at(path);
@@ -371,19 +383,19 @@ impl Looked {
     pub(crate) fn a_file_of(&self, name: &str, project: &Project) -> Option<Result<bool, String>> {
         let m = project.module_named(name)?;
         let src = project.libraries[m.library].src()?;
+        // (what is noted is what stands there under any spelling: a later look compares with that)
+        let has = |p: &Path| match look_at(p) {
+            Ok(it) => {
+                self.note_below(name, src, p, it);
+                Ok(it.is_some() && misspelled_below(src, p).is_none())
+            }
+            Err(e) => {
+                self.note_below(name, src, p, None);
+                Err(format!("cannot inspect {}: {e}", p.display()))
+            }
+        };
         if m.name.is_empty() {
-            let root = src.join(format!("{ROOT_FILE}.antt"));
-            let spelled = |it: Option<_>| it.filter(|_| misspelled_below(src, &root).is_none());
-            return Some(match look_at(&root).map(spelled) {
-                Ok(it) => {
-                    self.note(name, &root, it);
-                    Ok(it.is_some())
-                }
-                Err(e) => {
-                    self.note(name, &root, None);
-                    Err(format!("cannot inspect {}: {e}", root.display()))
-                }
-            });
+            return Some(has(&src.join(format!("{ROOT_FILE}.antt"))));
         }
         if let Err(why) = check_module_name(&m.name) {
             panic!(
@@ -391,28 +403,9 @@ impl Looked {
             );
         }
         let [beside, inside] = Project::places_below(src, &m.name);
-        let look_at =
-            |p: &Path| look_at(p).map(|it| it.filter(|_| misspelled_below(src, p).is_none()));
-        match look_at(&beside) {
-            Ok(Some(it)) => {
-                self.note(name, &beside, Some(it));
-                return Some(Ok(true));
-            }
-            Ok(None) => self.note(name, &beside, None),
-            Err(e) => {
-                self.note(name, &beside, None);
-                return Some(Err(format!("cannot inspect {}: {e}", beside.display())));
-            }
-        }
-        Some(match look_at(&inside) {
-            Ok(it) => {
-                self.note(name, &inside, it);
-                Ok(it.is_some())
-            }
-            Err(e) => {
-                self.note(name, &inside, None);
-                Err(format!("cannot inspect {}: {e}", inside.display()))
-            }
+        Some(match has(&beside) {
+            Ok(false) => has(&inside),
+            known => known,
         })
     }
 

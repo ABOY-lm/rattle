@@ -90,6 +90,9 @@ enforcement:
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code
   - gate:.github/scripts/ci_controls.py
+  a-stricter-reading-that-refused-too-much:
+  - test:antt/crates/antt-elab/src/tests/entry.rs::a_lent_path_refuses_only_the_operator_that_it_is_spelled_like
+  - test:antt/crates/antt-elab/src/tests/entry.rs::in_a_pattern_no_lent_path_competes_with_a_modules_constructor
   a-test-program-hid-the-crate-from-its-proof:
   - test:.github/scripts/test_prove_crates.py::test_a_test_program_beside_a_library_is_not_the_crate
   - gate:.github/scripts/ci_controls.py
@@ -726,6 +729,10 @@ lessons:
     cause: 'stack/controls.py starts each test program in a process group of its own, so the signal that stopped the run never reached them. Two test programs of a run of 23 Dec 2026 still ran four days later, and each stopped run left its copies of stack/ in the temporary folder'
     prevention: 'A tool that starts programs in groups of their own ends every one of those groups itself when it is told to stop (SIGTERM, SIGINT, SIGHUP), starts nothing more, and leaves through the code that takes its temporary folder away'
     guards: [.github/scripts/test_stack_controls.py StopsTestsThatRunAway in the repo checks job]
+  a-stricter-reading-that-refused-too-much:
+    cause: 'A taken change of AnTT refused an operator behind a module path whenever a host lent any path like it, also in a pattern and for operators spelled otherwise, and a second one noted what stood at a path without how it was spelled, so an open editor missed a rename of the case alone. Its own tests held only the case that has to be refused (found in review, 1 Jan 2027)'
+    prevention: 'A check that becomes stricter gets a test of its nearest neighbours that must still pass, beside the one that must fail. What a check newly goes by goes into what a later look compares with.'
+    guards: ['antt/crates/antt-elab/src/tests/entry.rs', 'antt/crates/antt-elab/src/tests/ide.rs']
   a-test-program-hid-the-crate-from-its-proof:
     cause: 'prove_crates.py counted every program of a package as a crate. #8933 put a program_test into the build file of std, so the proof of std was refused before it started, and the pull request could not land'
     prevention: 'Beside a library, a program that a program_test runs is a test. A program that nothing runs still stops the proof run, since its own proof would be left out unseen'

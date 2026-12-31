@@ -93,24 +93,6 @@ impl<'a, 't> Scoper<'a, 't> {
             });
         }
         rows.dedup_by_key(|row| &row.spelling);
-        // In front of its arguments `M.◌+◌` may be a path that a host lends. Then the infix form is refused: it would pass
-        // the lent path by and mean the module's operator.
-        if !name.rooted {
-            let before = &name.names[..name.names.len() - first.len()];
-            for row in &rows {
-                let in_front = format!("{before}{}", row.spelling);
-                // (a path that the host refuses is told as that, where the row is read)
-                let lent = self.lent_as(&in_front);
-                if lent.is_some_and(|it| it.read > 1 && !matches!(it.means, Lent::Refused(_))) {
-                    return self.finds_cold(span, |_| {
-                        crate::matter::scope::Finding::InfixNameIsLentToo {
-                            written: Self::dotted_name(name),
-                            in_front: Self::dotted_name(Dotted::plain(&in_front)),
-                        }
-                    });
-                }
-            }
-        }
         let dot = text.rfind('.').expect("a qualified operator has a dot");
         let module = &text[..=dot];
         let before = &name.names[..name.names.len() - first.len()];
@@ -215,6 +197,25 @@ impl<'a, 't> Scoper<'a, 't> {
         }
     }
 
+    /// In front of its arguments `M.◌+◌` may be a path that a host lends. Then the infix form is refused where it is read as the
+    /// module's operator: it would pass the lent path by. A host lends nothing in a pattern.
+    #[inline(never)]
+    fn refuse_an_infix_name_that_is_lent(
+        &self,
+        written: &str,
+        in_front: &str,
+        at: Span,
+    ) -> SResult<()> {
+        let lent = |it: LentAs<'_, '_>| it.read > 1 && !matches!(it.means, Lent::Refused(_));
+        if self.pattern_mode || !self.lent_as(in_front).is_some_and(lent) {
+            return Ok(());
+        }
+        self.finds_cold(at, |_| crate::matter::scope::Finding::InfixNameIsLentToo {
+            written: Self::dotted_name(Dotted::plain(written)),
+            in_front: Self::dotted_name(Dotted::plain(in_front)),
+        })
+    }
+
     /// Resolve a classified sequence that began at `watermark` (spec §2.4), recording each
     /// applied operator's name parts against its declaration site(s).
     pub(super) fn resolve_seq(
@@ -313,9 +314,12 @@ impl<'a, 't> Scoper<'a, 't> {
                     }
                 });
             }
-            if let Some(path) = ops.qualified(*op).and_then(|it| it.path.as_deref()) {
+            if let Some(it) = ops.qualified(*op)
+                && let Some(path) = it.path.as_deref()
+            {
                 let at = parts.first().copied().unwrap_or(span);
                 self.refuse_for_the_host(Dotted::plain(path), at)?;
+                self.refuse_an_infix_name_that_is_lent(it.first().1, path, at)?;
             }
             if let Head::Global(g, _) = fixity::Operators::info(&ops, *op).head {
                 self.refuse_a_bundle(g, parts.first().copied().unwrap_or(span))?;

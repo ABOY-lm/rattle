@@ -3594,6 +3594,17 @@ fn an_analysis_names_the_imported_files_that_have_changed_on_disk() {
         1,
         "a text of the same size and modification time is named"
     );
+    // the text that was read, under a name with other capitals: where the file system ignores case it is found at the same path, and
+    // a new check would refuse it. So is a folder on the way
+    std::fs::write(&double, &was).unwrap();
+    assert_eq!(a.changed_files(), Vec::new());
+    for (held, other) in [("Nat/Double.antt", "Nat/Double.Antt"), ("Nat", "NAT")] {
+        let [held, other] = [held, other].map(|it| dir.join("src/Data").join(it));
+        std::fs::rename(&held, &other).unwrap();
+        assert_ne!(a.changed_files(), Vec::new(), "{}", other.display());
+        std::fs::rename(&other, &held).unwrap();
+        assert_eq!(a.changed_files(), Vec::new(), "{}", held.display());
+    }
     std::fs::remove_file(&double).unwrap();
     assert_eq!(a.changed_files().len(), 1, "a removed file is named");
     std::fs::remove_dir_all(&dir).unwrap();

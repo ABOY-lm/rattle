@@ -381,8 +381,8 @@ def judge(base, head, words):
 
 
 def tenth_more(more, fewer):
-    """Whether more is at least a tenth above fewer. In whole numbers: as a float, 1.1 * 11000 is 12100.000000000002."""
-    return 10 * more >= 11 * fewer
+    """Whether more is at least a tenth above fewer. Exact, as TENTH is: as a float, 1.1 * 11000 is 12100.000000000002."""
+    return more >= TENTH * fewer
 
 
 class Score:
