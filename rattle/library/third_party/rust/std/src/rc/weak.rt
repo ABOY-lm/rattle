@@ -14,7 +14,7 @@ use super::{Rc, WeakDyn};
 #[slice_form(super::RcWeakSlice)]
 #[dyn_form(WeakDyn)]
 #[tail_form(super::WeakTail)]
-pub struct Weak<T>(NonNull<ArcInner<T>>);
+pub struct Weak<T>(pub(super) NonNull<ArcInner<T>>);
 
 unsafe impl<T> Owns for Weak<T> {
     ghost Value = { Unit };
@@ -61,10 +61,6 @@ impl<T> Weak<T> {
     /// One that points to nothing, and allocates nothing. Its address is the last, which leaves null for an `Option`.
     pub const fn new() -> Weak<T> {
         Weak(unsafe { intrinsics::retype(intrinsics::with_addr(0 as *const u8, !0)) })
-    }
-
-    pub(super) fn from_inner(inner: NonNull<ArcInner<T>>) -> Weak<T> {
-        Weak(inner)
     }
 
     fn of(observer: Observer<T>) -> Weak<T> {

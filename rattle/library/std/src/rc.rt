@@ -60,7 +60,7 @@ impl<T> Rc<T> {
             (*place).owners = 0;
             (*place).observers = 1;
         }
-        let weak = Weak::from_inner(inner);
+        let weak = Weak(inner);
         let value = data_fn(&weak);
         unsafe {
             let place: *mut ArcInner<T> = intrinsics::retype(inner);
