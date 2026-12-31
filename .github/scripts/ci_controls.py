@@ -87,6 +87,12 @@ CONTROLS = [
     # A compiler is offered before its two builds are compared.
     ("workflows/bootstrap.yml", "    needs: [same, programs]", "    needs: second",
      "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A job before it that is skipped in every build skips the offer too, so no build offers a compiler.
+    ("workflows/bootstrap.yml", "!cancelled() && needs.same.result == 'success' && ", "needs.same.result == 'success' && ",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
+    # A compiler whose test programs failed is offered.
+    ("workflows/bootstrap.yml", " && needs.programs.result == 'success' && github.ref", " && github.ref",
+     "test_rattle_compiler", "test_bootstrap_offers_what_it_built_on_main_and_compared"),
     # After a push to main the new compiler runs none of its test programs.
     ("workflows/bootstrap.yml", " || needs.last.result == 'success')", ")",
      "test_rattle_compiler", "test_the_programs_run_after_every_build_of_the_compiler"),
