@@ -38,6 +38,16 @@ cp /usr/bin/true "$copy"
 "$copy" abort > "$TEST_TMPDIR/output" && exit 1
 "$tracer" report "$trace" 100 | expect ' 1  dying$'
 
+# The calls of a run have the bytes that it wrote, and its end.
+"$tracer" record "$program" "$copy" "$TEST_TMPDIR/calls"
+"$copy" | cmp - "$TEST_TMPDIR/expected"
+"$tracer" calls "$TEST_TMPDIR/calls" > "$TEST_TMPDIR/lines"
+expect ' exit_group\(0\) += \?$' ' \+\+\+ exited with 0 \+\+\+$' < "$TEST_TMPDIR/lines"
+printf '%b' "$(sed -nE 's/^.* write\(1, "([^"]*)".*$/\1/p' "$TEST_TMPDIR/lines" | tr -d '\n')" |
+  cmp - "$TEST_TMPDIR/expected"
+"$tracer" calls "$trace" && exit 1
+"$tracer" record "$trace" "$copy" "$TEST_TMPDIR/calls" && exit 1
+
 "$tracer" report "$program" && exit 1
 "$tracer" instrument "$trace" "$copy" "$trace" && exit 1
 exit 0
