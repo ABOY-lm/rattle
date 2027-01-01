@@ -16,6 +16,9 @@ CODE = Path("antt/emitted/src/EmittedVectorAdd.antt")
 VECTOR_PROOF = "src/ElementwiseVectorAdd.antt"
 CERTIFICATE_REFUSAL = "in `vector-add-accepted`"
 EXAMPLES = "src/EmittedVectorAddExamples.antt"
+SAXPY_CODE = Path("antt/emitted/src/EmittedSaxpy.antt")
+SAXPY_PROOF = "src/ElementwiseSaxpy.antt"
+CHECK = Path("antt/emitted/src/ElementwiseCheck.antt")
 ELEMENTWISE_EXAMPLES = "src/ElementwiseExamples.antt"
 LEAN_CHECK = "PTXModel/EmittedVectorAddAnTT.lean"
 LISTING_REFUSAL = "anttCode anttSource"
@@ -108,8 +111,40 @@ def main():
             "src/ElementwiseSchedule.antt",
             "in `path-turns-from-uniform`",
         ),
+        (
+            "saxpy multiplies the wrong input",
+            SAXPY_CODE,
+            "mulF32 3 0 1,",
+            "mulF32 3 0 2,",
+            SAXPY_PROOF,
+            "in `saxpy-accepted`",
+        ),
+        (
+            "saxpy stores into the other array",
+            SAXPY_CODE,
+            "stF32 21 4,",
+            "stF32 9 4,",
+            SAXPY_PROOF,
+            "in `saxpy-accepted`",
+        ),
+        (
+            "accept a read after the store",
+            CHECK,
+            "cond (returns rest) (some (reverse slots, record { pc = pc; slot = slot; expr = expr })) none",
+            "some (reverse slots, record { pc = pc; slot = slot; expr = expr })",
+            "src/ElementwiseCheck.antt",
+            "in `body-shape`",
+        ),
+        (
+            "let a thread write what another one reads",
+            Path("antt/emitted/src/ElementwiseSchedule.antt"),
+            "      → i ≢ j\n      → cell l cert.output.slot i ≢ cell l slot j\n",
+            "      → i ≡ j\n      → cell l cert.output.slot i ≢ cell l slot j\n",
+            "src/ElementwiseSchedule.antt",
+            "in `apart-from-output`",
+        ),
     ]
-    for module in (VECTOR_PROOF, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
+    for module in (VECTOR_PROOF, SAXPY_PROOF, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
         checked(module, [*ant_check, module], MODEL / "antt/emitted")
 
     lean = ["lean", LEAN_CHECK]
@@ -136,8 +171,9 @@ def main():
             try:
                 replace_once(path, before, after)
                 checked(label, [*ant_check, module], emitted, refusal=refusal)
-                if file == CODE and not options.antt_only:
-                    checked(f"{label} in the Lean listing", lean, copied, refusal=LISTING_REFUSAL, env=env)
+                if file in (CODE, SAXPY_CODE) and not options.antt_only:
+                    checked(f"{label} in the Lean listing", lean, copied, env=env,
+                            refusal=LISTING_REFUSAL if file == CODE else "anttCode saxpyAnTTSource")
             finally:
                 path.write_bytes(original)
 
