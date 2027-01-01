@@ -214,7 +214,13 @@ fn x11_shortcuts_match_the_key_and_only_the_requested_modifiers() {
 /// Checks that queued presses from closed windows or released registrations are discarded.
 #[test]
 fn x11_shortcuts_retire_pending_presses_by_owner() {
-    super::shortcuts::test_support::check_pending();
+    super::shortcuts::test_support::check_waiting();
+}
+
+/// Checks that a key held down while its chord changes hands does nothing for the new shortcut.
+#[test]
+fn x11_shortcuts_repeat_only_for_the_one_that_was_pressed() {
+    super::shortcuts::test_support::check_repeats();
 }
 
 /// Checks that GTK cannot call a retired chooser's handler during destruction.

@@ -98,7 +98,7 @@ pub(crate) fn run(observer: bool) {
     println!("shortcut run returned");
 }
 
-/// Checks that queued presses keep their original registration when a chord is reassigned.
+/// Checks that queued presses and the repeats of a held key keep their registration when a chord is reassigned.
 pub(crate) fn check_queue() {
     use foreign_gtk::{Act, Happened, Program, Request, Response, Window, hotkey, menu};
     use std::io::Write;
@@ -106,6 +106,18 @@ pub(crate) fn check_queue() {
     const RELEASED: u64 = 1;
     const RETAINED: u64 = 2;
     const REPLACEMENT: u64 = 3;
+    const LAST: u64 = 4;
+    // Shortcuts are the program's: any window may end one, also a window that isn't open.
+    const ELSEWHERE: u64 = 9;
+
+    /// Tells the driver to send keys, and waits until it has.
+    fn driver(says: &str, answer: &str) {
+        println!("{says}");
+        std::io::stdout().flush().unwrap();
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input).unwrap();
+        assert_eq!(input.trim_end(), answer);
+    }
 
     /// Builds the raw shortcut action used to install or replace a test registration.
     fn grab(number: u64, key: char) -> Act {
@@ -117,7 +129,7 @@ pub(crate) fn check_queue() {
     /// Drives grab replacement while the fixture has queued X11 input.
     struct Queue {
         step: u8,
-        received: bool,
+        received: Vec<u64>,
     }
 
     impl Program for Queue {
@@ -130,12 +142,12 @@ pub(crate) fn check_queue() {
             panic!("fixture shortcut {number} was refused: {why:?}");
         }
         fn pressed(&mut self, number: u64) {
-            assert_eq!(number, RETAINED, "a queued keypress went to the wrong registration");
-            assert!(!self.received);
-            self.received = true;
-            println!("retained shortcut delivered");
+            self.received.push(number);
+            println!("shortcut {number} delivered");
+            std::io::stdout().flush().unwrap();
         }
         fn next(&mut self) -> Option<(u64, Act)> {
+            let mut window = 1;
             let act = match self.step {
                 0 => Act::Open(Window {
                     title: "X11 shortcut queue".to_owned(), size: (320.0, 200.0), min_size: (1.0, 1.0),
@@ -144,20 +156,33 @@ pub(crate) fn check_queue() {
                 1 => grab(RELEASED, '\u{f70c}'), // F9.
                 2 => grab(RETAINED, '\u{f70d}'), // F10.
                 3 => {
-                    // Stay inside the apply pass while the driver sends both keypresses to X11.
-                    println!("shortcut grabs installed");
-                    std::io::stdout().flush().unwrap();
-                    let mut input = String::new();
-                    std::io::stdin().read_line(&mut input).unwrap();
-                    assert_eq!(input, "replace\n");
+                    // Stay inside the apply pass while the driver presses F9 once and F10 twice.
+                    driver("shortcut grabs installed", "replace");
+                    window = ELSEWHERE;
                     Act::LetGo(RELEASED)
                 }
-                4 => grab(REPLACEMENT, '\u{f70c}'),
-                5 if self.received => Act::Close,
+                4 => {
+                    window = ELSEWHERE;
+                    grab(REPLACEMENT, '\u{f70c}')
+                }
+                // The second press of F10 still waits when its shortcut ends.
+                5 if self.received == [RETAINED] => Act::LetGo(RETAINED),
+                6 => {
+                    // The driver holds F9 down from here on.
+                    driver("press and hold", "held");
+                    Act::LetGo(REPLACEMENT)
+                }
+                7 => grab(LAST, '\u{f70c}'),
+                8 => {
+                    println!("shortcut reassigned");
+                    std::io::stdout().flush().unwrap();
+                    Act::Title("X11 shortcut reassigned".to_owned())
+                }
+                9 if self.received == [RETAINED, LAST] => Act::Close,
                 _ => return None,
             };
             self.step += 1;
-            Some((1, act))
+            Some((window, act))
         }
     }
 
@@ -165,6 +190,6 @@ pub(crate) fn check_queue() {
         title: "Shortcut queue", visible: true, scheme: "fixture", url: "fixture://queue/",
         follow: |_, _| foreign_gtk::Follow::Here,
     };
-    foreign_gtk::run(&app, Box::new(Queue { step: 0, received: false })).unwrap();
+    foreign_gtk::run(&app, Box::new(Queue { step: 0, received: Vec::new() })).unwrap();
     println!("shortcut queue run returned");
 }
