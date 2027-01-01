@@ -285,3 +285,45 @@ pub(super) fn wrap(case: usize) {
     };
     show_flex(root, "");
 }
+
+/// Emits one of the 112 pages with reversed axes and `order`. The last 16 have too little space along one axis.
+pub(super) fn reverse(case: usize) {
+    if let Some(case) = case.checked_sub(96) {
+        let value = ["space-between", "space-around", "space-evenly", "stretch", "normal", "center", "start",
+                     "flex-start"][case % 8];
+        let style = if case < 8 {
+            format!("flex-direction:row-reverse;justify-content:{value}")
+        } else {
+            format!("flex-wrap:wrap-reverse;align-content:{value}")
+        };
+        let style = format!("display:flex;width:30px;height:30px;padding:50px;{style}");
+        return show_flex(node("main", "root", &style, vec![
+            node("div", "a", "flex:none;width:20px;height:20px", vec![]),
+            node("div", "b", "flex:none;width:24px;height:24px", vec![]),
+        ]), "");
+    }
+    let direction = ["row-reverse", "column-reverse", "row", "column"][case % 4];
+    let wrap = ["nowrap", "wrap-reverse", "wrap", "wrap-reverse"][case / 4 % 4];
+    let justify = ["normal", "flex-start", "flex-end", "start", "end", "center", "space-between", "space-around",
+                   "space-evenly"][case % 9];
+    let content = ["start", "end", "flex-start", "flex-end", "center", "safe flex-start", "safe end"][case % 7];
+    let item = ["stretch", "flex-start", "flex-end", "start", "end", "center"][case % 6];
+    // The small ones are too small for what is in them. The padding keeps what sticks out on the page.
+    let [width, height] = if case % 5 == 0 { [24, 20] } else { [90, 74] };
+    let mut items = Vec::new();
+    for index in 0..5 {
+        let size = [10 + 2 * ((case * 3 + index * 5) % 13), 8 + 2 * ((case + index * 7) % 9)];
+        let order = (case / 3 + index * 2) % 4;
+        let fixed = if (case + index) % 3 == 0 { "flex:none" } else { "flex:0 1 auto" };
+        let margin = ["0 auto 0 0", "auto 0 0", "1px 2px 3px 4px", "0 2px 0 0"][((case + index) % 11).min(3)];
+        let limit = if (case + index) % 4 == 1 { "max-width:12px;max-height:10px" } else { "min-width:0" };
+        items.push(node("div", &format!("item-{index}"), &format!(
+            "{fixed};width:{}px;height:{}px;order:{order};margin:{margin};{limit}", size[0], size[1]
+        ), vec![]));
+    }
+    show_flex(node("main", "root", &format!(
+        "display:flex;width:{width}px;height:{height}px;padding:150px;flex-flow:{direction} {wrap};\
+         justify-content:{justify};\
+         align-content:{content};align-items:{item};gap:2px 4px"
+    ), items), "");
+}
