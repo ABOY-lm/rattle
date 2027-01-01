@@ -29,12 +29,18 @@ class Declarations(unittest.TestCase):
                      "Claude Code (claude-opus-5-5), that wrote the tests and ran them",
                      "Codex (gpt-5.2), which wrote tests and the draft (see below), and Cursor (gpt-5.2)",
                      "Codex (gpt-5.2) wrote tests and Cursor settings (optional)",
+                     "Codex (gpt-5.2) compared Claude and Cursor.",
+                     "Codex (gpt-5.2), which compared Claude Code and Cursor",
+                     "Codex (gpt-5.2), which wrote tests; Cursor (gpt-5.2)",
                      "Codex (gpt-5.2), which wrote tests, and GitHub Copilot CLI (claude-opus-5-5)"):
             self.assertEqual(M.body_problems(ticked.format(good)), [], good)
         for bad in ("Codex (gpt-5.2), auto", "Cursor (auto), which wrote the code", "Codex (gpt-5.2), whichever was free",
                     "Codex (gpt-5.2), which wrote tests, and Cursor (auto)",
                     "Codex (gpt-5.2), which wrote tests, and GitHub Copilot (auto)",
                     "Codex (gpt-5.2), which wrote tests, and OpenCode (auto)",
+                    "Codex (gpt-5.2), which wrote tests; Cursor (auto)", "Codex (gpt-5.2), which wrote tests, Cursor (auto)",
+                    "Codex (gpt-5.2), which wrote tests + Cursor (auto)", "Codex (gpt-5.2), which wrote tests plus Cursor (auto)",
+                    "Codex (gpt-5.2), which wrote tests and also Cursor (auto)", "Codex (gpt-5.2), which wrote tests. Cursor (auto)",
                     "Codex (gpt-5.2), which wrote tests, and Cursor", "Codex (gpt-5.2), which wrote tests, and Claude Code."):
             self.assertTrue(M.body_problems(ticked.format(bad)), bad)
 
