@@ -110,8 +110,6 @@ impl Offscreen {
 
     /// Fills an exactly sized RGBA buffer after a successful snapshot.
     pub fn draw(&mut self, rgba: &mut [u8]) -> Result<(), Error> {
-        // The host runs GTK's events between its pictures too, and the program may have panicked in one of them.
-        resume_panic(&self.run);
         if !self.is_open() || rgba.len() != self.size.0 * self.size.1 * 4 {
             return Err(Error::NoPicture);
         }
@@ -273,16 +271,6 @@ pub(super) mod test_support {
         assert!(view.wait(&|| ready.replace(false)));
         view.run.stopping.set(true);
         assert!(!view.wait(&|| true), "a view that is gone has nothing to wait for");
-    }
-
-    /// A panic of the program in an event that the host ran goes on when the next picture is asked for.
-    pub(crate) fn check_panic_between_pictures() {
-        let mut view = offscreen(test_run(Api::stub(), vec![shown(1, 10)], Idle::default()));
-        view.run.stopping.set(true);
-        assert_eq!(view.draw(&mut [0; 4]), Err(Error::NoPicture));
-        view.run.panic.set(Some(Box::new("the program's own")));
-        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| view.draw(&mut [0; 4]))).unwrap_err();
-        assert_eq!(payload.downcast_ref::<&str>(), Some(&"the program's own"));
     }
 
     /// The host keeps the first view even if it has other windows to choose from.

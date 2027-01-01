@@ -72,12 +72,6 @@ fn a_wait_ends_with_the_first_yes() {
     super::image::test_support::check_wait();
 }
 
-/// Checks that a host hears of a panic that happened between two pictures.
-#[test]
-fn a_panic_between_pictures_reaches_the_host() {
-    super::image::test_support::check_panic_between_pictures();
-}
-
 thread_local! {
     static STARTUP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
