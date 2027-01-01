@@ -123,7 +123,8 @@ struct Written<'a> { list: Vec<Track>, names: Names<'a>, filler: Option<Filler<'
 
 impl Written<'_> {
     /// Repeats the tracks of the filler as often as the space allows, and returns where they are now.
-    fn fill(&mut self, available: Option<Px>, bounds: [i64; 2], gap: i64) -> Result<std::ops::Range<usize>, PlanError> {
+    fn fill(&mut self, available: Option<Px>, least: i64, limit: Option<i64>, gap: i64)
+            -> Result<std::ops::Range<usize>, PlanError> {
         let Some(Filler { at, names, .. }) = self.filler.clone() else { return Ok(0..0); };
         // CSS Grid 7.2.3.2. No track counts for less than 1px.
         let (mut fixed, mut once) = (0, 0);
@@ -132,10 +133,10 @@ impl Written<'_> {
             let needs = sizing.limit.unwrap_or(sizing.base).max(64) + gap;
             if at.contains(&index) { once += needs; } else { fixed += needs; }
         }
-        let most = available.map(|px: Px| px.units() as i64).or((bounds[1] < MAX as i64).then_some(bounds[1]));
+        let most = available.map(|px: Px| px.units() as i64).or(limit);
         let count = match most {
             Some(space) => (space + gap - fixed) / once,
-            None => (bounds[0] + gap - fixed + once - 1) / once,
+            None => (least + gap - fixed + once - 1) / once,
         }.max(1) as usize;
         let more = (count - 1).saturating_mul(at.len());
         if self.list.len().saturating_add(more) > MAX_TRACKS { return Err((None, "more than 1000 grid tracks")); }
@@ -681,8 +682,7 @@ fn automatic_minimum(child: &Prepared<'_>, axis: usize, preferred: Option<i64>, 
     // CSS Grid 6.6.
     let flexible = tracks.iter().any(|track: &Sizing| track.flex.is_some());
     if !tracks.iter().any(|track: &Sizing| track.auto_min) || (tracks.len() > 1 && flexible) { return Some(0); }
-    let mut content = child.intrinsic[axis]?;
-    if let Some(preferred) = preferred { content = content.min(preferred); }
+    let content = preferred.or(child.intrinsic[axis])?;
     let mut room = gap * (tracks.len() as i64 - 1) - extra;
     for track in tracks {
         let Some(most) = track.most else { return Some(content); };
@@ -817,14 +817,17 @@ impl Share {
         if self.units * other.of < other.units * self.of { other } else { self }
     }
 
-    /// Gives the flexible tracks their sizes. What is left of a unit goes to the next track.
+    /// Gives the flexible tracks their sizes. What is left of a unit goes to the next track that gets its share. As in
+    /// Chrome, one that keeps a larger base neither takes nor leaves any of it.
     fn apply(self, tracks: &mut [Sizing]) {
         let mut rest = 0;
         for track in tracks {
             let Some(factor) = track.flex else { continue; };
             let exact = self.units * factor as u128 + rest;
+            let size = (exact / self.of) as i64;
+            if size < track.base { continue; }
+            track.base = size;
             rest = exact % self.of;
-            track.base = track.base.max((exact / self.of) as i64);
         }
     }
 }
@@ -949,7 +952,8 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
     Ok(())
 }
 
-/// Finds where each track starts and ends, with the free space put where `align` says.
+/// Finds where each track starts and ends, with the free space put where `align` says. Chrome rounds the space between
+/// two tracks down once and then adds it up, so the last track can end a little before the edge.
 fn edges(tracks: &[Sizing], gap: i64, align: Align, free: i64) -> Vec<[i64; 2]> {
     let count = tracks.len() as i64;
     let (mut at, between) = match align {
@@ -1012,7 +1016,9 @@ pub(super) fn plan(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height
         }
         let gap = length(Some(flex.gap[axis]), available[axis]).ok_or((None, "gap outside the layout range"))?;
         gaps[axis] = gap.unwrap_or(0);
-        filled[axis] = written[axis].fill(available[axis], limits[axis], gaps[axis])?;
+        // Only a length limits the height here. A percentage of an unknown height doesn't.
+        let limit = (axis == 1 && matches!(flex.max[1], Some(Length::Pixels(_)))).then_some(limits[1][1]);
+        filled[axis] = written[axis].fill(available[axis], limits[axis][0], limit, gaps[axis])?;
     }
     let counts = [written[0].list.len() as i32, written[1].list.len() as i32];
     let areas = areas(props.areas).expect("the declaration was read before");
