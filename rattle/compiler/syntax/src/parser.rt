@@ -540,7 +540,8 @@ impl<'src> Parser<'src> {
     }
 
     /// Stop the parse at the next token with this error, unless one is already kept, and skip
-    /// the rest of the input so no later rule reads more.
+    /// the rest of the input so no later rule reads more until recovery restores the lexer
+    /// checkpoint and parsing can go on with a later item.
     #[cold]
     fn fail(&mut self, error: Error)
         ensures parses { Parses fail self.old self.new }
@@ -553,8 +554,8 @@ impl<'src> Parser<'src> {
         self.tokens.advance(self.tokens.unread());
     }
 
-    /// Reject a whole file without lexing it, with a forbidden-character error at the given
-    /// byte offset, for text that cannot be handled safely (such as a file over the size limit).
+    /// Reject a file that contains a forbidden character, with that error at the given byte
+    /// offset, without parsing any items.
     fn refuse_file(&mut self, index: usize)
         requires { index ≤ MAX_FILE_BYTES }
         ensures { Parses refusal self.old self.new }
