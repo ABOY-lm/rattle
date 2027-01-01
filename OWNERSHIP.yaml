@@ -23,7 +23,7 @@ enforcement:
 body:
   codeowners-come-from-maintainers: The owned lines of .github/CODEOWNERS match MAINTAINERS; drift fails CI.
   trusted-base-needs-a-maintainer-and-a-soundness-section: A pull request touching the trusted base needs the lead or a core maintainer, and a "## Soundness" section saying why the change is sound.
-  what-guards-the-release-and-speaks-for-us-stays-the-leads: MAINTAINERS, .github/CODEOWNERS, every licence file, README.md, site/, tools/maintainer/, tools/hooks/, tools/install/, and the workflows and CI scripts that CODEOWNERS lists under the lead alone are the lead's. The other workflows, CI scripts and tools, build files, toolchain pins and vendored code are the core team's too (MAINTAINERS, "Core maintainers").
+  what-guards-the-release-and-speaks-for-us-stays-the-leads: MAINTAINERS, .github/CODEOWNERS, every licence file, README.md, site/, tools/maintainer/, tools/hooks/, tools/install/, .github/outside-projects.json, and the workflows and CI scripts that CODEOWNERS lists under the lead alone are the lead's. The other workflows, CI scripts and tools, build files, toolchain pins and vendored code are the core team's too (MAINTAINERS, "Core maintainers").
   the-merge-bot-takes-only-open-paths: The merge bot merges a pull request only when every path it touches is on an ownerless CODEOWNERS line and the gate finds nothing.
 roles:
   lead: Owns the organization, MAINTAINERS, the licence files, README.md, the site and what guards the release; a code owner on everything else.
