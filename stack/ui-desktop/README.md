@@ -275,7 +275,7 @@ panel.render_to(surface)?; // from IOSurfaceGetID
 | The card should not read a surface while it is drawn | A host that still shows the last picture gives two surfaces in turn |
 | `see_through(true)` leaves holes where the page has no background | Colours come multiplied by the opacity: show `panel + picture * (1 - opacity)` |
 | A window and a `picture` stay white there | Only an `Offscreen` has something behind it |
-| WebKit has the switch for this but does not document it | It is looked up first: `open` answers `Err(NoWebView)` on a macOS without it |
+| WebKit has the switch for this but does not document it | With `see_through(true)` it is looked up first: `open` answers `Err(NoWebView)` on a macOS without it |
 
 [examples/engine.rt](examples/engine.rt) is such a host, with Metal and a program for the card that puts the panel over
 the game's picture. Built and run by hand, it reads back the pixels that the card wrote, checks them, and ends with the line `opaque`; no test runs it yet.
