@@ -412,6 +412,7 @@ pub(crate) fn place_in(value: Rvalue) -> Option<Place>
 
 /// Returns the first operand of `value` to inspect, or `None` when it has no operand.
 /// For a binary rvalue whose left side is a constant, this returns the right operand.
+/// `Construct` also returns `None` even though it carries operands; inspect its fields separately.
 pub(crate) fn first_operand(value: Rvalue) -> Option<Operand>
     ensures { (body : Function) → RvalueIn body value → IfSome result (OperandIn body) }
 {
