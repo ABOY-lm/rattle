@@ -5,12 +5,14 @@ use crate::Error;
 use crate::messages::{ErrorCode, Request};
 use crate::wire::{Reader, Writer};
 
+/// Client software identification for broker version discovery.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiVersionsRequest {
     pub software_name: String,
     pub software_version: String,
 }
 
+/// The inclusive version range for one broker API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApiVersion {
     pub api_key: i16,
@@ -18,6 +20,7 @@ pub struct ApiVersion {
     pub max_version: i16,
 }
 
+/// The broker's supported API versions and throttle time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiVersionsResponse {
     pub error: ErrorCode,
@@ -61,6 +64,7 @@ impl Request for ApiVersionsRequest {
     }
 }
 
+/// Read a version entry's three fixed-width fields.
 fn read_version(reader: &mut Reader<'_>) -> Result<ApiVersion, Error> {
     Ok(ApiVersion {
         api_key: reader.i16()?,
@@ -69,12 +73,14 @@ fn read_version(reader: &mut Reader<'_>) -> Result<ApiVersion, Error> {
     })
 }
 
+/// Read a flexible version entry including its tag buffer.
 fn read_tagged_version(reader: &mut Reader<'_>) -> Result<ApiVersion, Error> {
     let version = read_version(reader)?;
     reader.skip_tags()?;
     Ok(version)
 }
 
+/// Read the version 3 body after the error code.
 fn read_flexible(reader: &mut Reader<'_>, error: ErrorCode) -> Result<ApiVersionsResponse, Error> {
     let api_versions = reader.array(7, read_tagged_version)?;
     let throttle_ms = reader.i32()?;
@@ -82,6 +88,7 @@ fn read_flexible(reader: &mut Reader<'_>, error: ErrorCode) -> Result<ApiVersion
     Ok(ApiVersionsResponse { error, api_versions, throttle_ms })
 }
 
+/// Read the version 0 error body with its fixed-width array count.
 fn read_legacy(reader: &mut Reader<'_>, error: ErrorCode) -> Result<ApiVersionsResponse, Error> {
     let count = usize::try_from(reader.i32()?).map_err(|_: std::num::TryFromIntError| Error::InvalidLength)?;
     reader.count(count, 6)?;

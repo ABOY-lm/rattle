@@ -15,6 +15,7 @@ pub struct FrameReader {
 }
 
 impl FrameReader {
+    /// Start a frame reader with a maximum payload size in bytes.
     pub fn new(max_bytes: usize) -> Self {
         Self { max_bytes, prefix: [0; 4], prefix_len: 0, length: None, body: Vec::new() }
     }

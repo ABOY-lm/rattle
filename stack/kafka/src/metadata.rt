@@ -5,6 +5,7 @@ use crate::Error;
 use crate::messages::{ErrorCode, Request};
 use crate::wire::{Reader, Writer};
 
+/// Select topics for broker and partition discovery.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataRequest {
     /// None selects all topics. An empty list selects no topics.
@@ -12,6 +13,7 @@ pub struct MetadataRequest {
     pub allow_auto_topic_creation: bool,
 }
 
+/// A broker's node id and advertised address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Broker {
     pub node_id: i32,
@@ -20,6 +22,7 @@ pub struct Broker {
     pub rack: Option<String>,
 }
 
+/// The leader and replica assignments for a partition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataPartition {
     pub error: ErrorCode,
@@ -31,6 +34,7 @@ pub struct MetadataPartition {
     pub offline_replicas: Vec<i32>,
 }
 
+/// Metadata and partition assignments for one topic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataTopic {
     pub error: ErrorCode,
@@ -39,6 +43,7 @@ pub struct MetadataTopic {
     pub partitions: Vec<MetadataPartition>,
 }
 
+/// Brokers, controller and topics returned by the broker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataResponse {
     pub throttle_ms: i32,
@@ -78,6 +83,7 @@ impl Request for MetadataRequest {
     }
 }
 
+/// Read a broker entry with its nullable rack name.
 fn read_broker(reader: &mut Reader<'_>) -> Result<Broker, Error> {
     let node_id = reader.i32()?;
     let host = reader.string()?.to_owned();
@@ -87,6 +93,7 @@ fn read_broker(reader: &mut Reader<'_>) -> Result<Broker, Error> {
     Ok(Broker { node_id, host, port, rack })
 }
 
+/// Read a topic and its partition assignments.
 fn read_topic(reader: &mut Reader<'_>) -> Result<MetadataTopic, Error> {
     let error = ErrorCode(reader.i16()?);
     let name = reader.string()?.to_owned();
@@ -97,6 +104,7 @@ fn read_topic(reader: &mut Reader<'_>) -> Result<MetadataTopic, Error> {
     Ok(MetadataTopic { error, name, internal, partitions })
 }
 
+/// Read a partition's leader and its three replica lists.
 fn read_partition(reader: &mut Reader<'_>) -> Result<MetadataPartition, Error> {
     let error = ErrorCode(reader.i16()?);
     let partition = reader.i32()?;

@@ -12,18 +12,21 @@ const ATTR_TIMESTAMP: i16 = 1 << 3;
 const ATTR_CONTROL: i16 = 1 << 5;
 const ATTR_DELETE_HORIZON: i16 = 1 << 6;
 
+/// Where the record timestamp comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimestampType {
     CreateTime,
     LogAppendTime,
 }
 
+/// A string key and a nullable byte value attached to a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordHeader {
     pub key: String,
     pub value: Option<Vec<u8>>,
 }
 
+/// A record with batch-relative positions and nullable data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub offset_delta: i32,
@@ -33,6 +36,7 @@ pub struct Record {
     pub headers: Vec<RecordHeader>,
 }
 
+/// The positions and records in a magic-2 data batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordBatch {
     pub base_offset: i64,
@@ -48,6 +52,7 @@ pub struct RecordBatch {
 }
 
 impl RecordBatch {
+    /// Compute a record's absolute offset and check the batch range.
     pub fn offset(&self, record: &Record) -> Result<i64, Error> {
         if record.offset_delta < 0 || record.offset_delta > self.last_offset_delta {
             return Err(Error::RecordOffset);
@@ -55,6 +60,7 @@ impl RecordBatch {
         self.base_offset.checked_add(i64::from(record.offset_delta)).ok_or(Error::RecordOffset)
     }
 
+    /// Compute a record timestamp using the batch's timestamp type.
     pub fn timestamp(&self, record: &Record) -> Result<i64, Error> {
         match self.timestamp_type {
             TimestampType::CreateTime => {
@@ -100,10 +106,12 @@ pub fn encode_batch(batch: &RecordBatch) -> Result<Vec<u8>, Error> {
     Ok(out.into_bytes())
 }
 
+/// Convert a size to a signed length field without narrowing.
 fn signed_length(length: usize) -> Result<i32, Error> {
     i32::try_from(length).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)
 }
 
+/// Write one length-delimited record.
 fn write_record(out: &mut Writer, record: &Record) -> Result<(), Error> {
     let mut body = Writer::new();
     body.i8(0); // Record attributes.
@@ -122,6 +130,7 @@ fn write_record(out: &mut Writer, record: &Record) -> Result<(), Error> {
     Ok(())
 }
 
+/// Write a nullable record field using its signed byte count.
 fn write_nullable(out: &mut Writer, data: Option<&[u8]>) -> Result<(), Error> {
     match data {
         Some(bytes) => {
@@ -140,6 +149,7 @@ pub fn decode_batches(bytes: &[u8], elements: usize) -> Result<Vec<RecordBatch>,
     read_batches(&mut reader)
 }
 
+/// Read a batch set using the enclosing message's element budget.
 pub(crate) fn read_batches(reader: &mut Reader<'_>) -> Result<Vec<RecordBatch>, Error> {
     let mut batches = Vec::new();
     while reader.remaining() >= 12 {
@@ -164,6 +174,7 @@ pub(crate) fn read_batches(reader: &mut Reader<'_>) -> Result<Vec<RecordBatch>, 
     Ok(batches)
 }
 
+/// Verify the batch prefix and CRC before opening the payload.
 fn read_batch(reader: &mut Reader<'_>, base_offset: i64) -> Result<Option<RecordBatch>, Error> {
     let partition_leader_epoch = reader.i32()?;
     let magic = reader.i8()?;
@@ -180,6 +191,7 @@ fn read_batch(reader: &mut Reader<'_>, base_offset: i64) -> Result<Option<Record
     })
 }
 
+/// Read the uncompressed data records or skip the control payload.
 fn read_batch_payload(
     reader: &mut Reader<'_>,
     base_offset: i64,
@@ -223,10 +235,12 @@ fn read_batch_payload(
     Ok(Some(batch))
 }
 
+/// Convert a signed length or count to a nonnegative size.
 fn nonnegative(length: i32) -> Result<usize, Error> {
     usize::try_from(length).map_err(|_: std::num::TryFromIntError| Error::InvalidLength)
 }
 
+/// Read the signed length and bytes of a nullable record field.
 fn read_nullable(reader: &mut Reader<'_>) -> Result<Option<Vec<u8>>, Error> {
     let length = reader.varint()?;
     if length == -1 {
@@ -235,6 +249,7 @@ fn read_nullable(reader: &mut Reader<'_>) -> Result<Option<Vec<u8>>, Error> {
     Ok(Some(reader.take(nonnegative(length)?)?.to_vec()))
 }
 
+/// Read the fields of one length-delimited record.
 fn read_record(reader: &mut Reader<'_>) -> Result<Record, Error> {
     reader.i8()?; // Record attributes are reserved.
     let timestamp_delta = reader.varlong()?;
@@ -255,6 +270,7 @@ fn read_record(reader: &mut Reader<'_>) -> Result<Record, Error> {
 
 const CRC_TABLE: [u32; 256] = crc_table();
 
+/// Build the Castagnoli lookup table at compile time.
 const fn crc_table() -> [u32; 256] {
     let mut table = [0; 256];
     let mut byte = 0;

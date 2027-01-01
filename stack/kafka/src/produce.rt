@@ -5,6 +5,7 @@ use crate::Error;
 use crate::messages::{ErrorCode, Request, Topic, read_topic, write_topic};
 use crate::wire::{Reader, Writer};
 
+/// Record batch bytes for a destination partition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProducePartition {
     pub partition: i32,
@@ -12,6 +13,7 @@ pub struct ProducePartition {
     pub records: Option<Vec<u8>>,
 }
 
+/// An append request with an acknowledgment level and timeout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProduceRequest {
     pub acks: i16,
@@ -19,12 +21,14 @@ pub struct ProduceRequest {
     pub topics: Vec<Topic<ProducePartition>>,
 }
 
+/// A broker diagnostic for an entry that could not be appended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProduceRecordError {
     pub batch_index: i32,
     pub message: Option<String>,
 }
 
+/// The append result and diagnostics for one partition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProducePartitionResponse {
     pub partition: i32,
@@ -36,6 +40,7 @@ pub struct ProducePartitionResponse {
     pub error_message: Option<String>,
 }
 
+/// Append results by topic and the broker throttle time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProduceResponse {
     pub topics: Vec<Topic<ProducePartitionResponse>>,
@@ -66,6 +71,7 @@ impl Request for ProduceRequest {
     }
 }
 
+/// Write a destination partition and its nullable batch bytes.
 fn write_partition(writer: &mut Writer, value: &ProducePartition) -> Result<(), Error> {
     writer.i32(value.partition);
     writer.nullable_bytes(value.records.as_deref())?;
@@ -73,6 +79,7 @@ fn write_partition(writer: &mut Writer, value: &ProducePartition) -> Result<(), 
     Ok(())
 }
 
+/// Read the offsets, timestamps and diagnostics for one append.
 fn read_partition(reader: &mut Reader<'_>) -> Result<ProducePartitionResponse, Error> {
     let partition = reader.i32()?;
     let error = ErrorCode(reader.i16()?);
@@ -87,6 +94,7 @@ fn read_partition(reader: &mut Reader<'_>) -> Result<ProducePartitionResponse, E
     })
 }
 
+/// Read a diagnostic and its batch index.
 fn read_record_error(reader: &mut Reader<'_>) -> Result<ProduceRecordError, Error> {
     let batch_index = reader.i32()?;
     let message = reader.nullable_string()?.map(|text: &str| text.to_owned());

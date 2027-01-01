@@ -8,6 +8,7 @@ use crate::wire::{Reader, Writer};
 pub const EARLIEST: i64 = -2;
 pub const LATEST: i64 = -1;
 
+/// A partition and timestamp or sentinel for offset lookup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListOffsetsPartition {
     pub partition: i32,
@@ -16,11 +17,13 @@ pub struct ListOffsetsPartition {
     pub timestamp: i64,
 }
 
+/// Offset lookups grouped by topic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListOffsetsRequest {
     pub topics: Vec<Topic<ListOffsetsPartition>>,
 }
 
+/// The broker's offset, timestamp and leader epoch for a partition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListOffsetsPartitionResponse {
     pub partition: i32,
@@ -30,6 +33,7 @@ pub struct ListOffsetsPartitionResponse {
     pub leader_epoch: i32,
 }
 
+/// Offset results grouped by topic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListOffsetsResponse {
     pub throttle_ms: i32,
@@ -59,6 +63,7 @@ impl Request for ListOffsetsRequest {
     }
 }
 
+/// Write a partition's timestamp lookup.
 fn write_partition(writer: &mut Writer, value: &ListOffsetsPartition) -> Result<(), Error> {
     writer.i32(value.partition);
     writer.i32(value.leader_epoch);
@@ -67,6 +72,7 @@ fn write_partition(writer: &mut Writer, value: &ListOffsetsPartition) -> Result<
     Ok(())
 }
 
+/// Read a partition's offset lookup result.
 fn read_partition(reader: &mut Reader<'_>) -> Result<ListOffsetsPartitionResponse, Error> {
     let partition = reader.i32()?;
     let error = ErrorCode(reader.i16()?);
