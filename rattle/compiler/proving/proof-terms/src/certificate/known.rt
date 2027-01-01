@@ -400,13 +400,13 @@ impl<'a> Builder<'a> {
         entry
     }
 
-    /// Reports whether `name` is reserved or already names a part on the current path.
+    /// Reports whether `name` is reserved or already names an entry on the current path.
     fn is_taken(&self, name: &str) -> bool {
         let word = self.exprs.word(name);
         name == "before" || is_parameter(name) || self.asked.parts.has_name(word, &self.state.path)
     }
 
-    /// Adds a named part with a witness, converting the witness to `ty`, and returns the resulting known term.
+    /// Adds a named part, converting its witness from `ty` to the written type and returning the known term as `ty`.
     pub(crate) fn add_part(
         &mut self,
         entry: Entry<'a>,
