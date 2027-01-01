@@ -12,5 +12,4 @@ files:
   - {"path": "rattle/compiler/cli/rattle/src/inputs.rt", "change": "edited", "why": "A copy that can't be read is refused, and what was checked beside a copy is what the build then watches"}
   - {"path": "rattle/compiler/cli/rattle/src/proofs.rt", "change": "edited", "why": "The check adds the copies that it read to the inputs"}
   - {"path": "rattle/compiler/cli/rattle/specs/Allows.antt", "change": "edited", "why": "The function that looks for a copy may read files"}
-  - {"path": "rattle/compiler/cli/src/paths.rt", "change": "edited", "why": "Give the path of a file in a copied tree"}
   - {"path": "rattle/tests/prover/recorded.sh", "change": "edited", "why": "A copy that can't be read, an edit of a copied theorem, and relative paths in a copy inside of the tree"}
