@@ -626,6 +626,8 @@ pub fn assume_between(relations: &mut Relations, regions: Regions, longer: u32, 
     }
 }
 
+/// For a lifetime that is still to be chosen, its index counted back from the last of the lifetimes. `None` for
+/// other origins.
 pub fn open_index(relations: &Relations, origin: OriginId) -> Option<u32> {
     let index = relations
         .tables
@@ -640,6 +642,9 @@ pub fn open_index(relations: &Relations, origin: OriginId) -> Option<u32> {
     }
 }
 
+/// The bounds that the flows ask for and that aren't known: that one of the caller's origins, of a lifetime or a
+/// type parameter, outlives a named lifetime. It first reads the queued promises, and adds the flows that had to
+/// wait.
 pub fn unmet_bounds(relations: &mut Relations, scope: &Scope<'_>) -> Vec<Unmet>
     requires { Serves scope.now relations.old.tables }
     ensures grows { Grows relations.old.tables relations.new.tables }
@@ -702,6 +707,8 @@ fn find_met(relations: &mut Relations, named: IdRange<key::Origin>) -> Vec<bool>
     met
 }
 
+/// Searches back from `shorter`, and gives `false` at the first unmet bound. `met` and `searched_for` let it stop
+/// where an earlier search has been.
 fn is_met(
     relations: &mut Relations,
     shorter: OriginId,
@@ -742,6 +749,7 @@ fn needs_search(
     true
 }
 
+/// Whether `marks`, which is by origin, marks this one. It doesn't mark an origin past its end.
 fn is_marked(marks: &[bool], origin: OriginId) -> bool {
     matches!(marks.get(origin.index() as usize), Some(&true))
 }
@@ -755,6 +763,7 @@ pub fn passes_bounds_on(relations: &Relations, origin: OriginId, shorter: Origin
     is_callers == (origin == shorter) && !relations.assumptions.passes_only_loans(origin)
 }
 
+/// Whether `longer` is one of the caller's origins and isn't known to outlive `shorter`.
 #[inline]
 pub fn is_unmet(relations: &Relations, longer: OriginId, shorter: OriginId) -> bool
     requires { HasOrigin relations.now.tables longer }
