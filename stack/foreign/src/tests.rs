@@ -50,7 +50,7 @@ mod webview {
         let take = |width, height| {
             std::thread::spawn(move || {
                 let taken = picture(&app(), (width, height), Box::new(Owner(Default::default()))).map(|_| ());
-                let opened = Offscreen::open(&app(), (width, height), Box::new(Owner(Default::default())));
+                let opened = Offscreen::open(&app(), (width, height), true, Box::new(Owner(Default::default())));
                 assert_eq!(opened.map(|_| ()), taken);
                 taken
             }).join().unwrap()
@@ -88,6 +88,9 @@ mod webview {
         <Offscreen as Sent<_>>::one();
     }
 }
+
+#[cfg(target_os = "macos")]
+mod surface;
 
 #[cfg(target_os = "macos")]
 mod platform {

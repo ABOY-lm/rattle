@@ -1301,7 +1301,7 @@ rows:
     rust: "Rust UI libraries: embedding in engines"
     openrattle: "No"
     issue: 346
-    reason: "Part done, macOS only: ui_desktop::offscreen draws an app into memory that a host program owns and takes the host's clicks and keys; stack/ui-desktop/test.py clicks a button that way and reads the pixels. A texture of the graphics card, see-through panels, and Windows and Linux are missing."
+    reason: "Done on macOS only: ui_desktop::offscreen draws an app, see-through if wanted, into memory of a host program or into a surface that its Metal texture shares, and takes the host's clicks and keys. stack/ui-desktop/test.py clicks a button and reads the pixels in memory; a test draws into a surface; no test runs the example that draws with Metal. On Linux a panel is drawn into memory only and is opaque; Windows is missing. stack/ui-desktop/README.md says what they need."
   - id: ui-desktop-windows
     area: frontend
     feature: "Multiple windows, popups, zoom and window events"
