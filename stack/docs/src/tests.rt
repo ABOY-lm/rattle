@@ -404,7 +404,7 @@ fn the_search_list_has_every_module_and_item_with_its_place() {
 /// nothing.
 #[test]
 fn a_search_finds_names_the_best_match_first() {
-    let queries = ["top", "TOP new", "a::top", "deep", "ee", "k", "b", "gone", " : "];
+    let queries = ["top", "TOP new", "a::top", "deep", "ee", "k", "b", "k n", "p", "gone", " : "];
     let program = format!(
         "{}{}for (const q of {:?}) console.log(docsFind(docsIndex, q).map((e) => e[1]).join(\" \"));\n",
         search::index("k", &modules()),
@@ -433,6 +433,8 @@ fn a_search_finds_names_the_best_match_first() {
         "k::a::deeper k::a::b::DEEP",
         "k k::a k::Top k::a::b k::a::Top k::a::both k::a::twin k::a::twin k::Top::new k::a::deeper k::a::b::DEEP",
         "k::a::b k::a::both k::a::b::DEEP",
+        "k::Top::new k::a::twin k::a::twin",
+        "k::Top k::a::Top k::a::deeper k::a::b::DEEP k::Top::new",
         "",
         "",
     ];
