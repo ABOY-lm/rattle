@@ -3,10 +3,11 @@
 #![dialect(Rust)]
 
 //! `deploy HOST NAME IMAGE`: writes the deploy file for HOST (`fly`,
-//! `cloud-run`, `ecs`, `container-instances`, `cloudflare-containers`,
-//! `cloudflare-containers-worker` or `kubernetes`) to standard output.
+//! `cloud-run`, `container-apps`, `ecs`, `container-instances`,
+//! `cloudflare-containers`, `cloudflare-containers-worker`, `kubernetes`,
+//! `aws-setup` or `google-setup`) to standard output.
 
-use deploy::{cloud_run, cloudflare, container_instances, ecs, fly, kubernetes, App};
+use deploy::{aws_setup, cloud_run, cloudflare, container_apps, container_instances, ecs, fly, google_setup, kubernetes, App, DeployError};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
