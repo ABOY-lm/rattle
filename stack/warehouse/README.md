@@ -60,11 +60,11 @@ Rows go in requests of at most 500 rows and 5 000 000 bytes: this crate's own ch
 | The service did not take a row | It is in `refused`, with its place in what you gave, the column and the service's reason in one word |
 | The service took none of the rows, since one of them does not fit the table | The good ones, of which it says `stopped`, are sent again without the bad one |
 | A row cannot be sent: a name that no column can have, a column twice, more than a request holds | It is in `refused` as well, with one of `badColumnName`, `repeatedColumn`, `mixedList`, `outOfRange`, `tooDeep`, `tooLarge`, `badId` |
-| A request failed | `Stopped`: the rows before `next` are settled, `in_doubt` rows from there may be in the table or not, and the rest was not sent |
+| A request failed | `Stopped`: the rows before `next` are settled, `in_doubt` rows from there may be in the table or not, now or later, and the rows after them are not in it |
 
 The service's sentence about a bad row is left out, since it may hold the value.
 
-Only two things are sent again: a request whose token was refused, which the service did not act on, and the good rows that it stopped because of a bad one, as the table says. After `Stopped`, the `in_doubt` rows from `next` on may be in the table already. Look which of them are there, or make sure that a second copy does no harm, before you load them again; the rows after them were not sent. A row with an `id` that arrives twice within about a minute is mostly kept once. The service does not promise it, so rows that must not be there twice need the look.
+Only two things are sent again: a request whose token was refused, which the service did not act on, and the good rows that it stopped because of a bad one, as the table says. After `Stopped`, the `in_doubt` rows from `next` on may be in the table already. The rows after them are not in it. A statement of Redshift or Snowflake can still be running and bring its rows after you looked, so see in the query history of the warehouse that it has ended, and then look which rows are there, before you load them again. For BigQuery nothing says whether a request whose answer was lost is over, so one look is no proof there. Or make sure that a second copy does no harm. A row with an `id` that arrives twice within about a minute is mostly kept once. The service does not promise it, so rows that must not be there twice need the look.
 
 ## Amazon Redshift
 
