@@ -468,7 +468,9 @@ impl<'a> Builder<'a> {
         self.found(ty.borrowed(), Flaw::IllTyped)
     }
 
-    /// The `dyn` object type that `pointer` points to, or an ill-typed refusal when it does not point to one.
+    /// The `dyn` object type behind an object pointer (`&dyn`/`&mut dyn`, pinned, or boxed), or an
+    /// ill-typed refusal when `pointer` is not such an object pointer. Does not look through a
+    /// plain reference.
     pub(crate) fn object<'t>(&self, pointer: &'t Type<'a>) -> Result<&'t Type<'a>, Unsupported> {
         self.found(pointer.object(), Flaw::IllTyped)
     }
