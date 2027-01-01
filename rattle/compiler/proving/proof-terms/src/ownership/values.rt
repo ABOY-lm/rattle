@@ -372,7 +372,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Returns a new value for `parent` with the child at `step` replaced by
-    /// `value`, rebuilding the model and typed form for fields or mutable refs.
+    /// `value`, rebuilding the model and typed form. For a payload step this
+    /// forgets retested facts, and for a known variant it updates that field
+    /// and its proof.
     pub(crate) fn with_part(
         &mut self,
         parent: Place<'a>,
