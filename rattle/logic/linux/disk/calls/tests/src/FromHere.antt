@@ -1,0 +1,79 @@
+-- Copyright 2026 Rattle Foundation contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `openat` and `renameat2` from the working folder do what `open` and `rename` do. From another folder, or with a
+-- flag, nothing is claimed.
+
+from Prim.Native.Nat use ℕ
+from RattleDenotation.Platform use Exchange
+from RattleDisk.Disk use Action
+from RattleDiskCalls.Effect use Paths, ask
+from RattleDiskCalls.Program use called
+from RattleDiskTests.Losses use start
+from RattleIntegers.Integer use negsuc
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Each path is a name in folder 0, but for the empty one, which is that folder.
+abbrev paths : Paths
+paths = record {
+  place = λ path. some (0, path);
+  folder = λ path. elim path [ [] ↦ some 0 | _ ↦ none ];
+}
+
+abbrev asked : List Exchange → Option (List Action)
+asked calls = elim (ask paths (record { disk = start; handles = λ _. none }) calls) [
+  | none ↦ none
+  | some it ↦ some it.actions
+]
+
+abbrev here : ℕ
+here = 0xffffff9c
+
+pub opens_as_open :
+    asked [ called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ]
+    ≡ asked [ called "open" [ 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ]
+opens_as_open = refl
+
+pub renames_as_rename :
+    asked [ called "renameat2" [ here, here, 0 ] [ [ 2 ], [ 1 ] ] 0 ]
+    ≡ asked [ called "rename" [] [ [ 2 ], [ 1 ] ] 0 ]
+renames_as_rename = refl
+
+pub another_folder_is_unknown : asked [ called "openat" [ 5, 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ] ≡ none
+another_folder_is_unknown = refl
+
+pub a_rename_from_another_is_unknown :
+    asked [ called "renameat2" [ 5, here, 0 ] [ [ 2 ], [ 1 ] ] 0 ] ≡ none
+a_rename_from_another_is_unknown = refl
+
+pub a_rename_to_another_is_unknown :
+    asked [ called "renameat2" [ here, 5, 0 ] [ [ 2 ], [ 1 ] ] 0 ] ≡ none
+a_rename_to_another_is_unknown = refl
+
+-- RENAME_EXCHANGE
+pub an_exchange_is_unknown :
+    asked [ called "renameat2" [ here, here, 2 ] [ [ 2 ], [ 1 ] ] 0 ] ≡ none
+an_exchange_is_unknown = refl
+
+-- EEXIST does nothing. After EIO nothing is claimed.
+pub a_refused_open_does_nothing :
+    asked [ record (called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 16 } ]
+    ≡ some []
+a_refused_open_does_nothing = refl
+
+pub a_failed_open_is_unknown :
+    asked [ record (called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 4 } ]
+    ≡ none
+a_failed_open_is_unknown = refl
+
+pub a_refused_rename_does_nothing :
+    asked [ record (called "renameat2" [ here, here, 0 ] [ [ 2 ], [ 1 ] ] 0) { result = negsuc 1 } ]
+    ≡ some []
+a_refused_rename_does_nothing = refl
+
+pub a_failed_rename_is_unknown :
+    asked [ record (called "renameat2" [ here, here, 0 ] [ [ 2 ], [ 1 ] ] 0) { result = negsuc 4 } ]
+    ≡ none
+a_failed_rename_is_unknown = refl

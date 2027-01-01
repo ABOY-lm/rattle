@@ -77,7 +77,7 @@ mod _ (paths : Paths) where
   then_asks now call rest first second handles after e it = rw (e, it) refl
 
   -- What these ask for, and then what the calls after them do.
-  abbrev behind : Option Asked → (System → Option Asked) → Option Asked
+  abbrev pub behind : Option Asked → (System → Option Asked) → Option Asked
   behind none _ = none
   behind (some first) rest = asked_first first.actions (rest first.after)
 
@@ -118,7 +118,7 @@ mod _ (paths : Paths) where
       go none = refl
       go (some _) = refl
 
-  ask_both : (now : System) (calls rest : List Exchange)
+  pub ask_both : (now : System) (calls rest : List Exchange)
       → ask paths now (calls ++ rest) ≡ behind (ask paths now calls) λ middle. ask paths middle rest
   ask_both now [] rest = sym (first_none (ask paths now rest))
   ask_both now (call ∷ calls) rest =

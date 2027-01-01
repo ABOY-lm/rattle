@@ -273,7 +273,7 @@ mod _ (name partial : Name) (partial_isnt_name : same partial name ≡ false)
       pub here : file_at disk folder partial ≡ some n
       pub has : content (disk.files n) ≡ so_far
 
-    after_create : {value : Option Bytes} (disk : Disk)
+    pub after_create : {value : Option Bytes} (disk : Disk)
         → Holds folder name partial value disk
         → Writing value (created disk folder partial) [] (act disk (create folder partial))
     after_create {value} disk holds = go (file_at disk folder partial) refl
@@ -315,7 +315,7 @@ mod _ (name partial : Name) (partial_isnt_name : same partial name ≡ false)
         no_gap : replicate {A = ℕ} (length old - length old) 0 ≡ []
         no_gap = ap (λ n. replicate {A = ℕ} n 0) nothing
 
-    after_write :
+    pub after_write :
         {value : Option Bytes} (disk : Disk) (n : ℕ) (so_far : Bytes) (at : ℕ) (piece : Bytes)
         → at ≡ length so_far
         → Writing value n so_far disk
@@ -358,7 +358,7 @@ mod _ (name partial : Name) (partial_isnt_name : same partial name ≡ false)
           subst (λ all. Writing value n all (run disk (writes n at (piece ∷ rest))))
             (append_assoc so_far piece (flatten rest)) later.1)
 
-    after_sync : {value : Option Bytes} (disk : Disk) (n : ℕ) (all : Bytes)
+    pub after_sync : {value : Option Bytes} (disk : Disk) (n : ℕ) (all : Bytes)
         → Writing value n all disk
         → (Holds folder name partial value (act disk (sync_file n)))
           × (file_at (act disk (sync_file n)) folder partial ≡ some n)

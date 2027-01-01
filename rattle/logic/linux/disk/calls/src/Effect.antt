@@ -141,6 +141,21 @@ mod _ (paths : Paths) (now : System) where
     | none ↦ none
   ]
 
+  -- By a path from the working folder, which is how Rattle's `std` names files. 0xffffff9c is AT_FDCWD.
+  abbrev pub from_here : (folders : List ℕ) → Effect → Effect
+  from_here [] it = it
+  from_here (folder ∷ rest) it = cond (eqb folder 0xffffff9c) (from_here rest it) none
+
+  abbrev pub open_from : (arguments : List ℕ) (result : ℕ) → Bytes → Effect
+  open_from arguments result path =
+      from_here [ get_or arguments 0 0 ] (open_path (get_or arguments 1 0) result path)
+
+  -- The last argument is 0, so no flag asks for more than `rename` does.
+  abbrev pub rename_from : (arguments : List ℕ) (from_path to_path : Bytes) → Effect
+  rename_from arguments from_path to_path =
+      from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
+        (cond (eqb (get_or arguments 2 0) 0) (rename_path from_path to_path) none)
+
   abbrev pub succeeds :
       (name : String) (arguments : List ℕ) (sent : List Bytes) (result : ℕ) → Effect
   succeeds name arguments sent result =
@@ -152,14 +167,22 @@ mod _ (paths : Paths) (now : System) where
             cond (is_call "rename" name) (rename_path bytes (get_or sent 1 [])) (
               cond (is_call "pwrite64" name) (write_at first (get_or arguments 2 0) result bytes) (
                 cond (is_call "fdatasync" name) (sync_data first) (
-                  cond (is_call "ftruncate" name) (resize_file first (get_or arguments 1 0))
-                    (cond (is_call "unlink" name) (unlink_path bytes) none)))))))
+                  cond (is_call "ftruncate" name) (resize_file first (get_or arguments 1 0)) (
+                    cond (is_call "unlink" name) (unlink_path bytes) (
+                      cond (is_call "openat" name) (open_from arguments result bytes) (
+                        cond (is_call "renameat2" name)
+                          (rename_from arguments bytes (get_or sent 1 [])) none)))))))))
 
   -- These do nothing when they fail. After EIO (5) that isn't sure: POSIX makes that exception for
   -- `rename`.
   abbrev pub fails : (name : String) (error : ℕ) → Effect
   fails name error = cond (eqb error 5) none (
-      cond (is_call "open" name || is_call "rename" name || is_call "unlink" name)
+      cond
+        (is_call "open" name
+          || is_call "rename" name
+          || is_call "unlink" name
+          || is_call "openat" name
+          || is_call "renameat2" name)
         (some ([], now.handles)) none)
 
   -- `close` frees its number even if it fails, and flushes nothing.
