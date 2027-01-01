@@ -31,6 +31,18 @@ fn a_place_is_brought_back_to_the_limit() {
     assert_eq!([place(75.9), place(-75.9)], [75, -75]);
 }
 
+/// Checks that GTK menu handlers are removed before their native widgets are destroyed.
+#[test]
+fn a_retired_menu_disconnects_before_destroy() {
+    super::native_menu::test_support::check_retired_menu();
+}
+
+/// Checks that a popup without a realized anchor is released.
+#[test]
+fn a_popup_without_an_anchor_is_released() {
+    super::native_menu::test_support::check_unanchored_popup();
+}
+
 /// Accepts only finite positive zoom factors for WebKitGTK.
 #[test]
 fn zoom_requires_a_finite_positive_factor() {

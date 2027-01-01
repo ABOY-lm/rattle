@@ -248,8 +248,7 @@ def x11_window(title):
     raise AssertionError(f"no visible window titled {title!r}: {result.stderr.strip()}")
 
 
-def x11_click(wid, x, y, bar=25):
-    # A window has the GTK menu bar above its page unless its app cleared the menus.
+def x11_click(wid, x, y, bar):
     xdo("mousemove", "--window", wid, x, y + bar, "click", 1)
 
 
@@ -342,22 +341,36 @@ def eventually(check, message):
     raise AssertionError(message)
 
 
+def window_bar(wid, page_height):
+    """Wait for the X11 client to fit the menu bar above the expected page height."""
+    bar = 0
+
+    def allocated():
+        nonlocal bar
+        bar = int(geometry(wid)["HEIGHT"]) - page_height
+        return bar > 0
+
+    eventually(allocated, f"client {wid} did not fit its menu bar")
+    return bar
+
+
 def x11(work, env):
     logfile = opener(work, env)
     with openbox(), listen() as (origin, requests):
         with linux_app([work / "check_linux", origin], env) as process:
             wid = x11_window("Linux desktop ready")
             xdo("windowactivate", "--sync", wid)
-            x11_click(wid, 70, 22)
+            bar = window_bar(wid, 240)
+            x11_click(wid, 70, 22, bar)
             assert x11_window("Linux desktop counted") == wid
-            x11_click(wid, 70, 57)
+            x11_click(wid, 70, 57, bar)
             assert x11_window("Linux desktop canceled") == wid
-            x11_click(wid, 70, 92)
+            x11_click(wid, 70, 92, bar)
             xdo("type", "hello")
             assert x11_window("Linux desktop typed") == wid
-            x11_click(wid, 70, 127)
+            x11_click(wid, 70, 127, bar)
             assert x11_window("Linux desktop checked navigation") == wid
-            x11_click(wid, 70, 162)
+            x11_click(wid, 70, 162, bar)
             url = origin + "/clicked"
             eventually(lambda: logfile.exists() and logfile.read_text() == url + "\n",
                        f"the system opener did not receive {url}")
@@ -367,7 +380,8 @@ def x11(work, env):
         with linux_app([work / "check_linux", origin], env) as process:
             wid = x11_window("Linux desktop ready")
             xdo("windowactivate", "--sync", wid)
-            x11_click(wid, 70, 197)
+            bar = window_bar(wid, 240)
+            x11_click(wid, 70, 197, bar)
             finished(process, ["ready", "quit", "dropped", "returned"])
     print("X11 click, rendered count, canceled form, typing, denied navigation, external link, WM close and quit")
 
@@ -393,9 +407,11 @@ def windows(work, env, primary_origin=None):
     env = {**env, "GTK_THEME": "Adwaita"}
     with openbox(), linux_app([work / "check_linux", "--windows"], env) as process:
         parent = x11_window("Linux parent ready 1")
+        parent_bar = window_bar(parent, 240)
         xdo("windowactivate", "--sync", parent)
-        x11_click(parent, 70, 22)
+        x11_click(parent, 70, 22, parent_bar)
         child = x11_window("Linux child ready 1")
+        child_bar = window_bar(child, 220)
         assert parent != child
         origin = primary_origin if primary_origin is not None else (0, 0)
         check_x11_position(child, origin, (510, 70))
@@ -405,36 +421,36 @@ def windows(work, env, primary_origin=None):
         def focus_entry():
             if xdo("getwindowname", child) == "Linux child entry focused":
                 return True
-            x11_click(child, 70, 22)
+            x11_click(child, 70, 22, child_bar)
             return False
 
         eventually(focus_entry, "the child input did not receive focus")
         xdo("type", "cat")
         assert x11_window("Linux child typed") == child
-        x11_click(child, 70, 57)
+        x11_click(child, 70, 57, child_bar)
         assert x11_window("Linux child ready 2") == child
-        x11_click(child, 70, 92)
+        x11_click(child, 70, 92, child_bar)
         assert x11_window("Linux child ready 3") == child
-        x11_click(child, 70, 127)
+        x11_click(child, 70, 127, child_bar)
         eventually(lambda: xdo("getactivewindow") == parent, "the parent did not regain focus")
         assert x11_window("Linux child blurred") == child
-        x11_click(parent, 70, 57)
+        x11_click(parent, 70, 57, parent_bar)
         assert x11_window("Linux parent waiting for worker") == parent
         process.stdin.write("finish\n")
         process.stdin.flush()
         assert x11_window("Linux parent work") == parent
-        x11_click(parent, 70, 92)
+        x11_click(parent, 70, 92, parent_bar)
         assert x11_window("Linux parent geometry") == parent
         if primary_origin is not None:
             check_x11_position(parent, primary_origin, (75, 80))
-        x11_click(parent, 70, 162)
+        x11_click(parent, 70, 162, parent_bar)
         assert x11_window("Linux parent Dark") == parent
-        x11_click(parent, 70, 162)
+        x11_click(parent, 70, 162, parent_bar)
         assert x11_window("Linux parent Light") == parent
         xdo("windowactivate", "--sync", child)
         xdo("key", "Alt+F4")
         assert x11_window("Linux parent heard closed") == parent
-        x11_click(parent, 70, 22)
+        x11_click(parent, 70, 22, parent_bar)
         assert x11_window("Linux child ready 1") != parent
         xdo("windowactivate", "--sync", parent)
         xdo("key", "Alt+F4")
@@ -513,14 +529,15 @@ def native_panels(work, env):
     dialogs(work, env)
     with openbox(), linux_app([work / "check_linux", "--panels"], env) as process:
         owner = x11_window("Linux panels ready")
+        bar = window_bar(owner, 210)
         for title, y in (("Open review file", 22), ("Save review file", 57), ("Choose review folder", 92)):
             xdo("windowactivate", "--sync", owner)
-            x11_click(owner, 60, y)
+            x11_click(owner, 60, y, bar)
             chooser = x11_window(title)
             xdo("windowactivate", "--sync", chooser)
             xdo("key", "Escape")
             assert x11_window(f"Canceled {title}") == owner
-        x11_click(owner, 60, 57)
+        x11_click(owner, 60, 57, bar)
         chooser = x11_window("Save review file")
         xdo("windowactivate", "--sync", chooser)
         xdo("key", "Return")
@@ -636,7 +653,7 @@ def linux():
         with openbox(), linux_app([args.counter.resolve()], env) as process:
             wid = x11_window("Counter")
             xdo("windowactivate", "--sync", wid)
-            xdo("mousemove", "--window", wid, 170, 75)
+            xdo("mousemove", "--window", wid, 170, 50 + window_bar(wid, 240))
             # The native window maps before WebKit finishes mounting. Keep clicking the Quit button
             # until the running app receives it and exits.
             deadline = time.monotonic() + TIMEOUT
