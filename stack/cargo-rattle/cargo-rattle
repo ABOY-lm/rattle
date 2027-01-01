@@ -842,21 +842,13 @@ def _archive_manifest(path, sha256):
 
 
 def _entry_problem(name, version):
-    """Why an entry of `packages` cannot name an archive, or None. Its name and its version
-    go into the name of a file, so no path may be made of them."""
-    if _NAME_OK.fullmatch(name) and _VERS.fullmatch(version):
+    """Why an entry of `packages` cannot be used, or None. Its name and its version go into
+    the names of a folder and of an archive, so no path may be made of them."""
+    if (type(name) is str and type(version) is str
+            and _NAME_OK.fullmatch(name) and _VERS.fullmatch(version)):
         return None
-    return ("a name has only lowercase letters and digits, and a version three numbers, as in "
-            "1.2.3, not %r %r" % (name, version))
-
-
-def _entry_problem(name, version):
-    """Why a build cannot use a package of this name and version, or None. Both go into the
-    name of its folder and its archive."""
-    if type(name) is str and type(version) is str and _NAME_OK.match(name) and _VERS.fullmatch(version):
-        return None
-    return ("a name has only lowercase letters and digits, underscores and dashes, starting with "
-            "a letter, and a version three numbers, as in 1.2.3")
+    return ("a name has only lowercase letters and digits, starting with a letter, and a "
+            "version three numbers, as in 1.2.3, not %r %r" % (name, version))
 
 
 def _load_dependency(name, entry, base, archives, problems):
