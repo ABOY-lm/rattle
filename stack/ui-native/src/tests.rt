@@ -413,6 +413,7 @@ fn ambiguous_sheet_delimiters_report_their_byte_offsets() {
         (r"main{he\69 ght:40px}", "\\"),
         ("main{@media (min-width:0px){height:40px}}", "@"),
         ("main{color:[a;height:40px}", ";"),
+        ("main{color:[a} p{height:40px}", "}"),
         ("main{color:[a [b]]}", "[b"),
         ("main{color:[(a)]}", "("),
         ("main{color:a];height:40px}", "]"),

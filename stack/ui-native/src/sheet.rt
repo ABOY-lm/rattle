@@ -108,7 +108,7 @@ fn declaration_end(text: &str, in_rule: bool) -> Result<usize, usize> {
         }
         match byte {
             b']' if listed => listed = false,
-            b'(' | b')' | b'[' | b';' if listed => return Err(index),
+            b'(' | b')' | b'[' | b';' | b'}' if listed => return Err(index),
             b'[' => listed = true,
             b'"' | b'\'' if open == 0 && !listed => quote = Some(byte),
             b'(' => open += 1,
