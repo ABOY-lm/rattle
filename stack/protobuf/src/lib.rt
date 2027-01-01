@@ -1,0 +1,46 @@
+// Copyright 2027 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+
+//! Protocol Buffers messages as bytes, with no I/O.
+
+#[doc(hidden)]
+pub mod wire;
+
+/// Limits shared by all parts of one decoded message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Nesting below the root, including map entries and skipped groups.
+    pub depth: usize,
+    /// Known values read, including repeated items and map entries.
+    pub elements: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { depth: 100, elements: 1_000_000 }
+    }
+}
+
+/// A refused input and its zero-based byte offset from the start of the message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error {
+    pub offset: usize,
+    pub kind: ErrorKind,
+}
+
+/// Why a message was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    Truncated,
+    VarintOverflow,
+    FieldNumber,
+    WireType,
+    UnexpectedEndGroup,
+    WrongEndGroup,
+    LengthPastEnd,
+    Utf8,
+    TruncatedPacked,
+    DepthLimit,
+    ElementLimit,
+}
