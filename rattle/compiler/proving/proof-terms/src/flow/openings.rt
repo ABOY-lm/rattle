@@ -512,9 +512,10 @@ impl<'a> Builder<'a> {
         Ok(self.instance(draft))
     }
 
-    /// The checker's `Boxing` for an opening that the second operand allocates: a record of the owner's
-    /// local, the allocator and its kind, with the type of the box. `begin_opening` calls it only when
-    /// the call has an allocator operand, and the opening then reveals a box rather than a reference.
+    /// The checker's `Boxing` for an opening of a box, whose allocator is the second operand: a record of
+    /// the owner's local, the allocator and its kind, with the type of the box. `begin_opening` calls it
+    /// only when the call has an allocator operand, and the opening then reveals a box rather than a
+    /// reference.
     fn boxing(
         &mut self,
         owner: Variable<'a>,
