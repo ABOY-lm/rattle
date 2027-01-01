@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#![total]
+
+use core::ops::Range;
+
+fn same<T: PartialEq>(a: &Range<T>, b: &Range<T>) -> bool
+    total_if {
+        T-PartialEq.eq-total_if this-call (record { now = a.now.start }) (record { now = b.now.start })
+        × (T-PartialEq.eq a.now.start b.now.start ≡ true →
+            T-PartialEq.eq-total_if this-call (record { now = a.now.end }) (record { now = b.now.end }))
+    }
+{
+    *a == *b
+}
+
+fn main() -> u8 {
+    let a = 1u8..3u8;
+    let equal = same(&a, &(1u8..3u8));
+    let different_start = !same(&a, &(2u8..3u8));
+    let different_end = !same(&a, &(1u8..4u8));
+    if equal && different_start && different_end { 0 } else { 1 }
+}

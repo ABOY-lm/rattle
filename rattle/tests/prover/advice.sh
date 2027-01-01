@@ -77,6 +77,11 @@ proved '#![total] fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &
 proved '#![total] use core::task::Poll; fn same<T: PartialEq>(a: &Poll<T>, b: &Poll<T>) -> bool { *a == *b }'
 proved '#![total] use core::ops::ControlFlow; fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
 
+# Range compares two fields through the same witness.
+range='#![total] use core::ops::Range;
+  fn same<T: PartialEq>(a: &Range<T>, b: &Range<T>) -> bool'
+proved "$range { *a == *b }"
+
 # ---- The default tactic
 
 halve='fn f(a: u8) -> u8 { a / 2 + 1 }'
@@ -111,6 +116,15 @@ told '#![total] use core::task::Poll;
     (x y : T) → left.now ≡ Poll.Ready x → right.now ≡ Poll.Ready y →
     T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
   } { *left == *right }' 'goal eq-ends'
+
+# A comparison always needs the starts, and needs the ends when the starts match.
+starts='T-PartialEq.eq-total_if this-call (record { now = a.now.start }) (record { now = b.now.start })'
+ends='T-PartialEq.eq-total_if this-call (record { now = a.now.end }) (record { now = b.now.end })'
+told "$range total_if { $starts } { *a == *b }" 'goal eq-ends'
+told "$range total_if { $ends } { *a == *b }" 'goal eq-ends'
+proved "$range total_if {
+    $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
+  } { *a == *b }"
 
 # ---- Just the measure of a loop
 

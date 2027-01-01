@@ -47,10 +47,9 @@ impl<'w, 'a> Function<'w, 'a> {
         let summary = self.summary;
         if summary.is_marked_total && let Some(rule) = payload_eq(self.header) {
             let location = self.written.location();
-            if keyword == "defaults" {
-                return Ok(Some(Term::Snippet(antt::Snippet::new(rule.defaults, 0, location))));
-            }
-            if keyword == "total_if" {
+            let body = if keyword == "defaults" {
+                Term::Snippet(antt::Snippet::new(rule.defaults, 0, location))
+            } else if keyword == "total_if" {
                 // Reject missing, extra or reordered witnesses before using the projections.
                 let bounds = self.terms.scope.assumed();
                 let clause = Term::Snippet(antt::Snippet::new(rule.condition, 0, location));
@@ -63,12 +62,13 @@ impl<'w, 'a> Function<'w, 'a> {
                     _ => return Err(Error::IllFormed(Flaw::ImplUnlikeTrait)),
                 };
                 let inner = self.equality_bound(first, rule.first, this_call)?;
-                let body = Term::let_in("inner", inner, clause);
-                let body = Term::let_in("right", Term::Local(this_call.saturating_add(2)), body);
-                let left = Term::Local(this_call.saturating_add(1));
-                return Ok(Some(Term::let_in("left", left, body)));
-            }
-            return Ok(None);
+                Term::let_in("inner", inner, clause)
+            } else {
+                return Ok(None);
+            };
+            let body = Term::let_in("right", Term::Local(this_call.saturating_add(2)), body);
+            let left = Term::Local(this_call.saturating_add(1));
+            return Ok(Some(Term::let_in("left", left, body)));
         }
         let (Some((ends, panics, defaults)), true) = (
             names_for(self.header),
