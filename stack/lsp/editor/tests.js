@@ -43,6 +43,13 @@ async function session(port) {
     const user = {}, evil = {path: "/no/such/evil", check: ["evil"]};
     const plain = (...names) => class { constructor(...values) { names.forEach((name, at) => { this[name] = values[at]; }); } };
     const vscode = {
+        EventEmitter: class {
+            constructor() { const e = event(); this.event = e.on; this.fire = e.fire; }
+            dispose() {}
+        },
+        Position: plain("line", "character"),
+        InlayHint: plain("position", "label", "kind"),
+        InlayHintKind: {Type: 1},
         window: {
             createOutputChannel: () => ({append: (text) => { seen.log += text; }, appendLine: (text) => { seen.log += text + "\n"; }}),
             showErrorMessage: async (text) => { seen.errors.push(text); },
@@ -59,6 +66,7 @@ async function session(port) {
                 return {dispose() {}};
             },
             registerHoverProvider: record("hover"),
+            registerInlayHintsProvider: record("hints"),
             registerDefinitionProvider: record("definition"),
             registerReferenceProvider: record("references"),
             registerCompletionItemProvider: record("completion"),
@@ -194,6 +202,17 @@ async function session(port) {
     assert.deepEqual([Object.values(range), message, severity, source, code], [[1, 1, 1, 2], "œ bad", 0, "rattle", "E0382"]);
     type("fn a() {}");
     await until(() => shown()?.length === 0, "the end of the error");
+
+    // The check finishes after the first request. No further edit is needed.
+    const provider = seen.providers.hints;
+    const hints = () => provider.provideInlayHints(document, {start: {line: 0, character: 0}, end: at}, token);
+    let refreshed = false;
+    provider.onDidChangeInlayHints(() => { refreshed = true; });
+    type("fn f() { let x = 1u8 + 1; }");
+    assert.deepEqual(await hints(), []);
+    await until(() => refreshed, "the types from the check");
+    const [hint] = await hints();
+    assert.deepEqual([hint.position.line, hint.position.character, hint.label, hint.kind], [0, 14, ": u8", 1]);
 
     // Outline nests fields and methods, and selects just the name when you jump to it.
     type("struct P { x: u8 }\nimpl P { fn f(&self) {} }");
