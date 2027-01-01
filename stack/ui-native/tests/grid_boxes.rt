@@ -19,7 +19,7 @@ impl Picks {
     fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
 }
 
-/// Emits one of 1,000 pages with a grid of seven items.
+/// Emits one of 1,200 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
@@ -40,6 +40,16 @@ pub(super) fn show(case: usize) {
     css += &format!(";justify-content:{};align-content:{}", pick.of(&content), pick.of(&content));
     let item = ["normal", "start", "end", "center", "stretch", "flex-end"];
     css += &format!(";justify-items:{};align-items:{}", pick.of(&item), pick.of(&item));
+    if case >= 1_000 {
+        css += &format!(";grid-template-columns:{}", pick.of(&[
+            "repeat(auto-fill, 31px)", "repeat(auto-fit, 23px)", "repeat(auto-fit, minmax(25px, 1fr))",
+            "repeat(auto-fill, minmax(40px, auto))", "12px repeat(auto-fit, 20px 9px) 15px",
+            "repeat(auto-fill, minmax(10px, 20%))", "repeat(auto-fit, minmax(auto, 30px)) 20px",
+        ]));
+        css += &format!(";grid-template-rows:{}", pick.of(&[
+            "none", "repeat(auto-fill, 21px)", "repeat(auto-fit, 13px)", "9px repeat(auto-fit, minmax(12px, auto))",
+        ]));
+    }
 
     let mut items = Vec::new();
     for index in 0..7 {

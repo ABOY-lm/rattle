@@ -66,6 +66,9 @@ impl Track {
         Some(Self { min: if matches!(max, Breadth::Flex(_)) { Breadth::Auto } else { max }, max })
     }
 
+    /// Whether one of the limits is a length or a percentage.
+    fn has_length(&self) -> bool { matches!(self.min, Breadth::Length(_)) || matches!(self.max, Breadth::Length(_)) }
+
     /// Resolves lengths that depend on a font.
     fn computed(self, font: Option<FontSize>) -> Option<Self> {
         let limit = |breadth: Breadth| -> Option<Breadth> {
@@ -78,17 +81,57 @@ impl Track {
     }
 }
 
-/// Reads a list of tracks with `repeat()` written out. `none` is an empty list.
-fn tracks(text: &str) -> Option<Vec<Track>> {
+/// Where a list repeats tracks as often as they fit, and whether those without an item disappear.
+#[derive(Clone)]
+struct Filler { at: std::ops::Range<usize>, fit: bool }
+
+/// A list of tracks. Those of a filler stand in it once.
+#[derive(Clone)]
+struct Written { list: Vec<Track>, filler: Option<Filler> }
+
+impl Written {
+    /// Repeats the tracks of the filler as often as the space allows, and returns where they are now.
+    fn fill(&mut self, available: Option<Px>, bounds: [i64; 2], gap: i64) -> Result<std::ops::Range<usize>, PlanError> {
+        let Some(Filler { at, .. }) = self.filler.clone() else { return Ok(0..0); };
+        // CSS Grid 7.2.3.2. No track counts for less than 1px.
+        let (mut fixed, mut once) = (0, 0);
+        for (index, track) in self.list.iter().enumerate() {
+            let sizing = Sizing::new(*track, available)?;
+            let needs = sizing.limit.unwrap_or(sizing.base).max(64) + gap;
+            if at.contains(&index) { once += needs; } else { fixed += needs; }
+        }
+        let most = available.map(|px: Px| px.units() as i64).or((bounds[1] < MAX as i64).then_some(bounds[1]));
+        let count = match most {
+            Some(space) => (space + gap - fixed) / once,
+            None => (bounds[0] + gap - fixed + once - 1) / once,
+        }.max(1) as usize;
+        let more = (count - 1).saturating_mul(at.len());
+        if self.list.len().saturating_add(more) > MAX_TRACKS { return Err((None, "more than 1000 grid tracks")); }
+        let part = self.list[at.clone()].to_vec();
+        for _ in 1..count { self.list.splice(at.end..at.end, part.iter().copied()); }
+        Ok(at.start..at.end + more)
+    }
+}
+
+/// Reads a list of tracks with a counted `repeat()` written out. `none` is an empty list.
+fn tracks(text: &str) -> Option<Written> {
     let text = text.to_ascii_lowercase();
     let mut list = Vec::new();
-    if text == "none" { return Some(list); }
+    let mut filler = None;
+    if text == "none" { return Some(Written { list, filler }); }
     for word in words(&text) {
         if let Some(repeated) = inside(word, "repeat") {
             let (count, part) = repeated.split_once(',')?;
-            let count = usize::try_from(number(count.trim_matches(space))?).ok()?;
+            let count = count.trim_matches(space);
             let mut once = Vec::new();
             for word in words(part) { once.push(Track::parse(word)?); }
+            let count = if matches!(count, "auto-fill" | "auto-fit") {
+                if filler.is_some() { return None; }
+                filler = Some(Filler { at: list.len()..list.len() + once.len(), fit: count == "auto-fit" });
+                1
+            } else {
+                usize::try_from(number(count)?).ok()?
+            };
             if once.is_empty() || count == 0 || list.len() + count * once.len() > MAX_TRACKS { return None; }
             for _ in 0..count { list.extend_from_slice(&once); }
         } else {
@@ -96,7 +139,9 @@ fn tracks(text: &str) -> Option<Vec<Track>> {
         }
         if list.len() > MAX_TRACKS { return None; }
     }
-    (!list.is_empty()).then_some(list)
+    // How often tracks fit can only be said if each has a length as one of its limits.
+    if filler.is_some() && !list.iter().all(Track::has_length) { return None; }
+    (!list.is_empty()).then_some(Written { list, filler })
 }
 
 /// Reads a whole number that can name a line.
@@ -198,7 +243,11 @@ impl Key {
         let text = lower.as_str();
         Some(Setting(match self {
             Self::Template(_) => { tracks(text)?; Value::Tracks }
-            Self::Implicit(_) => { if tracks(text)?.is_empty() { return None; } Value::Tracks }
+            Self::Implicit(_) => {
+                // These repeat as a whole anyway, and CSS has no `repeat()` here.
+                if tracks(text)?.list.is_empty() || text.contains("repeat(") { return None; }
+                Value::Tracks
+            }
             Self::Side(..) => Value::Line(Line::parse(text)?),
             Self::Sides(_) => Value::Lines(lines(text)?),
             Self::Area => Value::Area(lines(text)?),
@@ -279,10 +328,10 @@ impl<'a> Properties<'a> {
 
 impl List<'_> {
     /// Reads the tracks again, with their lengths in pixels or percent.
-    fn tracks(self) -> Option<Vec<Track>> {
-        let mut list = tracks(self.text)?;
-        for track in &mut list { *track = track.computed(self.font.flatten())?; }
-        Some(list)
+    fn tracks(self) -> Option<Written> {
+        let mut written = tracks(self.text)?;
+        for track in &mut written.list { *track = track.computed(self.font.flatten())?; }
+        Some(written)
     }
 }
 
@@ -758,9 +807,21 @@ pub(super) fn plan(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height
     let flex = node.style.flex;
     if node.children.len() > MAX_ITEMS { return Err((None, "more than 1000 grid items")); }
     let read = |list: List<'_>| list.tracks().ok_or((None, "grid track outside the layout range"));
-    let written = [read(props.template[0])?, read(props.template[1])?];
-    let implicit = [read(props.implicit[0])?, read(props.implicit[1])?];
-    let counts = [written[0].len() as i32, written[1].len() as i32];
+    let mut written = [read(props.template[0])?, read(props.template[1])?];
+    let implicit = [read(props.implicit[0])?.list, read(props.implicit[1])?.list];
+    let available = [Some(width), height];
+    let limits = [[0, MAX as i64], height_bounds];
+    let mut gaps = [0; 2];
+    let mut filled = [0..0, 0..0];
+    for axis in 0..2 {
+        if matches!(flex.gap[axis], Length::Percent(_)) && available[axis].is_none() {
+            return Err((None, "a percentage gap in a grid without a height"));
+        }
+        let gap = length(Some(flex.gap[axis]), available[axis]).ok_or((None, "gap outside the layout range"))?;
+        gaps[axis] = gap.unwrap_or(0);
+        filled[axis] = written[axis].fill(available[axis], limits[axis], gaps[axis])?;
+    }
+    let counts = [written[0].list.len() as i32, written[1].list.len() as i32];
 
     let mut sequence: Vec<usize> = (0..node.children.len()).collect();
     sequence.sort_by_key(|&at: &usize| tree[node.children[at].1].style.flex.order);
@@ -769,38 +830,41 @@ pub(super) fn plan(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height
         [Wish::new(ends[0], counts[0]), Wish::new(ends[1], counts[1])]
     }).collect();
     let (cells, bounds) = place(&wishes, counts, props.flow)?;
+    // The tracks of `auto-fit` that no item covers go away, with one of the gaps beside them.
+    let mut lines: [Vec<i32>; 2] = [Vec::new(), Vec::new()];
+    for axis in 0..2 {
+        let [first, last] = bounds[axis];
+        if (last - first) as usize > MAX_TRACKS { return Err((None, "more than 1000 grid tracks")); }
+        let fit = written[axis].filler.as_ref().is_some_and(|filler: &Filler| filler.fit);
+        lines[axis] = (first..last).filter(|&line: &i32| {
+            !fit || line < 0 || !filled[axis].contains(&(line as usize))
+                || cells.iter().any(|cells: &Cells| (cells.start[axis]..cells.end(axis)).contains(&line))
+        }).collect();
+    }
     let items: Vec<Item> = cells.iter().zip(&sequence).map(|(cells, &at): (&Cells, &usize)| {
         let (slot, child) = node.children[at];
         let covered = |axis: usize| {
-            (cells.start[axis] - bounds[axis][0]) as usize..(cells.end(axis) - bounds[axis][0]) as usize
+            let start = lines[axis].partition_point(|&line: &i32| line < cells.start[axis]);
+            start..start + cells.span[axis] as usize
         };
         Item { slot, child, tracks: [covered(0), covered(1)] }
     }).collect();
 
-    let available = [Some(width), height];
     let mut content = [width.units() as i64, 0];
     let mut grid: [Vec<Sizing>; 2] = [Vec::new(), Vec::new()];
     let mut places: [Vec<[i64; 2]>; 2] = [Vec::new(), Vec::new()];
-    let mut gaps = [0; 2];
     let mut widths: Vec<Px> = Vec::new();
     for axis in 0..2 {
-        let [first, last] = bounds[axis];
-        if (last - first) as usize > MAX_TRACKS { return Err((None, "more than 1000 grid tracks")); }
         let mut tracks = Vec::new();
-        for at in first..last {
-            let track = if (0..counts[axis]).contains(&at) { written[axis][at as usize] } else {
+        for &at in &lines[axis] {
+            let track = if (0..counts[axis]).contains(&at) { written[axis].list[at as usize] } else {
                 // The pattern goes on after the written tracks, and ends right before them.
                 let from = if at < 0 { 0 } else { counts[axis] };
                 implicit[axis][(at - from).rem_euclid(implicit[axis].len() as i32) as usize]
             };
             tracks.push(Sizing::new(track, available[axis])?);
         }
-        if matches!(flex.gap[axis], Length::Percent(_)) && available[axis].is_none() {
-            return Err((None, "a percentage gap in a grid without a height"));
-        }
-        let gap = length(Some(flex.gap[axis]), available[axis]).ok_or((None, "gap outside the layout range"))?;
-        gaps[axis] = gap.unwrap_or(0);
-        let bounds = if axis == 0 { [0, MAX as i64] } else { height_bounds };
+        let bounds = limits[axis];
         let room = Room { size: available[axis].map(|px: Px| px.units() as i64), bounds, gap: gaps[axis] };
         size_tracks(&mut tracks, &items, tree, axis, (axis == 1).then_some(widths.as_slice()), room)?;
         let used = total(&tracks, gaps[axis]);
