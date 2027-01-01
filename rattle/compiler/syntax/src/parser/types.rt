@@ -21,8 +21,9 @@ ghost {
 ghost { from Rattle.syntax.specs.Internal.Tasks use rank };
 ghost {
   from Rattle.syntax.specs.Internal.Tests use
-    at_angle_end, at_bound, at_bound_without_plus, at_clause, at_clause_word, at_input_name,
-    at_name, at_path, at_pin, at_plain_path, at_plus_bound, at_turbofish, at_type_arguments
+    at_angle_end, at_bound, at_bound_without_plus, at_clause, at_clause_word, at_further_segment,
+    at_input_name, at_name, at_path, at_pin, at_plain_path, at_plus_bound, at_turbofish,
+    at_type_arguments
 };
 ghost { from Rattle.syntax.specs.Lookahead use at_word, second_is };
 ghost { from Rattle.syntax.specs.Internal.TypeProductions use after_type_arguments };
@@ -66,7 +67,8 @@ pub(super) fn at_plain_path(parser: &Parser<'_>) -> bool
 pub(super) fn at_path(parser: &Parser<'_>) -> bool
     ensures { result ≡ passes at_path parser.now }
 {
-    at_plain_path(parser) || parser.at_byte(b'<')
+    // A `<=` or a `<<=` begins with a `<`, but no path begins with it.
+    at_plain_path(parser) || (parser.at_byte(b'<') && !(parser.at(Le) || parser.at(ShlEq)))
 }
 
 pub(super) fn name(parser: &mut Parser<'_>)
@@ -149,10 +151,23 @@ pub(super) fn as_trait(parser: &mut Parser<'_>)
 pub(super) fn further_segments(parser: &mut Parser<'_>, is_type: bool, limit: u32)
     ensures { Begins (further_segments_up_to limit is_type) (rank 0) parser.old parser.new }
 {
-    if parser.allows(limit) && parser.eat(ColonColon) {
+    if parser.allows(limit) && at_further_segment(parser) {
+        parser.skip();
         parser.later(&[Task::FurtherSegments(is_type, limit - 1)]);
         segment(parser, is_type);
     }
+}
+
+/// A `::` before a name. A path ends before any other `::`, as the one of `k :: { x }`.
+fn at_further_segment(parser: &Parser<'_>) -> bool
+    ensures { result ≡ passes at_further_segment parser.now }
+{
+    parser.at(ColonColon)
+        && (parser.second_is(Identifier)
+            || parser.second_is(SelfValue)
+            || parser.second_is(SelfType)
+            || parser.second_is(Crate)
+            || parser.second_is(Super))
 }
 
 pub(super) fn segment(parser: &mut Parser<'_>, is_type: bool)
