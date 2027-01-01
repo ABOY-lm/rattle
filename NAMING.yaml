@@ -36,6 +36,7 @@ words:
   - {"word": "cloud", "meaning": "Hosting in a cloud"}
   - {"word": "compress", "meaning": "Compression"}
   - {"word": "core", "meaning": "The part that needs no system or device, as in Rust's core"}
+  - {"word": "cpu", "meaning": "Central processing unit"}
   - {"word": "crates", "meaning": "Crates, as in Rust"}
   - {"word": "crypto", "meaning": "Cryptography"}
   - {"word": "csv", "meaning": "Comma-separated values (RFC 4180), as in Rust's csv crate"}

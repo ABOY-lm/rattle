@@ -232,9 +232,9 @@ link_program() {
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
   "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
   objects+=("$into/$name.rto")
-  # Programs using gpu, vulkan or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
+  # Programs using cpu, gpu, vulkan or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
   local image=()
-  if [[ "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* ]]; then
+  if [[ "$seen " == *" cpu "* || "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* ]]; then
     "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
     "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
     image=(--image "$into/$name.image")
