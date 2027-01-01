@@ -1000,6 +1000,12 @@ page it opens may show something, and must ask before it changes, sends or
 deletes anything. [`ui-web`](../ui-web/README.md#links-that-open-the-app)
 hands the browser's addresses over.
 
+A browser opens an installed site for a link of its own scheme at
+`/open?link=` with the link in it, once its
+[manifest](../ui-pwa/README.md) names the scheme. `AppLinks` takes the link
+out and checks it like any other. With anything but a link of the app's
+schemes in it, `/open` is a page like the rest.
+
 ### Scroll position
 
 `history.remember_scroll(x, y)` keeps the current entry's offset; a

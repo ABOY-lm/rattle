@@ -12,6 +12,7 @@ use ui_web::opened;
 
 const LINKS: AppLinks<'static> = AppLinks { hosts: &["notes.example.org"], schemes: &["web+notes"] };
 
+/// A page of the app.
 #[derive(PartialEq, Eq)]
 enum Page {
     Home,
@@ -46,8 +47,10 @@ impl Route for Page {
     }
 }
 
+/// The app's routes.
 struct Notes;
 
+/// What the page shows.
 struct Shown {
     history: History<Page>,
     /// What became of the last address, and how many came.
@@ -95,6 +98,7 @@ impl App for Notes {
     }
 }
 
+/// Starts the app in the page.
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_start() -> usize {
     ui_web::start::<Notes>(Shown { history: History::new("/"), answer: "none".to_owned(), count: 0 })

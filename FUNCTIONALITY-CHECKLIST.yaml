@@ -3954,6 +3954,7 @@ rows:
     evidence: [stack/ui-web/src/safe_area.rt, stack/ui-web/examples/safe_area.rt]
     test_file: stack/ui-web/src/tests/safe_area.rt
     test_name: a_report_reads_each_side_in_its_place
+    achieved_at: 2026-12-23
     reason: "In a browser: content keeps clear of what covers the screen's edges and of the on-screen keyboard. Where it is was checked in Chrome when it was written; no test here does that yet."
   - id: ui-deep-links
     area: frontend
@@ -3965,6 +3966,7 @@ rows:
     evidence: [stack/ui-state/src/app_links.rt, stack/ui-web/src/opened.rt]
     test_file: stack/ui-state/src/tests/app_links.rt
     test_name: a_link_to_the_apps_site_or_scheme_goes_to_its_route
+    achieved_at: 2026-12-23
     reason: "In a browser: a link goes to the right route, and another site's or an unknown one is refused. It was tried in Chrome when it was written; no test here does that yet."
   - id: ui-print
     area: frontend

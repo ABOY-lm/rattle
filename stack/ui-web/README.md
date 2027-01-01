@@ -475,7 +475,8 @@ The first address is the one the page was opened with, so the app starts at
 the page a link names; the server answers every page path with the app's HTML.
 An installed app hears of each later link too, in a browser that has
 `launchQueue`. Set `one_window` in its
-[`Manifest`](../ui-pwa/README.md) so that such a link goes to the open window.
+[`Manifest`](../ui-pwa/README.md) so that such a link goes to the open window,
+and `schemes` so that a `web+notes:` link opens the app at all.
 [`AppLinks`](../ui-state/README.md#links-that-open-the-app) decides which
 address is the app's, and refuses the rest. The address bar stays as it is.
 [The opened example](examples/opened.rt) shows where each link leads.

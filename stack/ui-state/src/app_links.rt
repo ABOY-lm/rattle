@@ -13,7 +13,11 @@
 //! another site or scheme, one with a user name, a password or a port, and
 //! one no route knows never reaches the app's history.
 
-use crate::router::{History, Location, Route};
+use crate::router::{path_text, History, Location, Route};
+
+/// Where a browser hands over a link of one of an installed site's schemes:
+/// `/open?link=web%2Bnotes%3A%2F%2Fblog%2F42`. `ui-pwa` asks for it.
+const HANDED: &str = "/open?link=";
 
 /// The addresses that open the app.
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +28,10 @@ pub struct AppLinks<'a> {
     /// The app's own schemes, such as `notes` for `notes://blog/42`. Another
     /// app can claim the same name, so prefer a site where there is one.
     pub schemes: &'a [&'a str],
+}
+
+fn ours(list: &[&str], name: &str) -> bool {
+    list.iter().any(|own| own.eq_ignore_ascii_case(name))
 }
 
 /// Why an address does not open the app.
@@ -49,7 +57,6 @@ impl AppLinks<'_> {
             return Ok(address.to_owned());
         }
         let (scheme, rest) = address.split_once(':').ok_or(Refused::Malformed)?;
-        let ours = |list: &[&str], name: &str| list.iter().any(|own| own.eq_ignore_ascii_case(name));
         let path = if scheme.eq_ignore_ascii_case("https") {
             let rest = rest.strip_prefix("//").ok_or(Refused::Malformed)?;
             // The whole of it: `example.org@evil.test`, `example.org:81` and
@@ -74,12 +81,24 @@ impl AppLinks<'_> {
         Ok(format!("{slash}{path}"))
     }
 
+    /// The link of one of the app's schemes that a browser put into `path`.
+    /// With any other in it, `path` is a page like the rest.
+    fn handed(&self, path: &str) -> Option<String> {
+        let link = path_text(path.strip_prefix(HANDED)?.split(['&', '#']).next()?)?;
+        let (scheme, _) = link.split_once(':')?;
+        ours(self.schemes, scheme).then_some(link)
+    }
+
     /// The route `address` opens, after its redirects.
     ///
     /// Anyone can write a link. A route it opens may show something, and must
     /// ask before it changes, sends or deletes anything.
     pub fn route<R: Route>(&self, address: &str) -> Result<R, Refused> {
-        match Location::parse(&self.path(address)?).redirected() {
+        let mut path = self.path(address)?;
+        if let Some(link) = self.handed(&path) {
+            path = self.path(&link)?;
+        }
+        match Location::parse(&path).redirected() {
             Ok(Location::Page(route)) => Ok(route),
             Ok(Location::NotFound(_)) | Err(_) => Err(Refused::Unknown),
         }
