@@ -5,6 +5,8 @@
 //! A blocking unary gRPC client. One thread uses a connection for one call at a time.
 
 mod transport;
+#[cfg(test)]
+mod tests;
 
 use std::io;
 use std::sync::Arc;
