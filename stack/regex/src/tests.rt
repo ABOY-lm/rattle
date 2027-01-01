@@ -457,6 +457,12 @@ fn a_search_skips_to_where_a_match_can_start() {
     }
 }
 
+#[test]
+fn a_search_that_skips_looks_at_borders_again() {
+    // After the first `a` there is no border, and the next one is at the end of the text.
+    check(&[(r"(?:\ba)+$", "aX a", Some("a")), (r"(?:\ba)+?$", "aé a", Some("a")), (r"(?:\ba)+$", "aX Xa", None)]);
+}
+
 /// The same part with its counts written out, so that each round that is counted is a part of its own.
 fn written_out(node: &Node) -> Node {
     let again = |node: &Node, least: u32, most: Option<u32>, greedy: bool| {

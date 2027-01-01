@@ -165,6 +165,8 @@ impl<'a> Search<'a> {
                 let bytes = &text.as_bytes()[at..];
                 at += bytes.iter().position(|&byte: &u8| byte >= 128 || first >> byte & 1 == 1).unwrap_or(bytes.len());
                 rest = text[at..].chars();
+                // What a way didn't get past at the place before, such as a border, says nothing about this one.
+                now.clear();
             }
             // A match may start here too, unless there is one that starts earlier.
             if found.is_none() {
