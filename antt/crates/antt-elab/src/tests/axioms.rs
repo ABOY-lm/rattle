@@ -1353,6 +1353,12 @@ fn axiom_statements_forbid_tactics_unfold_and_synthesized_instances() {
         "unfold-in-axiom-statement",
         "unfold ab in ℕ",
     );
+    assert_code_and_span(
+        &format!("{defs}mod _ (x : unfold f in ℕ) where\n  axiom bad_unfold_mod : ℕ\n"),
+        "bad_unfold_mod",
+        "unfold-in-outside-a-definition",
+        "unfold f in ℕ",
+    );
 
     // 3. Synthesized instance lookups (omitted, unification-forced At::Said, and mod _ block param).
     let inst_prelude = "record Has (A : Type 0) : Type 0 where\n  val : A\n\ninstance has_nat : Has ℕ\nhas_nat = record { val = zero }\n\npick : {A : Type 0} ⦃c : Has A⦄ → A\npick ⦃c = h⦄ = h.val\n\npick_from : {A : Type 0} ⦃c : Has A⦄ → (h : Has A) → Id (Has A) c h → A\npick_from ⦃c = _⦄ h p = h.val\n\n";

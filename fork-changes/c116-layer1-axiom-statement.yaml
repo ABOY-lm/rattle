@@ -22,4 +22,6 @@ files:
   - {"path": "antt/docs/elaborator/codes/Scope-t-z.md", "change": "edited", "why": "Regenerated code catalog rows for tactic-in-axiom-statement and unfold-in-axiom-statement (#1612)"}
   - {"path": "antt/docs/elaborator/s4-bidirectional-rules.md", "change": "edited", "why": "Note Layer 1 axiom-statement restrictions in R4.9.6 (#1612)"}
   - {"path": "antt/docs/soundness-record.md", "change": "edited", "why": "Note Layer 1 direct-statement refusals under C116 while keeping C116 open (#1612)"}
+  - {"path": "antt/docs/primer-language.md", "change": "edited", "why": "Note axiom-statement restrictions in the axiom and unfold ... in entries (#1612)"}
+  - {"path": "antt/docs/primer.md", "change": "edited", "why": "Note axiom-statement restrictions in the postulate and unfold ... in entries (#1612)"}
   - {"path": "antt/docs/surface-syntax.md", "change": "edited", "why": "Document axiom-statement restrictions in §2.1 and §2.2 (#1612)"}

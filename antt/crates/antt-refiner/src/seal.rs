@@ -1471,7 +1471,7 @@ impl El<'_, '_> {
         body: TmId,
         goal: Goal,
     ) -> Res<Out> {
-        if self.ambient(cx).in_axiom_statement {
+        if self.ambient(cx).in_axiom_statement && self.ambient(cx).header == 0 {
             return Err(Scope::UnfoldInAxiomStatement.at(self.tree.at(e)));
         }
         let psi = self.opened_by(cx, e, names)?;
@@ -1548,7 +1548,7 @@ impl El<'_, '_> {
         names: List<syntax::Named>,
         body: TmId,
     ) -> Res<(Out, Sort)> {
-        if self.ambient(cx).in_axiom_statement {
+        if self.ambient(cx).in_axiom_statement && self.ambient(cx).header == 0 {
             return Err(Scope::UnfoldInAxiomStatement.at(self.tree.at(e)));
         }
         let psi = self.opened_by(cx, e, names)?;
