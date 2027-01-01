@@ -63,10 +63,15 @@ To give up on a connection that stays silent, ask for a timer together with the 
 ```rust
 let bytes = ring.receive(&stream, vec![0; 4096]).expect("there is room");
 let late = ring.timer(std::time::Duration::from_secs(10)).expect("there is room");
-if ring.wait()?.ticket == late {
+let first = ring.wait()?;
+if first.ticket == late {
     ring.cancel(bytes)?;
     // This hands the cancelling to Linux and gives the buffer back, with what may have come in the meantime.
     let given_up = ring.wait()?;
+} else {
+    // The bytes came in time and are in `first`. Take the timer's answer as well, or a later `wait` returns it.
+    ring.cancel(late)?;
+    ring.wait()?;
 }
 ```
 
