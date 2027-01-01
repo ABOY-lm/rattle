@@ -71,6 +71,7 @@ impl Hole {
         }
     }
 
+    /// Whether it asks for more than its argument and the trait that shows it, such as a width or a sign.
     pub(super) fn has_options(&self) -> bool {
         self.alignment.is_some()
             || self.has_plus

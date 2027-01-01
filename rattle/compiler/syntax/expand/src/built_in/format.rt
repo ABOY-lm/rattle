@@ -303,6 +303,8 @@ impl Writer<'_> {
         (is_used.iter().all(|it| *it) && !self.repeats_name).then_some(places)
     }
 
+    /// The pieces as nested constructors, so that the temporaries of the arguments live as long as the whole.
+    /// `places` says for each hole which constructor shows its argument: the one after the text, or the one before.
     fn kept(
         &mut self,
         start: &str,

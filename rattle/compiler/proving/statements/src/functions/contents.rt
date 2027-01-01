@@ -129,6 +129,8 @@ impl<'w, 'a> Function<'w, 'a> {
         Ok(Some(claim.apply(Term::Local(this_call.saturating_add(1)))))
     }
 
+    /// The clause `total_if` of the `eq` that compares one payload, at the local `call`. Its witness has to be the
+    /// `PartialEq` bound of the impl that is called `name`.
     fn equality_bound(
         &mut self,
         witness: &crate::scope::Value<'a>,
