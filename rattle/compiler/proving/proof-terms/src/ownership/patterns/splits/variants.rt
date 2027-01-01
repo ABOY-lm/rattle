@@ -435,7 +435,10 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Whether this call is to a function that splits a slice mutably (`first`, `last`, or `middle`).
+    /// Whether this call is to a recognized mutable slice-split function.
+    ///
+    /// This matches `split_first_mut`, `split_last_mut`, and `middle_mut`.
+    /// The shared `middle` function is not recognized and returns `false`.
     fn splits_mutably(&self, callee: CalleeId<'a>) -> bool {
         let Callee::Function(declared, _) = self.function.callee(callee) else {
             return false;
@@ -647,7 +650,9 @@ impl<'a> Builder<'a> {
 
     // Cuts
 
-    /// Restates carried readings for temporary holders at a cut, tying each to the current value.
+    /// At a cut, keeps only temporary-held carried entries and ties their readings to the current value.
+    ///
+    /// Other carried entries, such as passed ones, are dropped.
     pub(crate) fn restate_carried(&mut self, ties: &mut Vec<Expr<'a>>) {
         let x = self.exprs;
         for mut it in std::mem::take(&mut self.state.carried) {
