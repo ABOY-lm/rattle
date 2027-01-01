@@ -537,7 +537,7 @@ pub fn assume_all(
 }
 
 /// Assumes that each lifetime in `longer` outlives `shorter`, except those under a `for<..>` and those that aren't
-/// held. For an associated type with arguments, it assumes this of the type's own origin, not of the arguments.
+/// held. For a `Region::Applied`, it assumes this of the associated type's own origin, not of the arguments.
 pub fn assume(relations: &mut Relations, mut longer: Regions, shorter: OriginId)
     requires { longer.end ≤ relations.old.tables.regions }
     ensures { Grows relations.old.tables relations.new.tables }
