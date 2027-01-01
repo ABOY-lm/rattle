@@ -1516,6 +1516,15 @@ fn a_hidden_flex_item_leaves_its_input_slot_but_no_gap() {
     assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(15, 0, 20, 0));
 }
 
+/// Checks that the largest `max-height` is a limit like every other one.
+#[test]
+fn a_column_over_the_largest_limit_is_diagnosed() {
+    let item = || node("div", "width:10px;height:600000px", vec![]);
+    let root = node("main", "display:flex;flex-flow:column wrap;max-height:1000000px", vec![item(), item()]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].value, "wrapping a column with auto height limited by max-height");
+}
+
 /// Checks the sequence by `order`, equal numbers by the document, and that the boxes keep their paths.
 #[test]
 fn order_changes_the_sequence_and_keeps_the_paths() {

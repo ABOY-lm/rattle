@@ -660,7 +660,7 @@ impl Plan {
         let main_size = if let Some(main_size) = definite_main { main_size } else {
             let natural_main = items.iter().map(|item: &Item| item.hypothetical(main)).sum::<i64>()
                 + gap * items.len().saturating_sub(1) as i64;
-            if wrap && items.len() > 1 && natural_main > height_bounds[1] && height_bounds[1] < MAX as i64 {
+            if wrap && items.len() > 1 && natural_main > height_bounds[1] {
                 return Err((None, "wrapping a column with auto height limited by max-height"));
             }
             natural_main.clamp(height_bounds[0], height_bounds[1])

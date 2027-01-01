@@ -270,8 +270,10 @@ impl<'a> Properties<'a> {
         Ok(())
     }
 
-    /// Whether items or the box itself are justified. On blocks that is another feature.
+    /// Whether the items are justified. On blocks that is another feature.
     pub(super) fn justifies_items(self) -> bool { self.justify_items != Align::Stretch }
+
+    /// Whether the box justifies itself. On blocks that is another feature too.
     pub(super) fn justifies_itself(self) -> bool { self.justify_self.is_some() }
 }
 

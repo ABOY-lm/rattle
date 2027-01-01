@@ -159,8 +159,8 @@ Flex items accept nonnegative margins in pixels, `em`, `rem` and percentages
 and accept `auto`. All four percentage margins use the container's content
 width. Fixed margins count toward the outer size and reduce the space
 available for stretch. Flex item margins never collapse. Auto margins
-absorb positive space before alignment, use zero on overflow and prevent
-stretch in the cross axis. A fractional share of a layout unit for an auto
+absorb positive space before alignment and use zero on overflow. Those in the
+cross axis also prevent stretch, while those in the main axis don't. A fractional share of a layout unit for an auto
 margin is diagnosed at the item. Intrinsic sizing still requires a known
 basis for descendant margins.
 
