@@ -561,6 +561,7 @@ fn raw_borrow_at(facts: &Facts, step: Step) -> Option<Regions>
     None
 }
 
+/// Whether `from` is, or flows to, an origin of the caller's other than `except`.
 fn reaches_caller(relations: &mut Relations, from: OriginId, except: Option<OriginId>) -> bool
     requires from { HasOrigin relations.old.tables from }
     requires except { IfSome except (HasOrigin relations.old.tables) }
