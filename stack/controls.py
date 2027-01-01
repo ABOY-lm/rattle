@@ -2513,15 +2513,20 @@ CONTROLS = [
      "if self.stream > last_stream => self.reader.reset(ErrorCode::CANCEL),",
      "goaway_above_and_within_its_last_stream"),
     ("grpc-client", "grpc-client/src/lib.rt",
-     "        result\n    }\n\n    fn exchange",
+     "        result\n    }\n\n    /// Sends the request while reading control frames and the answer.\n    fn exchange",
      """        if matches!(&result, Err(failure) if failure.status.code == Code::Unavailable) && !self.is_over() {
             return self.call(method, metadata, message, Some(timeout));
         }
         result
     }
 
+    /// Sends the request while reading control frames and the answer.
     fn exchange""",
      "a_refused_or_reset_stream_produces_one_status_without_a_retry"),
+    ("grpc-client", "grpc-client/src/lib.rt",
+     "return Err(if failure.status.code == Code::DeadlineExceeded { failure } else { unavailable() });",
+     "return Err(failure);",
+     "idle_eof_refuses_the_next_call_before_sending_any_request"),
     ("grpc-client", "grpc-client/src/lib.rt",
      'Failure::new(Code::Unknown, "the connection ended before the answer was complete")',
      'Failure::new(Code::Unavailable, "the connection ended before the answer was complete")',
@@ -2579,7 +2584,7 @@ CONTROLS = [
     ("grpc-client", "grpc-client/src/lib.rt",
      "if let Err(error) = self.drain_ready(deadline, None) {",
      "if let Err(error) = time_left(deadline) {",
-     "ready_idle_control_frames_are_handled_before_a_new_request"),
+     ("ready_idle_control_frames_are_handled_before_a_new_request", "idle_eof_refuses_the_next_call_before_sending_any_request")),
     ("grpc-client", "grpc-client/src/transport.rt",
      "        let config = if url.secure { Some(secure_config(url, options)?) } else { None };\n"
      "        let socket = connect_to(url, deadline).map_err(ConnectError::io)?;",
@@ -2611,7 +2616,7 @@ CONTROLS = [
       "failed_output_discards_the_connection",
       "a_refused_or_reset_stream_produces_one_status_without_a_retry",
       "goaway_above_and_within_its_last_stream", "eof_before_status_ends_the_call_and_the_connection",
-      "broken_http2_ends_the_call_and_writes_goaway", "ready_idle_control_frames_are_handled_before_a_new_request",
+      "idle_eof_refuses_the_next_call_before_sending_any_request", "broken_http2_ends_the_call_and_writes_goaway", "ready_idle_control_frames_are_handled_before_a_new_request",
       "settings_and_ping_are_answered_while_waiting_for_status",
       "message_limits_apply_in_both_directions", "incoming_header_blocks_are_bounded")),
     ("grpc-client", "grpc-client/src/transport.rt",

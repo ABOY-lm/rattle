@@ -120,7 +120,8 @@ impl Client {
         // Drain already available frames before opening a stream. In particular,
         // a GOAWAY received while idle must keep a request from going out.
         if let Err(error) = self.drain_ready(deadline, None) {
-            return Err(self.io_failure(error, None, deadline));
+            let failure = self.io_failure(error, None, deadline);
+            return Err(if failure.status.code == Code::DeadlineExceeded { failure } else { unavailable() });
         }
         if self.is_over() {
             self.wire.take();
@@ -191,8 +192,6 @@ impl Client {
                 if active.result.is_some() {
                     break;
                 }
-            } else if self.http.is_over() {
-                break;
             }
             if !self.receive(deadline, true, reply.as_deref_mut())? {
                 break;

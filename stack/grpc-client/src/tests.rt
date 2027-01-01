@@ -248,6 +248,7 @@ fn no_error_after_an_early_complete_answer_keeps_the_answer() {
         assert_eq!(peer.http.send_data(stream, &[0, 0, 0, 0, 1, 8], false).unwrap(), 6);
         peer.http.send_headers(stream, &grpc::answer_trailers(&Status::ok(), &Metadata::new()), true).unwrap();
         peer.http.reset(stream, ErrorCode::NO_ERROR);
+        peer.http.release(stream, DEFAULT_WINDOW).unwrap();
         peer.flush();
         let (next, _) = loop {
             match peer.event() {
@@ -455,6 +456,37 @@ fn eof_before_status_ends_the_call_and_the_connection() {
     assert!(client.is_over());
     assert_eq!(call(&mut client, b"").unwrap_err().status.code, Code::Unavailable);
     server.join().unwrap();
+}
+
+#[test]
+fn idle_eof_refuses_the_next_call_before_sending_any_request() {
+    let (mut client, server) = pair(|mut peer: Peer<TcpStream>| {
+        peer.wire.shutdown(Shutdown::Write).unwrap();
+        // The peer has finished writing. Only the client's startup frames are allowed.
+        let mut bytes = Vec::new();
+        peer.wire.read_to_end(&mut bytes).unwrap();
+        let mut rest = bytes.as_slice();
+        while !rest.is_empty() {
+            let (frame, used) = frame::decode(rest, DEFAULT_MAX_FRAME_SIZE).unwrap().unwrap();
+            assert!(!matches!(frame, Frame::Headers { .. }));
+            rest = &rest[used..];
+        }
+    }, &Options::default());
+    // Consume SETTINGS with the normal receive path, then wait until the EOF is readable.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while socket_has_input(&client) {
+        client.receive(deadline, false, None).unwrap();
+    }
+    assert_eq!(call(&mut client, b"").unwrap_err().status.code, Code::Unavailable);
+    assert!(client.is_over());
+    drop(client);
+    server.join().unwrap();
+}
+
+fn socket_has_input(client: &Client) -> bool {
+    let socket = client.wire.as_ref().unwrap().socket();
+    socket.set_read_timeout(None).unwrap();
+    socket.peek(&mut [0; 1]).unwrap() != 0
 }
 
 #[test]
