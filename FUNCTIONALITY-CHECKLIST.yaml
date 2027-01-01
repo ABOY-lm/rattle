@@ -2488,7 +2488,7 @@ rows:
     feature: "Panics that unwind and run destructors"
     rust: "panic=unwind, catch_unwind"
     openrattle: "Others"
-    reason: "By default a panic aborts and nothing unwinds, so proofs never need an unwind path, and catch_unwind can't catch a panic. A program built with --unproved --panic unwind runs its destructors, and catch_unwind, join and a poisoned lock work as in Rust (rfcs/2080-unwinding.md). The tests of stack/ are built so. Four differences stay: a panic that leaves a destructor always ends that program, where Rust unwinds unless another panic runs the destructor, and so does one that leaves an async body, or a closure in a variable that owns what it only reads, and so do panic! and assert! outside the Rust dialect."
+    reason: "By default a panic aborts and nothing unwinds, so proofs never need an unwind path, and catch_unwind can't catch a panic. A program built with --unproved --panic unwind runs its destructors, and catch_unwind, join and a poisoned lock work as in Rust (rfcs/2080-unwinding.md). The tests of stack/ are built so. Four differences stay: a panic that leaves a destructor always ends that program, where Rust unwinds unless another panic runs the destructor, and so does one that leaves an async body, or some closures that own what they only read, and so do panic! and assert! in a crate that is not unconfined."
   - id: compiler-warnings
     area: compiler
     feature: "Warnings and lint levels"

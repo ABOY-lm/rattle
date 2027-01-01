@@ -13,8 +13,9 @@
 //! dropped, before the handler runs; an unknown path gets 404 and
 //! a known path with another method gets 405 with `Allow`; a handler that
 //! panics gets 500 and the server keeps serving (built with `--panic
-//! unwind`: by default it ends the program, so a handler that can fail
-//! returns `Err(Failure)` through `fallible`, which gets the same 500); past `MAX_CONNECTIONS`
+//! unwind`, but for the panics that README.md names: by default it ends the
+//! program, so a handler that can fail returns `Err(Failure)` through
+//! `fallible`, which gets the same 500); past `MAX_CONNECTIONS`
 //! open at once (not counting the switched ones, which have `MAX_UPGRADED` of
 //! their own), a new connection gets 503 at once; an HTTP/1.1 connection
 //! serves up to `MAX_REQUESTS` requests, one after the other, and answers
