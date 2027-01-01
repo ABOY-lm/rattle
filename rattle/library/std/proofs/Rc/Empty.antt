@@ -12,6 +12,7 @@ from Rattle.alloc.specs.Heap use Rest, the_heap
 from Rattle.core.specs.Lemmas.Steps.Allowances {𝓁} use by_bound, by_listed
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
     naming_pointer, nth_pointer, passing_in, scalar_owned, with_plain
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use bound_method
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking, invoking_method
 from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee
@@ -20,7 +21,7 @@ from Rattle.core.specs.Unsafe.Allocator.Trait use Members
 from Rattle.std.crate.proofs.Rc.Laws {𝓁} use
     Counts, Observer, Weak, counts_in, counts_of, look_weak, observer_in, weak_fields, weak_of,
     weak_out, weak_to
-from Rattle.std.crate.proofs.Shared.Allocating {𝓁} use bound_method, members, the_only
+from Rattle.std.crate.proofs.Shared.Allocating {𝓁} use members, the_only
 from Rattle.std.crate.proofs.Shared.ArcParts {𝓁} use none_in, option_type, some_in
 from Rattle.std.crate.proofs.Shared.Words {𝓁} use about_words, every_bit, word_range
 from Rattle.std.specs.Collections.Nodes.Lent use address

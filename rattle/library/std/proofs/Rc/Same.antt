@@ -4,7 +4,7 @@
 -- Two `Rc`s at one address have one value.
 from RattleGenerated.Prelude use ThisTarget
 mod Same {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ, ◌/◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use naming_pointer, nth_pointer
 from Rattle.core.specs.Lemmas.Threads.OneInvariant {𝓁} use one_ghost_invariant
 from Rattle.core.specs.Lemmas.Threads.ThreadCell {𝓁} use my_cells
@@ -14,6 +14,7 @@ from Rattle.std.crate.proofs.Rc.Laws {𝓁} use Rc, look_rc, rc_fields, rc_of
 from Rattle.std.crate.proofs.Shared.Allocating {𝓁} use members
 from Rattle.std.crate.proofs.Shared.ArcSame {𝓁} use
     in_bodies, inside, left_part, model_in, overlap, right_part, said_equal
+from Rattle.std.crate.proofs.Shared.Blocks {𝓁} use usize_has_size
 from Rattle.std.specs.Owners.Arc {𝓁} use owners_in
 from Rattle.std.specs.Owners.Rc {𝓁} use
     Origin, Sharing, fcounts, fhandle, fkept_words, fshell, fwith_owners, fwords, origin_of
@@ -27,9 +28,8 @@ from RattleContracts.Steps {𝓁, 𝓁} use leaving
 from RattleContracts.Threads.Keys {𝓁} use key, keys_differ, put_key, take_key
 from RattleDescriptions.Use {𝓁} use mir_type
 from RattleLanguage.Bytes use Bytes
-from RattleLanguage.Target use PointerSize, bits32, bits64, unsigned_word
 from RattleLanguage.Types use Concrete
-from RattleLanguage.Value use Pointer, Value, ptr, width
+from RattleLanguage.Value use Pointer, Value, ptr
 from RattleMachine.History use View
 from RattleOwnership.Alive {𝓁} use alive, dead
 from RattleOwnership.Formula {𝓁} use Formula, feither, fpoints, ftrue
@@ -47,13 +47,13 @@ from RattleOwnership.Stored.Setting {𝓁} use included
 from RattleOwnership.Stored.World {𝓁} use borrow_world, ◌⇛◌
 from RattleOwnership.Tokens use Token, halved
 from RattleOwnership.Values use
-    a_usize, field_pointer, first_value, layout_for, layout_if_any, other_values, type_size
+    a_usize, field_pointer, first_value, other_values, type_size
 from RattleSep.Script {𝓁} use refute
 from RattleSep.State.Spans {𝓁} use addresses_objective
 from RattleSep.Statements.Accesses {𝓁} use loading
 from RattleSep.Statements.Copies {𝓁} use converting
 from RattleSep.Statements.Effects {𝓁} use addressing
-from RattleSep.Statements.Scalars use as_raw, of_size, usize_type
+from RattleSep.Statements.Scalars use as_raw, usize_type
 from RattleSep.Statements.Steps {𝓁} use assigning, returning
 from RattleSpecs.Accounts use Thread
 from RattleSpecs.Ambient {𝓁} use HasGlobals
@@ -120,14 +120,6 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (c : Concrete) where
           in_bodies (ap (λ F. first_case (first_case (left_part (first_case F)))) is)
             (record { lower = (1, 0) }) in
         same_owned y.lower.0 (ap (λ F. left_part (right_part F)) counts)
-
-  has_bytes : 0 < type_size usize_type
-  unfolding layout_for layout_if_any
-  has_bytes = of_each S.declarations.target.pointer_size
-    where
-      of_each : (size : PointerSize) → 0 < width (unsigned_word (of_size size)) / 8
-      of_each bits32 = omega
-      of_each bits64 = omega
 
   abbrev count_at : Pointer → Assertion
   count_at p = addresses_at whole (owners_in c p).address (type_size usize_type)
@@ -243,7 +235,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (c : Concrete) where
                     (shown o p s (halved τ) lasts inside)
                 update [ "second", "included'", "within'", "alive'" ] [ "second" ]
                     (shown u q t (halved τ) lasts' inside')
-                refute [ "first", "second" ] (overlap _ _ _ has_bytes same))
+                refute [ "first", "second" ] (overlap _ _ _ (usize_has_size ⦃D = S.declarations⦄) same))
               refute [ "second", "key" ] (keys_differ S.home 2 0))
             refute [ "first", "key" ] (keys_differ S.home 2 0)))
     is ← obtain₁ "is" itself

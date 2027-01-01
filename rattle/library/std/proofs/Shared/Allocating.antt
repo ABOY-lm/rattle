@@ -11,7 +11,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.alloc.specs.Heap use lent_room
 from Rattle.core.specs.Lemmas.Steps.Answer {𝓁} use pointer_or_err
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use passing_in
-from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use CanCall, bound_floor, by_contract
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use CanCall, by_contract
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use passed_on
 from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, with_bound
 from Rattle.core.specs.Lemmas.Written use fact_among
@@ -21,11 +21,8 @@ from Rattle.std.crate.proofs.Shared.ArcParts {𝓁} use result_type
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp
 from RattleAssertions.Derived {𝓁} use ◌or◌
 from RattleAssertions.Quantifiers use exists
-from RattleContracts.Bounds {𝓁} use Found
-from RattleDenotation.Expressions use method_of
-from RattleDescriptions.Callable {𝓁} use Callable, row_at
 from RattleDescriptions.Calls use needs_for
-from RattleDescriptions.Function {𝓁} use FunctionContract, callee_at, method_is
+from RattleDescriptions.Function {𝓁} use FunctionContract, callee_at
 from RattleDescriptions.Use {𝓁} use Basics, Use, UsesHold
 from RattleGenerated.Logic.Claims {𝓁} use AnyOf
 from RattleLanguage.Syntax use Ty
@@ -51,11 +48,9 @@ from RattleSpecs.Proofs.SepDerived {𝓁} use on_left, on_right
 from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside
 from RattleSpecs.Proofs.SepScript {𝓁} use ◌>>=◌, ◌>>◌
 from RattleStatements.DataType {𝓁} use layout_use
-from RattleStatements.Goal {𝓁} use AreMet, Budget, IsMet, own_floor
-from RattleStatements.Proofs.Calls {𝓁} use met_above, method_found
-from RattleStatements.Proofs.Floors {𝓁} use may_call_at, to_height
+from RattleStatements.Goal {𝓁} use AreMet, Budget, own_floor
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at
 from RattleStatements.Use {𝓁} use calls_function
-from RattleTypes.Lifetime use ⊑_refl
 from RattleTyping.Givens use find_use, key_of_use
 from RattleTyping.Givens {𝓁} use use_among
 from std.List use List, [], ◌∷◌
@@ -81,15 +76,6 @@ members it = record { heap = it.heap; Extra = it.Extra }
 -- What a list of one says.
 pub the_only : {A : Type 𝓁} → AnyOf [ A ] → A
 the_only = elim [ inl it ↦ it | inr nothing ↦ absurd nothing.lower ]
-
-mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  -- For a method of one of the caller's bounds.
-  pub bound_method : {G : Basics} {w : Concrete} {trait index : ℕ} {c : Callable} (B : Budget)
-      → IsMet G B.wanted.is_total B.witnesses (method_is w trait index c)
-      → Found (method_of S.declarations w trait index []) (row_at c B.wanted (bound_floor B 0))
-  bound_method {G} B met =
-      method_found B.wanted
-        (met_above G B.wanted.is_total _ (to_height B B.witnesses.during 0 ⊑_refl) met)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (G : Basics) (B : Budget) (τ : Token) (t : Thread)
     (suits : Offers (needs_for B.wanted (own_floor B)) t) (used : List Use)

@@ -78,7 +78,10 @@ impl<T, A: Allocator> Rc<T, A> {
 
     /// The handle that this pointer holds of the allocator that lent the block. It is an associated
     /// function, so that a method of `T` with this name stays in reach.
-    pub fn allocator(this: &Rc<T, A>) -> &A {
+    pub fn allocator(this: &Rc<T, A>) -> &A
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         &this.1
     }
 
@@ -86,6 +89,8 @@ impl<T, A: Allocator> Rc<T, A> {
     where
         A: 'a,
         ensures { result.now ≡ self.now }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
     {
         &**self
     }
@@ -135,6 +140,8 @@ impl<T, A: Allocator> Rc<T, A> {
                 | None ↦ this.new ≡ this.old
             ]
         }
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
     {
         let inner: *mut ArcInner<T> = unsafe { intrinsics::retype(this.0) };
         if unsafe { ((*inner).owners != 1) | ((*inner).observers != 1) } {
@@ -229,6 +236,8 @@ fn unshared<'a, T: Clone + Drop, A: Allocator + Copy + 'a>(this: &'a mut Rc<T, A
 fn detach<T, A: Allocator + Copy>(this: &mut Rc<T, A>)
     ensures { this.new ≡ this.old }
 {
+    // `try_unwrap` empties the block, and `this` points there until the allocator has lent another.
+    core::unfinished!();
     let place: *mut Rc<T, A> = unsafe { intrinsics::retype(this) };
     let moved = detached(unsafe { intrinsics::load(place) });
     unsafe { intrinsics::store(place, moved) };
@@ -286,7 +295,10 @@ impl<T, A: Allocator> Deref for Rc<T, A> {
 
     ghost deref_gives = { λ it target. target ≡ it };
 
-    fn deref(&self) -> &T {
+    fn deref(&self) -> &T
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         let inner: *const ArcInner<T> = unsafe { intrinsics::retype(self.0) };
         unsafe { &(*inner).value }
     }
@@ -295,7 +307,10 @@ impl<T, A: Allocator> Deref for Rc<T, A> {
 impl<T, A: Allocator> AsRef<T> for Rc<T, A> {
     ghost as_ref_gives = { λ it target. target ≡ it };
 
-    fn as_ref(&self) -> &T {
+    fn as_ref(&self) -> &T
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         &**self
     }
 }
@@ -315,7 +330,10 @@ impl<T, A: Allocator + Copy> Clone for Rc<T, A> {
     ghost exact = { specs.clone.always };
 
     /// A full count is like a full heap.
-    fn clone(&self) -> Rc<T, A> {
+    fn clone(&self) -> Rc<T, A>
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         let shared = self.0;
         let inner: *mut ArcInner<T> = unsafe { intrinsics::retype(shared) };
 

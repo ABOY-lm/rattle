@@ -17,7 +17,7 @@ from Rattle.core.specs.Lemmas.Steps.Allowances {𝓁} use by_bound, by_listed
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
     calls_down, naming_latest_pointer, naming_pointer, never_returns, nth_pointer, passing_in,
     plain_result, rewriting_latest, scalar_owned, scalars, starred_part, the_callee, with_plain
-from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use calling_at
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use bound_method, calling_at
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking, invoking_method
 from Rattle.core.specs.Lemmas.Steps.Listed {𝓁} use asking_listed, implementing_listed, may_allocate
@@ -31,7 +31,7 @@ from Rattle.std.crate.proofs.Rc.Counting {𝓁} use
     adds_owner, as_shared, becomes_observer, close_counts, count_is_small, just_made, one_greater,
     one_less, open_as_owner, open_in_view, removes_owner, takes_value, vacate
 from Rattle.std.crate.proofs.Rc.Laws {𝓁} use Rc, look_rc, rc_fields, rc_in, rc_of, rc_out
-from Rattle.std.crate.proofs.Shared.Allocating {𝓁} use bound_method, members, the_only, to_allocate
+from Rattle.std.crate.proofs.Shared.Allocating {𝓁} use members, the_only, to_allocate
 from Rattle.std.crate.proofs.Shared.ArcParts {𝓁} use err_in, ok_in, result_type
 from Rattle.std.crate.proofs.Shared.Blocks {𝓁} use inner_shape, room_to_fill
 from Rattle.std.crate.proofs.Shared.Words {𝓁} use every_bit

@@ -4,9 +4,11 @@
 files:
   - {"path": "rattle/docs/REFERENCE.md", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/alloc/proofs/Alloc.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
+  - {"path": "rattle/library/alloc/proofs/Alloc/Stated.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/alloc/proofs/Lib.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/alloc/specs/Boxed.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/alloc/specs/Heap.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
+  - {"path": "rattle/library/core/specs/Lemmas/Steps/Calling.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/core/specs/Lemmas/Unsafe/Allocator/Kept.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/std/README.md", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/library/std/proofs/Agreeing.antt", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
@@ -41,4 +43,5 @@ files:
   - {"path": "rattle/tests/errors/impl_trait/inside.stderr", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/tests/errors/objects/other_pointers.stderr", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/tests/language/futures/sent/refused.stderr", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
+  - {"path": "rattle/tests/programs/cells/variants.sh", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}
   - {"path": "rattle/tests/library/pointers/BUILD.bazel", "change": "edited", "why": "An `Rc` takes an allocator (#238)"}

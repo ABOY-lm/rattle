@@ -63,11 +63,11 @@ Nothing limits the effects of some functions, such as `spawn`, `join` and `Box::
 No contract rules out:
 
 - a print landing in a file, if the program starts with a standard stream closed;
-- a leak in the drop of an `Arc`, a `Box` or a `Mutex`, or after a refused thread;
+- a leak in the drop of an `Rc`, an `Arc`, a `Box` or a `Mutex`, or after a refused thread;
 - an `Arc` that miscounts its owners on the safe side, so that `make_mut` always clones, `into_inner`, `try_unwrap`, `get_mut` or `upgrade` always fails, or `clone` aborts. `ptr_eq` says only that `true` means equal values, as an `Rc`'s does, and a `Weak`'s or a `dyn`'s says nothing. The counts have no contracts. A contract sees an `Arc`'s `Weak` as an `Option` of the value that the `Arc` had when it was made, `None` if it is from `Weak::new`, and `upgrade` gives an owner of that value, as in `tests/weak_values`. Nothing says that this `upgrade` ends, or which value another gives: an `Rc`'s, a `dyn`'s, or that of an `Arc`'s slice or string;
 - an allocator that refuses a request which it could have met. That includes `Heap`, whose code gives `Err` only if the host refuses or the size is too large;
 - a `try_put` that refuses a new key though the allocator has room;
-- a `Vec` with another capacity or allocator than it was given, since a contract sees only its elements;
+- a `Vec` with another capacity or allocator than it was given, since a contract sees only its elements, or an `Rc` with another allocator, since one sees only its value;
 - a spawn that gives `Err` or aborts though the host would have started the thread;
 - a `Signals::new` that fails though no thread was started, or an `available_parallelism` that gives another count than Linux did;
 - a `Mutex` with no level that never unlocks;

@@ -47,23 +47,35 @@ unsafe impl<'a, T, A: Allocator> Owns for Counts<'a, T, A> {
 }
 
 impl<'a, T, A: Allocator> Counts<'a, T, A> {
-    pub(super) fn of_owner(owner: &'a Rc<T, A>) -> Counts<'a, T, A> {
+    pub(super) fn of_owner(owner: &'a Rc<T, A>) -> Counts<'a, T, A>
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         Counts(owner.0, &owner.1)
     }
 
-    pub(super) fn as_ptr(self) -> *const T {
+    pub(super) fn as_ptr(self) -> *const T
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         let Counts(inner, _) = self;
         let place: *mut ArcInner<T> = unsafe { intrinsics::retype(inner) };
         unsafe { &raw const (*place).value }
     }
 
-    pub(super) fn owners(self) -> usize {
+    pub(super) fn owners(self) -> usize
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         let Counts(inner, _) = self;
         let place: *mut ArcInner<T> = unsafe { intrinsics::retype(inner) };
         unsafe { (*place).owners }
     }
 
-    pub(super) fn observers(self) -> usize {
+    pub(super) fn observers(self) -> usize
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+    {
         let Counts(inner, _) = self;
         let place: *mut ArcInner<T> = unsafe { intrinsics::retype(inner) };
         unsafe { (*place).observers }
@@ -73,6 +85,8 @@ impl<'a, T, A: Allocator> Counts<'a, T, A> {
     pub(super) fn try_own(self) -> Option<Rc<T, A>>
     where
         A: Copy,
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
     {
         let Counts(inner, alloc) = self;
         let place: *mut ArcInner<T> = unsafe { intrinsics::retype(inner) };
@@ -89,6 +103,8 @@ impl<'a, T, A: Allocator> Counts<'a, T, A> {
     pub(super) fn try_observe(self) -> Option<Weak<T, A>>
     where
         A: Copy,
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
     {
         let Counts(inner, alloc) = self;
         let place: *mut ArcInner<T> = unsafe { intrinsics::retype(inner) };

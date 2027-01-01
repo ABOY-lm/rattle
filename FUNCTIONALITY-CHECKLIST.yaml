@@ -2695,9 +2695,9 @@ rows:
     rust: "std, complete"
     openrattle: "No"
     issue: 881
-    reason: "REFERENCE.md: the library lacks the rarer methods, and String, the maps, VecDeque, Rc and Arc take no allocator."
+    reason: "REFERENCE.md: the library lacks the rarer methods, and String, the maps and Arc take no allocator."
     done_steps: [the usual methods of most std types]
-    open_steps: [the rarer methods, an allocator for String and the maps and VecDeque and Rc and Arc]
+    open_steps: [the rarer methods, an allocator for String and the maps and Arc]
   - id: tool-linter
     area: tooling
     feature: "A linter with style and correctness checks"

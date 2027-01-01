@@ -28,6 +28,35 @@ unsafe impl Allocator for Counted<'_> {
     }
 }
 
+/// It can't be copied, so it has to come back from its one pointer.
+struct Handle<'a> {
+    handles: &'a Cell<usize>,
+    alloc: Counted<'a>,
+}
+
+impl<'a> Handle<'a> {
+    fn new(handles: &'a Cell<usize>, alloc: Counted<'a>) -> Handle<'a> {
+        handles.set(handles.get() + 1);
+        Handle { handles, alloc }
+    }
+}
+
+impl Drop for Handle<'_> {
+    fn drop(&mut self) {
+        self.handles.set(self.handles.get() - 1);
+    }
+}
+
+unsafe impl Allocator for Handle<'_> {
+    fn allocate(&self, size: usize, align: usize) -> Result<*mut u8, AllocError> {
+        self.alloc.allocate(size, align)
+    }
+
+    unsafe fn deallocate(&self, block: *mut u8, size: usize, align: usize) {
+        unsafe { self.alloc.deallocate(block, size, align) }
+    }
+}
+
 struct Loud(&'static str);
 
 impl Drop for Loud {
@@ -98,7 +127,19 @@ fn main() {
     drop(child);
     println!("{} {}", first.get(), Rc::allocator(&elsewhere).on_loan.get());
 
+    // Each way to give up a pointer drops its handle, once.
+    let handles = Cell::new(0);
+    let mut only = Rc::new_in(1u8, Handle::new(&handles, one));
+    *Rc::get_mut(&mut only).unwrap() += 1;
+    println!("{} {} {}", only, handles.get(), Rc::allocator(&only).handles.get());
+    println!("{} {}", Rc::try_unwrap(only).is_ok(), handles.get());
+    println!("{:?} {}", Rc::into_inner(Rc::new_in(3u8, Handle::new(&handles, one))), handles.get());
+    drop(Rc::new_in(4u8, Handle::new(&handles, one)));
+    drop(Weak::<u8, _>::new_in(Handle::new(&handles, one)));
+    println!("{} {}", handles.get(), first.get());
+
     room.set(0);
+    println!("{} {}", Rc::try_new_in(5u8, Handle::new(&handles, one)).is_err(), handles.get());
     println!("{:?} {:?}", Rc::try_new_in(5u8, one), Weak::<u8, _>::new_in(one).upgrade());
     drop(elsewhere);
     println!("{} {}", first.get(), second.get());

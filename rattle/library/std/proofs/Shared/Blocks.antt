@@ -44,7 +44,7 @@ from std.Option use some
 from std.Path use refl, ◌≡◌
 
 mod _ ⦃D : Declarations⦄ where
-  usize_has_size : 0 < type_size usize_type
+  pub usize_has_size : 0 < type_size usize_type
   unfolding layout_for layout_if_any
   usize_has_size = of_each D.target.pointer_size
     where
