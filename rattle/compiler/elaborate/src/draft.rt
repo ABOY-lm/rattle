@@ -564,8 +564,9 @@ impl Draft {
         );
     }
 
-    /// Creates a fresh, empty scope and opens it at `span`, returning the new scope. The scope
-    /// keeps itself: temporaries used as places in it belong to it.
+    /// Creates a fresh, empty scope and opens it at `span`, returning the new scope. The new
+    /// scope is its own keeper at first; `set_keeper` can replace that keeper, and an extended
+    /// temporary keeps a different recorded scope.
     pub fn open_scope(&mut self, span: Span) -> ScopeId
         ensures has { result < self.new.scopes }
         ensures opens { Opens self.old self.new }
@@ -578,8 +579,8 @@ impl Draft {
     }
 
     /// The shared opener behind `open`, `open_labeled` and `open_scope`: marks the op's uses,
-    /// writes it, and pushes its frame, returning the depth it opened at. A switch makes what
-    /// follows unreachable until an arm begins.
+    /// writes it unless it is skipped as unreachable, and pushes its frame, returning the depth
+    /// it opened at. A switch makes what follows unreachable until an arm begins.
     #[inline(always)]
     fn open_in(
         &mut self,
@@ -630,7 +631,7 @@ impl Draft {
     }
 
     /// Begins the next arm of the open switch, matching the non-empty `keys`, and writes it at
-    /// `span`. Use `otherwise` for the last arm, which matches nothing.
+    /// `span`. Use `otherwise` for the last arm, which has no keys and takes every other value.
     pub fn arm(&mut self, span: Span, keys: &[u64])
         requires { IsInSwitch self.old × (0 < length keys.now) }
         ensures keeps { Keeps self.old self.new }
@@ -641,8 +642,9 @@ impl Draft {
     }
 
     /// Prepares the next arm of the innermost statement: forgets what it emptied, marks the
-    /// statement left, and restores reachability. Appends `keys` to the key table and returns
-    /// their range; `write_arm` then writes the arm itself.
+    /// statement left if the code here can be reached, and resets reachability to that of the
+    /// statement's start. Appends `keys` to the key table and returns their range; `write_arm`
+    /// then writes the arm itself.
     fn next_arm(&mut self, keys: &[u64]) -> List
         ensures keeps { Keeps self.old self.new }
         ensures has { (run_end result ≤ self.new.keys) × (result.len ≡ length keys.now) }
@@ -658,8 +660,8 @@ impl Draft {
         List { start, len }
     }
 
-    /// Writes an `Op::Arm` for the key range `next_arm` prepared, at `span`, without opening
-    /// or closing a statement.
+    /// Writes an `Op::Arm` for the key range `next_arm` prepared, at `span`, unless it is skipped
+    /// as unreachable, without opening or closing a statement.
     fn write_arm(&mut self, span: Span, keys: List)
         requires { (run_end keys ≤ self.old.keys) × Allows (Mark.Arm keys.len) self.old.opened }
         ensures grows {
@@ -697,8 +699,8 @@ impl Draft {
         };
     }
 
-    /// Pops the innermost frame and writes its `Close` statement at `span`. `close` computes
-    /// the level for it first.
+    /// Pops the innermost frame and writes its `Close` statement at `span`, unless it is skipped
+    /// as unreachable. `close` computes the level for it first.
     #[inline(always)]
     fn write_close(&mut self, span: Span, op: Op)
         requires {
