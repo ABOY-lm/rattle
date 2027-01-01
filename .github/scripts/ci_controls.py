@@ -65,7 +65,7 @@ CONTROLS = [
      "test_stack_controls", "test_a_crate_may_keep_its_planted_bugs_beside_its_code"),
     ("../stack/controls.py", "len(row) != 5 or " "row[0] != folder:", "len(row) != 5:",
      "test_stack_controls", "test_a_list_beside_a_crate_holds_rows_of_that_crate_as_plain_text"),
-    ("scripts/ci_controls.py", "        rows = rows " "+ own\n", "",
+    ("scripts/ci_controls.py", "        rows = rows " "+ [row for row, fit in zip(own, fits) if fit]\n", "",
      "test_ci_controls", "test_the_rows_beside_a_crate_are_held_to_the_same"),
     # A new row in the list of one crate runs the planted bugs of every crate built on it, or opens browsers.
     ("scripts/stack_scope.py", "            own.add(beside[1])\n", "            changed.add(beside[1])\n",
