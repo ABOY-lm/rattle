@@ -24,6 +24,8 @@ enforcement:
   - test:rattle/compiler/driver/tests/src/selection.rt::a_twin_arrives_changes_and_leaves
   a-constants-error-hid-the-rest-of-the-test:
   - gate:rattle/tests/errors/BUILD.bazel
+  a-copied-file-that-could-not-be-read-counted-as-absent:
+  - gate:rattle/tests/prover/recorded.sh
   a-faster-compiler-did-not-make-the-tests-faster:
   - test:.github/scripts/test_stack_controls.py::test_the_tests_of_a_crate_run_side_by_side_and_are_told_in_order
   - test:.github/scripts/test_stack_controls.py::test_the_one_crate_that_changed_is_built_once_with_its_tests_and_without_its_program
@@ -644,6 +646,10 @@ lessons:
     cause: "On 30 Dec 2026 two error tests came in with a batch of taken commits and never passed here: each held one wrong constant and several wrong functions, and our compiler stops after the errors of constants. bootstrap.yml on main was red for a day, and descriptions called the two failures known. The tell was a list of red tests that nobody had a repair for."
     prevention: "An error test holds mistakes that one stage of the compiler reports. Run a taken error test with our compiler before the pull request opens. A test that is red on main gets a repair the same day, not a mention."
     guards: ["rattle/tests/errors/BUILD.bazel, where every program must print exactly its expected errors"]
+  a-copied-file-that-could-not-be-read-counted-as-absent:
+    cause: "The check of a proof that was copied with its sources took every failed read of a copy for a file that is not there, and then relied on the original. It also kept the copies out of the inputs that the next step records, and moved a relative path that already led into the copy. In each case a changed source beside the copy could go unseen."
+    prevention: "Only the answer that a file is not there counts as absent, and any other failure is an error. What a check has read joins the inputs of what is made from it. The test edits, removes and hides a copy after a build, not only before one."
+    guards: ["recorded.sh puts a folder where a copied source was", "recorded.sh edits a copied theorem after a build", "recorded.sh copies a tree into itself", "windows_paths.rt asks copy_of itself, for absolute and relative paths"]
   a-faster-compiler-did-not-make-the-tests-faster:
     cause: 'The planted bugs went from rustc to Rattle to make a part faster, and a part still took 24 minutes: rattle.sh ran the tests of a crate one after the other, many of which wait for a clock, built the changed crate twice and linked programs that nothing reads. The time of each step had not been measured before the change.'
     prevention: 'The tests of a crate run side by side, and a run for one planted bug builds only what judges it. controls.py prints where the time of a part went, crate by crate, so the next slow step is read and not guessed.'
