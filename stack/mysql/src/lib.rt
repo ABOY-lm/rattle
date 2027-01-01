@@ -70,7 +70,7 @@ pub enum Error {
     Tls(tls::stream::Error),
     /// A complete error reply. A failed statement leaves the protocol in sync.
     Server { code: u16, state: Option<String>, message: String },
-    /// Invalid input, rejected before sending it.
+    /// Invalid input. A parameter count mismatch is detected after PREPARE, before EXECUTE.
     Invalid(&'static str),
     Authentication(&'static str),
     Protocol(&'static str),

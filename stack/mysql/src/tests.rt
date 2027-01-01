@@ -53,6 +53,8 @@ fn sign_in(stream: &mut TcpStream) {
 fn queries(stream: &mut TcpStream) {
     expect(stream, 0, b"\x03SELECT missing");
     reply(stream, 1, &[b"\xff\x1e\x04#42S22Unknown column 'missing' in 'field list'"]);
+    expect(stream, 0, &[0x0e]); // COM_PING recovers the status omitted from ERR.
+    reply(stream, 1, &[&[0, 0, 0, 2, 0, 1, 0]]);
     expect(stream, 0, b"\x03SELECT -7 AS n, 'ok' AS s, NULL AS z");
     reply(stream, 1, &[
         &[3],

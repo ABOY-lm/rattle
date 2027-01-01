@@ -96,8 +96,18 @@ fn exchange(settings: Config, serve: impl FnOnce(Wire<TcpStream>) + Send + 'stat
 }
 
 fn exchange_with_greeting(
-    mut settings: Config,
+    settings: Config,
     hello: &'static [u8],
+    serve: impl FnOnce(Wire<TcpStream>) + Send + 'static,
+) -> Result<u16, Error> {
+    exchange_from_start(settings, move |mut wire| {
+        wire.write(hello).unwrap();
+        serve(wire);
+    })
+}
+
+fn exchange_from_start(
+    mut settings: Config,
     serve: impl FnOnce(Wire<TcpStream>) + Send + 'static,
 ) -> Result<u16, Error> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -107,15 +117,85 @@ fn exchange_with_greeting(
         let (tcp, _) = listener.accept().unwrap();
         tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         tcp.set_write_timeout(Some(Duration::from_secs(10))).unwrap();
-        let mut wire = Wire { stream: tcp, sequence: 0 };
-        wire.write(hello).unwrap();
-        serve(wire);
+        serve(Wire { stream: tcp, sequence: 0 });
         done.send(()).unwrap();
     });
     let result = connect(&settings).map(|(_, flags)| flags);
     wait.recv_timeout(Duration::from_secs(15)).expect("the login peer did not finish");
     peer.join().unwrap();
     result
+}
+
+#[test]
+fn an_error_in_place_of_the_greeting_has_no_server_fields_when_tls_is_required() {
+    let error = b"\xff\x10\x04#08004unverified text";
+    let result = exchange_with_greeting(secure::tls_config(), error, |mut wire| {
+        assert_eq!(wire.stream.read(&mut [0]).unwrap(), 0);
+    });
+    assert_eq!(result, Err(Error::Authentication("received an error before TLS verification")));
+    assert_eq!(exchange_with_greeting(config(), error, |_| {}), Err(Error::Server {
+        code: 1040, state: Some("08004".to_owned()), message: "unverified text".to_owned(),
+    }));
+}
+
+#[test]
+fn a_login_error_after_fast_auth_keeps_the_server_fields() {
+    let result = exchange(config(), |mut wire| {
+        wire.read().unwrap();
+        wire.write(&[1, 3]).unwrap();
+        wire.write(b"\xff\x19\x04#42000unknown database").unwrap();
+    });
+    assert_eq!(result, Err(Error::Server {
+        code: 1049, state: Some("42000".to_owned()), message: "unknown database".to_owned(),
+    }));
+}
+
+// Only the header of a 16 KiB + 1 packet. Reading the body would give UnexpectedEof.
+fn oversized_header(wire: &mut Wire<TcpStream>) {
+    wire.stream.write_all(&[1, 0x40, 0, wire.sequence]).unwrap();
+}
+
+#[test]
+fn the_greeting_limit_is_checked_before_reading_the_body() {
+    for settings in [config(), secure::tls_config()] {
+        let result = exchange_from_start(settings, |mut wire| oversized_header(&mut wire));
+        assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+    }
+}
+
+fn expect_login_limit(settings: Config, replies: impl FnOnce(&mut Wire<TcpStream>) + Send + 'static) {
+    let result = exchange(settings, move |mut wire| {
+        wire.read().unwrap();
+        replies(&mut wire);
+        oversized_header(&mut wire);
+    });
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{result:?}");
+}
+
+#[test]
+fn the_login_limit_applies_through_the_last_ok() {
+    expect_login_limit(config(), |_| {});
+    expect_login_limit(config(), |wire| {
+        wire.write(b"\xfecaching_sha2_password\0abcdefghijklmnopqrst\0").unwrap();
+        wire.read().unwrap();
+    });
+    expect_login_limit(config(), |wire| wire.write(&[1, 3]).unwrap());
+    expect_login_limit(Config { password: String::new(), ..config() }, |wire| {
+        wire.write(&[1, 4]).unwrap();
+        assert_eq!(wire.read().unwrap(), [0]);
+    });
+}
+
+#[test]
+fn a_login_ok_exactly_at_the_limit_is_accepted() {
+    let result = exchange(config(), |mut wire| {
+        wire.read().unwrap();
+        wire.write(&[1, 3]).unwrap();
+        let mut packet = OK.to_vec();
+        packet.resize(16 * 1024, b'x');
+        wire.write(&packet).unwrap();
+    });
+    assert_eq!(result, Ok(2));
 }
 
 #[test]

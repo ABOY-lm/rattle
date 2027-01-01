@@ -32,8 +32,8 @@ fn example(host: String, port: u16, user: String, password: String, ca: Vec<u8>)
 - `query` sends one SQL statement. Use `execute` for user-supplied values. It prepares the statement on the server, binds each `?` in order, reads the binary result and closes the statement. Parameters are sent apart from SQL. A parameter cannot stand for a table or column name.
 - `QueryResult` contains `columns` in order and `rows` in that same order. For an OK reply, read `affected_rows` and `last_insert_id`.
 - `begin`, `commit` and `rollback` are explicit. A nested `begin` is refused. Some statements, including ordinary CREATE TABLE, [commit implicitly](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html).
-- `in_transaction()` reports the last status from an OK or EOF packet. A server error carries no status. With autocommit off, even a failed first insert can start a transaction. Call `rollback` after a transaction error, even if `in_transaction()` still reports false.
-- `Error::Server` gives the error code, SQL state when present, and message. If closing a prepared statement also fails, the client returns the original server error. After a broken exchange, later commands return `Error::Unusable`. Losing the connection after a write can leave the outcome unknown. The client never retries a statement.
+- A failed statement can start or end a transaction. MySQL omits the transaction status from error packets, so the client sends COM_PING after a server error on a synchronized connection. Check `in_transaction()` before rolling back. If the transaction has ended, `commit` and `rollback` return `Error::Invalid`. The status alone cannot tell you whether the server committed or rolled back earlier writes.
+- `Error::Server` gives the original error code, SQL state when present, and message. Use these fields for diagnostics because COM_PING can change `ROW_COUNT()`. If closing a prepared statement or refreshing the status also fails, the client returns the original server error and refuses later commands with `Error::Unusable`. Losing the connection after a write can leave the outcome unknown. The client never retries a statement.
 - `close` consumes the connection and sends COM_QUIT without waiting for a reply. Dropping the connection closes the socket without sending a command.
 
 ## Values
@@ -48,13 +48,17 @@ fn example(host: String, port: u16, user: String, password: String, ca: Vec<u8>)
 
 Both query paths use this mapping. For prepared parameters, `Text` sends a string and `Bytes` sends binary data. The connection starts in utf8mb4. Keep that character set for the session.
 
+MySQL can round a FLOAT when formatting it as text for `query`. Use `execute` with an empty parameter list to read the stored binary value when the statement has no placeholders.
+
 ## Login and limits
 
 - Use `tls_roots: Some(roots)` to request TLS 1.3. Certificate verification is mandatory in this mode. The client answers an optional certificate request with an empty list. It cannot present a client certificate and never falls back to plain TCP after a TLS failure.
 - The account must use `caching_sha2_password`, even when the server announces `mysql_native_password` as its default. A full login with a nonempty password requires verified TLS. Plain TCP (`tls_roots: None`) supports a cached login or an empty password, leaves traffic unencrypted and does not fetch an RSA key. A cache miss can happen after a server restart.
 - `timeout` covers the whole login, including waiting for DNS. After login it applies to each read or write operation, including partial transfers within it. A query with many packets can take longer.
-- One packet holds at most 16,777,214 payload bytes. Fragmentation, LOCAL INFILE, multiple results, cursors and temporal result types are unsupported. Cast temporal values to CHAR to read them as text.
+- Incoming packets during login are limited to 16 KiB each. With TLS requested, an error in place of the greeting produces a local authentication error without the unverified server text.
+- All other packets hold at most 16,777,214 payload bytes each. Fragmentation, LOCAL INFILE, multiple results, cursors and temporal result types are unsupported.
 - The client buffers a result in memory. Limits are 4,096 columns, 65,536 rows, 1,048,576 values and 32 MiB of payload per result. Each prepare metadata block has its own 32 MiB limit.
+- An unsupported column such as the result of `SELECT NOW()` or a limit exceeded while reading a result can leave unread packets. The client then refuses further commands, including `rollback`. Drop the connection and reconnect. Use `SELECT CAST(NOW() AS CHAR)` or limit the result in SQL to avoid losing the session.
 
 ## Tests
 

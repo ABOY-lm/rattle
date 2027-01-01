@@ -6,8 +6,10 @@ use super::*;
 use crypto::p256::SigningKey;
 use std::io::Write;
 use std::sync::Arc;
+use tls::client_auth::ClientAuth;
 use tls::connection::{EcdsaP256, ServerConfig, ServerConnection, SystemRandom};
 use x509::oid;
+use x509::trust::{ClientRootVerifier, Roots};
 
 fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
     let value = parts.concat();
@@ -43,7 +45,9 @@ fn certificate(key: &SigningKey, issuer: &SigningKey, address: Option<u8>) -> Ve
         }
         None => (root.clone(), der(0x30, &[&der(6, &[oid::BASIC_CONSTRAINTS]), &[1, 1, 255, 4, 5, 48, 3, 1, 1, 255]])),
     };
-    let validity = der(0x30, &[&der(23, &[b"240101000000Z"]), &der(23, &[b"491231235959Z"])]);
+    // Cover every date from the Unix epoch through the last year X.509
+    // can encode. Dates from 2050 onward use GeneralizedTime.
+    let validity = der(0x30, &[&der(23, &[b"700101000000Z"]), &der(24, &[b"99991231235959Z"])]);
     let body = der(0x30, &[
         &[0xa0, 3, 2, 1, 2], &[2, 1, 1], &algorithm, &root, &validity, &subject,
         &public, &der(0xa3, &[&der(0x30, &[&extension])]),
@@ -78,7 +82,12 @@ fn receive(tcp: &mut TcpStream, tls: &mut ServerConnection, sequence: u8) -> Opt
     }
 }
 
-fn login(address: u8, trusted: bool) -> Result<u16, Error> {
+pub(super) fn tls_config() -> Config {
+    let ca = SigningKey::from_bytes(&[11; 32]).unwrap(); // not-a-secret
+    Config { tls_roots: Some(vec![certificate(&ca, &ca, None)]), ..config() }
+}
+
+fn login(address: u8, trusted: bool, client_auth: ClientAuth) -> Result<u16, Error> {
     let ca = SigningKey::from_bytes(&[11; 32]).unwrap(); // not-a-secret
     let signer = SigningKey::from_bytes(&[12; 32]).unwrap(); // not-a-secret
     let other = SigningKey::from_bytes(&[13; 32]).unwrap(); // not-a-secret
@@ -91,7 +100,8 @@ fn login(address: u8, trusted: bool) -> Result<u16, Error> {
         assert_eq!(request.len(), 32);
         assert_eq!(&request[..9], &[0x0d, 0xaa, 8, 0, 0xfe, 0xff, 0xff, 0, 45]);
         assert_eq!(&request[9..], &[0; 23]);
-        let config = ServerConfig::new(vec![leaf], Box::new(EcdsaP256(signer)));
+        let mut config = ServerConfig::new(vec![leaf], Box::new(EcdsaP256(signer)));
+        config.client_auth = client_auth;
         let mut tls = ServerConnection::new(Arc::new(config), Box::new(SystemRandom));
         let tcp = &mut wire.stream;
         let reply = receive(tcp, &mut tls, 2);
@@ -99,7 +109,8 @@ fn login(address: u8, trusted: bool) -> Result<u16, Error> {
             assert!(reply.is_none());
             return;
         }
-        let reply = reply.unwrap();
+        let reply = reply.expect("expected a MySQL login after the TLS handshake");
+        assert!(tls.client_certificate().is_none());
         assert_eq!(&reply[..32], request.as_slice());
         assert_eq!(&reply[40..72], TOKEN);
         assert_eq!(tls.write(&[2, 0, 0, 3, 1, 4]).unwrap(), 6);
@@ -113,11 +124,19 @@ fn login(address: u8, trusted: bool) -> Result<u16, Error> {
 
 #[test]
 fn full_authentication_after_verified_tls_keeps_the_packet_sequence() {
-    assert_eq!(login(1, true), Ok(3));
+    assert_eq!(login(1, true, ClientAuth::Off), Ok(3));
+}
+
+#[test]
+fn full_authentication_answers_an_optional_certificate_request_with_an_empty_chain() {
+    // The server asks for a certificate but trusts no client CA. Only an
+    // empty chain can reach the password exchange.
+    let verifier = ClientRootVerifier::new(Arc::new(Roots::new()));
+    assert_eq!(login(1, true, ClientAuth::Optional(Box::new(verifier))), Ok(3));
 }
 
 #[test]
 fn wrong_address_or_untrusted_signer_stops_before_the_login() {
-    assert!(matches!(login(2, true), Err(Error::Tls(_))));
-    assert!(matches!(login(1, false), Err(Error::Tls(_))));
+    assert!(matches!(login(2, true, ClientAuth::Off), Err(Error::Tls(_))));
+    assert!(matches!(login(1, false, ClientAuth::Off), Err(Error::Tls(_))));
 }

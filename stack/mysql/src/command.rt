@@ -8,13 +8,12 @@ use std::io::{Read, Write};
 
 const COM_QUIT: u8 = 0x01;
 const COM_QUERY: u8 = 0x03;
+/// Request the current server status without executing another SQL statement.
+const COM_PING: u8 = 0x0e;
 const COM_STMT_PREPARE: u8 = 0x16;
 const COM_STMT_EXECUTE: u8 = 0x17;
 const COM_STMT_CLOSE: u8 = 0x19;
 const IN_TRANSACTION: u16 = 1;
-const AUTOCOMMIT: u16 = 2;
-/// Client-only state. MySQL 8 leaves bit 2 unused in the status flags.
-const TRANSACTION_UNCERTAIN: u16 = 4;
 
 impl Connection {
     /// Run one SQL statement. Use `execute` to pass values separately.
@@ -29,8 +28,8 @@ impl Connection {
         self.run(Command::Execute(sql, params))
     }
 
-    /// Whether the last server status reported an open transaction.
-    /// An error packet carries no status, even if a transaction began or ended.
+    /// Whether the last server status reported an open transaction. After a
+    /// server error the client refreshes this status before allowing more commands.
     pub fn in_transaction(&self) -> bool {
         self.status & IN_TRANSACTION != 0
     }
@@ -46,8 +45,7 @@ impl Connection {
         self.run(Command::Commit).map(|_| ())
     }
 
-    /// Roll back an open transaction or one that may have started on a failed
-    /// statement with autocommit disabled.
+    /// Roll back the current transaction. Requires an open transaction.
     pub fn rollback(&mut self) -> Result<(), Error> {
         self.run(Command::Rollback).map(|_| ())
     }
@@ -85,7 +83,6 @@ fn run<S: Read + Write>(
     }
     // Validate local sizes before writing, so even a size error is recoverable here.
     let active = *status & IN_TRANSACTION != 0;
-    let uncertain = *status == TRANSACTION_UNCERTAIN;
     let result = match command {
         Command::Query(sql) => {
             let body = sql_packet(COM_QUERY, sql)?;
@@ -97,22 +94,30 @@ fn run<S: Read + Write>(
             prepared(wire, &prepare, &mut execute, params.len(), usable)
         }
         Command::Begin if active => return Err(Error::Invalid("transaction already open")),
-        Command::Begin if uncertain => return Err(Error::Invalid("roll back before starting a transaction")),
-        Command::Commit if !active => return Err(Error::Invalid("no open transaction")),
-        Command::Rollback if !active && !uncertain => return Err(Error::Invalid("no open transaction")),
+        Command::Commit | Command::Rollback if !active => return Err(Error::Invalid("no open transaction")),
         Command::Begin => transaction(wire, "START TRANSACTION"),
         Command::Commit => transaction(wire, "COMMIT"),
         Command::Rollback => transaction(wire, "ROLLBACK"),
     };
     *usable &= synchronized(&result);
-    // With autocommit off, even a failed first INSERT can acquire locks.
-    // ERR has no status. Allow rollback and prevent an implicit commit on START.
-    if matches!(result, Err(Error::Server { .. })) && !active && *status & AUTOCOMMIT == 0 {
-        *status = TRANSACTION_UNCERTAIN;
+    // ERR omits status. A failed statement can start or end a transaction
+    // even with autocommit on. Keep the original error if the ping fails.
+    if *usable && matches!(result, Err(Error::Server { .. })) {
+        match ping(wire) {
+            Ok(flags) => *status = flags,
+            Err(_) => *usable = false,
+        }
     }
     let (rows, flags) = result?;
     *status = flags;
     Ok(rows)
+}
+
+/// Read the status from a single COM_PING reply without retrying the failed statement.
+fn ping<S: Read + Write>(wire: &mut Wire<S>) -> Result<u16, Error> {
+    send(wire, &[COM_PING])?;
+    let (_, flags) = response::ok(&wire.read()?)?;
+    Ok(flags)
 }
 
 /// An ERR ends the exchange. A local count mismatch is reported only after reading all metadata.

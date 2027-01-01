@@ -8,6 +8,19 @@ use std::io::{Read, Write};
 // A length of 0xff_ffff would require another packet, even for an exact fit.
 pub(crate) const MAX_PACKET: usize = 0xff_fffe;
 
+/// Login needs only a greeting, short challenges and status or error messages.
+const MAX_LOGIN_PACKET: usize = 16 * 1024;
+
+/// The exchange determines the incoming size limit and whether to decode ERR.
+pub(crate) enum Phase {
+    /// TLS was requested but the greeting still comes from an unverified peer.
+    BeforeTls,
+    /// Login over plain TCP or an established TLS connection.
+    Login,
+    /// Commands and their result packets after login.
+    Command,
+}
+
 /// The stream and the sequence number expected for the next packet in either direction.
 pub(crate) struct Wire<S> {
     pub(crate) stream: S,
@@ -36,6 +49,11 @@ impl<S: Read + Write> Wire<S> {
 
     /// Read one complete non-error reply. An ERR packet ends the exchange.
     pub(crate) fn read(&mut self) -> Result<Vec<u8>, Error> {
+        self.read_packet(Phase::Command)
+    }
+
+    /// Check the header against the phase limit before allocating the payload.
+    pub(crate) fn read_packet(&mut self, phase: Phase) -> Result<Vec<u8>, Error> {
         let mut header = [0; 4];
         self.stream.read_exact(&mut header)?;
         if header[3] != self.sequence {
@@ -43,6 +61,9 @@ impl<S: Read + Write> Wire<S> {
         }
         header[3] = 0;
         let length = u32::from_le_bytes(header) as usize;
+        if !matches!(phase, Phase::Command) && length > MAX_LOGIN_PACKET {
+            return Err(Error::TooLarge("incoming login packet exceeds 16 KiB"));
+        }
         if length > MAX_PACKET {
             return Err(Error::TooLarge("incoming packet needs fragmentation"));
         }
@@ -51,6 +72,9 @@ impl<S: Read + Write> Wire<S> {
         self.sequence = self.sequence.wrapping_add(1);
         match body.first() {
             None => Err(Error::Protocol("empty reply")),
+            Some(0xff) if matches!(phase, Phase::BeforeTls) => {
+                Err(Error::Authentication("received an error before TLS verification"))
+            }
             Some(0xff) => Err(server_error(&body)),
             _ => Ok(body),
         }
@@ -91,6 +115,14 @@ mod tests {
         wire.reset();
         wire.write(&[1]).unwrap();
         assert_eq!(wire.stream.into_inner(), [1, 0, 0, 0, 3, 1, 0, 0, 1, 42, 1, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn command_packets_in_both_directions_can_exceed_the_login_limit() {
+        let mut wire = reply(&[]);
+        let payload = vec![42; 16 * 1024 + 1];
+        wire.write(&payload).unwrap();
+        assert_eq!(reply(&wire.stream.into_inner()).read().unwrap(), payload);
     }
 
     #[test]
