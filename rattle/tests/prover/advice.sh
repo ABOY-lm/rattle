@@ -86,6 +86,10 @@ for ty in Range RangeInclusive RangeFrom RangeTo RangeToInclusive; do
   proved "$(range_eq "$ty") { *a == *b }"
 done
 
+wrapped='#![total] use core::mem::ManuallyDrop;
+  fn same<T: PartialEq>(a: &ManuallyDrop<T>, b: &ManuallyDrop<T>) -> bool'
+proved "$wrapped { *a == *b }"
+
 # ---- The default tactic
 
 halve='fn f(a: u8) -> u8 { a / 2 + 1 }'
@@ -150,6 +154,12 @@ for ty in RangeFrom RangeTo RangeToInclusive; do
       T-PartialEq.eq-total_if this-call (record { now = b.now.$field }) (record { now = a.now.$field })
     } { *a == *b }" 'goal eq-ends'
 done
+
+# The wrapper compares the two stored values in operand order.
+told "$wrapped total_if { ⊤ } { *a == *b }" 'goal eq-ends'
+told "$wrapped total_if {
+    T-PartialEq.eq-total_if this-call (record { now = b.now.value }) (record { now = a.now.value })
+  } { *a == *b }" 'goal eq-ends'
 
 # ---- Just the measure of a loop
 

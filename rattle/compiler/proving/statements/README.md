@@ -383,6 +383,8 @@ A derived `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` gets its ghost member
 
 The derived `==` of `Option`, `Result`, `Poll` and `ControlFlow` terminates if the payload comparisons it makes terminate. For example, comparing `Pending` with `Ready(x)` needs no evidence about the payload. Comparing `Ready(x)` with `Ready(y)` needs evidence for `x == y`, in that order.
 
+The `==` of two `ManuallyDrop` values ends if comparing their stored values in the same order ends. Comparing the wrappers borrows both values.
+
 `Range` and `RangeInclusive` compare the starts first and the ends only if the starts compare equal. Both comparisons use the same bound. The exhaustion flag of `RangeInclusive` is a boolean and needs no guarantee from the endpoint type. `RangeFrom` compares only the starts. `RangeTo` and `RangeToInclusive` compare only the ends.
 
 These termination guarantees leave the panic condition unchanged. It still allows any panic permitted by the payload methods.
