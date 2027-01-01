@@ -25,7 +25,7 @@ assert!(!version.is_match("no number"));
 | `\.`, `\\`, `\[` and so on | This punctuation mark |
 
 - **Which match:** `find` gives the match that starts first. Of several that start there it gives the one that prefers the earlier alternative and the longer or shorter repetition, as in Perl. `is_match` may stop earlier.
-- **Rounds that read nothing:** a way that comes back to the same point of the pattern without having read anything is dropped. So `(?:a*)*` ends. Only in nested repetitions that can match nothing, such as `(?:a*|b+)*`, can the match be longer than Perl's.
+- **Rounds that read nothing:** a way that comes back to the same point of the pattern without having read anything is dropped. So `(?:a*)*` ends. Where the part that is repeated can match nothing, as in `(?:a*|b+)*` or `(?:a||b)*`, the match can therefore be longer or shorter than Perl's.
 - **How it stays linear:** all ways through a pattern advance together, one character at a time. Two ways that are at the same point of the pattern go on alike, so one of them is dropped. The work for each character is at most a small multiple of the steps of the pattern.
 - **Limits:** `Regex::new` takes patterns of up to 10 000 steps (`MAX_STEPS`), and a repetition such as `a{100}` counts 100 times. `Regex::with_steps` sets another limit. Groups nest up to 200 deep.
 - **Refused**, with the place and the reason: everything that isn't in the table. References to what a group matched and looking ahead or behind stay out, because they can't be searched in linear time.

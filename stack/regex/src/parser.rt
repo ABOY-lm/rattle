@@ -55,7 +55,8 @@ impl Set {
 /// A part of a pattern.
 #[derive(Clone, Debug)]
 pub(crate) enum Node {
-    /// Matches without reading anything.
+    /// Matches without reading anything. Every other part has a step at least, so a part that is repeated takes no
+    /// more work than the steps it gets. So this one is never in a sequence or repeated a fixed number of times.
     Empty,
     /// One character of the set with this number.
     One(usize),
@@ -153,7 +154,10 @@ impl Parser<'_> {
                 break;
             }
             let node = self.part()?;
-            nodes.push(self.repeated(node)?);
+            let node = self.repeated(node)?;
+            if !matches!(node, Node::Empty) {
+                nodes.push(node);
+            }
         }
         Ok(match nodes.len() {
             0 => Node::Empty,
@@ -299,6 +303,9 @@ impl Parser<'_> {
         if let Some('*' | '+' | '?' | '{') = self.peek() {
             return Err(Refused { at, why: "a repetition of a repetition needs a group" });
         }
+        if most == Some(0) || matches!(node, Node::Empty) && most == Some(least) {
+            return Ok(Node::Empty);
+        }
         Ok(Node::Repeat { node: Box::new(node), least, most, greedy })
     }
 
@@ -337,15 +344,15 @@ impl Parser<'_> {
 
     /// A number below a million.
     fn count(&mut self) -> Option<u32> {
-        let (mut value, mut digits) = (0, 0);
+        let mut value = None;
         while let Some(digit) = self.peek().and_then(|next: char| next.to_digit(10)) {
-            if digits == 6 {
+            self.at += 1;
+            let larger = value.unwrap_or(0) * 10 + digit;
+            if larger >= 1_000_000 {
                 return None;
             }
-            self.at += 1;
-            value = value * 10 + digit;
-            digits += 1;
+            value = Some(larger);
         }
-        if digits > 0 { Some(value) } else { None }
+        value
     }
 }

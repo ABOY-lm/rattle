@@ -102,12 +102,7 @@ impl Writer {
         // The last round that has to be there is also the one that an endless repetition returns to.
         let plain = if most.is_none() { least.saturating_sub(1) } else { least };
         for _ in 0..plain {
-            let before = self.steps.len();
             self.node(node)?;
-            // A part without steps is the same however often it is there.
-            if self.steps.len() == before {
-                break;
-            }
         }
         let Some(most) = most else {
             let skip = if least == 0 { Some(self.add(Step::Jump(0))?) } else { None };
