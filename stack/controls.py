@@ -22230,7 +22230,7 @@ CONTROLS = [
     ("bindgen", "bindgen/src/parse.rt",
      "(0, true) => \"c_uint\",",
      "(0, true) => \"c_int\",",
-     ("a_cast_keeps_the_bits_that_fit", "every_word_for_a_number_has_its_type", "numbers_in_any_spelling_get_their_type")),
+     ("a_cast_keeps_the_bits_that_fit", "every_word_for_a_number_has_its_type", "numbers_in_any_spelling_get_their_type", "a_name_that_the_module_uses_itself_gets_an_underscore")),
     ("bindgen", "bindgen/src/parse.rt",
      "(1, true) => \"c_ulong\",",
      "(1, true) => \"c_long\",",
