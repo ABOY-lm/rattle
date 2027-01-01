@@ -1671,6 +1671,12 @@ CONTROLS = [
     ("workflows/crypto-proofs.yml", "        shell: bash   # with pipefail, so a crash of the question is red\n", "",
      "test_nightly", "test_a_question_that_crashes_is_red_and_only_a_no_skips_the_job"),
     # A proof of stack/ is checked by no job: its step is gone, or a change of it starts nothing.
+    ("workflows/crypto-proofs.yml", '      - "stack/playground/**"\n', '      - "stack/playground/**"\n      - "!stack/http/**"\n',
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
+    ("workflows/crypto-proofs.yml",
+     "if: steps.compiler_state.outputs.cold != 'true' && steps.proofs.outputs.covered == ''\n        working-directory: stack/http",
+     "if: false && steps.compiler_state.outputs.cold != 'true' && steps.proofs.outputs.covered == ''\n        working-directory: stack/http",
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
     ("workflows/crypto-proofs.yml", "        working-directory: stack/http\n", "",
      "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
     ("workflows/crypto-proofs.yml", '      - "stack/http/**"\n', "",

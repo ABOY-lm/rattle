@@ -29,7 +29,13 @@ class EveryProof(unittest.TestCase):
         text = Path(WORKFLOW).read_text(encoding="utf-8")
         starts = re.search(r'\n  pull_request:\n    paths:\n((?:      - ".*"\n)+)', text)
         self.assertTrue(starts, "no list of paths starts this workflow for a pull request")
+        # A path that is taken out again could be one of these.
+        self.assertNotIn('"!', starts[1])
         checks = [s for s in steps(text) if s.startswith("      - name: Check ")]
+        # A check may skip without a compiler, or when another run has covered it, and for no other reason.
+        cold = "        if: steps.compiler_state.outputs.cold != 'true'"
+        for check in checks:
+            self.assertIn(re.findall(r"^        if: .*", check, re.M), ([cold], [cold + " && steps.proofs.outputs.covered == ''"]))
         # A command of the step, with the lines it goes on in: Bazel on targets, or a script of the folder.
         bazel = re.compile(r"^ +(?:if )?bazel (?:build|test) (?:.*\\\n)*.* (?://|\$TARGETS)", re.M)
         for name in folders:
