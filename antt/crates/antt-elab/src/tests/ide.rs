@@ -3594,8 +3594,48 @@ fn an_analysis_names_the_imported_files_that_have_changed_on_disk() {
         1,
         "a text of the same size and modification time is named"
     );
+    // the text that was read, under a name with other capitals: where the file system ignores case it is found at the same path, and
+    // a new check would refuse it. So is a folder on the way
+    std::fs::write(&double, &was).unwrap();
+    assert_eq!(a.changed_files(), Vec::new());
+    for (held, other) in [("Nat/Double.antt", "Nat/Double.Antt"), ("Nat", "NAT")] {
+        let [held, other] = [held, other].map(|it| dir.join("src/Data").join(it));
+        std::fs::rename(&held, &other).unwrap();
+        assert_ne!(a.changed_files(), Vec::new(), "{}", other.display());
+        std::fs::rename(&other, &held).unwrap();
+        assert_eq!(a.changed_files(), Vec::new(), "{}", held.display());
+    }
     std::fs::remove_file(&double).unwrap();
     assert_eq!(a.changed_files().len(), 1, "a removed file is named");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The root file of a library is refused for its spelling. An analysis that got this refusal names the file once it is spelled right.
+#[test]
+fn an_analysis_names_a_root_file_whose_refused_spelling_was_mended() {
+    let dir = std::env::temp_dir().join(format!("antt-ide-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("antt-project.json"), r#"{"name": "p"}"#).unwrap();
+    let [other, held, path] = ["lib.antt", "Lib.antt", "A.antt"].map(|it| dir.join("src").join(it));
+    std::fs::write(&other, "mod A\n\nabbrev pub x : Type 1\nx = Type 0\n").unwrap();
+    let src = "from p use x\n\nabbrev y : Type 1\ny = x\n";
+    std::fs::write(&path, src).unwrap();
+    let analyzed = || {
+        let p = path.clone();
+        antt_terms::with_large_stack(move |stack| crate::ide::analyze_path(&p, src, stack, None))
+    };
+    let mut a = analyzed();
+    assert!(!a.diagnostics().is_empty(), "the file has another spelling");
+    assert_eq!(a.changed_files(), Vec::new(), "nothing has changed yet");
+    std::fs::rename(&other, &held).unwrap();
+    assert_ne!(
+        a.changed_files(),
+        Vec::new(),
+        "it has the right spelling now"
+    );
+    let again = analyzed();
+    assert!(again.diagnostics().is_empty(), "{:?}", again.diagnostics());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -3816,11 +3816,14 @@ rows:
     area: frontend
     feature: "Rich text editor"
     rust: "Rust UI libraries: rich text editing"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/ui-primitives/src/rich_text.rt, stack/ui-web/rich-text.js]
+    test_file: stack/ui-web/test_rich_text.py
+    test_name: hostile_paste
     issue: 1458
-    reason: "The document of the editor is there, with no browser: stack/ui-primitives/src/rich_text.rt has the blocks, bold, italic and links, the selection, undo by the word, compositions of an input method, and the reading of pasted HTML. It stays No: nothing takes typing in a page yet, and the issue asks for browser tests of typing, undo, pasting hostile HTML and an input method."
-    done_steps: [the document with its edits and undo, pasted HTML read down to what the editor knows]
-    open_steps: [the surface that takes typing in a browser, browser tests of typing and undo and pasting and an input method]
+    reason: "stack/ui-primitives/src/rich_text.rt holds the document: blocks, bold, italic, links, undo by the word and the reading of pasted HTML. stack/ui-web/rich-text.js takes the typing. `test_rich_text.py native` checks typing, undo, pasting hostile HTML and an input method in Chrome, with the editor as a Linux program. The tests of the page with the editor in Wasm, in Chrome, Firefox and WebKitGTK, wait until Rattle builds for the browser. Safari and phones are not tested."
+    achieved_at: 2027-01-01
   - id: ui-charts
     area: frontend
     feature: "Chart components"
