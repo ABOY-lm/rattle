@@ -844,8 +844,8 @@ impl<'a> Variants<'a> {
         self.table.add(Head::Named(id), &[], &[ty, unit, count])
     }
 
-    /// Returns the visibility within which this type may be completed. A `#[non_exhaustive]`
-    /// type is complete only inside its defining crate; otherwise it is public.
+    /// Returns the visibility within which a type or variant is considered complete. A
+    /// `#[non_exhaustive]` attribute limits this to the defining crate; otherwise it is public.
     fn complete_in(&self, attributes: Attributes<'_>) -> Visibility {
         if is_non_exhaustive(attributes) {
             Visibility::Within(self.scope.definitions().names().root())
@@ -916,7 +916,8 @@ fn field_name(
     Ok(name)
 }
 
-/// Appends a field to the collected fields.
+/// Appends a field to `fields`. The proof contract preserves that all field types remain in the
+/// same table when the existing fields and the new field's type are in that table.
 fn push_field(field: Field, fields: &mut Vec<Field>)
     ensures {
         (table : _)
