@@ -305,6 +305,8 @@ fn the_same_oneof_message_merges_and_a_switched_case_starts_fresh() {
 #[test]
 fn the_last_oneof_scalar_case_and_value_wins() {
     let bytes = [0x10, 7, 0x4a, 1, b'x', 0x10, 8, 0x10, 0];
+    let order = Order::decode(&bytes[..5]).unwrap();
+    assert_eq!(order.paid, Some(Paid::Card("x".to_string())));
     let order = Order::decode(&bytes).unwrap();
     assert_eq!(order.paid, Some(Paid::Cash(0)));
 }
