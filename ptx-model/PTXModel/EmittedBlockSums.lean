@@ -192,6 +192,33 @@ def greatestU32 : Reduction32 :=
 
 #guard greatestU32.matchesEntry "greatest_u32"
 
+private def signedKey (a : UInt32) : Int := a.toInt32.toInt
+
+private theorem signedKey_inj (a b : UInt32) (h : signedKey a = signedKey b) : a = b := by
+  have same : a.toInt32 = b.toInt32 := Int32.toInt_inj.mp h
+  simpa using congrArg Int32.toUInt32 same
+
+private theorem signedKey_lt (a b : UInt32) : a.toInt32 < b.toInt32 ↔ signedKey a < signedKey b := by
+  rw [Int32.lt_iff_toInt_lt]
+  rfl
+
+private theorem signedKey_bounds (a : UInt32) : -2147483648 ≤ signedKey a ∧ signedKey a ≤ 2147483647 := by
+  have bound : a.toBitVec.toNat < 2 ^ 32 := a.toBitVec.toFin.isLt
+  change -2147483648 ≤ a.toBitVec.toInt ∧ a.toBitVec.toInt ≤ 2147483647
+  unfold BitVec.toInt
+  split <;> omega
+
+/-- Signed minimum, padded with the greatest `i32`. -/
+def leastI32 : Reduction32 :=
+  selectionReduction ⟨fun a b => decide (b.toInt32 < a.toInt32), .setpS32 .lt 3 12 10, fun _ _ => rfl⟩
+    0x7FFFFFFF signedKey signedKey_inj
+    (fun a b => by simp only [signedKey_lt b a]) (fun a => by
+      have top : signedKey (UInt32.ofNat 0x7FFFFFFF) = 2147483647 := by decide
+      rw [top]
+      exact (signedKey_bounds a).2)
+
+#guard leastI32.matchesEntry "least_i32"
+
 /-- The tests and the repeated-launch theorem use the same launch dimensions, even for an empty input. -/
 def reductionBlocks (threads length : Nat) : Nat :=
   max 1 ((length + threads - 1) / threads)

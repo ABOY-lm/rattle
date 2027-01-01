@@ -1440,6 +1440,14 @@ theorem greatest_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^
       greatestU32.algebra.onBits.fold length (fun i => (values i).toBitVec) := by
   rw [greatestU32.algebra.fold_onBits, greatestU32.host inp out k length wide pass values runs]
 
+/-- Repeated launches of `least_i32` give the signed minimum, or the bits of `i32::MAX` for length zero. -/
+theorem least_i32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
+    (runs : ∀ n, n ≤ length → ∀ v, leastI32.Pass inp out (2 ^ k) pass n v) :
+    (reductionHost (2 ^ k) wide pass length values).toBitVec =
+      leastI32.algebra.onBits.fold length (fun i => (values i).toBitVec) := by
+  rw [leastI32.algebra.fold_onBits, leastI32.host inp out k length wide pass values runs]
+
 private theorem example_ready (n : Nat) (hn : n ≤ 5) :
     (sumU32Launch 4096 65536 (reductionBlocks 4 n) 4 n).Ready := by
   have hb : reductionBlocks 4 n ≤ 2 := by unfold reductionBlocks; omega
@@ -1472,5 +1480,6 @@ example : ∃ pass, SumU32Pass 4096 65536 4 pass 0 (fun _ => 7) ∧
 #print axioms sum_u32_host_exists
 #print axioms least_u32_host
 #print axioms greatest_u32_host
+#print axioms least_i32_host
 
 end PTXModel.EmittedGroup
