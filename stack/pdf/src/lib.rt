@@ -38,6 +38,7 @@ pub struct Rect {
     pub height: u32,
 }
 
+/// Stored RGB samples and their pixel dimensions, ready for an image stream.
 struct Image {
     width: u32,
     height: u32,
@@ -175,29 +176,34 @@ impl Document {
     }
 }
 
+/// PDF body bytes and the offsets of their objects, in object-number order.
 struct Writer {
     bytes: Vec<u8>,
     offsets: Vec<usize>,
 }
 
 impl Writer {
+    /// Start the PDF header and an empty cross-reference list.
     fn new() -> Writer {
         // PDF 1.7, with the binary marker required when a stream holds RGB bytes.
         Writer { bytes: b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec(), offsets: Vec::new() }
     }
 
+    /// Record the next object's byte offset and write its numbered header.
     fn begin_object(&mut self) {
         self.offsets.push(self.bytes.len());
         let id = self.offsets.len();
         self.bytes.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
     }
 
+    /// Write one indirect object with the supplied body.
     fn object(&mut self, body: &[u8]) {
         self.begin_object();
         self.bytes.extend_from_slice(body);
         self.bytes.extend_from_slice(b"\nendobj\n");
     }
 
+    /// Write a stream object, counting only its payload bytes in Length.
     fn stream(&mut self, entries: &str, body: &[u8]) {
         self.begin_object();
         let length = body.len();
@@ -206,6 +212,7 @@ impl Writer {
         self.bytes.extend_from_slice(b"\nendstream\nendobj\n");
     }
 
+    /// Append the cross-reference table and trailer, or refuse a too-wide offset.
     fn finish(mut self) -> Result<Vec<u8>, Error> {
         let xref = self.bytes.len();
         if !fits_offset(xref) {
