@@ -2,11 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 
 files:
+  - {"path": "rattle/compiler/antt-facade/src/compute.rs", "change": "edited", "why": "Read bytes only from a whole list that ends in nil"}
+  - {"path": "rattle/compiler/antt-facade/tests/check.rs", "change": "edited", "why": "Refuse a signed literal that is not decimal; test that antt itself refuses 0xFF and b'a'"}
   - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads (issue 452 of the author's repository)"}
   - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads; limit derived Poll equality to matching Ready payloads (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/builder.rt", "change": "edited", "why": "Check the missing invariant advice and show the level to add"}
   - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/flow/loops.rt", "change": "edited", "why": "Show where to add a missing loop fact"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/flow/loops/invariants.rt", "change": "edited", "why": "Show where to add a missing loop fact"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/terms/text.rt", "change": "edited", "why": "Show where to add a missing loop fact; check the missing invariant advice and show the level to add"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Invariants.antt", "change": "edited", "why": "Show where to add a missing loop fact"}
+  - {"path": "rattle/compiler/proving/proof-terms/tests/examples/scalars/ranges/proofs/Lib.antt", "change": "edited", "why": "Show where to add a missing loop fact"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "Say when the equality of a derived Option, Result, Poll or ControlFlow ends (issue 452 of the author's repository)"}
   - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
   - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads; preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
   - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
-  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Reject either missing Result equality premise (issue 452 of the author's repository)"}
-  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "Say when the equality of a derived Option, Result, Poll or ControlFlow ends (issue 452 of the author's repository)"}
+  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Reject either missing Result equality premise; watch the default proofs of derived equality, and its order; check the missing invariant advice and show the level to add"}
+  - {"path": "rattle/tests/prover/refusals.sh", "change": "edited", "why": "Keep the proof of a source with a byte order mark current"}
