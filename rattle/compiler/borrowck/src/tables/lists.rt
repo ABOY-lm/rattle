@@ -204,6 +204,7 @@ impl Tables {
         self.stored.push(row)
     }
 
+    /// What `push_stored` kept in this row, or `None` if the table has no such row.
     pub fn stored(&self, row: Id<key::Row>) -> Option<Found>
         ensures {
             IfSome result
@@ -213,6 +214,7 @@ impl Tables {
         self.stored.find(row)
     }
 
+    /// Keeps an associated type whose flows have to wait for the others, with the step at which to add them.
     #[inline]
     pub fn push_undecided(&mut self, row: (Projection, StepId))
         requires { IsProjection self.old row.0 × IsReached self.old row.1 }
@@ -221,6 +223,7 @@ impl Tables {
         self.undecided.push(row);
     }
 
+    /// Takes the associated type that `push_undecided` kept last, with its step.
     #[inline]
     pub fn pop_undecided(&mut self) -> Option<(Projection, StepId)>
         ensures grows { Grows self.old self.new }
@@ -229,16 +232,19 @@ impl Tables {
         self.undecided.pop()
     }
 
+    /// The errors so far, each with the step at which it was recorded.
     pub fn errors(&self) -> &Table<key::Row, (StepId, Error)>
         ensures { Each result.now (λ it. IsReached self.now it.0) }
     {
         &self.errors
     }
 
+    /// Whether any error has been recorded. A refusal of the program isn't one: `fault` reports that.
     pub fn has_errors(&self) -> bool {
         self.errors.len() > 0
     }
 
+    /// Records `error` at the current step. Unlike `Relations::report`, it doesn't mark the step as one to keep.
     pub fn push_error(&mut self, error: Error)
         ensures grows { Grows self.old self.new }
         ensures regions { self.new.regions ≡ self.old.regions }
@@ -247,6 +253,7 @@ impl Tables {
         self.errors.push((step, error));
     }
 
+    /// Drops what is left of the search before.
     #[inline]
     pub fn clear_pending(&mut self)
         ensures { KeepsOrigins self.old self.new }
@@ -254,6 +261,7 @@ impl Tables {
         self.pending.clear();
     }
 
+    /// Forgets the tied origins, so that the next step gets new ones.
     #[inline]
     pub fn clear_tied(&mut self)
         ensures { Grows self.old self.new }
