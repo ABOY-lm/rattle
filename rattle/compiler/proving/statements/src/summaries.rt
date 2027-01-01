@@ -274,7 +274,7 @@ impl Summaries {
         matches!(self.changed_captures.get(&closure), Some(changed) if !changed.contains(&capture))
     }
 
-    /// Records the generic parameter indexes of a function that its closure never uses.
+    /// Records generic parameter indexes whose methods or tokens the function's closure does not need, including witness parameters.
     pub fn insert_unused_bounds(&mut self, function: ItemId, parameters: Vec<u32>) {
         self.unused_bounds.insert(function, parameters);
     }
@@ -344,7 +344,7 @@ impl Summaries {
         self.by_id.insert(user, summary);
     }
 
-    /// Marks a type as reading its end bounds in its summary.
+    /// Marks a type whose values depend on a call's `ends`. See `data/ends.rt`.
     pub(crate) fn insert_reader_of_ends(&mut self, ty: ItemId) {
         let known = self.by_id.remove(&ty);
         let mut summary = known.unwrap_or(Summary::of_trait(Vec::new()));
