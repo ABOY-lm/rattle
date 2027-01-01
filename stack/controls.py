@@ -2180,6 +2180,17 @@ CONTROLS = [
      'self.version == (1, 1)\n            && self.headers.iter().any(|(name, value)| {\n                name.eq_ignore_ascii_case("expect")',
      'self.headers.iter().any(|(name, value)| {\n                name.eq_ignore_ascii_case("expect")',
      "expect_100_continue_is_read_in_any_case_and_list_item_and_only_in_http_1_1"),
+    # GraphQL: reject resource limit excess, invalid numbers and variables in constants.
+    ("graphql", "graphql/src/lib.rt", "if source.len() > MAX_BYTES {", "if false {",
+     "limits_source_bytes_before_scanning_ignored_text"),
+    ("graphql", "graphql/src/lexer.rt", "if self.count == MAX_TOKENS {", "if false {",
+     "limits_significant_tokens_without_counting_ignored_commas"),
+    ("graphql", "graphql/src/parser.rt", "if depth > MAX_DEPTH {", "if false {",
+     "limits_nested_selections_input_values_and_types"),
+    ("graphql", "graphql/src/lexer.rt", "if matches!(self.peek(), Some(b'0'..=b'9')) {", "if false {",
+     "refuses_non_graphql_numeric_tokens_at_their_start"),
+    ("graphql", "graphql/src/parser.rt", "if !allow_variable {", "if false {",
+     "variables_are_refused_in_nested_constants_but_allowed_in_runtime_arguments"),
     # protobuf (#2327): scalar encodings, presence, field order and merging.
     ("protobuf", "protobuf/src/field.rt",
      "varint_codec!(Int32, i32, v => *v as i64 as u64", "varint_codec!(Int32, i32, v => *v as u32 as u64",

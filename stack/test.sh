@@ -29,6 +29,7 @@ CRATES=(
   "compress:compress:"
   "ws:ws:http,compress"
   "json:json:"
+  "graphql:graphql:"
   "csv:csv:"
   "toml:toml:"
   "protobuf:protobuf:"
