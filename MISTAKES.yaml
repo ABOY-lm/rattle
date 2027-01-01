@@ -55,6 +55,9 @@ enforcement:
   - test:.github/scripts/test_landing_proofs.py::test_the_locks_are_those_of_the_model
   a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
   - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
+  a-new-way-that-hid-the-old-one:
+  - test:antt/crates/antt/tests/grind.rs::a_rule_with_a_denied_premise_still_serves_by_its_end
+  - test:antt/crates/antt/tests/omega.rs::a_comparison_stays_at_hand_for_the_list
   a-not-yet-sentence-outlived-its-issue:
   - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
@@ -83,8 +86,11 @@ enforcement:
   - test:.github/scripts/test_crate_checks.py::test_what_a_script_leaves_running_ends_with_it
   - test:.github/scripts/test_crate_checks.py::test_a_package_that_another_thread_reads_is_waited_for
   - gate:rattle/tools/tracer/tests/relay/trace_test.sh
+  a-recursion-that-only-the-landing-run-looked-for:
+  - gate:antt/tools/recursion-audit/README.md
   a-refusal-tested-with-a-broken-frame:
   - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
+  - test:antt/crates/antt/tests/omega.rs::a_comparison_into_other_data_is_not_read
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-report-for-tools-named-places-of-another-text:
@@ -118,6 +124,13 @@ enforcement:
   - test:antt/crates/antt-elab/src/tests/entry.rs::a_lent_path_refuses_only_the_operator_that_it_is_spelled_like
   - test:antt/crates/antt-elab/src/tests/entry.rs::in_a_pattern_no_lent_path_competes_with_a_modules_constructor
   - test:antt/crates/antt/tests/cli_no_module.rs::a_file_asked_for_in_other_capitals_is_not_checked
+  a-table-trusted-before-its-lock-and-read-after-it:
+  - test:stack/postgres/src/migrate_tests.rt::a_table_put_in_the_place_of_the_trusted_one_is_refused_before_a_row_of_it_is_read
+  - test:stack/migrate/src/tests.rt::a_postgres_table_of_another_role_is_neither_read_nor_written
+  - gate:stack/controls.py
+  a-taken-change-tested-without-its-dependants:
+  - test:stack/db/src/tests.rt::a_change_that_is_in_the_file_is_not_rolled_back
+  - gate:stack/controls.py
   a-test-program-hid-the-crate-from-its-proof:
   - test:.github/scripts/test_prove_crates.py::test_a_test_program_beside_a_library_is_not_the_crate
   - gate:.github/scripts/ci_controls.py
@@ -154,6 +167,10 @@ enforcement:
   - test:.github/scripts/test_platform_lanes.py::test_a_changed_line_that_names_a_platform_builds
   - test:.github/scripts/test_platform_lanes.py::test_the_lanes_wait_for_the_gate
   - gate:.github/scripts/platform_lanes.py
+  an-answer-given-where-the-reading-had-stopped:
+  - test:stack/cbindgen/src/tests.rt::a_pointer_of_two_words_is_never_written_as_one
+  - test:stack/json/src/schema/tests.rt::a_validation_without_work_left_says_so_once
+  - test:stack/lsp/src/tests.rs::a_rename_in_a_file_that_is_not_read_whole_is_refused
   an-old-red-judgement-held-a-green-head:
   - test:.github/scripts/test_land_pr.py::test_an_old_red_run_beside_a_green_one_judges_again
   - gate:.github/scripts/ci_controls.py
@@ -708,6 +725,10 @@ lessons:
     cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
     prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
     guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
+  a-new-way-that-hid-the-old-one:
+    cause: 'A taken change gave grind and omega new ways to close a goal, and each was asked before an older one that it then hid. A rule with a denied premise was no longer taken where its end was wanted, and omega read a comparison by itself before it looked at the listed rule that ends in one. Both goals closed on main and no longer on the branch, and every test was green, since the tests were of the new ways only. CodeRabbit read it in the source on 31 Dec 2026.'
+    prevention: 'A new way to close a goal stands beside the older ones or behind them. Whoever adds one writes a goal for each way that it goes before, and runs it with the checker of main too. A remark about a lost proof is tried with both checkers first. Of four such remarks on that change two were true, and the other two could not be shown in forty tries.'
+    guards: [antt/crates/antt/tests/grind.rs a_rule_with_a_denied_premise_still_serves_by_its_end, antt/crates/antt/tests/omega.rs a_comparison_stays_at_hand_for_the_list]
   a-not-yet-sentence-outlived-its-issue:
     cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
     prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
@@ -744,10 +765,14 @@ lessons:
     cause: 'The recorder of system calls (anthropics/rattle#390) made each call of the program inside its own signal handler, with the state that Linux gives a handler. So every signal was blocked during the call, and a new alternate stack was undone when the handler returned. Its test recorded one program that uses neither, and the scripts that test the tools could be left out for a misspelled file.'
     prevention: 'What Linux restores when a handler returns is changed in the context that it restores from, and a call is made under the mask of the program. The test records a program that waits and is ended by a signal, one whose call fails, and one that sets an alternate stack and needs it. A script test that names a file which no rule makes fails, and a script that hangs is ended with all that it started, also when the run itself is stopped. For each way in which a program makes a process or a thread, what the new one has of its maker is listed and restored, namely its action for the signal, its alternate stack, its mask, its registers and its flags. A call whose answer depends on where the stack stands is made with the program''s own stack pointer.'
     guards: ['rattle/tools/tracer/tests/relay/trace_test.sh, run by rattle/tests/checks/run.py in bootstrap.yml', '.github/scripts/test_crate_checks.py']
+  a-recursion-that-only-the-landing-run-looked-for:
+    cause: 'A new function of grind read a sum by calling itself for each part (#9078). It had passed the tests, clippy and the library proof, and no check before the landing run looks for a recursion without a stack check, so its landing was refused after two hours (1 Jan 2027).'
+    prevention: 'Write a walk over terms as a loop with a list of what is left to do. Before a change of antt is queued, look in its diff for a function that calls itself.'
+    guards: ['antt/tools/recursion-audit, run by devloop.sh --landing']
   a-refusal-tested-with-a-broken-frame:
     cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
-    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
-    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused]
+    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused. The test also has the accepted input beside it, and is run once with the refusal taken out, where it has to fail. On 31 Dec 2026 a new test of omega passed without its guard, because its example never reached the code.'
+    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused, antt/crates/antt/tests/omega.rs a_comparison_into_other_data_is_not_read]
   a-release-refused-after-its-approval:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
@@ -796,6 +821,14 @@ lessons:
     cause: 'A taken change of AnTT refused an operator behind a module path whenever a host lent any path like it, also in a pattern and for operators spelled otherwise, and a second one noted what stood at a path without how it was spelled, so an open editor missed a rename of the case alone. Its own tests held only the case that has to be refused (found in review, 1 Jan 2027)'
     prevention: 'A check that becomes stricter gets a test of its nearest neighbours that must still pass, beside the one that must fail. What a check newly goes by goes into what a later look compares with, noted before the check can refuse. A name is judged where it was written, not where its operator is chosen, since later binders are in scope by then.'
     guards: ['antt/crates/antt-elab/src/tests/entry.rs', 'antt/crates/antt-elab/src/tests/ide.rs']
+  a-table-trusted-before-its-lock-and-read-after-it:
+    cause: 'The migrations looked at the owner of their table and read its rows in a later statement, without a lock, so the owner of the schema could put another table in its place in between. The first repair locked the table also where no transaction was open, and PostgreSQL refuses that. The scripted servers said yes to everything, and only the run against a real server failed.'
+    prevention: 'A look whose answer a later statement relies on holds a lock over both, and looks again after the lock. A scripted test names every statement in order, the BEGIN and the end of its transaction too. A change of what is sent to a server runs against a real one before it is pushed.'
+    guards: ['stack/postgres/src/migrate_tests.rt', 'stack/migrate/src/tests.rt, which runs against a real server too when MIGRATE_POSTGRES names one', 'planted bugs in stack/controls.py']
+  a-taken-change-tested-without-its-dependants:
+    cause: 'Commits for stack/ were tested with the crates that they change and not with the crates that use those. The new Date header of server broke the tests of serverless, and a review found that db could report a change as rolled back that was already in its file.'
+    prevention: 'After a pick, the tests of every crate that depends on a changed one run too, and the planted bugs of the changed files. A function that can fail after it changed the file says so in its error, and the memory follows the file.'
+    guards: ['stack/controls.py, which antt.yml runs for the changed crates', 'stack/test.sh, which antt.yml runs for the dependent crates too']
   a-test-program-hid-the-crate-from-its-proof:
     cause: 'prove_crates.py counted every program of a package as a crate. #8933 put a program_test into the build file of std, so the proof of std was refused before it started, and the pull request could not land'
     prevention: 'Beside a library, a program that a program_test runs is a test. A program that nothing runs still stops the proof run, since its own proof would be left out unseen'
@@ -832,6 +865,10 @@ lessons:
     cause: platforms.yml built Linux arm64 and both Windows lanes, about an hour of runners, on every push to every pull request that touched antt/ (83 runs in one day), though the lanes do not gate a merge; with only so many runners at once, 100 runs waited and core could not merge (22 Dec 2026)
     prevention: each push to main builds every lane; a pull request builds them only when platform_lanes.py finds a platform path or a changed line that names a platform, or the label platforms
     guards: [.github/scripts/test_platform_lanes.py in the repo checks job, ci_controls.py control on platform_lanes.py]
+  an-answer-given-where-the-reading-had-stopped:
+    cause: 'Three limits stopped a reading and the caller took what there was for the whole. A type with a very long name was refused before it was known to be as wide as a slice, so the C header gave a pointer of two words as one. A rename went on in a file whose reader had used up its steps and knew no variables, and changed the use of a parameter but not the parameter. A schema check without work left looked at every other element all the same and kept a copy of the path for each. CodeRabbit read all three in the source on 1 Jan 2027.'
+    prevention: 'A limit that stops a reading leaves a mark that the callers must look at, and a caller that changes or exports something refuses at that mark. A new limit comes with a test of what each caller does once it is reached, and not only of the limit itself.'
+    guards: [stack/cbindgen/src/tests.rt a_pointer_of_two_words_is_never_written_as_one, stack/json/src/schema/tests.rt a_validation_without_work_left_says_so_once, stack/lsp/src/tests.rs a_rename_in_a_file_that_is_not_read_whole_is_refused]
   an-old-red-judgement-held-a-green-head:
     cause: 'trusted-base runs again on each review and edit, and is red by design until the approval is there. GitHub counts the last run of every check suite, so a red one from before the approval refused the merge of a commit whose newest run was green (HTTP 405), and a person had to start each old run again (26 Dec 2026)'
     prevention: 'ci_ok.py --rerun, which land-pr.sh asks before each merge, starts every older red run of the check once more, one at a time, and each judges the pull request as it is now'
