@@ -365,8 +365,10 @@ fn a_start_does_not_wait_for_a_part_of_another_upload() {
                 reply.status
             }
         });
+        let since = std::time::Instant::now();
         while !WAITED.lock().unwrap().contains(&LATE) {
             assert!(!answered.load(Ordering::SeqCst), "the second part did not wait");
+            assert!(!second.is_finished() && since.elapsed() < Duration::from_secs(60), "the second part never came");
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_ne!(start(t), id);

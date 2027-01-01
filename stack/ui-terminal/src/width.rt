@@ -8,7 +8,7 @@
 mod table;
 
 use std::cmp::Ordering;
-use table::{EMOJI, WIDE, ZERO};
+use table::{EMOJI, TONED, WIDE, ZERO};
 
 const JOINER: char = '\u{200d}';
 
@@ -80,7 +80,7 @@ fn first_cluster(text: &str) -> Option<usize> {
     }
     for (at, c) in chars {
         let joined = last == JOINER && emoji(first) && emoji(c);
-        let toned = tone(c) && emoji(first);
+        let toned = tone(c) && within(TONED, last);
         if drives_terminal(c) || !(char_width(c) == 0 || joined || toned) {
             break;
         }

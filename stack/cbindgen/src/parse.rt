@@ -483,7 +483,8 @@ impl<'a> Reader<'a> {
                 Some(condition) => Type::Other(format!("a parameter that is only there under `{condition}`")),
                 None => ty,
             };
-            if !attributes.test {
+            // One that isn't read to its end may have hidden the ones after it, so it counts even in a test.
+            if !attributes.test || self.lost.is_some() && self.at == self.end {
                 found.push((name, ty));
             }
             if !self.eat_sign(',') && self.at < self.end {

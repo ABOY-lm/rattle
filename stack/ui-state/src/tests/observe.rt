@@ -158,7 +158,9 @@ fn a_threshold_outside_0_to_1_is_the_nearest_end() {
     observers.viewport(rect(0.0, 0.0, 100.0, 100.0));
     observers.layout(item, rect(0.0, 0.0, 100.0, 100.0));
     assert_eq!(observers.flush(), 2);
+    observers.layout(item, rect(0.0, 50.0, 100.0, 100.0));
+    assert_eq!(observers.flush(), 1, "half of it is not all of it");
     observers.layout(item, rect(0.0, 200.0, 100.0, 100.0));
-    assert_eq!(observers.flush(), 2);
+    assert_eq!(observers.flush(), 1);
     assert_eq!(*seen.borrow(), [("all", true), ("any", true), ("all", false), ("any", false)]);
 }

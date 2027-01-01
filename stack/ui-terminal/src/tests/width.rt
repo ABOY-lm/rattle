@@ -33,6 +33,8 @@ fn emoji_of_narrow_characters_are_one_cluster_too() {
     // A joiner or a skin tone after a letter hides nothing wide behind it.
     let letters = "e\u{200d}\u{4e16}e\u{1f3fd}\u{4e16}\u{200d}\u{4e17}";
     assert_eq!(clusters(letters).map(cluster_width).collect::<Vec<_>>(), [1, 2, 1, 2, 2, 2]);
+    // After an emoji that has no skin it is a square of its own.
+    assert_eq!(clusters("\u{a9}\u{1f3fd}").map(cluster_width).collect::<Vec<_>>(), [1, 2]);
     // Nor is a symbol an emoji because it stands among them.
     let symbols = "\u{2200}\u{200d}\u{2203}x";
     assert_eq!(clusters(symbols).collect::<Vec<_>>(), ["\u{2200}\u{200d}", "\u{2203}", "x"]);

@@ -978,6 +978,9 @@ fn what_depends_on_a_test_build_is_as_it_is_without_one() {
     has(&written.header, "void also(void);");
     has(&written.header, "void one(uint64_t b);");
     assert!(!written.header.contains("inside"), "{}", written.header);
+    // One that is not read may hide the next, which is always there.
+    let written = header_of(&[("src/lib.rt", "#[unsafe(no_mangle)] extern \"C\" fn f(#[cfg(test)] a: <Pair as Clone>::It, b: u64) {}")]);
+    assert_eq!(written.functions, 0, "{}", written.header);
 }
 
 #[test]
