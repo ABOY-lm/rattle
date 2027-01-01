@@ -292,6 +292,7 @@ fn rotate_rows_1(x: u64) -> u64 {
     (x >> 16) | (x << 48)
 }
 
+/// The value two rows down in the same column.
 fn rotate_rows_2(x: u64) -> u64 {
     (x >> 32) | (x << 32)
 }

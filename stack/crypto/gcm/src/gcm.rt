@@ -75,6 +75,7 @@ impl<C: BlockCipher> Gcm<C> {
         Gcm { aes: self.aes.duplicate(), h: self.h }
     }
 
+    /// Derives the hash key: the cipher of a block of zeros.
     #[total]
     pub fn new(aes: C) -> Gcm<C>
         ensures { result C-BlockCipher.key ≡ (C-BlockCipher.key aes, specs.hash_key (C-BlockCipher.key aes)) }
@@ -123,6 +124,7 @@ impl<C: BlockCipher> Gcm<C> {
         tag
     }
 
+    /// Refuses what is longer than SP 800-38D allows.
     #[total]
     fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error>
         ensures long_text { specs.max_plaintext < text → specs.is_ok result ≡ false }
