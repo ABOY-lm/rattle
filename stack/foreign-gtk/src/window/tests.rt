@@ -186,3 +186,9 @@ fn shortcut_lock_variants_never_grab_unrelated_modifiers() {
 fn x11_shortcuts_match_the_key_and_only_the_requested_modifiers() {
     super::shortcuts::test_support::check_matching();
 }
+
+/// Checks that queued presses from closed windows or released registrations are discarded.
+#[test]
+fn x11_shortcuts_retire_pending_presses_by_owner() {
+    super::shortcuts::test_support::check_pending();
+}

@@ -105,7 +105,7 @@ pub(super) struct Shortcuts {
     display: Ptr,
     source: c_uint,
     held: Vec<Held>,
-    pending: Vec<u64>,
+    pending: Vec<(u64, u64)>,
 }
 
 impl Shortcuts {
@@ -240,6 +240,7 @@ impl Shortcuts {
 
     /// Releases selected grabs and drains queued presses before the chord can be reassigned.
     fn remove(&mut self, window: u64, number: Option<u64>) {
+        discard_pending(&mut self.pending, window, number);
         let before = self.held.len();
         let mut index = 0;
         while index < self.held.len() {
@@ -271,7 +272,7 @@ impl Shortcuts {
                     let input = &*event.cast::<KeyPress>();
                     if input.event == self.root {
                         if let Some(held) = self.held.iter().find(|held| held.matches(input.key, input.state)) {
-                            self.pending.push(held.number);
+                            self.pending.push((held.window, held.number));
                         }
                     }
                 }
@@ -290,6 +291,11 @@ impl Drop for Shortcuts {
             (self.xcb.disconnect)(self.connection);
         }
     }
+}
+
+/// Drops queued presses for the given owner's retired registrations.
+fn discard_pending(pending: &mut Vec<(u64, u64)>, window: u64, number: Option<u64>) {
+    pending.retain(|&(owner, id)| owner != window || number.is_some_and(|number| id != number));
 }
 
 /// Lists the distinct modifier masks that differ only in Caps Lock or Num Lock.
@@ -329,7 +335,7 @@ pub(super) fn dispatch(run: &Running) {
         std::mem::take(&mut current.pending)
     };
     if numbers.is_empty() { return; }
-    for number in numbers {
+    for (_, number) in numbers {
         if run.stopping.get() { break; }
         callback(run, (), || run.program.borrow_mut().pressed(number));
     }
@@ -360,6 +366,15 @@ pub(crate) mod test_support {
         assert_eq!(lock_variants(4, 16), vec![4, 6, 20, 22]);
         assert_eq!(lock_variants(4, 0), vec![4, 6]);
         assert_eq!(lock_variants(20, 16), vec![20, 22]);
+    }
+
+    /// Checks that removing a registration or closing its window retires only its queued presses.
+    pub(crate) fn check_pending() {
+        let mut presses = vec![(1, 3), (1, 4), (2, 3), (1, 3), (2, 5)];
+        discard_pending(&mut presses, 1, Some(3));
+        assert_eq!(presses, vec![(1, 4), (2, 3), (2, 5)]);
+        discard_pending(&mut presses, 2, None);
+        assert_eq!(presses, vec![(1, 4)]);
     }
 
     /// Checks that grabs match their own key and modifiers across lock states.
