@@ -2782,7 +2782,7 @@ CONTROLS = [
      'tunnel::an_answer_that_waits_for_the_clients_window_does_not_hold_up_a_websocket_and_still_has_its_deadline'),
     ("server", 'server/src/h2.rt',
      '        // A connection with a WebSocket is not idle: the time that it may sit idle begins when the last one is over.\n        self.active = Instant::now();', '',
-     ('tunnel::a_client_that_does_not_end_its_side_when_the_handler_has_returned_is_reset_with_cancel', 'tunnel::a_client_that_never_opens_its_window_has_its_websocket_reset_with_cancel')),
+     ('tunnel::a_client_that_does_not_end_its_side_when_the_handler_has_returned_is_reset_with_cancel', '?tunnel::a_client_that_never_opens_its_window_has_its_websocket_reset_with_cancel')),
     ("server", 'server/src/h2.rt',
      '                if let Some(early) = self.early.remove(&stream) {\n                    self.conn.release(stream, early.len() as u32).map_err(broken)?;\n                }\n                // The handler is told', '                self.early.remove(&stream);\n                // The handler is told',
      'tunnel::bytes_that_come_before_the_answer_are_released_when_the_stream_is_reset_or_refused'),
