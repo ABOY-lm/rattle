@@ -49,7 +49,8 @@ Decode errors give a zero-based byte offset in the input. The default limits
 are 100 levels below the root and 1,000,000 values across the whole message.
 Map entries and skipped groups count toward depth. Known values count toward
 the element limit, including each packed item, map entry, and key or value
-read in an entry. Overwrites also count. Unknown fields are discarded.
+read in an entry. Overwrites also count. Unknown fields are discarded. So is a
+known field whose wire type doesn't fit: the specification leaves that open.
 
 Unsupported: `.proto` files, groups as fields, extensions, JSON mapping,
 `Any` and other well-known types, and gRPC.

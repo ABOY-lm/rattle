@@ -413,6 +413,12 @@ fn limited(bytes: &[u8], depth: usize, elements: usize) -> Result<Order, Error> 
 }
 
 #[test]
+fn an_error_says_where_and_why() {
+    let error = Order::decode(&[0x0a, 2, b'a', 0xff]).unwrap_err();
+    assert_eq!(error.to_string(), "byte 3: a string isn't UTF-8");
+}
+
+#[test]
 fn cut_input_reports_the_first_missing_byte() {
     refused(&[0x80], ErrorKind::Truncated, 1);
     refused(&[0x10, 0x80], ErrorKind::Truncated, 2);
