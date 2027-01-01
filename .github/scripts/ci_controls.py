@@ -1869,6 +1869,12 @@ CONTROLS = [
     # A whole run asks for the stack's scope alone; the unit tests get no word. (Seen by the run of the step itself.)
     (ANTT, "echo stack=true; python3 -B .github/scripts/repo_tests.py scope " "--all; }", "echo stack=true; }",
      "test_ci_queue.WhatAPushToMainStarts", "test_the_unit_tests_of_the_repo_checks_are_scoped_by_the_files_of_the_change"),
+    # Each bug runs all tests of its module again, and the job outgrows its time.
+    ("scripts/ci_controls.py", "return [module] if wanted " "else found", "return [module]",
+     "test_ci_controls", "test_a_planted_bug_runs_the_classes_of_its_tests"),
+    # A test that is in no class of the file is taken for one that passes.
+    ("scripts/ci_controls.py", "return [module] if wanted " "else found", "return found",
+     "test_ci_controls", "test_a_planted_bug_runs_the_classes_of_its_tests"),
     # One control waits for the one before it again, and the job outgrows its time.
     ("scripts/ci_controls.py", "AT_ONCE = 4" "  #", "AT_ONCE = 1  #",
      "test_ci_controls", "test_controls_run_beside_each_other_and_are_told_in_order"),
@@ -1981,19 +1987,35 @@ def world(base, root=ROOT):
         shutil.copy2(source, copy, follow_symlinks=source.suffix != ".ptx")
 
 
+def classes_of(module, test, scripts=ROOT / ".github/scripts"):
+    """The classes of a module that hold the named tests, as MODULE.CLASS, or the module itself if a name is in none.
+
+    A planted bug runs only these. With each bug the whole module ran, and the 29 bugs of test_stack_controls.py took
+    half of the 20 minutes that the job has (1 January 2027)."""
+    if "." in module:
+        return [module]
+    found, wanted = [], set(test if isinstance(test, tuple) else (test,))
+    for node in ast.parse((scripts / f"{module}.py").read_text("utf-8")).body:
+        held = {it.name for it in node.body if isinstance(it, ast.FunctionDef)} & wanted if isinstance(node, ast.ClassDef) else ()
+        if held:
+            found.append(f"{module}.{node.name}")
+            wanted -= held
+    return [module] if wanted else found
+
+
 def run(control):
-    rel, old, new, module, _ = control
-    return tested(module, lambda base: apply(base, rel, old, new))
+    rel, old, new, module, test = control
+    return tested(module, lambda base: apply(base, rel, old, new), classes_of(module, test))
 
 
-def tested(module, plant=lambda base: None):
-    """The verdict on a module's tests in a copy of its own, which plant may change first."""
+def tested(module, plant=lambda base: None, parts=None):
+    """The verdict on a module's tests, or on those of some of its classes, in a copy of its own, which plant may change first."""
     with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
         base = pathlib.Path(tmp)
         world(base)
         plant(base)
         out = subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", module],
+            [sys.executable, "-B", "-m", "unittest", *(parts or [module])],
             cwd=base / ".github" / "scripts", capture_output=True, text=True, timeout=600,
         )
     return verdict(module, out)

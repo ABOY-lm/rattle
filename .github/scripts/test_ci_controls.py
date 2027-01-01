@@ -87,6 +87,16 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.said_by(rows, run),
                          ["caught  test_a.test_one", "caught  test_b.test_two", "ci-controls: 2 of 2 caught"])
 
+    def test_a_planted_bug_runs_the_classes_of_its_tests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pathlib.Path(folder, "test_x").with_suffix(".py").write_text(
+                "class A:\n    def test_a(self): pass\n    def test_b(self): pass\n"
+                "class B:\n    def test_c(self): pass\nclass C:\n    def test_d(self): pass\n")
+            for test, parts in (("test_b", ["test_x.A"]), (("test_c", "test_a"), ["test_x.A", "test_x.B"]),
+                                (("test_c", "test_inherited"), ["test_x"])):
+                self.assertEqual(C.classes_of("test_x", test, pathlib.Path(folder)), parts)
+            self.assertEqual(C.classes_of("test_x.A", "test_a", pathlib.Path(folder)), ["test_x.A"])
+
     def test_apply_requires_the_text_exactly_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp)
