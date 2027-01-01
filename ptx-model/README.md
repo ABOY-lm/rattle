@@ -196,6 +196,19 @@ next instruction, and a block goes on when all its threads wait at one barrier. 
 race is are those of the runs. `PTXModel/EmittedBlockSums.lean` has the kernel's instructions, with a `#guard` that they
 are what the reader gets from the file. The theorem is about these steps, not about the program that does the runs.
 
+In `exchanges_u32` each thread with a number below `n` adds one to a counter with compare-and-exchange, in a loop until it succeeds, and then
+exchanges its number, from 1, with what `last` holds and keeps that. The theorem `exchanges` of
+`PTXModel/EmittedExchangesProof.lean`:
+
+> For every memory, every launch of at most 2³² threads whose two cells and array start at multiples of 4, end below
+> 4 GiB and are apart, and every order of the threads' instructions: no thread faults, the launch ends after a bounded
+> number of steps, and no two accesses are a data race. Once every thread has returned, the counter is higher by the
+> number of threads that count, wrapping. These threads have an order in which each has kept the number of the one before
+> it, the first what `last` held at the start, and `last` holds the number of the final one. No other cell has changed.
+
+No order has to be a fair one for the loop to end. A thread's first try takes the counter to be 0, so it may fail for
+that alone. A later one fails only if another thread has counted since the last look, and each counts once.
+
 `emitted/reductions.ptx` has eight more from the same place. They bring a whole array to one number: `sum_u32`,
 `sum_f32`, and `least_…` and `greatest_…` for `u32`, `i32` and `f32`. Each works like `block_sums` for an array of any
 length when the block size is a power of two. At other block sizes the halving loop can omit values. A block size of
@@ -207,7 +220,7 @@ Float minimum and maximum use `setp`, whose ordered comparisons are false on NaN
 comparison is true on NaNs. PTX leaves the operand selection to this instruction sequence. These kernels copy the
 right operand when both are NaNs and keep the selected operand's bits, including for signaling NaNs.
 
-The other kernels have runs, not theorems, and the model is stricter than PTX in two places. A thread that ends while
+The other kernels of these two files have runs, not theorems, and the model is stricter than PTX in two places. A thread that ends while
 others of its block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote.
 It is also simpler: memory has one order for all threads, so it can't judge a kernel that uses an atomic operation to
 tell another thread that other cells are ready. An atomic operation without a scope in its name has the scope `.gpu`,
@@ -224,7 +237,8 @@ What the theorems do not say:
   multiplication of `Float32`.
 - Memory is one cell of 4 bytes after another, and one instruction happens at a time. PTX's weaker order of memory is
   not modeled. In `vector_add` and `saxpy` no thread reads a cell that another writes. In `block_sums` a barrier is
-  always between the two, and is taken to make every write before it visible after it.
+  always between the two, and is taken to make every write before it visible after it. In `exchanges_u32` threads share
+  two cells, both used by atomic operations alone, and nothing is concluded from one cell about another.
 - The addresses of a thread's own memory are taken to be apart from every global address.
 - `ptxas`, the driver, the firmware and the GPU are trusted, as above.
 

@@ -1,0 +1,93 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use super::{node, show_flex};
+use ui::element::Element;
+
+/// Builds a textless flex tree for one Chrome comparison.
+fn sample(case: usize) -> Element {
+    match case {
+        0 => node("main", "root", "display:flex; width:95px; height:20px", vec![
+            node("span", "a", "flex:1 1 30px; height:10px", vec![]), node("div", "b", "flex:2 1 20px", vec![]),
+        ]),
+        1 => node("main", "root", "display:flex; width:80px", vec![
+            node("div", "a", "", vec![node("div", "inner", "width:60px; height:10px", vec![])]),
+            node("div", "b", "width:60px; min-width:0", vec![]),
+        ]),
+        3 => node("main", "root", "display:flex; width:90px", vec![
+            node("div", "a", "width:70px; min-width:0; height:5px", vec![]),
+            node("div", "b", "width:50px; min-width:0; height:5px", vec![]),
+        ]),
+        4 => node("main", "root", "display:flex; width:100px", vec![
+            node("div", "a", "flex:.25; height:1px", vec![]),
+            node("div", "b", "flex:.25; height:1px", vec![]),
+        ]),
+        85 | 86 => {
+            let css = if case == 85 { "flex:1; height:1px" } else { "flex:0 1 20px; height:1px; min-width:0" };
+            let children = (0..12).map(|index| node("div", &format!("item-{index}"), css, vec![])).collect();
+            node("main", "root", "display:flex; width:100px", children)
+        }
+        89 => node("main", "root", "display:flex; width:100px", vec![
+            node("div", "a", "width:20px; height:100%", vec![node("div", "inner", "height:10px", vec![])]),
+            node("div", "b", "width:20px; height:40px", vec![]),
+        ]),
+        90 => node("main", "root", "display:flex; flex-direction:column; width:100px; max-height:40px", vec![
+            node("div", "a", "flex:0 1 80px; min-height:50%", vec![node("div", "inner", "height:80px", vec![])]),
+        ]),
+        91 => node("main", "root", "display:flex; width:100px", vec![
+            node("div", "a", "width:10px; flex-basis:content", vec![node("div", "inner", "width:30px; height:10px", vec![])]),
+        ]),
+        94 => node("main", "root", "display:flex; width:100px", vec![
+            node("div", "a", "flex:1 1 10px; min-width:38px", vec![]),
+            node("div", "b", "flex:1 1 10px; max-width:20px", vec![]),
+            node("div", "c", "flex:1 1 10px", vec![]),
+        ]),
+        95 => node("main", "root", "display:flex; width:100px; height:80px", vec![
+            node("div", "a", "display:flex; width:40px; height:40px; min-width:0", vec![
+                node("div", "inner-a", "flex:1; height:8px", vec![]), node("div", "inner-b", "flex:1; height:16px", vec![]),
+            ]),
+        ]),
+        96 => node("main", "root", "display:flex; flex-direction:column; width:100px; height:80px", vec![
+            node("div", "a", "flex:0 1 25%; width:25%", vec![]),
+            node("div", "b", "height:50%; width:50%", vec![]),
+        ]),
+        97 => node("main", "root", "display:flex; width:100px; height:40px", vec![
+            node("div", "a", "width:20px", vec![node("div", "inner", "height:50%", vec![])]),
+        ]),
+        98 => node("main", "root", "display:flex; width:100px", vec![
+            node("div", "a", "max-width:10px", vec![node("div", "inner", "width:50px; height:10px", vec![])]),
+            node("div", "b", "width:20px; height:10px", vec![]),
+        ]),
+        99 => node("main", "root", "display:flex; flex-direction:column; width:100px; height:100px", vec![
+            node("div", "a", "max-height:10px", vec![node("div", "inner", "height:50px", vec![])]),
+            node("div", "b", "height:20px", vec![]),
+        ]),
+        100 => node("main", "root", "display:flex; flex-direction:column; width:100px", vec![
+            node("div", "a", "flex-basis:50px; min-height:0", vec![node("div", "inner", "height:100%", vec![])]),
+        ]),
+        101 => node("main", "root", "display:flex; width:100px; max-height:30px", vec![
+            node("div", "a", "width:20px", vec![node("div", "inner", "width:5px; height:50px", vec![])]),
+            node("div", "b", "width:20px; height:10px", vec![]),
+        ]),
+        _ => {
+            let width = 60 + (case * 37) % 121;
+            let count = 2 + case % 4;
+            let mut items = Vec::new();
+            for index in 0..count {
+                let seed = case * 43 + index * 19;
+                let basis = 8 + seed % 63;
+                let grow = 1 + seed % 3;
+                let shrink = 1 + (seed / 3) % 3;
+                let height = 1 + seed % 15;
+                items.push(node("div", &format!("item-{index}"),
+                    &format!("flex:{grow} {shrink} {basis}px; height:{height}px; min-width:0"), vec![]));
+            }
+            node("main", "root", &format!("display:flex; width:{width}px"), items)
+        }
+    }
+}
+
+/// Emits the inherited part 3 fixtures.
+pub(super) fn run(case: usize) { show_flex(sample(case), ""); }

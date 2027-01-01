@@ -1,0 +1,376 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use super::{MAX, Px, Prepared, size};
+use crate::style::{Binary32, FontSize, Length, SCALE, decimal, space};
+
+// With six fractional digits, the smallest positive factor has exponent -43
+// in Binary32. Use that step as a common denominator for factor arithmetic.
+const ONE: i64 = 1 << 43;
+
+/// The input that supplies a flex item’s initial main size.
+#[derive(Clone, Copy)]
+enum Basis { Auto, Content, Length(Length) }
+
+impl Basis {
+    /// Parses a flex basis.
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "auto" => Some(Self::Auto),
+            "content" => Some(Self::Content),
+            _ => Some(Self::Length(Length::parse(text, false)?)),
+        }
+    }
+}
+
+/// The CSS properties that participate in flex layout.
+#[derive(Clone, Copy)]
+pub(super) enum Key {
+    Direction, Grow, Shrink, Basis, Flex, Wrap, Min(usize), Max(usize),
+}
+
+/// The typed value of a flex declaration.
+#[derive(Clone, Copy)]
+enum Value {
+    Direction(usize), Grow(i64), Shrink(i64), Basis(Basis), Flex(i64, i64, Basis),
+    Min(usize, Option<Length>), Max(usize, Option<Length>), Nowrap,
+}
+
+/// A flex declaration ready for the cascade.
+#[derive(Clone, Copy)]
+pub(super) struct Setting(Value);
+
+/// The winning flex declarations and size constraints.
+#[derive(Clone, Copy)]
+pub(super) struct Properties {
+    main: usize,
+    grow: i64,
+    shrink: i64,
+    basis: Basis,
+    min: [Option<Length>; 2],
+    max: [Option<Length>; 2],
+}
+
+impl Default for Properties {
+    fn default() -> Self {
+        Self { main: 0, grow: 0, shrink: ONE, basis: Basis::Auto, min: [None; 2], max: [None; 2] }
+    }
+}
+
+/// Reads a nonnegative flex factor.
+fn factor(value: &str) -> Option<i64> {
+    let value = decimal(value)?;
+    if value > 1_000 * SCALE { return None; }
+    let binary = Binary32::ratio(value as u128, SCALE as u128);
+    Some((binary.significand << (binary.exponent + 43)) as i64)
+}
+
+/// Expands a flex shorthand into grow, shrink and basis.
+fn shorthand(text: &str) -> Option<Value> {
+    match text {
+        "none" => return Some(Value::Flex(0, 0, Basis::Auto)),
+        "auto" => return Some(Value::Flex(ONE, ONE, Basis::Auto)),
+        _ => {}
+    }
+    let mut words = text.split(space).filter(|word: &&str| !word.is_empty());
+    let first = words.next()?;
+    let Some(grow) = factor(first) else {
+        return if words.next().is_none() { Some(Value::Flex(ONE, ONE, Basis::parse(first)?)) } else { None };
+    };
+    let zero = Basis::Length(Length::Percent(0));
+    let (shrink, basis) = match words.next() {
+        None => (ONE, zero),
+        Some(word) => match factor(word) {
+            Some(shrink) => (shrink, match words.next() { Some(word) => Basis::parse(word)?, None => zero }),
+            None => (ONE, Basis::parse(word)?),
+        },
+    };
+    words.next().is_none().then_some(Value::Flex(grow, shrink, basis))
+}
+
+impl Key {
+    /// Finds the flex property with this CSS name.
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "flex-direction" => Self::Direction,
+            "flex-grow" => Self::Grow,
+            "flex-shrink" => Self::Shrink,
+            "flex-basis" => Self::Basis,
+            "flex" => Self::Flex,
+            "flex-wrap" => Self::Wrap,
+            "min-width" => Self::Min(0),
+            "min-height" => Self::Min(1),
+            "max-width" => Self::Max(0),
+            "max-height" => Self::Max(1),
+            _ => return None,
+        })
+    }
+
+    /// Parses the supported values of this flex property.
+    pub(super) fn parse(self, text: &str) -> Option<Setting> {
+        let lower = text.to_ascii_lowercase();
+        let text = lower.as_str();
+        Some(Setting(match self {
+            Self::Direction if text == "row" => Value::Direction(0),
+            Self::Direction if text == "column" => Value::Direction(1),
+            Self::Direction => return None,
+            Self::Grow => Value::Grow(factor(text)?),
+            Self::Shrink => Value::Shrink(factor(text)?),
+            Self::Basis => Value::Basis(Basis::parse(text)?),
+            Self::Flex => shorthand(text)?,
+            Self::Wrap if text == "nowrap" => Value::Nowrap,
+            Self::Wrap => return None,
+            Self::Min(axis) if text == "auto" => Value::Min(axis, None),
+            Self::Max(axis) if text == "none" => Value::Max(axis, None),
+            Self::Min(axis) => Value::Min(axis, Some(Length::parse(text, false)?)),
+            Self::Max(axis) => Value::Max(axis, Some(Length::parse(text, false)?)),
+        }))
+    }
+
+    /// Identifies the length slots that this declaration replaces.
+    pub(super) fn length_slots(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Basis | Self::Flex => 0..1,
+            Self::Min(axis) => 1 + axis..2 + axis,
+            Self::Max(axis) => 3 + axis..4 + axis,
+            _ => 0..0,
+        }
+    }
+
+    /// Reads the computed value for inheritance or a reset.
+    pub(super) fn get(self, props: Properties) -> Setting {
+        Setting(match self {
+            Self::Direction => Value::Direction(props.main),
+            Self::Grow => Value::Grow(props.grow),
+            Self::Shrink => Value::Shrink(props.shrink),
+            Self::Basis => Value::Basis(props.basis),
+            Self::Flex => Value::Flex(props.grow, props.shrink, props.basis),
+            Self::Wrap => Value::Nowrap,
+            Self::Min(axis) => Value::Min(axis, props.min[axis]),
+            Self::Max(axis) => Value::Max(axis, props.max[axis]),
+        })
+    }
+}
+
+/// Resolves a size when its percentage basis is definite.
+pub(super) fn length(value: Option<Length>, basis: Option<Px>) -> Option<Option<i64>> {
+    match value {
+        None => Some(None),
+        Some(Length::Percent(_)) if basis.is_none() => Some(None),
+        Some(value) => Some(Some(value.used(basis.unwrap_or_default())?.units() as i64)),
+    }
+}
+
+impl Properties {
+    /// Applies a declaration to its longhands.
+    pub(super) fn set(&mut self, setting: Setting) {
+        match setting.0 {
+            Value::Direction(main) => self.main = main,
+            Value::Grow(grow) => self.grow = grow,
+            Value::Shrink(shrink) => self.shrink = shrink,
+            Value::Basis(basis) => self.basis = basis,
+            Value::Flex(grow, shrink, basis) => { self.grow = grow; self.shrink = shrink; self.basis = basis; }
+            Value::Min(axis, value) => self.min[axis] = value,
+            Value::Max(axis, value) => self.max[axis] = value,
+            Value::Nowrap => {}
+        }
+    }
+
+    /// Resolves font-relative lengths, returning the slot of any failed conversion.
+    pub(super) fn computed(&mut self, font: Option<FontSize>, root: Px) -> Result<(), usize> {
+        if let Basis::Length(value) = self.basis {
+            self.basis = Basis::Length(value.computed(font, root).ok_or(0usize)?);
+        }
+        for (index, value) in self.min.iter_mut().chain(self.max.iter_mut()).enumerate() {
+            if let Some(length) = *value { *value = Some(length.computed(font, root).ok_or(1 + index)?); }
+        }
+        Ok(())
+    }
+
+    /// Resolves the minimum and maximum content sizes for an axis.
+    pub(super) fn bounds(self, axis: usize, basis: Option<Px>, auto: Option<i64>) -> Option<[i64; 2]> {
+        let max = length(self.max[axis], basis)?.unwrap_or(MAX as i64);
+        // An unresolved percentage minimum is zero, even when the item's
+        // automatic minimum would have a content-based size. A declared
+        // minimum beats the maximum, and the automatic one stops at it.
+        let min = match self.min[axis] {
+            Some(value) => length(Some(value), basis)?.unwrap_or(0),
+            None => auto?.min(max),
+        };
+        Some([min, max.max(min)])
+    }
+
+    /// Resolves bounds that can be used without a containing size.
+    pub(super) fn intrinsic_bounds(self, axis: usize) -> Option<[i64; 2]> {
+        if matches!(self.min[axis], Some(Length::Percent(_))) || matches!(self.max[axis], Some(Length::Percent(_))) {
+            return None;
+        }
+        self.bounds(axis, None, Some(0))
+    }
+}
+
+/// The content size and border offset of a placed item.
+#[derive(Clone, Copy)]
+pub(super) struct Placement {
+    pub(super) pos: [i64; 2],
+    pub(super) size: [i64; 2],
+}
+
+/// The placed children and content height of one flex container.
+pub(super) struct Plan {
+    pub(super) children: Vec<Placement>,
+    pub(super) height: i64,
+}
+
+/// The sizes, constraints and temporary targets of a flex item.
+struct Item {
+    basis: i64,
+    min: i64,
+    max: i64,
+    target: i64,
+    inset: [i64; 2],
+    grow: i64,
+    shrink: i64,
+    cross: Option<i64>,
+    auto_cross: bool,
+    natural_cross: Option<i64>,
+    cross_bounds: [i64; 2],
+    frozen: bool,
+    violation: i64,
+}
+
+impl Item {
+    /// Selects the factor for this line’s growth or shrinkage.
+    fn factor(&self, grow: bool) -> i64 { if grow { self.grow } else { self.shrink } }
+}
+
+/// Rounds a signed share to the nearest layout unit.
+fn round(numerator: i128, denominator: i128) -> i64 {
+    let magnitude = (numerator.abs() + denominator / 2) / denominator;
+    if numerator < 0 { -(magnitude as i64) } else { magnitude as i64 }
+}
+
+/// Resolves target main sizes for the items on the line.
+fn distribute(items: &mut [Item], room: i64) -> Option<()> {
+    // CSS Flexbox 9.7. Choose grow or shrink from outer hypothetical sizes.
+    // Freeze inflexible items, then measure initial free space. On each pass,
+    // limit the available space for a subunit factor sum, distribute, clamp and
+    // freeze the sign of the total violation. Repeat from the original bases.
+    let growing = items.iter().map(|item: &Item| item.target).sum::<i64>() < room;
+    for item in items.iter_mut() {
+        item.frozen = item.factor(growing) == 0
+            || (growing && item.basis > item.target) || (!growing && item.basis < item.target);
+    }
+    let remaining = |items: &[Item]| room - items.iter().map(|item: &Item| {
+        if item.frozen { item.target } else { item.basis }
+    }).sum::<i64>();
+    let initial = remaining(items);
+    while items.iter().any(|item: &Item| !item.frozen) {
+        let mut space = remaining(items);
+        let factors = items.iter().filter(|item: &&Item| !item.frozen)
+            .map(|item: &Item| item.factor(growing)).sum::<i64>();
+        if factors < ONE {
+            let partial = initial as i128 * factors as i128;
+            if partial.abs() < space.abs() as i128 * ONE as i128 {
+                // Refuse a fractional cap before it can change a rounded share.
+                if partial % ONE as i128 != 0 { return None; }
+                space = (partial / ONE as i128) as i64;
+            }
+        }
+        let weight = |item: &Item| item.factor(growing) as i128 * if growing { 1 } else { item.basis as i128 };
+        let mut weights = items.iter().filter(|item: &&Item| !item.frozen).map(weight).sum::<i128>();
+        let mut violation = 0;
+        // Chrome stores the input factors as binary32. Each reverse share is
+        // rounded to a 1/64 px LayoutUnit before subtracting it from the remainder.
+        for item in items.iter_mut().rev().filter(|item: &&mut Item| !item.frozen) {
+            let weight = weight(item);
+            let extra = if weights == 0 { 0 } else { round(space as i128 * weight, weights) };
+            space -= extra;
+            weights -= weight;
+            let proposed = item.basis + extra;
+            item.target = proposed.clamp(item.min, item.max);
+            item.violation = item.target - proposed;
+            violation += item.violation;
+        }
+        for item in items.iter_mut().filter(|item: &&mut Item| !item.frozen) {
+            item.frozen = violation == 0 || item.violation.signum() == violation.signum();
+        }
+    }
+    Some(())
+}
+
+impl Plan {
+    /// Sizes and places the visible children of a flex container.
+    pub(super) fn make(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height: Option<Px>,
+                       height_bounds: [i64; 2]) -> Result<Self, (Option<usize>, &'static str)> {
+        let props = node.style.flex;
+        let (main, cross) = (props.main, 1 - props.main);
+        let available = [Some(width), height];
+        if node.children.len() > 256 { return Err((None, "more than 256 items on a flex line")); }
+        let mut items = Vec::new();
+        for &(slot, index) in &node.children {
+            let child = &tree[index];
+            let style = child.style;
+            let style_sizes = [style.width, style.height];
+            let inset = style.inset(width).ok_or((Some(slot), "padding outside the layout range"))?;
+            let preferred = length(style_sizes[main], available[main]).ok_or((Some(slot), "main size outside the layout range"))?;
+            let intrinsic = child.intrinsic[main];
+            let preferred_basis = match style.flex.basis {
+                Basis::Auto => preferred,
+                Basis::Content => None,
+                Basis::Length(value) => length(Some(value), available[main]).ok_or((Some(slot), "basis outside the layout range"))?,
+            };
+            let basis = preferred_basis.or(intrinsic).ok_or((Some(slot), "unresolved textless flex basis"))?;
+            if size(basis).is_none() { return Err((Some(slot), "intrinsic flex basis outside the layout range")); }
+            let auto_min = intrinsic.map(|n| preferred.map_or(n, |value| value.min(n)));
+            let [min, max] = style.flex.bounds(main, available[main], auto_min)
+                .ok_or((Some(slot), "unresolved automatic minimum"))?;
+            items.push(Item {
+                basis, min, max, target: basis.clamp(min, max), inset,
+                grow: style.flex.grow, shrink: style.flex.shrink,
+                cross: length(style_sizes[cross], available[cross]).ok_or((Some(slot), "cross size outside the layout range"))?,
+                auto_cross: style_sizes[cross].is_none(),
+                natural_cross: child.intrinsic[cross],
+                cross_bounds: style.flex.bounds(cross, available[cross], Some(0))
+                    .ok_or((Some(slot), "cross bounds outside the layout range"))?,
+                frozen: false, violation: 0,
+            });
+        }
+        let inset = items.iter().map(|item: &Item| item.inset[main]).sum::<i64>();
+        let natural_main = items.iter().map(|item: &Item| item.target).sum::<i64>() + inset;
+        let main_size = available[main].map_or(natural_main.clamp(height_bounds[0], height_bounds[1]), |px| px.units() as i64);
+        distribute(&mut items, main_size - inset)
+            .ok_or((None, "fractional limit on free flex space"))?;
+        let mut cross_size = available[cross].map_or(0, |px| px.units() as i64);
+        if available[cross].is_none() {
+            for (index, item) in items.iter().enumerate() {
+                let natural = item.cross.or(item.natural_cross)
+                    .ok_or((Some(node.children[index].0), "unresolved automatic cross size"))?;
+                cross_size = cross_size.max(natural.clamp(item.cross_bounds[0], item.cross_bounds[1]) + item.inset[cross]);
+            }
+            cross_size = cross_size.clamp(height_bounds[0], height_bounds[1]);
+        }
+        let mut starts_at = 0;
+        let mut children = Vec::new();
+        for (index, item) in items.into_iter().enumerate() {
+            let slot = node.children[index].0;
+            let natural = if item.auto_cross {
+                (cross_size - item.inset[cross]).max(0)
+            } else {
+                item.cross.or(item.natural_cross).ok_or((Some(slot), "unresolved textless cross size"))?
+            };
+            let cross_content = natural.clamp(item.cross_bounds[0], item.cross_bounds[1]);
+            let mut child = Placement { pos: [0; 2], size: [0; 2] };
+            child.size[main] = item.target;
+            child.size[cross] = cross_content;
+            child.pos[main] = starts_at;
+            starts_at += item.target + item.inset[main];
+            children.push(child);
+        }
+        let height = if main == 1 { main_size } else { cross_size };
+        size(height).ok_or((None, "flex height outside the layout range"))?;
+        Ok(Self { children, height })
+    }
+}
