@@ -161,11 +161,17 @@ return await new Promise((done, fail) => {
     };
     const watch = new MutationObserver(() => {
         if (!element.isConnected || element.id !== id) end("closed");
+        else look();
     });
-    for (let part = element; part; part = part.host) {
-        part = part.getRootNode();
-        watch.observe(part, {childList: true, subtree: true, attributeFilter: ["id"]});
-    }
+    // Again after each change, since the element may have moved to another root.
+    const look = () => {
+        watch.disconnect();
+        for (let part = element; part; part = part.host) {
+            part = part.getRootNode();
+            watch.observe(part, {childList: true, subtree: true, attributeFilter: ["id"]});
+        }
+    };
+    look();
     signal.addEventListener("abort", () => end());
 
     const photo = async () => {

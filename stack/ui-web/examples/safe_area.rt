@@ -1,6 +1,5 @@
 // A page that fills the screen, with a bar at the bottom that stays above the
-// on-screen keyboard. The browser test (stack/ui-web/test_safe_area.py) reads
-// where the bar is and the text of #answer.
+// on-screen keyboard.
 
 #![dialect(Rust)]
 

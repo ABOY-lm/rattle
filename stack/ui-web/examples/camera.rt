@@ -92,7 +92,7 @@ impl App for Booth {
             None => Element::text("nothing is shown"),
         });
         children.push(Element::node(node("img", &[("id", "still"), ("alt", "your photo"), ("src", &state.photo)])));
-        children.push(Element::node(node("audio", &[("id", "played"), ("src", &state.recording)])));
+        children.push(Element::node(node("audio", &[("id", "played"), ("controls", ""), ("src", &state.recording)])));
         children.push(Element::node(node("output", &[("id", "log")]).child(Element::text(&state.log.join("|"))).unwrap()));
         Element::node(node("div", &[("data-on-booth", "answer")]).with_children(children).unwrap())
     }

@@ -1003,8 +1003,8 @@ hands the browser's addresses over.
 A browser opens an installed site for a link of its own scheme at
 `/open?link=` with the link in it, once its
 [manifest](../ui-pwa/README.md) names the scheme. `AppLinks` takes the link
-out and checks it like any other. With anything but a link of the app's
-schemes in it, `/open` is a page like the rest.
+out and checks it like any other. With another link in it, or none, `/open` is
+a page like the rest; one that cannot be decoded is refused.
 
 ### Scroll position
 

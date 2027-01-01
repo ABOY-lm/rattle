@@ -1,5 +1,5 @@
-// An app with two kinds of page that opens at the one its address names. The
-// browser test (stack/ui-web/test_opened.py) reads #page and #answer.
+// An app with two kinds of page that opens at the one its address names. #page
+// says which one it is, and #answer what came of the last link.
 
 #![dialect(Rust)]
 

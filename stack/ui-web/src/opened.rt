@@ -29,7 +29,12 @@ launchQueue.setConsumer(({targetURL}) => {
     window.uiStarted = true;
     if (started || targetURL !== first) open(targetURL);
 });
-await new Promise(done => signal.addEventListener('abort', done));";
+window.uiOpened = open;
+await new Promise(done => signal.addEventListener('abort', done));
+if (window.uiOpened !== open) return;
+window.uiOpened = null;
+// A function written here would hold this channel as the first one does.
+launchQueue.setConsumer(Boolean);";
 
 /// Sends the address the page was opened with, then each one that opens an
 /// installed app which is already running. Call it once, as the app starts.
