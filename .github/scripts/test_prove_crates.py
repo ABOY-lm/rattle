@@ -139,15 +139,17 @@ class Plan(unittest.TestCase):
             git("update-ref", "refs/pull/2/head", at)
             git("checkout", "-q", "main")
             P.git("fetch", "-q", "origin", "main:refs/remotes/origin/main")
-            return P.plan(at, "compiler/cli", "refs/heads/b")
+            try:
+                return len(P.plan(at, "compiler/cli", "refs/heads/b"))
+            except ValueError as error:
+                return str(error)
 
         commit({"BUILD.bazel": 'rattle_library(name = "cli")\n', "src/lib.rt": "fn main() {}\n", "src/b.rt": "fn b() {}\n",
                 "src/d.rt": "fn d() {}\n"})
         git("checkout", "-q", "-b", "words")
         commit({"src/lib.rt": "/// Starts it.\nfn main() {}\n"})
         words = commit({"src/d.rt": "/// Another.\nfn d() {}\n"})
-        with self.assertRaisesRegex(ValueError, "nothing has to be proved"):
-            asked(words)
+        self.assertIn("nothing has to be proved", str(asked(words)))
         # Main and the branch take each other's commit, so they have two last common ones.
         git("checkout", "-q", "-b", "code", "main")
         code = commit({"src/b.rt": "fn b() { go() }\n"})
@@ -158,10 +160,9 @@ class Plan(unittest.TestCase):
         git("merge", "-q", "--no-edit", ours)
         both = commit({"src/lib.rt": "/// Starts it.\nfn main() {}\n"})
         for at in (both, words):
-            with self.assertRaisesRegex(ValueError, "nothing has to be proved"):
-                asked(at)
+            self.assertIn("nothing has to be proved", str(asked(at)))
         git("checkout", "-q", "code")
-        self.assertEqual(len(asked(commit({"src/lib.rt": "fn main() { go() }\n"}))), 1)
+        self.assertEqual(asked(commit({"src/lib.rt": "fn main() { go() }\n"})), 1)
 
     def test_a_run_that_no_landing_counts_says_so(self):
         for started_from, said in (("origin/main", ""), ("HEAD~0", ""), ("theirs", "start it with --ref main")):
