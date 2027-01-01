@@ -23,6 +23,7 @@ const MAX_COMPARISONS: usize = 20_000_000;
 enum Breadth { Length(Length), Auto, Flex(i64), MinContent, MaxContent, Fit(Length) }
 
 impl Breadth {
+    /// Names the sizing function when its content contribution is unknown.
     fn content_error(self) -> Option<&'static str> {
         match self {
             Self::MinContent => Some("min-content needs a known grid item size"),
@@ -707,10 +708,13 @@ impl Sizing {
                   flex: if let Breadth::Flex(factor) = track.max { Some(factor) } else { None } })
     }
 
+    /// Whether the base needs a content contribution in addition to the minimum contribution.
     fn content_min(&self) -> bool { matches!(self.min, Breadth::MinContent | Breadth::MaxContent) }
 
+    /// Whether the base depends on items.
     fn intrinsic_min(&self) -> bool { matches!(self.min, Breadth::Auto) || self.content_min() }
 
+    /// Whether the growth limit depends on items.
     fn intrinsic_max(&self) -> bool { !matches!(self.max, Breadth::Length(_) | Breadth::Flex(_)) }
 
     /// The fit-content cap limits growth above the base, including growth from spanning items.
@@ -972,7 +976,8 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
             for &at in &wide[next..end] {
                 let covered = items[at].tracks[axis].clone();
                 if content && !tracks[covered.clone()].iter().any(Sizing::content_min) { continue; }
-                let needs = ask(&items[at], tracks, at)?[usize::from(content)];
+                let [least, most] = ask(&items[at], tracks, at)?;
+                let needs = if content { most } else { least };
                 let missing = needs - total(&tracks[covered.clone()], gap);
                 widen(tracks, covered, missing, kind.0, content, &mut more);
             }
