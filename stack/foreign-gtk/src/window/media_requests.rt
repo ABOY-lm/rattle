@@ -1,0 +1,193 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! Ownership and answers to WebKitGTK camera and microphone requests.
+
+use super::gtk::{Api, Callback, Ptr};
+use super::media::{Access, Devices};
+use super::{Object, Running, active, callback, wake};
+use std::cell::Cell;
+use std::ffi::{CStr, c_int, c_uint};
+use std::mem::{take, transmute};
+use std::ptr::null_mut;
+
+const ANSWER_SECONDS: c_uint = 30;
+
+thread_local! {
+    static LAST: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Tracks each document's latest answers and the requests still waiting for one.
+#[derive(Default)]
+pub(super) struct Requests {
+    windows: Vec<PermissionState>,
+    pending: Vec<Pending>,
+}
+
+/// Keeps separate camera and microphone answers for a window's current document.
+#[derive(Default)]
+struct PermissionState {
+    window: u64,
+    camera: Access,
+    microphone: Access,
+}
+
+/// Owns a WebKit request and its expiry source until the app answers or the document ends.
+struct Pending {
+    object: Object,
+    window: u64,
+    number: usize,
+    devices: Devices,
+    timeout: c_uint,
+    answered: bool,
+}
+
+impl Pending {
+    /// Completes the native request with the app's decision before releasing the reference.
+    fn finish(mut self, allow: bool) {
+        self.answered = true;
+        // SAFETY: this object holds one still undecided WebKitPermissionRequest reference.
+        unsafe {
+            let api = self.object.api;
+            if allow { (api.permission_allow)(self.object.ptr); }
+            else { (api.permission_deny)(self.object.ptr); }
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        // SAFETY: this object holds the request until after these calls. Its source is live unless it is
+        // the currently dispatching timeout, which clears the ID and removes itself on return.
+        unsafe {
+            let api = self.object.api;
+            if self.timeout != 0 { (api.source_remove)(self.timeout); }
+            if !self.answered { (api.permission_deny)(self.object.ptr); }
+        }
+    }
+}
+
+/// Sets up capture and the request and load signals for the new view.
+pub(super) fn connect(run: &Running, window: u64, view: Ptr, visible: bool) {
+    let enabled = run.capture_origin && visible && run.program.borrow().capture_enabled(window);
+    let api = run.api;
+    // SAFETY: the view owns its live settings. The handlers match the signatures of the two WebKit signals.
+    unsafe {
+        (api.media_stream)((api.view_settings)(view), enabled as c_int);
+        if enabled {
+            run.media_requests.borrow_mut().windows.push(PermissionState { window, ..PermissionState::default() });
+            (api.connect)(view, c"permission-request".as_ptr(),
+                transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(requested), null_mut(), None, 0);
+            (api.connect)(view, c"load-changed".as_ptr(),
+                transmute::<unsafe extern "C" fn(Ptr, c_int, Ptr), Callback>(load_changed), null_mut(), None, 0);
+        }
+    }
+}
+
+/// Reads the most recent answer for one device in this document.
+pub(super) fn access(run: &Running, window: u64, camera: bool) -> Option<Access> {
+    let state = run.media_requests.borrow();
+    let state = state.windows.iter().find(|state| state.window == window)?;
+    Some(if camera { state.camera } else { state.microphone })
+}
+
+/// Takes one request from the queue, saves the answer and completes it in WebKit.
+fn resolve(run: &Running, number: usize, allow: bool, timed_out: bool) -> bool {
+    let mut pending = {
+        let mut requests = run.media_requests.borrow_mut();
+        let Some(at) = requests.pending.iter().position(|pending| pending.number == number) else { return false };
+        let pending = requests.pending.swap_remove(at);
+        if let Some(state) = requests.windows.iter_mut().find(|state| state.window == pending.window) {
+            let answer = if allow { Access::Allowed } else { Access::Refused };
+            if pending.devices.camera { state.camera = answer; }
+            if pending.devices.microphone { state.microphone = answer; }
+        }
+        pending
+    };
+    if timed_out { pending.timeout = 0; }
+    pending.finish(allow);
+    true
+}
+
+/// Applies the app's answer if the matching request is still pending.
+pub(super) fn answer(run: &Running, number: usize, allow: bool) -> bool {
+    resolve(run, number, allow, false)
+}
+
+/// Ends requests for the old document and resets or removes its saved answers.
+pub(super) fn cancel(run: &Running, window: u64, closed: bool) {
+    let mut cancelled = Vec::new();
+    {
+        let mut requests = run.media_requests.borrow_mut();
+        if closed {
+            requests.windows.retain(|state| state.window != window);
+        } else if let Some(state) = requests.windows.iter_mut().find(|state| state.window == window) {
+            *state = PermissionState { window, ..PermissionState::default() };
+        }
+        for pending in take(&mut requests.pending) {
+            if pending.window == window { cancelled.push(pending); }
+            else { requests.pending.push(pending); }
+        }
+    }
+    drop(cancelled);
+}
+
+/// Ends all outstanding requests and discards the saved answers when GTK shuts down.
+pub(super) fn clear(run: &Running) {
+    let requests = take(&mut *run.media_requests.borrow_mut());
+    drop(requests);
+}
+
+/// WebKit calls this to hand a camera or microphone request to the app.
+unsafe extern "C" fn requested(view: Ptr, request: Ptr, _: Ptr) -> c_int {
+    let Some(run) = active() else { return 0 };
+    if run.stopping.get() { return 0; }
+    let Some(window) = run.number_for_view(view) else { return 0 };
+    if access(&run, window, true).is_none() { return 0; }
+    let api = run.api;
+    // SAFETY: WebKit lends both objects during the signal and its view lends the current URI. Only the
+    // user-media subtype has these device queries. A display request falls through to WebKit's denial.
+    let devices = unsafe {
+        let uri = (api.view_uri)(view);
+        if uri.is_null() || !CStr::from_ptr(uri).to_bytes().starts_with(b"app://localhost/")
+            || (api.instance_is_a)(request, (api.user_media_type)()) == 0 || (api.media_display)(request) != 0 {
+            return 0;
+        }
+        Devices { camera: (api.media_camera)(request) != 0, microphone: (api.media_microphone)(request) != 0 }
+    };
+    if !devices.camera && !devices.microphone { return 0; }
+    let Some(number) = LAST.get().checked_add(1) else { return 0 };
+    LAST.set(number);
+    // SAFETY: take a reference before leaving the signal. The timeout receives only a thread-local number,
+    // passed as opaque data and never dereferenced. Both callbacks run on GTK's main context.
+    let pending = unsafe {
+        let object = Object { ptr: (api.object_ref)(request), api };
+        let timeout = (api.seconds_add)(0, ANSWER_SECONDS, expired, number as Ptr, None);
+        Pending { object, window, number, devices, timeout, answered: false }
+    };
+    if pending.timeout == 0 { return 1; }
+    run.media_requests.borrow_mut().pending.push(pending);
+    callback(&run, (), || run.program.borrow_mut().media_requested(window, number, devices));
+    wake();
+    1
+}
+
+/// GLib calls this to refuse a request that outlasted its answer deadline.
+unsafe extern "C" fn expired(data: Ptr) -> c_int {
+    if let Some(run) = active() {
+        callback(&run, (), || { resolve(&run, data as usize, false, true); });
+    }
+    0
+}
+
+/// WebKit calls this when a new load starts, ending requests from the previous document.
+unsafe extern "C" fn load_changed(view: Ptr, kind: c_int, _: Ptr) {
+    if kind != 0 { return; } // WEBKIT_LOAD_STARTED.
+    if let Some(run) = active() {
+        if let Some(window) = run.number_for_view(view) {
+            callback(&run, (), || cancel(&run, window, false));
+        }
+    }
+}
