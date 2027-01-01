@@ -414,19 +414,25 @@ fn a_request_that_is_no_step_of_an_upload_is_refused() {
     for body in ["9", "[9", "[]", "[9,9]", "[true]"] {
         assert_eq!(start(json, body.as_bytes()), 400, "{body}");
     }
-    let begun = ask(&route, "Application/JSON ; charset=utf-8", b"[9]", &[("rpc-upload", "start")]);
-    let id = crate::read_answer::<String, String>(crate::Format::Json, &begun.body).unwrap();
-    let step = |content_type: &str, body: &[u8], fields: &[(&str, &str)]| {
-        ask(&route, content_type, body, &[&[("rpc-upload", id.as_str())][..], fields].concat()).status
+    // On a busy machine the upload may be let go before its end: then it says nothing.
+    let (refused, part, end) = loop {
+        let since = std::time::Instant::now();
+        let begun = ask(&route, "Application/JSON ; charset=utf-8", b"[9]", &[("rpc-upload", "start")]);
+        let id = crate::read_answer::<String, String>(crate::Format::Json, &begun.body).unwrap();
+        let step = |content_type: &str, body: &[u8], fields: &[(&str, &str)]| {
+            ask(&route, content_type, body, &[&[("rpc-upload", id.as_str())][..], fields].concat()).status
+        };
+        let mut refused = vec![step(json, b"x", &[("rpc-offset", "0")]), step(bytes, &vec![0; PART + 1], &[("rpc-offset", "0")])];
+        let neither: [&[(&str, &str)]; 5] = [&[], &[("rpc-offset", "x")], &[("rpc-offset", "-1")], &[("rpc-end", "x")], &[("rpc-offset", "0"), ("rpc-end", "0")]];
+        refused.extend(neither.map(|fields| step(bytes, b"", fields)));
+        let part = step(bytes, b"abc", &[("rpc-offset", " 0 ")]);
+        let end = ask(&route, bytes, b"", &[("rpc-upload", &id), ("rpc-end", "3")]);
+        if since.elapsed() < IDLE {
+            break (refused, part, end);
+        }
     };
-    assert_eq!(step(json, b"x", &[("rpc-offset", "0")]), 415);
-    assert_eq!(step(bytes, &vec![0; PART + 1], &[("rpc-offset", "0")]), 413);
-    let neither: [&[(&str, &str)]; 5] = [&[], &[("rpc-offset", "x")], &[("rpc-offset", "-1")], &[("rpc-end", "x")], &[("rpc-offset", "0"), ("rpc-end", "0")]];
-    for fields in neither {
-        assert_eq!(step(bytes, b"", fields), 400, "{fields:?}");
-    }
+    assert_eq!(refused, [415, 413, 400, 400, 400, 400, 400]);
     // None of them changed the upload.
-    assert_eq!(step(bytes, b"abc", &[("rpc-offset", " 0 ")]), 200);
-    let end = ask(&route, bytes, b"", &[("rpc-upload", &id), ("rpc-end", "3")]);
+    assert_eq!(part, 200);
     assert_eq!(crate::read_answer::<u64, String>(crate::Format::Json, &end.body), Ok(3));
 }

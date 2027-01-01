@@ -332,12 +332,18 @@ fn a_literal_gets_the_first_type_that_holds_it() {
         ("1ull", Some((1, "unsigned long"))),
         ("1llu", Some((1, "unsigned long"))),
         ("1'000", Some((1000, "int"))),
+        ("0'17", Some((15, "int"))),
+        ("0xf'fu", Some((255, "unsigned"))),
         // No type of C has it, or C has no such literal.
         ("9223372036854775808", None),
         ("0x10000000000000000", None),
         ("1lul", None),
         ("08", None),
         ("12ab", None),
+        // A separator stands between two digits.
+        ("1'u", None),
+        ("0x'ff", None),
+        ("1''0", None),
     ] {
         assert_eq!(value(text), wanted, "{text}");
     }

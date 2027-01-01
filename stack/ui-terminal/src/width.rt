@@ -90,10 +90,12 @@ fn first_cluster(text: &str) -> Option<usize> {
     Some(end)
 }
 
-/// The cells a cluster takes: as many as its widest character, but for a
-/// flag, made of two characters that are narrow alone.
+/// The cells a cluster takes: as many as its widest character, but for a flag
+/// and for joined emoji, whose members may all be narrow alone.
 pub fn cluster_width(cluster: &str) -> usize {
-    if cluster.chars().nth(1).is_some_and(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)) {
+    let flag = cluster.chars().nth(1).is_some_and(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c));
+    let joined = cluster.chars().zip(cluster.chars().skip(1)).any(|(before, c)| before == JOINER && within(EMOJI, c));
+    if flag || joined {
         return 2;
     }
     cluster.chars().map(char_width).max().unwrap_or(0)

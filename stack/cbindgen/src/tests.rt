@@ -907,6 +907,11 @@ fn a_type_that_is_not_read_hides_no_later_field_or_parameter() {
         let written = header_of(&[("src/lib.rt", &format!("{alias} #[unsafe(no_mangle)] extern \"C\" fn f{signature} {{}}"))]);
         assert_eq!(written.functions, 0, "{}", written.header);
     }
+    // Nor does a part of a tuple or of an array stand for all of it.
+    for alias in ["((*const <Pair as Clone>::It), u64)", "[*const <Pair as Clone>::It; 2]"] {
+        let written = header_of(&[("src/lib.rt", &format!("type It = {alias}; #[unsafe(no_mangle)] extern \"C\" fn f(a: It) {{}}"))]);
+        assert_eq!(written.functions, 0, "{alias}: {}", written.header);
+    }
 }
 
 #[test]
