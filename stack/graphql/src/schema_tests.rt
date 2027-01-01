@@ -157,13 +157,29 @@ fn schema_rejects_malformed_and_other_document_grammar() {
         "", "# comment", "schema {}", "schema { false: Node }", "schema { query: [Node] }", "schema",
         "type X {}", "interface X {}", "enum X {}", "input X {}", "type X { f(): X }",
         "type X implements & { f: X }", "type X implements I & { f: X }", "union X =",
-        "union X = | I |", "directive @d() on FIELD", "directive @d FIELD", "directive @d on",
+        "union X = | I |", "directive @d() on FIELD", "directive @d on",
         "directive @d on FIELD |", "type X { f: X!! }", "type X { f: X = 1 }",
-        "enum X { true }", "enum X { false }", "enum X { null }", "scalar", "scalar X unrelated",
+        "scalar", "scalar X unrelated",
         "{ x }", "query Q { x }", "type X query Q { x }", "fragment F on X { x }",
     ] {
         let err = parse_schema(source).unwrap_err();
         assert!(err.at <= source.len(), "{source}");
+    }
+    for (source, at, expected) in [
+        ("schema query: Q }", 7, "{"),
+        ("schema { query Q }", 15, ":"),
+        ("input X { f Int }", 12, ":"),
+        ("type X { f Int }", 11, ":"),
+        ("directive d on FIELD", 10, "@"),
+        ("directive @d FIELD", 13, "on"),
+        ("scalar X implements I", 9, "a type-system definition"),
+        ("enum X { true }", 9, "an enum value name other than true, false or null"),
+        ("enum X { false }", 9, "an enum value name other than true, false or null"),
+        ("enum X { null }", 9, "an enum value name other than true, false or null"),
+    ] {
+        assert_eq!(parse_schema(source).unwrap_err(), Error {
+            at, kind: ErrorKind::Expected(expected),
+        }, "{source}");
     }
     let source = "\"Café\" directive @d on WRONG";
     assert_eq!(parse_schema(source).unwrap_err(), Error {
