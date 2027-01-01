@@ -256,7 +256,7 @@ def run_native_boxes(directory):
         cases.extend((400, [mode]) for mode in (
             "defaults-headings", "defaults-lists", "defaults-rule", "defaults-sheet",
         ))
-        cases.extend((400, ["flex", str(case)]) for case in range(103))
+        cases.extend((400, ["flex", str(case)]) for case in range(104))
         for width, args in cases:
             output = subprocess.check_output([programs["boxes"], *args], text=True, encoding="utf-8")
             page, rows = output.split("\n\x1e\n", 1)

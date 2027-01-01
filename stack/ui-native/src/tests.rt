@@ -958,6 +958,18 @@ fn overflowing_distributed_alignment_starts_at_the_content_edge() {
     }
 }
 
+/// Checks that `justify-content: stretch` starts at the edge and resizes no item.
+#[test]
+fn justify_content_stretch_starts_at_the_edge_and_resizes_no_item() {
+    let root = node("main", "display:flex; justify-content:stretch", vec![
+        node("div", "width:20px; height:10px", vec![]),
+        node("div", "width:30px; height:10px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 20, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(20, 0, 30, 10));
+}
+
 /// Checks that an indefinite cross percentage does not stretch.
 #[test]
 fn an_indefinite_cross_percentage_does_not_stretch() {
