@@ -458,8 +458,9 @@ fn type_list(parser: &mut Parser<'_>)
     types(parser, MAX_FILE_BYTES);
 }
 
-/// Parses one type in a comma-separated list, then schedules `MoreTypes` to
-/// continue until the closing paren or the `limit` is used up.
+/// Schedules one type in a comma-separated list for deferred parsing, plus
+/// `MoreTypes` to continue until `)` or the `limit` is used up. An empty list
+/// schedules neither; `limit` 0 records `Error::TooLong` instead.
 pub(super) fn types(parser: &mut Parser<'_>, limit: u32)
     ensures { Begins (types_up_to limit) (rounds limit 5 parser.old) parser.old parser.new }
 {
