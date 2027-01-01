@@ -18,9 +18,11 @@
 //! the AWS documentation where the values are ones we are sure of (marked in
 //! comments), and against self-computed values otherwise.
 //!
-//! The secret key is never printed: the `Debug` of `Credentials` hides it.
+//! The secret key and the token of temporary keys are never printed: the
+//! `Debug` of `Credentials` hides them.
 
 use crate::encode::{encode_query, Param};
+use crate::role::Role;
 use crypto::{hmac_sha256, sha256};
 
 /// The algorithm identifier used in SigV4.
@@ -47,6 +49,8 @@ pub struct Credentials {
     pub access_key: String,
     secret_key: String,
     pub session_token: Option<String>,
+    /// Where `current` finds the keys, if they are a role's.
+    pub(crate) role: Option<Role>,
 }
 
 impl Credentials {
@@ -56,6 +60,7 @@ impl Credentials {
             access_key: access_key.to_string(),
             secret_key: secret_key.to_string(),
             session_token: None,
+            role: None,
         }
     }
 
@@ -79,6 +84,9 @@ impl std::fmt::Debug for Credentials {
             .field("secret_key", &"[redacted]");
         if self.session_token.is_some() {
             s.field("session_token", &"[redacted]");
+        }
+        if self.role.is_some() {
+            s.field("of_a_role", &true);
         }
         s.finish()
     }

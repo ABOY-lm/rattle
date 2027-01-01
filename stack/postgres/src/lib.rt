@@ -1144,6 +1144,7 @@ impl Connection {
         }
     }
 
+    /// One attempt: `work` in a transaction, and its commit.
     fn attempt_transaction<T>(&mut self, work: &mut impl FnMut(&mut Transaction<'_>) -> Result<T, Error>) -> Result<T, Error> {
         let mut tx = self.transaction()?;
         // An error leaves the guard to roll back.

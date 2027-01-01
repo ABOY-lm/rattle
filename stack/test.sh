@@ -50,7 +50,7 @@ CRATES=(
   "client:client:http,ws,server,tls,x509,crypto"
   "load:load:http,server,client"
   "middleware:middleware:http,server,compress,no_panic"
-  "object-store:object_store:http,crypto,tls,x509,server,https,client"
+  "object-store:object_store:json,datetime,http,crypto,tls,x509,server,https,client"
   "log:log:http,json,server,datetime"
   "telemetry:telemetry:json,client,log,metrics,datetime,http,server,no_panic"
   "files:files:http,server,datetime,no_panic"

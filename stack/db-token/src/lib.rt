@@ -66,7 +66,7 @@ impl Signer {
     pub fn dsql(&self, host: &str, user: &str, date: &Date) -> Result<String, &'static str> {
         check(host, user, date)?;
         let action = if user == ADMIN { "DbConnectAdmin" } else { "DbConnect" };
-        Ok(self.token("dsql", host, vec![("Action".into(), action.into())], date))
+        self.token("dsql", host, vec![("Action".into(), action.into())], date)
     }
 
     /// The token for one user of an RDS or Aurora PostgreSQL database. `host` is the name AWS gave it, not another name
@@ -74,12 +74,14 @@ impl Signer {
     pub fn rds(&self, host: &str, port: u16, user: &str, date: &Date) -> Result<String, &'static str> {
         check(host, user, date)?;
         let query = vec![("Action".into(), "connect".into()), ("DBUser".into(), user.into())];
-        Ok(self.token("rds-db", &format!("{host}:{port}"), query, date))
+        self.token("rds-db", &format!("{host}:{port}"), query, date)
     }
 
-    fn token(&self, service: &str, authority: &str, query: Vec<(String, String)>, date: &Date) -> String {
+    /// The token of `service` for `authority`: a presigned request without its `https://`.
+    fn token(&self, service: &str, authority: &str, query: Vec<(String, String)>, date: &Date) -> Result<String, &'static str> {
+        let credentials = self.credentials.current().map_err(|_| "the keys of the container's role could not be had")?;
         let signed = sigv4::presign_payload(
-            &self.credentials,
+            &credentials,
             "GET",
             "/",
             &query,
@@ -94,7 +96,7 @@ impl Signer {
         let mut all: Vec<Param> =
             query.into_iter().map(|(key, value)| Param { key, value }).collect();
         all.extend(signed);
-        format!("{authority}/?{}", encode_query(&all))
+        Ok(format!("{authority}/?{}", encode_query(&all)))
     }
 }
 
