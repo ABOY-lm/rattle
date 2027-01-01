@@ -6,17 +6,15 @@
 //! Turns the tree of a pattern into steps.
 
 use crate::Refused;
-use crate::parser::{Node, Pattern, Set};
+use crate::parser::{Node, Pattern, Place, Set};
 
 /// What a way through the pattern does next. Numbers of steps are places in `Program::steps`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Step {
     /// Reads a character of this set and goes on with the next step.
     One(usize),
-    /// Goes on with the next step at the start of the text.
-    Start,
-    /// Goes on with the next step at the end of the text.
-    End,
+    /// Goes on with the next step at this kind of place.
+    At(Place),
     /// Keeps this place in the text under this number and goes on with the next step. Number 0 is the start of the
     /// match and is never kept by a step. The group `n` starts at number `2 * n - 1` and ends at number `2 * n`.
     Keep(usize),
@@ -73,8 +71,7 @@ impl Writer {
         match node {
             Node::Empty => {}
             Node::One(set) => _ = self.add(Step::One(*set))?,
-            Node::Start => _ = self.add(Step::Start)?,
-            Node::End => _ = self.add(Step::End)?,
+            Node::At(place) => _ = self.add(Step::At(*place))?,
             Node::Group(number, node) => {
                 self.add(Step::Keep(2 * number - 1))?;
                 self.node(node)?;

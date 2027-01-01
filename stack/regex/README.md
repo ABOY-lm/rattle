@@ -32,7 +32,14 @@ assert_eq!(swapped, "1=a, 2=b");
 | `a*`, `a+`, `a?` | Any number, at least one, or at most one; as many as possible |
 | `a{2}`, `a{2,}`, `a{2,5}` | This many |
 | `a*?`, `a{2,5}?` and so on | The same, as few as possible |
+| `\d`, `\w`, `\s` | A digit, a character of a word, white space: `[0-9]`, `[0-9A-Za-z_]`, `[\t-\r ]` |
+| `\p{Alphabetic}`, `\p{Lowercase}`, `\p{Uppercase}`, `\p{N}`, `\p{White_Space}` | The same for all scripts; `N` has digits, numbers such as `Ⅳ` and fractions |
+| `\D`, `\W`, `\S`, `\P{…}` | Any other character. All of these can stand in `[…]` too |
 | `^`, `$` | The start and the end of the whole text, not of a line |
+| `\A`, `\z` | The same, whatever the flags |
+| `\b`, `\B` | Between a character of `\w` and something else, or not there |
+| `(?i)`, `(?m)`, `(?s)` | From here to the end of the group: either case; `^` and `$` at each line; `.` matches a line feed too |
+| `(?i:ab)`, `(?i-s:ab)` | The same for `ab` only, with `i` on and `s` off |
 | `\n`, `\r`, `\t`, `\v`, `\f`, `\x41`, `\x{1F600}`, `\u{1F600}` | A character by name or number |
 | `\.`, `\\`, `\[` and so on | This punctuation mark |
 
@@ -43,7 +50,8 @@ assert_eq!(swapped, "1=a, 2=b");
 - **How it stays linear:** all ways through a pattern advance together, one character at a time. Two ways that are at the same point of the pattern go on alike, so one of them is dropped. The work for each character is at most a small multiple of the steps of the pattern, and for `captures` also of its groups. That holds for each search. Finding all matches can take up to the square of the text if the pattern looks far ahead for short matches, as `.*x|a` does where there is no `x`.
 - **Limits:** `Regex::new` takes patterns of up to 10 000 steps (`MAX_STEPS`), and a repetition such as `a{100}` counts 100 times. `Regex::with_steps` sets another limit. Groups nest up to 200 deep.
 - **Refused**, with the place and the reason: everything that isn't in the table. References to what a group matched and looking ahead or behind stay out, because they can't be searched in linear time.
-- **Not there yet:** `\d`, `\w`, `\s`, `\b`, `\p{…}`, flags such as `(?i)`.
+- **Either case:** two characters are the same if the lowercase of their uppercase is, so `(?i)σ` matches `ς` too. A case that takes several characters doesn't count: `ß` matches `ẞ` and not `ss`. Named classes stay as they are: `(?i)\p{Uppercase}` doesn't match `a`.
+- **Not there:** classes for one script or for other categories, such as `\p{Greek}` and `\p{L}`.
 
 Nothing here is proved. The tests compare 24 000 random searches and their groups with a slow matcher that tries one way after the other, and count the steps of patterns that take such a matcher exponential time.
 
