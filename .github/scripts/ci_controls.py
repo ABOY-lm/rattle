@@ -18,6 +18,8 @@ one bug breaks a rule several tests guard). The text must occur exactly once, so
 whose context moved is an error, never a silent pass. The bug is planted in a
 copy of .github/ in a temporary folder; the test module runs there, and the
 control is caught only when exactly the named tests fail and nothing errors.
+The same tests run in a copy with no bug first, and have to pass: one that fails
+there, since the copy lacks a file it reads, would seem to catch every bug.
 Any other result (no failure, another test failing, an import error, a crash)
 fails this script. Each bug is a plausible regression, never a raise or a
 deleted body.
@@ -1673,6 +1675,14 @@ CONTROLS = [
      "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
     ("workflows/crypto-proofs.yml", '      - "stack/http/**"\n', "",
      "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
+    # The same with the folder still named: no change of it starts the run, or its step proves nothing.
+    ("workflows/crypto-proofs.yml", "  pull_request:\n    paths:\n", "  pull_request:\n    paths-ignore:\n",
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
+    ("workflows/crypto-proofs.yml", " --jobs=3 //:head\n", " --jobs=3 --version\n",
+     "test_crypto_proofs.EveryProof", "test_each_proof_of_the_stack_is_checked_here"),
+    # A test that is red without any bug seems to catch each one.
+    ("scripts/ci_controls.py", "        if " "red:\n", "        if False:\n",
+     "test_ci_controls", "test_a_module_that_is_red_without_a_bug_catches_none"),
     # A compiler is found under sources that it was not built from.
     ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
      "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),
@@ -1906,12 +1916,13 @@ WORLD_FILES = (
 
 
 NODE_TEST = re.compile(r"stack/[^/]+/test_[^/]+\.mjs")
+WORKSPACE = re.compile(r"stack/[^/]+/MODULE\.bazel")  # test_crypto_proofs.py asks that each such folder is checked
 
 
 def in_world(path):
     """Whether a control's copy holds the file of this path in the repository."""
     return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (
-        path.startswith("stack/") and path.endswith(".py")) or bool(NODE_TEST.fullmatch(path))
+        path.startswith("stack/") and path.endswith(".py")) or bool(NODE_TEST.fullmatch(path) or WORKSPACE.fullmatch(path))
 
 
 def world(base, root=ROOT):
@@ -1920,18 +1931,23 @@ def world(base, root=ROOT):
     for folder in WORLD_FOLDERS:
         subjects.copy_tree(root / folder, base / folder, ("__pycache__",))
     for source in [root / name for name in WORLD_FILES] + sorted(
-            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs")]):
+            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs"), *(root / "stack").glob("*/MODULE.bazel")]):
         copy = base / source.relative_to(root)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, copy)
 
 
 def run(control):
-    rel, old, new, module, test = control
+    rel, old, new, module, _ = control
+    return tested(module, lambda base: apply(base, rel, old, new))
+
+
+def tested(module, plant=lambda base: None):
+    """The verdict on a module's tests in a copy of its own, which plant may change first."""
     with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
         base = pathlib.Path(tmp)
         world(base)
-        apply(base, rel, old, new)
+        plant(base)
         out = subprocess.run(
             [sys.executable, "-B", "-m", "unittest", module],
             cwd=base / ".github" / "scripts", capture_output=True, text=True, timeout=600,
@@ -2043,6 +2059,12 @@ def main(argv):
     bad = 0
     pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE)
     try:
+        modules = sorted({control[3] for control in controls})
+        red = {module: fails | errors for module, (fails, errors) in zip(modules, pool.map(tested, modules)) if fails or errors}
+        for module, said in red.items():
+            print(f"RED     {module}: {sorted(said)} without any planted bug, so its planted bugs say nothing", flush=True)
+        if red:
+            return 1
         for control, (fails, errors) in zip(controls, pool.map(run, controls)):
             rel, _, _, module, test = control
             want = set(test) if isinstance(test, tuple) else {test}

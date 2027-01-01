@@ -54,6 +54,8 @@ enforcement:
   - test:.github/scripts/test_build_site.py::test_the_copy_that_deploy_site_makes_finds_its_own_modules
   a-planted-bug-broke-one-more-test-now-and-then:
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
+  a-planted-bug-caught-by-a-test-that-was-red-anyway:
+  - test:.github/scripts/test_ci_controls.py::test_a_module_that_is_red_without_a_bug_catches_none
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -689,6 +691,10 @@ lessons:
     cause: 'The test of a run that is told to stop had two jobs. With the planted bug that ends only the shell of a group, the second job was now and then just starting its program when the signal came, so this test failed too (3 of 200 runs, 30 at once). A planted bug has to break exactly the tests that its row names, so it was reported as missed and the whole check had to run again. On a busy machine the program could also take longer to start than the 30 seconds that the test waited, and the test then read a file that was not there.'
     prevention: 'A test that a planted bug can reach has one possible course: what depends on chance gets a test of its own that makes it happen every time. A wait for a program to start is long, and says what it waited for when it ends.'
     guards: [.github/scripts/test_stack_controls.py, its planted bugs in ci_controls.py]
+  a-planted-bug-caught-by-a-test-that-was-red-anyway:
+    cause: 'A planted bug counts as caught when exactly the named tests fail. The copy that they run in had no MODULE.bazel of stack/, so a new test failed there before it read anything, and both of its planted bugs looked caught. Another test, of tree_checks.py, had been red in the copy for longer. Nothing ever ran the tests in a copy without a bug'
+    prevention: 'ci_controls.py runs the named tests in a copy without a bug first, and when one is red there the run fails and plants nothing'
+    guards: [.github/scripts/test_ci_controls.py, its planted bug in ci_controls.py]
   a-proof-not-tried-was-called-failed:
     cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
     prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
@@ -700,7 +706,7 @@ lessons:
   a-proof-that-no-job-ran:
     cause: 'The proof of the request reader in stack/http has its own Bazel workspace, and its page said how to build it by hand. No workflow named it. So changes of the reader landed with tests alone, and nobody would have seen its proof fail'
     prevention: 'crypto-proofs.yml names every folder of stack/ that has a MODULE.bazel, both among the paths that start it and in a step that checks it. A test compares the two'
-    guards: [.github/scripts/test_crypto_proofs.py, two planted bugs in ci_controls.py]
+    guards: [.github/scripts/test_crypto_proofs.py, four planted bugs in ci_controls.py]
   a-proof-was-judged-by-an-old-main:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
