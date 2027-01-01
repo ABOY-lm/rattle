@@ -67,6 +67,11 @@ CONTROLS = [
      "test_stack_controls", "test_a_list_beside_a_crate_holds_rows_of_that_crate_as_plain_text"),
     ("scripts/ci_controls.py", "        rows = rows " "+ [row for row, fit in zip(own, fits) if fit]\n", "",
      "test_ci_controls", "test_the_rows_beside_a_crate_are_held_to_the_same"),
+    ("../stack/controls.py", "not all(isinstance(text, str) " "for text in row[:4] + named)", "False",
+     "test_stack_controls", "test_a_list_beside_a_crate_holds_rows_of_that_crate_as_plain_text"),
+    # A planted bug that only names tests which may pass too is never planted, and the run passes.
+    ("scripts/ci_controls.py", "        if all(name.startswith(" '"?") for name in named):', "        if False:",
+     "test_ci_controls", "test_a_planted_bug_of_the_stack_names_a_test_that_has_to_fail"),
     # A new row in the list of one crate runs the planted bugs of every crate built on it, or opens browsers.
     ("scripts/stack_scope.py", "            own.add(beside[1])\n", "            changed.add(beside[1])\n",
      "test_stack_scope", "test_a_row_beside_a_crate_runs_that_crate_alone_and_opens_no_browser"),
@@ -2126,14 +2131,15 @@ def stack_slips(root=ROOT):
     """What no longer fits between the planted bugs of stack/ and its files. A run of the bugs finds the same, but
     takes an hour, and a landing waits for it."""
     stack, slips, texts, tests = root / "stack", [], {}, {}
-    rows = subjects.some("ci-controls", "planted bugs of the stack", stack_rows((stack / "controls.py").read_text("utf-8")))
+    rows = stack_rows((stack / "controls.py").read_text("utf-8"))
     for path in sorted(stack.glob("*/controls.txt")):  # (what a crate keeps beside its code; controls.py reads it alike)
         own = ast.literal_eval(f"[\n{path.read_text('utf-8')}\n]")
-        fits = [isinstance(row, tuple) and len(row) == 5 and row[0] == path.parent.name for row in own]
+        fits = [isinstance(row, tuple) and len(row) == 5 and row[0] == path.parent.name
+                and isinstance(row[4], (str, tuple)) and all(isinstance(text, str) for text in (*row[:4], *row[4])) for row in own]
         slips += [f"stack/{path.parent.name}/controls.txt has a row that is not one of this crate: {str(row)[:100]}"
                   for row, fit in zip(own, fits) if not fit]
         rows = rows + [row for row, fit in zip(own, fits) if fit]
-    for crate, path, old, _, named in rows:
+    for crate, path, old, _, named in subjects.some("ci-controls", "planted bugs of the stack", rows):
         if path not in texts:
             texts[path] = (stack / path).read_text("utf-8") if (stack / path).is_file() else ""
         found = texts[path].count(old)
@@ -2142,7 +2148,10 @@ def stack_slips(root=ROOT):
         if crate not in tests:
             tests[crate] = {name for kind in ("*.rt", "*.rs") for file in (stack / crate).rglob(kind)
                             for name in re.findall(r"\bfn\s+(\w+)", file.read_text("utf-8"))}
-        for name in (named,) if isinstance(named, str) else named:
+        named = (named,) if isinstance(named, str) else named
+        if all(name.startswith("?") for name in named):  # (controls.py would take it for one that waits for Rattle)
+            slips.append(f"a planted bug of stack/{path} names no test that has to fail: {old.strip()[:100]!r}")
+        for name in named:
             name = name.removeprefix("?")
             if name.split("::")[-1] not in tests[crate]:
                 slips.append(f"stack/{crate} has no test {name}, which a planted bug of {path} names")

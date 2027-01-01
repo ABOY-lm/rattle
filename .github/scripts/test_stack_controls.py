@@ -110,7 +110,8 @@ class BesideTheCrates(unittest.TestCase):
         beside = load_controls().beside_the_crates
         self.assertEqual(len(beside(self.with_list(self.ROW))), 1)
         self.assertEqual(beside(self.with_list("")), [])
-        for text in (self.ROW.replace('"sum"', '"tls"', 1), self.ROW.replace('"one", ', ""), '"sum",', '(print("sum"),),'):
+        for text in (self.ROW.replace('"sum"', '"tls"', 1), self.ROW.replace('"one", ', ""), self.ROW.replace('"two"', "2"),
+                     self.ROW.replace('"adds"', "1"), self.ROW.replace('("adds", "?adds_twice")', "3"), '"sum",', '(print("sum"),),'):
             with self.assertRaises(ValueError, msg=text):
                 beside(self.with_list(text))
 

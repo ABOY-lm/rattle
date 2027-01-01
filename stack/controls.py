@@ -21353,6 +21353,9 @@ def beside_the_crates(stack):
         for row in own:
             if not isinstance(row, tuple) or len(row) != 5 or row[0] != folder:
                 raise ValueError("%s/controls.txt has a row that is not one of this crate: %r" % (folder, row))
+            named = (row[4],) if isinstance(row[4], str) else row[4]
+            if not isinstance(named, tuple) or not all(isinstance(text, str) for text in row[:4] + named):
+                raise ValueError("%s/controls.txt has a row with something else than text: %r" % (folder, row))
         rows += own
     return rows
 
