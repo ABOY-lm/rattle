@@ -11,3 +11,4 @@ files:
   - {"path": "rattle/compiler/borrowck/src/moves/flow.rt", "change": "edited", "why": "Add doc comments to moves/flow.rt (#8065, #8677)"}
   - {"path": "rattle/compiler/borrowck/src/origins.rt", "change": "edited", "why": "Add doc comments to origins.rt (#8066)"}
   - {"path": "rattle/compiler/borrowck/src/regions.rt", "change": "edited", "why": "Add doc comments to regions.rt (#8067, #8678)"}
+  - {"path": "rattle/compiler/borrowck/src/regions/compounds.rt", "change": "edited", "why": "Add doc comments to regions/compounds.rt (#8068)"}
