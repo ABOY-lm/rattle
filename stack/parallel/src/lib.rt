@@ -35,6 +35,7 @@ impl Parallel {
         self.collect(items, &|chunk: &[T]| chunk.iter().filter(|item: &&T| keep(*item)).cloned().collect())
     }
 
+    /// Run `work` on the chunks and collect its results in slice order.
     fn collect<T: Sync, U: Send, F: Fn(&[T]) -> Vec<U> + Sync>(&self, items: &[T], work: &F) -> Vec<U> {
         let count = items.len().div_ceil(self.chunk_size);
         if count == 0 {
@@ -84,8 +85,8 @@ impl Parallel {
     }
 }
 
-// Keep a worker's nearby chunks together; a thief takes the farthest one. No two
-// queues are locked at once, and no lock is held while a callback runs.
+/// Take the next index from this worker's range, or the last from a peer's range.
+/// No two queues are locked at once, and no lock is held while a callback runs.
 fn take(queues: &[Mutex<Range<usize>>], worker: usize) -> Option<usize> {
     if let Some(index) = queues[worker].lock().next() {
         return Some(index);

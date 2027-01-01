@@ -75,6 +75,7 @@ words:
   - {"word": "notes", "meaning": "The example notes app"}
   - {"word": "guide", "meaning": "A text that leads a reader step by step, and the app that it builds"}
   - {"word": "panic", "meaning": "A panic, the abort of a program"}
+  - {"word": "parallel", "meaning": "Parallel operations, where more than one thread can work at once"}
   - {"word": "object", "meaning": "An object in object storage, a named piece of data"}
   - {"word": "storage", "meaning": "Keeping objects in a cloud"}
   - {"word": "store", "meaning": "A place that keeps data, as in Rust's object_store crate"}
