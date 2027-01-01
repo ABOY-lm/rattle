@@ -132,7 +132,7 @@ Author styles override the defaults, including ordinary `hidden`.
 nonnegative margins and `auto`, and uniform `border-width` and `border-style`
 or a uniform width-and-style `border` shorthand. Adjacent block margins
 collapse to the larger value. Layout diagnoses collapse at a parent edge
-or through an adjoining empty box, and margins on flex items.
+or through an adjoining empty box.
 
 A visible list marker gives `list-marker`. Use `list-style: none` to lay out
 the list item without a marker. Empty `span` and `label` with zero insets
@@ -142,8 +142,8 @@ and margins have zero-sized rectangles. Other inline line boxes give
 
 ## Textless flex
 
-Use `display: flex` on a supported element. This slice lays out one line
-in source order with row or column direction, gap, grow, shrink, basis,
+Use `display: flex` on a supported element. Items are laid out
+in rows or columns, with gaps, grow, shrink, basis,
 min and max sizes, cross-axis alignment and main-axis justification.
 The flex shorthand, `flex-basis: content` and explicit auto values
 participate in the same cascade.
@@ -155,14 +155,45 @@ distributes rounded 1/64 px shares and freezes items that hit their bounds.
 The available-size and freezing rules follow the
 [flexible-length algorithm](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths).
 
-The line is limited to 256 visible items. Wrapping, reverse directions,
-`order`, margins and unresolved intrinsic sizes are diagnosed. When a
+Flex items accept nonnegative margins in pixels, `em`, `rem` and percentages
+and accept `auto`. All four percentage margins use the container's content
+width. Fixed margins count toward the outer size and reduce the space
+available for stretch. Flex item margins never collapse. Auto margins
+absorb positive space before alignment, use zero on overflow and prevent
+stretch in the cross axis. A fractional share of a layout unit for an auto
+margin is diagnosed at the item. Intrinsic sizing still requires a known
+basis for descendant margins.
+
+Use `flex-wrap: wrap` or `flex-flow` to allow multiple lines. The outer
+hypothetical main size, including fixed margins and the main-axis gap,
+determines where each line ends. An oversized item starts its own line.
+An indefinite-height column uses one line. A column whose auto height is
+limited by `max-height` is diagnosed when that limit could cause wrapping.
+Each line accepts up to 256 visible items.
+
+`align-content` supports `normal`, `stretch`, `start`, `end`, `flex-start`,
+`flex-end`, `center`, `space-between`, `space-around` and `space-evenly`.
+Positional values accept `safe` or `unsafe`. On a box that is no flex
+container any value but `normal` is diagnosed. A `nowrap` container has a
+single line that fills its cross size. A `wrap` container measures each
+line from its items and aligns the lines even when there is only one.
+Percentage gaps with an indefinite basis resolve to zero. A fractional
+line offset or stretch share is diagnosed, as is stretch into extra
+cross space from a minimum on an indefinite size.
+
+`row-reverse`, `column-reverse` and `wrap-reverse` begin at the right or lower
+edge. `flex-start` and `flex-end` turn with them, `start` and `end` don't.
+Items follow each other by `order`, a whole number, and then by the document.
+The boxes keep their paths and their order in the document.
+
+Baseline values of `align-content`, negative margins and unresolved
+intrinsic sizes are diagnosed. When a
 subunit factor sum limits free space, the limit must be a whole layout unit.
 A nonempty nested flex container with definite dimensions can participate when its automatic
 minimum is available or it has an explicit main-axis minimum such as
 `min-width: 0` in a row. An unresolved cross-axis percentage uses the item's
 intrinsic size. Stretch applies to computed `auto` cross sizes. An unresolved
 percentage minimum is zero. Overflowing `space-around` and `space-evenly`
-align at the main-axis start. Geometry and work limits also apply.
+align at `start`, as in Chrome. Geometry and work limits also apply.
 
 The same `--native-boxes` run compares the flex fixtures at the 1/64 px edge bound.
