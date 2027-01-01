@@ -212,7 +212,15 @@ Float minimum and maximum use `setp`, whose ordered comparisons are false on NaN
 comparison is true on NaNs. PTX leaves the operand selection to this instruction sequence. These kernels copy the
 right operand when both are NaNs and keep the selected operand's bits, including for signaling NaNs.
 
-The other kernels of these two files have runs, not theorems, and the model is stricter than PTX in two places. A thread that ends while
+For `sum_u32`, `EmittedBlockSumsProof.lean` states that in the interleaving model every maximal schedule for a
+covering grid of power-of-two blocks finishes without a race, writes the wrapped sum of each block's slice, and
+preserves the input and other global cells under the stated buffer and index bounds.
+It also proves that repeating with the tests' block count and feeding back each completed launch's outputs gives
+the whole wrapped sum, including zero for an empty input.
+These theorems cover the saved integer sum instructions in the model, with no claim about hardware, fresh
+compiler output, the other reductions, or PTX weak memory.
+
+The model is stricter than PTX in two places. A thread that ends while
 others of its block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote.
 It is also simpler: memory has one order for all threads, so it can't judge a kernel that uses an atomic operation to
 tell another thread that other cells are ready. An atomic operation without a scope in its name has the scope `.gpu`,
