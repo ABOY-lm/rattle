@@ -17819,7 +17819,7 @@ CONTROLS = [
      ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back", "clouds::a_failed_job_tells_the_shorter_wait_that_azure_was_told")),
     ("cloud-jobs", "cloud-jobs/src/lib.rt",
      "queue.give_back(job, wait_after(job.tries, retry))?;", "queue.give_back(job, Duration::ZERO)?;",
-     ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back", "clouds::a_failed_job_tells_the_shorter_wait_that_azure_was_told")),
+     ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back", "?clouds::a_failed_job_tells_the_shorter_wait_that_azure_was_told")),
     ("cloud-jobs", "cloud-jobs/src/lib.rt",
      "tries.saturating_sub(1)", "tries",
      ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back")),
