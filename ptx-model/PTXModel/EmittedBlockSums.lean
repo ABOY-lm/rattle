@@ -179,6 +179,19 @@ def leastU32 : Reduction32 :=
 
 #guard leastU32.matchesEntry "least_u32"
 
+/-- Unsigned maximum, padded with zero. -/
+def greatestU32 : Reduction32 :=
+  selectionReduction ⟨fun a b => decide (a < b), .setp .gt 3 12 (.reg 10), fun _ _ => rfl⟩
+    0 (fun a => -unsignedKey a) (fun a b h => unsignedKey_inj a b (by omega))
+    (fun a b => by
+      have h : a < b ↔ -unsignedKey b < -unsignedKey a := by rw [unsignedKey_lt]; omega
+      simp only [h]) (fun a => by
+      change -unsignedKey a ≤ 0
+      unfold unsignedKey
+      omega)
+
+#guard greatestU32.matchesEntry "greatest_u32"
+
 /-- The tests and the repeated-launch theorem use the same launch dimensions, even for an empty input. -/
 def reductionBlocks (threads length : Nat) : Nat :=
   max 1 ((length + threads - 1) / threads)
