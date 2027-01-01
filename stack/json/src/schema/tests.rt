@@ -602,6 +602,19 @@ fn deep_values_are_refused_when_the_schema_is_read() {
     assert_eq!(Schema::read(&doc).unwrap_err().why, "value nested too deep");
 }
 
+#[test]
+fn a_validation_without_work_left_says_so_once() {
+    // Every element has a path of its own with the long key in it: an issue for each would hold 64 copies.
+    let key = "k".repeat(256 * 1024);
+    let list = Value::Object(vec![(key, Value::Array(vec![Value::Null; 2_000]))].into());
+    let items = r##"{"items":true}"##;
+    for every in [items.to_string(), format!(r##"{{"not":{{"not":{items}}}}}"##), format!(r##"{{"anyOf":[{items},{items}]}}"##)] {
+        let errors = schema(&format!(r##"{{"additionalProperties":{every},"required":["a","b","c"],"allOf":[{every},{every}]}}"##)).validate(&list);
+        let told: Vec<&str> = errors.iter().filter(|e| e.why.contains("limit reached")).map(|e| e.why.as_str()).collect();
+        assert_eq!(told.len(), 1, "{every}: {told:?}");
+    }
+}
+
 fn hits_the_work_limit(schema_text: &str, instance: &Value) -> bool {
     schema(schema_text).validate(instance).iter().any(|e| e.why.contains("limit reached"))
 }

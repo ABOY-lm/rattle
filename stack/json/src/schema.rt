@@ -56,6 +56,8 @@ const BYTES_PER_WORK: usize = 1024;
 /// Why NaN fails a bound. It is reported as a limit, so that `not`, `anyOf` and `oneOf` do not take the
 /// failure for an answer: under `not` a NaN would otherwise pass the range it negates.
 const NAN: &str = "NaN cannot be compared with a bound";
+/// Why a validation that used up `MAX_WORK` fails.
+const OUT_OF_WORK: &str = "validation work limit reached";
 
 /// Why a schema is refused, and the JSON Pointer into the schema document
 /// where that was found.
@@ -135,6 +137,7 @@ impl Schema {
             refs: Cell::new((std::ptr::null(), 0)),
             hits: Cell::new(0),
             work: Cell::new(MAX_WORK),
+            spent: Cell::new(false),
         };
         let mut errors = Vec::new();
         // The root is an object (`read` refuses otherwise), so `via` is
@@ -456,6 +459,9 @@ struct Validator<'a> {
     hits: Cell<usize>,
     /// Work left in the `MAX_WORK` budget.
     work: Cell<usize>,
+    /// Whether there was too little of it for a step. Then nothing more is checked: the one issue that says so
+    /// is enough, and a copy of a long path for each thing left would not be.
+    spent: Cell<bool>,
 }
 
 impl Validator<'_> {
@@ -472,11 +478,17 @@ impl Validator<'_> {
         self.push(errors, path, via, why);
     }
 
+    /// Whether nothing more is looked at: there are enough issues, or there is no work left and that was told.
+    fn is_done(&self, errors: &[Issue]) -> bool {
+        errors.len() >= MAX_ERRORS || self.spent.get()
+    }
+
     /// One unit of the work budget, and those for `bytes` of text; false once
     /// `MAX_WORK` units are spent.
     fn spend(&self, bytes: usize) -> bool {
         let left = self.work.get().checked_sub(1 + bytes / BYTES_PER_WORK);
         self.work.set(left.unwrap_or(0));
+        self.spent.set(self.spent.get() || left.is_none());
         left.is_some()
     }
 
@@ -551,7 +563,11 @@ impl Validator<'_> {
 
     /// Checks `instance` against `schema` and adds what is wrong to `errors`, inside the limits on depth, work and errors.
     fn check(&self, schema: &Value, instance: &Value, path: &str, via: &'static str, errors: &mut Vec<Issue>) {
-        if errors.len() >= MAX_ERRORS {
+        if self.is_done(errors) {
+            // (a combinator that tries this schema must not take it for one that matched)
+            if self.spent.get() {
+                self.hits.set(self.hits.get() + 1);
+            }
             return;
         }
         let depth = self.depth.get();
@@ -561,7 +577,7 @@ impl Validator<'_> {
         }
         // The path was copied for this check.
         if !self.spend(path.len()) {
-            self.limit(errors, path, via, "validation work limit reached");
+            self.limit(errors, path, via, OUT_OF_WORK);
             return;
         }
         self.depth.set(depth + 1);
@@ -594,7 +610,7 @@ impl Validator<'_> {
             })
             .unwrap_or(0);
         for (key, kw) in entries {
-            if errors.len() >= MAX_ERRORS {
+            if self.is_done(errors) {
                 return;
             }
             match key.as_str() {
@@ -633,13 +649,13 @@ impl Validator<'_> {
                         // With no property to look for, the loop would go through the instance for nothing.
                         let inst = if schema_props.is_empty() { &[][..] } else { inst.as_slice() };
                         for (k, v) in inst {
-                            if errors.len() >= MAX_ERRORS {
+                            if self.is_done(errors) {
                                 break;
                             }
                             let mut found = None;
                             for (pk, sub) in schema_props {
                                 let Some(same) = self.same_text(pk, k) else {
-                                    self.limit(errors, path, "properties", "validation work limit reached");
+                                    self.limit(errors, path, "properties", OUT_OF_WORK);
                                     break;
                                 };
                                 if same {
@@ -659,14 +675,14 @@ impl Validator<'_> {
                             let Value::String(s) = name else { continue };
                             // An object with no key leaves nothing below to pay for the name.
                             if inst.is_empty() && !self.spend(0) {
-                                self.limit(errors, path, "required", "validation work limit reached");
+                                self.limit(errors, path, "required", OUT_OF_WORK);
                                 break;
                             }
                             let mut present = false;
                             let mut exhausted = false;
                             for (k, _) in inst {
                                 let Some(same) = self.same_text(k, s) else {
-                                    self.limit(errors, path, "required", "validation work limit reached");
+                                    self.limit(errors, path, "required", OUT_OF_WORK);
                                     exhausted = true;
                                     break;
                                 };
@@ -676,12 +692,12 @@ impl Validator<'_> {
                                 }
                             }
                             if exhausted {
-                                continue;
+                                break;
                             }
                             if !present {
                                 // The message copies the name.
                                 if s.len() >= BYTES_PER_WORK && !self.spend(s.len()) {
-                                    self.limit(errors, path, "required", "validation work limit reached");
+                                    self.limit(errors, path, "required", OUT_OF_WORK);
                                     break;
                                 }
                                 self.push(errors, path, "required", format!("missing required property \"{s}\""));
@@ -692,7 +708,7 @@ impl Validator<'_> {
                 "additionalProperties" => {
                     if let Value::Object(inst) = instance {
                         for (k, v) in inst {
-                            if errors.len() >= MAX_ERRORS {
+                            if self.is_done(errors) {
                                 break;
                             }
                             let mut known = false;
@@ -700,7 +716,7 @@ impl Validator<'_> {
                             if let Some(p) = props {
                                 for (pk, _) in p {
                                     let Some(same) = self.same_text(pk, k) else {
-                                        self.limit(errors, path, "additionalProperties", "validation work limit reached");
+                                        self.limit(errors, path, "additionalProperties", OUT_OF_WORK);
                                         exhausted = true;
                                         break;
                                     };
@@ -722,7 +738,7 @@ impl Validator<'_> {
                 "items" => {
                     if let Value::Array(items) = instance {
                         for (i, item) in items.iter().enumerate().skip(prefix_len) {
-                            if errors.len() >= MAX_ERRORS {
+                            if self.is_done(errors) {
                                 break;
                             }
                             self.check(kw, item, &child_path(path, &i.to_string()), "items", errors);
@@ -732,7 +748,7 @@ impl Validator<'_> {
                 "prefixItems" => {
                     if let (Value::Array(subs), Value::Array(items)) = (kw, instance) {
                         for (i, sub) in subs.iter().enumerate() {
-                            if errors.len() >= MAX_ERRORS {
+                            if self.is_done(errors) {
                                 break;
                             }
                             let Some(item) = items.get(i) else { break };
@@ -757,7 +773,7 @@ impl Validator<'_> {
                 "minLength" => {
                     if let (Value::Number(min), Value::String(s)) = (kw, instance) {
                         let Some(len) = self.characters(s) else {
-                            self.limit(errors, path, "minLength", "validation work limit reached");
+                            self.limit(errors, path, "minLength", OUT_OF_WORK);
                             continue;
                         };
                         if (len as f64) < *min {
@@ -768,7 +784,7 @@ impl Validator<'_> {
                 "maxLength" => {
                     if let (Value::Number(max), Value::String(s)) = (kw, instance) {
                         let Some(len) = self.characters(s) else {
-                            self.limit(errors, path, "maxLength", "validation work limit reached");
+                            self.limit(errors, path, "maxLength", OUT_OF_WORK);
                             continue;
                         };
                         if (len as f64) > *max {
@@ -815,7 +831,7 @@ impl Validator<'_> {
                 "allOf" => {
                     if let Value::Array(subs) = kw {
                         for sub in subs {
-                            if errors.len() >= MAX_ERRORS {
+                            if self.is_done(errors) {
                                 break;
                             }
                             self.check(sub, instance, path, "allOf", errors);
@@ -889,7 +905,7 @@ impl Validator<'_> {
                         let root = self.root;
                         // A long `$ref` is decoded again at every hop.
                         if r.len() >= BYTES_PER_WORK && !self.spend(r.len()) {
-                            self.limit(errors, path, "$ref", "validation work limit reached");
+                            self.limit(errors, path, "$ref", OUT_OF_WORK);
                             continue;
                         }
                         match resolve_ref(root, self.defs, r) {

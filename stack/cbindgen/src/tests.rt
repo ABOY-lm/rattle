@@ -380,6 +380,26 @@ fn a_name_means_what_its_module_says() {
 }
 
 #[test]
+fn a_pointer_of_two_words_is_never_written_as_one() {
+    // What can't be said is a `void *` behind a pointer, but not if it is as wide as a slice as well.
+    let long = "L".repeat(1_100);
+    for (what, name) in [
+        (format!("pub struct {long} {{ a: u8, tail: [u8] }}"), long.as_str()),
+        (format!("pub type {long} = str;"), long.as_str()),
+        ("pub struct G<T> { a: T, tail: [u8] }".to_string(), "G<u8>"),
+        ("#[cfg(unix)] pub struct C { a: u8, tail: [u8] }".to_string(), "C"),
+        ("#[cfg(unix)] pub type A = [u8];".to_string(), "A"),
+    ] {
+        let source = format!("{what} #[unsafe(no_mangle)] extern \"C\" fn f(a: &{name}) {{}}");
+        let written = header_of(&[("src/lib.rt", &source)]);
+        assert_eq!(written.left_out.len(), 1, "{:.60}: {}", what, written.header);
+        assert!(!written.header.contains("f("), "{:.60}", what);
+    }
+    let thin = format!("pub struct {long} {{ a: u8 }} #[unsafe(no_mangle)] extern \"C\" fn f(a: &{long}) {{}}");
+    has(&header(&thin), "void f(const void *a);");
+}
+
+#[test]
 fn a_name_that_depends_on_the_system_is_not_guessed() {
     let source = "
         mod a { #[repr(C)] pub struct It { x: u8 } #[repr(C)] pub struct Other { x: u8 } }

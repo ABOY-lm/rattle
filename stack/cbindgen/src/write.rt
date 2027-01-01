@@ -238,8 +238,28 @@ impl<'a> Writer<'a> {
         let all = self.all;
         let (item, module) = &all.items[index];
         let name = &item.name;
+        // Whether it is wide comes first: a pointer to what is only unsaid below is a `void *`, which has one word.
+        let wide = match &item.kind {
+            Kind::Alias(ty) => match self.settle(*module, ty, by_value, depth + 1) {
+                Err(No::Wide(reason)) => Some(reason),
+                // (refused below)
+                _ if item.generic || item.condition.is_some() => None,
+                // (the name of an alias is not written)
+                settled => return settled,
+            },
+            // A struct is as wide as its last field.
+            Kind::Struct(fields) => match fields.last().map(|last| self.settle(*module, &last.ty, false, depth + 1)) {
+                Some(Err(No::Wide(reason))) if name.len() > MAX_NAME => Some(format!("a type whose name has more than {MAX_NAME} letters, which ends with {reason}")),
+                Some(Err(No::Wide(reason))) => Some(format!("`{name}`, which ends with {reason}")),
+                _ => None,
+            },
+            Kind::Enum(_) | Kind::Union | Kind::Const(..) => None,
+        };
+        if let Some(reason) = wide {
+            return Err(No::Wide(reason));
+        }
         if name.len() > MAX_NAME {
-            return unsaid("a type whose name has more than 1000 letters");
+            return unsaid(&format!("a type whose name has more than {MAX_NAME} letters"));
         }
         if item.generic {
             return unsaid(&format!("`{name}`, which has a generic parameter"));
@@ -248,12 +268,7 @@ impl<'a> Writer<'a> {
             return unsaid(&format!("`{name}`, which is only there under `{condition}`"));
         }
         match &item.kind {
-            Kind::Alias(ty) => return self.settle(*module, ty, by_value, depth + 1),
             Kind::Struct(fields) => {
-                // A struct is as wide as its last field.
-                if let Some(last) = fields.last() && let Err(No::Wide(reason)) = self.settle(*module, &last.ty, false, depth + 1) {
-                    return Err(No::Wide(format!("`{name}`, which ends with {reason}")));
-                }
                 if item.repr == ["transparent"] {
                     let mut held = Settled { ty: CType::Nothing, never_null: false };
                     for field in fields {
@@ -265,7 +280,7 @@ impl<'a> Writer<'a> {
                     return Ok(held);
                 }
             }
-            Kind::Enum(_) | Kind::Union | Kind::Const(..) => {}
+            Kind::Alias(_) | Kind::Enum(_) | Kind::Union | Kind::Const(..) => {}
         }
         if by_value && let Body::Opaque(reason) = self.body(index) {
             return unsaid(&match reason {

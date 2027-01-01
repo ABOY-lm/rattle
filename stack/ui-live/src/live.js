@@ -15,14 +15,25 @@ import {apply, build, childSpace, encodeEvent, inputValue, syncField} from "./ui
 
 const KINDS = ["click", "input", "submit", "keydown"];
 
-// What tells one field from another. (`form.id` can be a field of the form that is called `id`.)
-const formId = field => field.form?.getAttribute("id") ?? "";
+// A form has its fields under their names, before what every element has: for one called `getAttribute` or
+// `parentNode`, `form.parentNode` is that field. So what may be a form is asked by the browser's own functions.
+const getter = (kind, name) => Object.getOwnPropertyDescriptor(kind.prototype, name).get;
+const parentNode = getter(Node, "parentNode"), childNodes = getter(Node, "childNodes"), nodeType = getter(Node, "nodeType");
+const parentElement = getter(Node, "parentElement");
+const {getAttribute, hasAttribute, closest} = Element.prototype;
+
+// What tells one field from another.
+const formId = field => field.form ? getAttribute.call(field.form, "id") ?? "" : "";
 const mark = field => JSON.stringify([field.localName, field.type, field.name, field.id, formId(field),
     field.type === "radio" ? field.value : ""]);
 // The names that an edit of `field` has in the app. It bubbles, and an outer one may be the one that tells the row.
 function handlers(field) {
     const names = [], by = "[data-on-input]";
-    for (let node = field.closest(by); node; node = node.parentElement?.closest(by)) names.push(node.getAttribute("data-on-input"));
+    for (let node = field; node; node = parentElement.call(node)) {
+        node = closest.call(node, by);
+        if (!node) break;
+        names.push(getAttribute.call(node, "data-on-input"));
+    }
     return JSON.stringify(names);
 }
 
@@ -118,7 +129,7 @@ export function connect(host, url, {retry = 1000} = {}) {
             const now = marked(old.localName, of);
             if (now.length !== count) continue;
             const target = own && count === 1 ? now[0]
-                : steps.reduce((node, step) => node?.childNodes[step], host.firstChild);
+                : steps.reduce((node, step) => node && childNodes.call(node)[step], host.firstChild);
             if (!now.includes(target) || handlers(target) !== event) continue;
             if (old.type === "checkbox" || old.type === "radio") target.checked = old.checked;
             else target.value = old.value;
@@ -135,11 +146,12 @@ export function connect(host, url, {retry = 1000} = {}) {
     function path(target, type) {
         const steps = [];
         let handled = false;
-        for (let node = target; node !== host; node = node.parentNode) {
+        for (let node = target, parent; node !== host; node = parent) {
             // A node that a patch took out of the page has no parent.
-            if (!node?.parentNode || node.nodeType !== Node.ELEMENT_NODE) return null;
-            handled ||= node.hasAttribute("data-on-" + type);
-            if (node.parentNode !== host) steps.push(Array.prototype.indexOf.call(node.parentNode.childNodes, node));
+            parent = node && parentNode.call(node);
+            if (!parent || nodeType.call(node) !== Node.ELEMENT_NODE) return null;
+            handled ||= hasAttribute.call(node, "data-on-" + type);
+            if (parent !== host) steps.push(Array.prototype.indexOf.call(childNodes.call(parent), node));
         }
         return handled ? steps.reverse() : null;
     }

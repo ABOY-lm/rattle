@@ -103,6 +103,10 @@ WHERE c.oid OPERATOR(pg_catalog.=) pg_catalog.to_regclass($1)::pg_catalog.oid";
 /// with the rights of this connection. `SET ROLE` to the owner does not confine it: a trigger function of the owner runs
 /// as the owner then, and a `SET ROLE NONE` in it gives it the rights of the role that logged in. So log in as the owner.
 ///
+/// The schema's owner is believed not to race: every statement finds the table by its name, and a schema can be
+/// renamed while a table in it is locked. A role that owns the schema and may also create schemas could put another
+/// one in its place between the look and the statement. Keep the table in a schema whose owner you trust.
+///
 /// Rules, defaults and policies are the owner's alone to make. Rows are not looked at: a role that was granted
 /// `INSERT` can write them.
 pub fn trusted_table(conn: &mut Connection, name: &str) -> Result<Option<String>, Error> {

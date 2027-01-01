@@ -29,13 +29,20 @@ writeFileSync(join(folder, "ui.js"),
     "export const syncField = (field) => { (globalThis.__synced ??= []).push(field); };\n");
 const {encodeEvent} = await import(realUiUrl);
 const realTimers = {set: globalThis.setTimeout, clear: globalThis.clearTimeout};
-const realNode = globalThis.Node;
-globalThis.Node = {ELEMENT_NODE: 1};
+const realNode = globalThis.Node, realElement = globalThis.Element;
+// The browser's own functions, which a fake node answers itself, or its `real` if it has fields called like them.
+const own = (node) => node.real ?? node;
+globalThis.Node = {ELEMENT_NODE: 1, prototype: Object.defineProperties({}, Object.fromEntries(
+    ["parentNode", "parentElement", "childNodes", "nodeType"].map((name) => [name, {get() { return own(this)[name]; }}])))};
+globalThis.Element = {prototype: Object.fromEntries(["getAttribute", "hasAttribute", "closest"].map((name) =>
+    [name, function (...of) { return own(this)[name](...of); }]))};
 after(() => {
     globalThis.setTimeout = realTimers.set;
     globalThis.clearTimeout = realTimers.clear;
     if (realNode === undefined) delete globalThis.Node;
     else globalThis.Node = realNode;
+    if (realElement === undefined) delete globalThis.Element;
+    else globalThis.Element = realElement;
     rmSync(folder, {recursive: true, force: true});
 });
 
@@ -417,6 +424,32 @@ test("a draft goes into no other row of a list", () => {
         assert.deepEqual(typed(), kept ? ["two, edited"] : [], now.join());
         stop();
     }
+});
+
+test("a form with fields called like the browser's own names holds up nothing", () => {
+    // `form.getAttribute` is then the field of that name, which can't be called.
+    const shadowed = (value) => {
+        const view = form("name", value), {root, field} = view, names = ["getAttribute", "hasAttribute", "nodeType", "closest"];
+        field.formId = "f";
+        root.real = {nodeType: 1, hasAttribute: () => false, childNodes: root.childNodes, get parentNode() { return root.parentNode; }};
+        field.form = {real: {getAttribute: () => "f"}};
+        for (const name of names) root[name] = field.form[name] = {localName: "input", name};
+        return view;
+    };
+    const {show, input, stop} = editing();
+    drop();
+    const old = show(shadowed("A"), {session: "a", seq: 5});
+    drop();
+    old.value = "Ada";
+    input(old);
+    const field = show(shadowed("A"), {session: "a", seq: 5});
+    assert.equal(field.value, "Ada");
+    assert.deepEqual(typed(), ["Ada"]);
+    FakeSocket.instances.at(-1).onmessage({data: JSON.stringify({seq: 6, patches: []})});
+    field.value = "Ada L";
+    input(field);
+    assert.deepEqual(typed(), ["Ada", "Ada L"], "the next edit is sent as well");
+    stop();
 });
 
 test("a draft goes into no other field", () => {
