@@ -5029,7 +5029,7 @@ rows:
     rust: "rdkafka, rskafka"
     openrattle: "No"
     issue: 2329
-    reason: "No client yet."
+    reason: "stack/kafka encodes five request types and decodes their responses and uncompressed record batches. Connections and consumer groups are still pending."
   - id: lib-graphql
     area: backend
     feature: "A GraphQL server"

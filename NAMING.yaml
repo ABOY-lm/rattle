@@ -93,6 +93,7 @@ words:
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
   - {"word": "protobuf", "meaning": "Protocol Buffers binary messages"}
+  - {"word": "kafka", "meaning": "Apache Kafka binary protocol"}
   - {"word": "proofs", "meaning": "Proofs"}
   - {"word": "publish", "meaning": "Send files to the place where others get them, as in `cargo publish`"}
   - {"word": "pwa", "meaning": "Progressive web app"}

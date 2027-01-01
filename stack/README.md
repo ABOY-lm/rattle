@@ -24,6 +24,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`pdf`](pdf/README.md) | Deterministic PDF 1.7 writing: pages, printable ASCII text, lines and raw RGB images, no I/O | | [#2335](https://github.com/openrattleorg/rattle/issues/2335) |
 | [`toml`](toml/README.md) | TOML 1.0 reader for configuration files: tables, arrays of tables, inline tables, arrays, all four string forms, integers in four bases with underscores, floats with inf and nan, booleans, and offset and local date-times kept as their text after validation | | |
 | [`protobuf`](protobuf/README.md) | Protocol Buffers (proto3) binary messages with typed fields and bounded decoding, without I/O | | [#2327](https://github.com/openrattleorg/rattle/issues/2327) |
+| [`kafka`](kafka/README.md) | Kafka protocol codecs for version discovery, metadata, produce, fetch, offset lookup and uncompressed record batches | | [#2329](https://github.com/openrattleorg/rattle/issues/2329) |
 | [`bson`](bson/README.md) | Bounded BSON 1.1 document and value codec, without I/O | | [#2325](https://github.com/openrattleorg/rattle/issues/2325) |
 | [`xml`](xml/README.md) | Bounded streaming XML 1.0 in UTF-8, with a deterministic escaping writer and no DTD or external entities | | [#2331](https://github.com/openrattleorg/rattle/issues/2331) |
 | [`yaml`](yaml/README.md) | Bounded YAML 1.2 configuration subset: typed scalars, block and flow collections and a deterministic writer; no aliases | | [#2332](https://github.com/openrattleorg/rattle/issues/2332) |

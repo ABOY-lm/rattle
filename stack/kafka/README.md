@@ -1,0 +1,34 @@
+# Kafka protocol
+
+The crate writes client requests and reads broker responses. It also reads and
+writes uncompressed magic-2 record batches. Everything takes or returns bytes.
+
+| API | Version |
+| --- | --- |
+| ApiVersions | 3, with the v0 response header and the legacy error-35 body accepted |
+| Metadata | 9 |
+| Produce | 9 |
+| Fetch | 12 |
+| ListOffsets | 6, the flexible version for Kafka 2.8 |
+
+Use `messages::encode_request` with a request value, correlation id and optional
+client id. Feed incoming chunks to `FrameReader::push` and advance by its consumed
+count. Pass each completed payload and the expected correlation id to
+`messages::decode_response::<RequestType>`. Use the same `Limits` for the frame
+reader and response decoder. The byte limit excludes the four-byte frame prefix.
+The element limit covers entries in nested arrays, tags and record batches.
+
+Use `records::encode_batch` to make bytes for Produce.
+Fetch returns decoded batches in each partition. The decoder verifies the
+CRC-32C before reading records, skips control batches and discards a final
+partial batch. Use `RecordBatch::offset` and `RecordBatch::timestamp` to turn
+each record's deltas into absolute values. Fetch issues full read-uncommitted
+requests, and ListOffsets looks up the earliest, latest or a given timestamp.
+For Produce requests with zero acknowledgments, the broker sends no response.
+
+The tests use hand-written protocol fixtures. No real broker was used.
+
+## Not here yet
+
+Connections, sign-in, TLS, consumer groups, idempotent producers, compression,
+transactions and incremental fetch sessions.
