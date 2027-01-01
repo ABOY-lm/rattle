@@ -44,6 +44,53 @@ fn empty_document_and_empty_block_item_are_null() {
 }
 
 #[test]
+fn document_markers_need_a_line_of_their_own() {
+    assert_eq!(parse("--- true"), Err(Refused { line: 1, column: 5, why: "content after document marker" }));
+    assert_eq!(parse("a: 1\n--- b: 2"), Err(Refused { line: 2, column: 5, why: "content after document marker" }));
+    for input in ["... true", "a: 1\n... b: 2", "--- |", "--- &x", "--- !!str"] {
+        assert_eq!(parse(input).unwrap_err().why, "content after document marker", "{input:?}");
+    }
+    assert_eq!(parse("--- # start\ntrue\n...\t# end\n"), Ok(Value::Bool(true)));
+    assert_eq!(parse("---x"), Ok(text("---x")));
+    assert_eq!(parse("...x"), Ok(text("...x")));
+    assert_eq!(parse("a: --- true"), Ok(object(vec![("a", text("--- true"))])));
+}
+
+#[test]
+fn flow_indicators_need_a_plain_scalar_character_after_them() {
+    for source in ["[-]", "[?, x]", "{k: ?}", "[-[]]", "[?{}]"] {
+        assert_eq!(parse(source).unwrap_err().why, "unexpected block indicator", "{source:?}");
+    }
+    assert_eq!(parse(r#"[-1, "-", ?name]"#), Ok(Value::Sequence(vec![
+        Value::Integer(-1), text("-"), text("?name"),
+    ])));
+}
+
+#[test]
+fn tabs_may_separate_scalars_but_not_indent_compact_collections() {
+    assert_eq!(parse("-\ta: 1\n  b: 2"), Err(Refused { line: 1, column: 2, why: "tab in indentation" }));
+    assert_eq!(parse("- \t- x"), Err(Refused { line: 1, column: 3, why: "tab in indentation" }));
+    assert_eq!(parse("-\ta\n-\t[x]\n- a:\t1"), Ok(Value::Sequence(vec![
+        text("a"), Value::Sequence(vec![text("x")]), object(vec![("a", Value::Integer(1))]),
+    ])));
+}
+
+#[test]
+fn byte_order_marks_are_allowed_only_at_start_or_in_quotes() {
+    assert_eq!(parse("a: 1\n\u{feff}a: 2"), Err(Refused {
+        line: 2, column: 1, why: "unexpected byte order mark",
+    }));
+    assert_eq!(parse("a: [é\u{feff}b]"), Err(Refused {
+        line: 1, column: 7, why: "unexpected byte order mark",
+    }));
+    for source in ["# \u{feff}", "--- # \u{feff}", "- # \u{feff}", "a: # \u{feff}", "'x' # \u{feff}"] {
+        assert_eq!(parse(source).unwrap_err().why, "unexpected byte order mark", "{source:?}");
+    }
+    assert_eq!(parse("\u{feff}a: 1"), Ok(object(vec![("a", Value::Integer(1))])));
+    assert_eq!(parse("'a\u{feff}': \"b\u{feff}\""), Ok(object(vec![("a\u{feff}", text("b\u{feff}"))])));
+}
+
+#[test]
 fn core_schema_distinguishes_numbers_bools_and_strings() {
     // YAML 1.2.2 §10.3.2 and example 10.9. YAML 1.1 "yes" remains a string.
     let cases = [
@@ -111,6 +158,10 @@ fn malformed_and_out_of_scope_forms_fail_at_the_input() {
                    "abc\u{0}", "'unclosed", "a: |\n  line", "%YAML 1.2\n---\nx", "---\na\n---\nb", "---\n...\n..."] {
         assert!(parse(source).is_err(), "{source:?}");
     }
+    for source in ["a: |", "a: >"] {
+        assert_eq!(parse(source).unwrap_err().why, "block scalars are not supported", "{source:?}");
+    }
+    assert_eq!(parse("%x").unwrap_err().why, "unexpected scalar indicator");
     assert_eq!(parse("abc: 1\nabc: 2\n"), Err(Refused { line: 2, column: 1, why: "duplicate mapping key" }));
     assert_eq!(parse("a:\n  b: \"\\q\"\n"), Err(Refused { line: 2, column: 8, why: "unknown escape" }));
 }
@@ -143,6 +194,9 @@ fn the_same_depth_limit_holds_for_block_flow_and_mixed_collections() {
     assert!(parse(&block).is_ok());
     block.push_str(&format!("{}two: value\n", " ".repeat(MAX_DEPTH)));
     assert_eq!(parse(&block).unwrap_err().why, "collection nesting limit exceeded");
+    let sequence = format!("{}null", "- ".repeat(MAX_DEPTH));
+    assert!(parse(&sequence).is_ok());
+    assert_eq!(parse(&format!("- {sequence}")).unwrap_err().why, "collection nesting limit exceeded");
     let mut value = Value::Null;
     for _ in 0..MAX_DEPTH {
         value = Value::Sequence(vec![value]);

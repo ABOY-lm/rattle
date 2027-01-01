@@ -13,10 +13,10 @@ assert_eq!(yaml::parse(&saved)?, value);
 
 | Reads | Limits and choices |
 |---|---|
-| Indented mappings and sequences, including `- name: Ada` | Indent children with spaces. A sequence used as a mapping value needs child indentation. |
+| Indented mappings and sequences, including `- name: Ada` | Indent children with spaces, including compact block children after a dash. A sequence used as a mapping value needs child indentation. |
 | Single-line flow mappings and sequences, including empty ones and a trailing comma | Mapping keys must be strings. Quote names that would otherwise read as numbers, booleans or null. A duplicate key is refused. |
 | Plain, single-quoted and double-quoted scalars | Quoting keeps strings as strings. Plain scalars use [YAML 1.2.2 Core resolution](https://yaml.org/spec/1.2.2/#1032-tag-resolution): null, booleans, decimal/octal/hex `i64`, `f64`, or text. Numbers that overflow their representation are refused. |
-| A single document with optional `---` and `...` marker lines, comments, LF and CRLF | A document with no value is `Null`. Errors report a 1-based line and UTF-8 byte column (after the optional initial BOM). |
+| A single document with optional `---` and `...` marker lines, comments, LF and CRLF | Marker lines may have a comment but no value on the same line. A document with no value is `Null`. Errors report a 1-based line and UTF-8 byte column after any initial byte order mark. Elsewhere, a byte order mark is accepted only inside quotes. |
 
 Anchors, aliases and explicit tags are refused; no expansion is attempted. The
 reader does not support block scalars (`|` or `>`), multiline quoted, plain or

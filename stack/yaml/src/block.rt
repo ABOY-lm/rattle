@@ -1,6 +1,6 @@
 //! The indentation-sensitive part of the reader, over borrowed physical lines.
 
-use crate::inline::Inline;
+use crate::inline::{reject_byte_order_mark, Inline};
 use crate::{Refused, Value, MAX_DEPTH, MAX_SIZE};
 use std::collections::BTreeSet;
 
@@ -30,9 +30,13 @@ impl<'a> Line<'a> {
         Line { text, number: self.number, indent: self.indent + marker + tail.len() - text.len() }
     }
 
-    /// Reports whether the rest of the line contains no value.
-    fn empty(self) -> bool {
-        self.text.is_empty() || self.text.starts_with('#')
+    /// Reports whether the rest of the line is blank or a valid comment.
+    fn empty(self) -> Result<bool, Refused> {
+        if self.text.starts_with('#') {
+            reject_byte_order_mark(self.text, self.number, self.indent + 1)?;
+            return Ok(true);
+        }
+        Ok(self.text.is_empty())
     }
 
     /// Recognizes a block sequence indicator, not a dash in a scalar.
@@ -40,13 +44,13 @@ impl<'a> Line<'a> {
         self.text == "-" || self.text.starts_with("- ") || self.text.starts_with("-\t")
     }
 
-    /// Recognizes a document marker at column one, with only a possible comment after it.
+    /// Recognizes a separated document marker at column one.
     fn marker(self, word: &str) -> bool {
         if self.indent != 0 {
             return false;
         }
         if let Some(tail) = self.text.strip_prefix(word) {
-            return tail.is_empty() || (starts_space(tail) && self.after(word.len()).empty());
+            return tail.is_empty() || starts_space(tail);
         }
         false
     }
@@ -82,7 +86,13 @@ pub(crate) fn read(text: &str) -> Result<Value, Refused> {
         if body.starts_with('\t') {
             return Err(at.error("tab in indentation"));
         }
-        if !at.empty() {
+        if at.boundary() {
+            let tail = at.after(3);
+            if !tail.empty()? {
+                return Err(tail.error("content after document marker"));
+            }
+        }
+        if !at.empty()? {
             lines.push(at);
         }
     }
@@ -117,7 +127,7 @@ impl<'a> Reader<'a> {
         let value = match self.next() {
             Some(line) if !line.boundary() => {
                 self.at += 1;
-                self.node(line, 0)?
+                self.node(line, 0, None)?
             }
             _ => Value::Null,
         };
@@ -130,12 +140,20 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
-    /// Chooses block collection or inline value at a node boundary.
-    fn node(&mut self, line: Line<'a>, depth: usize) -> Result<Value, Refused> {
-        if line.dash() {
+    /// Chooses a block collection or an inline value. A tab after a parent dash
+    /// may separate an inline value but may not indent a block collection.
+    fn node(&mut self, line: Line<'a>, depth: usize, tab: Option<usize>) -> Result<Value, Refused> {
+        let dash = line.dash();
+        let colon = if dash { None } else { line.inline().block_colon()? };
+        if let Some(column) = tab {
+            if dash || colon.is_some() {
+                return Err(Refused { line: line.number, column, why: "tab in indentation" });
+            }
+        }
+        if dash {
             return self.sequence(line, inside(line, depth)?);
         }
-        if let Some(colon) = line.inline().block_colon()? {
+        if let Some(colon) = colon {
             return self.mapping(line, colon, inside(line, depth)?);
         }
         line.inline().finish(depth)
@@ -146,7 +164,7 @@ impl<'a> Reader<'a> {
         if let Some(line) = self.next() {
             if line.indent > parent.indent {
                 self.at += 1;
-                return self.node(line, depth);
+                return self.node(line, depth, None);
             }
         }
         Ok(Value::Null)
@@ -157,7 +175,13 @@ impl<'a> Reader<'a> {
         let mut items = Vec::new();
         loop {
             let item = line.after(1);
-            let value = if item.empty() { self.child(line, depth)? } else { self.node(item, depth)? };
+            let value = if item.empty()? {
+                self.child(line, depth)?
+            } else {
+                let separator = &line.text[1..item.indent - line.indent];
+                let tab = separator.find('\t').map(|at| line.indent + at + 2);
+                self.node(item, depth, tab)?
+            };
             items.push(value);
             match self.next() {
                 Some(next) if next.indent == line.indent && next.dash() => {
@@ -180,7 +204,7 @@ impl<'a> Reader<'a> {
                 return Err(line.error("duplicate mapping key"));
             }
             let item = line.after(colon + 1);
-            let value = if item.empty() { self.child(line, depth)? } else { item.inline().finish(depth)? };
+            let value = if item.empty()? { self.child(line, depth)? } else { item.inline().finish(depth)? };
             pairs.push((key, value));
             match self.next() {
                 Some(next) if next.indent == line.indent && !next.boundary() => {

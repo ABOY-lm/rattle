@@ -3,6 +3,19 @@
 use crate::{scalar, Refused, Value, MAX_DEPTH};
 use std::collections::BTreeSet;
 
+/// A byte order mark after the start of the source must be in quoted text.
+pub(crate) fn reject_byte_order_mark(text: &str, line: usize, column: usize) -> Result<(), Refused> {
+    if let Some(at) = text.find('\u{feff}') {
+        return Err(Refused { line, column: column + at, why: "unexpected byte order mark" });
+    }
+    Ok(())
+}
+
+/// Reports whether a byte belongs to the punctuation reserved for flow collections.
+fn flow_indicator(byte: u8) -> bool {
+    matches!(byte, b',' | b'[' | b']' | b'{' | b'}')
+}
+
 /// A parser over the remainder of one physical line, without its leading indentation.
 pub(crate) struct Inline<'a> {
     text: &'a str,
@@ -48,10 +61,13 @@ impl<'a> Inline<'a> {
         let value = self.value(depth, false)?;
         let end = self.at;
         self.spaces();
-        if self.byte().is_none() || (self.at > end && self.byte() == Some(b'#')) {
-            Ok(value)
-        } else {
-            Err(self.error("unexpected text after value"))
+        match self.byte() {
+            None => Ok(value),
+            Some(b'#') if self.at > end => {
+                reject_byte_order_mark(&self.text[self.at..], self.line, self.column + self.at)?;
+                Ok(value)
+            }
+            _ => Err(self.error("unexpected text after value")),
         }
     }
 
@@ -89,7 +105,7 @@ impl<'a> Inline<'a> {
         }
         match self.text.as_bytes().get(self.at + 1) {
             None | Some(b' ' | b'\t') => true,
-            Some(b',' | b'[' | b']' | b'{' | b'}') if flow => true,
+            Some(&byte) if flow => flow_indicator(byte),
             _ => false,
         }
     }
@@ -98,7 +114,7 @@ impl<'a> Inline<'a> {
     fn plain_end(&mut self, flow: bool) {
         let start = self.at;
         while let Some(b) = self.byte() {
-            if self.colon(flow) || (flow && matches!(b, b',' | b'[' | b']' | b'{' | b'}')) {
+            if self.colon(flow) || (flow && flow_indicator(b)) {
                 break;
             }
             if b == b'#' && (self.at == start || matches!(self.text.as_bytes().get(self.at - 1), Some(b' ' | b'\t'))) {
@@ -111,12 +127,14 @@ impl<'a> Inline<'a> {
     /// Reads a supported plain scalar, refusing constructs that need a different reader.
     fn plain(&mut self, flow: bool) -> Result<&'a str, Refused> {
         let start = self.at;
+        let next = self.text.as_bytes().get(start + 1);
         match self.byte() {
             Some(b'&' | b'*') => return Err(self.error("anchors and aliases are not supported")),
             Some(b'!') => return Err(self.error("explicit tags are not supported")),
             Some(b'|' | b'>') => return Err(self.error("block scalars are not supported")),
             Some(b'%' | b'@' | b'`' | b',' | b']' | b'}' | b'#') => return Err(self.error("unexpected scalar indicator")),
-            Some(b'?' | b'-') if matches!(self.text.as_bytes().get(self.at + 1), None | Some(b' ' | b'\t')) => {
+            Some(b'?' | b'-') if matches!(next, None | Some(b' ' | b'\t'))
+                || (flow && next.is_some_and(|&byte| flow_indicator(byte))) => {
                 return Err(self.error("unexpected block indicator"));
             }
             _ => {}
@@ -126,6 +144,7 @@ impl<'a> Inline<'a> {
         if text.is_empty() {
             return Err(self.error("expected scalar"));
         }
+        reject_byte_order_mark(text, self.line, self.column + start)?;
         // Leave the separating spaces for the caller to distinguish a comment from text.
         self.at = start + text.len();
         Ok(text)
