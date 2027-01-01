@@ -4111,9 +4111,9 @@ rows:
     rust: "Terraform, Pulumi"
     openrattle: "No"
     issue: 1423
-    reason: "stack/deploy writes a setup for Google Cloud with the app and a database and a bucket. OpenTofu checks it in CI, but it has never made a real setup."
-    done_steps: [the file for Google Cloud with no secret in it, a check of every resource and argument by OpenTofu]
-    open_steps: [a run that makes the setup in a real project, a setup for the other clouds]
+    reason: "stack/deploy writes a setup for AWS and one for Google Cloud, each with the app and a database and a bucket. OpenTofu checks both in CI, but neither has ever made a real setup."
+    done_steps: [the files for AWS and Google Cloud with no secret in them, a check of every resource and argument by OpenTofu]
+    open_steps: [a run that makes each setup in a real account, a setup for the other clouds]
   - id: compute-launch-nvidia
     area: compute
     feature: "NVIDIA: load a kernel, copy memory and launch it"
