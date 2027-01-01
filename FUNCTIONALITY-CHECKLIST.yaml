@@ -3903,9 +3903,14 @@ rows:
     area: frontend
     feature: "Camera and microphone"
     rust: "Rust UI libraries: media device hooks"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1461
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    origin: fork
+    evidence: [stack/ui-web/src/media.rt]
+    test_file: stack/ui-web/src/tests/media.rt
+    test_name: each_answer_of_the_devices_reads_as_one_update
+    achieved_at: 2026-12-23
+    reason: "In a browser: shows the picture in an element, takes photos and recordings, and stops every device when the element leaves. That was checked with Chrome's own test devices when it was written; no test here does that yet."
   - id: ui-haptics
     area: frontend
     feature: "Vibration and haptics"
