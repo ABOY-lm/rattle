@@ -11,6 +11,7 @@ pub mod offscreen {
 pub use image::{Picture, picture, take};
 pub mod panel;
 mod request;
+mod shortcuts;
 #[cfg(test)]
 mod tests;
 pub use foreign::program::*;
@@ -43,6 +44,7 @@ struct Running {
     windows: RefCell<Vec<Shown>>,
     panels: RefCell<panel::Panels>,
     menus: RefCell<native_menu::Menus>,
+    shortcuts: RefCell<Option<shortcuts::Shortcuts>>,
     x11: bool,
     offscreen: bool,
     picture: Cell<Option<u64>>,
@@ -117,6 +119,11 @@ pub fn running() -> bool {
     ACTIVE.with_borrow(Option::is_some)
 }
 
+/// Whether the current run is an X11 desktop window run.
+pub fn supports_shortcuts() -> bool {
+    ACTIVE.with_borrow(|run| run.as_ref().is_some_and(|run| run.x11))
+}
+
 /// Teardown also runs if Rust unwinds before the first GTK callback.
 struct Active;
 
@@ -129,6 +136,7 @@ impl Drop for Active {
                 // SAFETY: this source was installed on the default context and has not yet dispatched.
                 unsafe { (run.api.source_remove)(source) };
             }
+            run.shortcuts.borrow_mut().take();
             panel::clear(&run);
             let windows = run.windows.borrow().clone();
             for shown in windows {
@@ -188,6 +196,7 @@ fn start(app: &App<'_>, program: Box<dyn Program>, offscreen: bool) -> Result<(R
     let run = Rc::new(Running {
         api, context, main_loop: MainLoop::new(api), url, follow: app.follow, program: RefCell::new(program),
         windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: !offscreen && is_x11(api), offscreen, picture: Cell::new(None), first_view: Cell::new(None),
+        shortcuts: RefCell::new(None),
         stopping: Cell::new(false), panic: Cell::new(None),
     });
     ACTIVE.set(Some(run.clone()));
@@ -326,9 +335,15 @@ impl Running {
         while !self.stopping.get() {
             let next = self.program.borrow_mut().next();
             let Some((number, action)) = next else { break };
-            // Shortcuts belong to the program, not to a window, and there are none on Linux yet.
             if let Act::Hold(hotkey) = &action {
-                self.program.borrow_mut().refused(hotkey.number, hotkey::Refusal::Failed);
+                let result = if self.x11 && self.shown(number).is_some() {
+                    shortcuts::hold(self, number, hotkey)
+                } else {
+                    Err(hotkey::Refusal::Failed)
+                };
+                if let Err(reason) = result {
+                    callback(self, (), || self.program.borrow_mut().refused(hotkey.number, reason));
+                }
                 continue;
             }
             if let Act::Bar(menus) = action {
@@ -346,6 +361,14 @@ impl Running {
                     }
                     self.open(number, &config);
                 }
+                continue;
+            }
+            if let Act::LetGo(hotkey) = action {
+                shortcuts::let_go(self, number, Some(hotkey));
+                continue;
+            }
+            if let Act::Press(hotkey) = action {
+                shortcuts::press(self, number, hotkey);
                 continue;
             }
             let Some(shown) = self.shown(number) else { continue };
@@ -366,9 +389,11 @@ impl Running {
             }
         }
         self.start_pages();
-        // Not before the program has had its say: it may open another window when it hears that the last one closed.
+        // Give actions queued by the close callback a chance to open another window.
         if self.windows.borrow().is_empty() {
             self.stop();
+        } else {
+            shortcuts::dispatch(self);
         }
     }
 
@@ -554,6 +579,7 @@ unsafe extern "C" fn closed(window: Ptr, _: Ptr) {
     if let Some(run) = active() {
         if let Some(number) = run.number_for_window(window) {
             run.windows.borrow_mut().retain(|shown| shown.window != window);
+            shortcuts::let_go(&run, number, None);
             panel::dismiss(number);
             native_menu::closed(&run, number);
             if !run.stopping.get() {

@@ -113,7 +113,7 @@ pub(super) fn test_run(api: Api, windows: Vec<Shown>, program: Idle) -> Running 
     Running {
         api, context: Object { api, ptr: null_mut() }, main_loop: MainLoop::new(api), url: CString::new("fixture:").unwrap(),
         follow: |_, _| Follow::Refuse, program: RefCell::new(Box::new(program)), windows: RefCell::new(windows),
-        panels: RefCell::default(), menus: RefCell::default(), x11: false, offscreen: false, picture: Cell::new(None), first_view: Cell::new(None), stopping: Cell::new(false), panic: Cell::new(None),
+        panels: RefCell::default(), menus: RefCell::default(), x11: false, offscreen: false, picture: Cell::new(None), first_view: Cell::new(None), shortcuts: RefCell::new(None), stopping: Cell::new(false), panic: Cell::new(None),
     }
 }
 
@@ -173,4 +173,16 @@ fn gtk_run_refuses_a_worker_thread_before_startup() {
 fn window_sizes_use_whole_pixels_and_an_unset_minimum() {
     assert_eq!([side(-1.0), side(75.9), side(20_000.0)], [1, 75, 16_384]);
     assert_eq!([minimum(0.0), minimum(0.5), minimum(20_000.0)], [-1, 1, 16_384]);
+}
+
+/// Checks that the backend reserves only the requested modifier combinations and lock variants.
+#[test]
+fn shortcut_lock_variants_never_grab_unrelated_modifiers() {
+    super::shortcuts::test_support::check_lock_variants();
+}
+
+/// Checks that presses with another key or unrelated modifiers are ignored.
+#[test]
+fn x11_shortcuts_match_the_key_and_only_the_requested_modifiers() {
+    super::shortcuts::test_support::check_matching();
 }

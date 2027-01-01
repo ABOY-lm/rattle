@@ -239,7 +239,7 @@ fn error(from: crate::webview::Error) -> Error {
 
 fn shortcut_unavailable() -> bool {
     #[cfg(target_os = "linux")]
-    { crate::webview::running() }
+    { crate::webview::running() && !crate::webview::supports_shortcuts() }
     #[cfg(not(target_os = "linux"))]
     { false }
 }
