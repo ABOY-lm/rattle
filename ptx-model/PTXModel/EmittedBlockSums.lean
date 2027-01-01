@@ -199,8 +199,7 @@ private theorem signedKey_inj (a b : UInt32) (h : signedKey a = signedKey b) : a
   simpa using congrArg Int32.toUInt32 same
 
 private theorem signedKey_lt (a b : UInt32) : a.toInt32 < b.toInt32 ↔ signedKey a < signedKey b := by
-  rw [Int32.lt_iff_toInt_lt]
-  rfl
+  simp only [Int32.lt_iff_toInt_lt, signedKey]
 
 private theorem signedKey_bounds (a : UInt32) : -2147483648 ≤ signedKey a ∧ signedKey a ≤ 2147483647 := by
   have bound : a.toBitVec.toNat < 2 ^ 32 := a.toBitVec.toFin.isLt
@@ -218,6 +217,21 @@ def leastI32 : Reduction32 :=
       exact (signedKey_bounds a).2)
 
 #guard leastI32.matchesEntry "least_i32"
+
+/-- Signed maximum, padded with the least `i32`. -/
+def greatestI32 : Reduction32 :=
+  selectionReduction ⟨fun a b => decide (a.toInt32 < b.toInt32), .setpS32 .gt 3 12 10, fun _ _ => rfl⟩
+    0x80000000 (fun a => -signedKey a) (fun a b h => signedKey_inj a b (by omega))
+    (fun a b => by
+      have h : a.toInt32 < b.toInt32 ↔ -signedKey b < -signedKey a := by rw [signedKey_lt]; omega
+      simp only [h]) (fun a => by
+      change -signedKey a ≤ -signedKey (UInt32.ofNat 0x80000000)
+      have bottom : signedKey (UInt32.ofNat 0x80000000) = -2147483648 := by decide
+      have lower := (signedKey_bounds a).1
+      rw [bottom]
+      omega)
+
+#guard greatestI32.matchesEntry "greatest_i32"
 
 /-- The tests and the repeated-launch theorem use the same launch dimensions, even for an empty input. -/
 def reductionBlocks (threads length : Nat) : Nat :=
