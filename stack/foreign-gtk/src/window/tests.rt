@@ -31,6 +31,18 @@ fn a_place_is_brought_back_to_the_limit() {
     assert_eq!([place(75.9), place(-75.9)], [75, -75]);
 }
 
+/// Checks that GTK menu handlers are removed before their native widgets are destroyed.
+#[test]
+fn a_retired_menu_disconnects_before_destroy() {
+    super::native_menu::test_support::check_retired_menu();
+}
+
+/// Checks that a popup without a realized anchor is released.
+#[test]
+fn a_popup_without_an_anchor_is_released() {
+    super::native_menu::test_support::check_unanchored_popup();
+}
+
 /// Accepts only finite positive zoom factors for WebKitGTK.
 #[test]
 fn zoom_requires_a_finite_positive_factor() {
@@ -40,6 +52,18 @@ fn zoom_requires_a_finite_positive_factor() {
     for value in [0.1, 1.0, 10.0] {
         assert!(valid_zoom(value));
     }
+}
+
+/// Checks that a late callback releases an abandoned snapshot's Cairo surface.
+#[test]
+fn an_abandoned_snapshot_releases_its_surface() {
+    super::image::test_support::check_abandoned_snapshot();
+}
+
+/// Checks that the GTK offscreen host ends when its original view closes.
+#[test]
+fn an_offscreen_host_does_not_take_over_a_replacement() {
+    super::image::test_support::check_initial_window();
 }
 
 /// Returns a non-null stand-in for a borrowed GDK object.
@@ -173,4 +197,10 @@ fn gtk_run_refuses_a_worker_thread_before_startup() {
 fn window_sizes_use_whole_pixels_and_an_unset_minimum() {
     assert_eq!([side(-1.0), side(75.9), side(20_000.0)], [1, 75, 16_384]);
     assert_eq!([minimum(0.0), minimum(0.5), minimum(20_000.0)], [-1, 1, 16_384]);
+}
+
+/// Checks that GTK cannot call a retired chooser's handler during destruction.
+#[test]
+fn a_retired_panel_disconnects_before_destroy() {
+    super::panel::test_support::check_retired_panel();
 }

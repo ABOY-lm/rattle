@@ -413,7 +413,7 @@ unsafe extern "C" fn input(view: Ptr, event: Ptr, _: Ptr) -> c_int {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod test_support {
     use super::*;
     use super::super::tests::{shown, test_run, Idle};
     use std::cell::RefCell;
@@ -441,8 +441,7 @@ mod tests {
         _: Option<unsafe extern "C" fn(Ptr, Ptr)>, _: c_int) -> c_ulong { 7 }
 
     /// Checks that menus disconnect both popup and item handlers before destroying the root.
-    #[test]
-    fn a_retired_menu_disconnects_before_destroy() {
+    pub(crate) fn check_retired_menu() {
         let mut api = Api::stub();
         api.disconnect = disconnect;
         api.destroy = destroy;
@@ -458,8 +457,7 @@ mod tests {
     }
 
     /// Checks that an unrealized owner does not keep an orphaned popup or its handler.
-    #[test]
-    fn a_popup_without_an_anchor_is_released() {
+    pub(crate) fn check_unanchored_popup() {
         let mut api = Api::stub();
         api.menu_new = menu;
         api.ref_sink = sink;

@@ -225,7 +225,7 @@ fn pixels(api: &Api, source: Ptr, (width, height): (usize, usize)) -> Option<Pic
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod test_support {
     use super::*;
     use super::super::tests::{shown, test_run, Idle};
     use std::cell::RefCell;
@@ -243,13 +243,14 @@ mod tests {
     }
 
     /// A late snapshot result is released without allocating another surface.
-    #[test]
-    fn an_abandoned_snapshot_releases_its_surface() {
+    pub(crate) fn check_abandoned_snapshot() {
         let mut api = Api::stub();
         api.snapshot_finish = finish;
         api.surface_destroy = destroy;
         let api = Box::leak(Box::new(api));
-        let request = Box::into_raw(Box::new(Capture { api, size: (1, 1), result: Weak::new() }));
+        let result = Rc::new(Cell::new(None));
+        let request = Box::into_raw(Box::new(Capture { api, size: (1, 1), result: Rc::downgrade(&result) }));
+        drop(result);
         FREED.with_borrow_mut(Vec::clear);
         // SAFETY: the stand-in API supplies the only native argument and takes the owned request once.
         unsafe { captured(null_mut(), null_mut(), request.cast()) };
@@ -257,8 +258,7 @@ mod tests {
     }
 
     /// The host keeps the first view even if it has other windows to choose from.
-    #[test]
-    fn an_offscreen_host_does_not_take_over_a_replacement() {
+    pub(crate) fn check_initial_window() {
         let first = shown(1, 10);
         let second = shown(2, 20);
         let run = test_run(Api::stub(), vec![first, second], Idle::default());
