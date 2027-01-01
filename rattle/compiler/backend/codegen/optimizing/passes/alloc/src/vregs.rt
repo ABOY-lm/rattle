@@ -247,7 +247,7 @@ impl VRegs {
         }
     }
 
-    /// Whether the bundle is live at the entry of the block: its first range
+    /// Whether the bundle is live at the entry of the function: its first range
     /// starts at point 0.
     fn is_live_at_entry(&self, b: VReg) -> bool {
         match self.firsts[b.id as usize % MAX_VREGS] {
@@ -315,8 +315,8 @@ impl VRegs {
         }
     }
 
-    /// Adds a range as the register's first, in a new row of the table, and sets
-    /// `full` when no row is left.
+    /// Adds a range as the register's first, in a new row of the table. When no row
+    /// is left it sets `full` and adds nothing.
     fn add_first(&mut self, v: VReg, start: u32, end: u32, origin: Origin)
         requires {
             Ranged self.old
