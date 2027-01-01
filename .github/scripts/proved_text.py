@@ -22,6 +22,8 @@ MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
 # The proved crate must export an item that the shipped one keeps to itself.
 OWN = re.compile(r"(\s*)pub\(crate\) (?=(?:const |unsafe )*(?:fn|struct|trait|type|const) )")
+# What may hold a quotation mark without opening a text: a whole text, a character, a comment.
+CLOSED = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^\\'])'|//.*""")
 # Fewer marks than this means that the search is broken, or that proved code lost its mark.
 FEWEST = 10
 
@@ -84,6 +86,11 @@ def declared(line):
     return OWN.sub(r"\1pub ", line, count=1) if OWN.match(line) else line
 
 
+def open_text(lines):
+    """The number of the first line, from 0, that leaves a text open, or None."""
+    return next((at for at, line in enumerate(lines) if '"' in CLOSED.sub("", line)), None)
+
+
 def compare(path, name, first, here):
     """What is wrong with one marked part of the file path, or None."""
     if here is None:
@@ -91,6 +98,10 @@ def compare(path, name, first, here):
     proved = path.parent.parent / name
     if not proved.is_file():
         return f"{path}:{first - 1}: there is no {proved}"
+    # In a text over several lines, a line may look like a contract or a declaration and would be passed over.
+    for file, start, lines in ((path, first, here), (proved, 1, proved.read_text().splitlines())):
+        if (at := open_text(lines)) is not None:
+            return f"{file}:{start + at}: a text goes on in the next line, and this check reads line by line"
     here = list(here)
     while here and not here[-1]:
         here.pop()

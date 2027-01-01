@@ -759,6 +759,9 @@ CONTROLS = [
                           "test_a_shipped_file_of_rattle_is_read_too")),
     ("scripts/proved_text.py", "MODEL.match(text)", "False",
      "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate")),
+    # A line inside a text of the program is passed over like a contract.
+    ("scripts/proved_text.py", """if '"' in CLOSED.sub("", line)""", "if False",
+     "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
     # A function of one crate only, whose proved text is public, counts as changed.
     ("scripts/proved_text.py", ' and declared(a) != b', "",
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
