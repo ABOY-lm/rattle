@@ -6,6 +6,7 @@
 //! Reads a pattern into a tree. What isn't supported is refused by name and never taken for something else.
 
 use crate::{MAX_DEPTH, Refused};
+use std::collections::HashSet;
 
 /// The last character there is.
 const LAST: u32 = 0x10_ffff;
@@ -85,7 +86,7 @@ pub(crate) struct Pattern {
 
 /// Reads a whole pattern.
 pub(crate) fn parse(pattern: &str) -> Result<Pattern, Refused> {
-    let mut parser = Parser { pattern, at: 0, depth: 0, sets: Vec::new(), names: Vec::new() };
+    let mut parser = Parser { pattern, at: 0, depth: 0, sets: Vec::new(), names: Vec::new(), known: HashSet::new() };
     let root = parser.either()?;
     // Only a parenthesis that closes nothing ends the alternatives before the end.
     if parser.at < pattern.len() {
@@ -101,6 +102,8 @@ struct Parser<'a> {
     depth: usize,
     sets: Vec<Set>,
     names: Vec<Option<String>>,
+    /// The names that are taken.
+    known: HashSet<String>,
 }
 
 impl Parser<'_> {
@@ -232,14 +235,14 @@ impl Parser<'_> {
         while self.peek().is_some_and(|next: char| next == '_' || next.is_ascii_alphanumeric()) {
             self.at += 1;
         }
-        let name = &self.pattern[at..self.at];
+        let name = self.pattern[at..self.at].to_string();
         if name.is_empty() || name.starts_with(|first: char| first.is_ascii_digit()) || !self.takes(">") {
             return Err(Refused { at, why: "a name has letters, digits and `_`, starts with no digit and ends with `>`" });
         }
-        if self.names.iter().any(|known: &Option<String>| known.as_deref() == Some(name)) {
+        if !self.known.insert(name.clone()) {
             return Err(Refused { at, why: "another group has this name" });
         }
-        Ok(name.to_string())
+        Ok(name)
     }
 
     /// The character that an escape stands for. Its `\` is at `at`.

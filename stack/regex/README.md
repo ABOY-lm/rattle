@@ -41,11 +41,11 @@ assert_eq!(swapped, "1=a, 2=b");
 - **Groups:** numbered from 1 on by their opening parentheses. A group in a repetition keeps its last round.
 - **All matches:** each starts where the one before ended, or later. A match that reads nothing right at the end of the one before is left out, so `a*` finds only `aa` in `aa`.
 - **How it stays linear:** all ways through a pattern advance together, one character at a time. Two ways that are at the same point of the pattern go on alike, so one of them is dropped. The work for each character is at most a small multiple of the steps of the pattern, and for `captures` also of its groups. That holds for each search. Finding all matches can take up to the square of the text if the pattern looks far ahead for short matches, as `.*x|a` does where there is no `x`.
-- **Limits:** `Regex::new` takes patterns of up to 10 000 steps (`MAX_STEPS`), and a repetition such as `a{100}` counts 100 times. `Regex::with_steps` sets another limit. Groups nest up to 200 deep.
+- **Limits:** `Regex::new` takes patterns of up to 10 000 steps (`MAX_STEPS`), and a repetition such as `a{100}` counts 100 times. It can't have more groups than that either. `Regex::with_steps` sets another limit. Groups nest up to 200 deep.
 - **Refused**, with the place and the reason: everything that isn't in the table. References to what a group matched and looking ahead or behind stay out, because they can't be searched in linear time.
 - **Not there yet:** `\d`, `\w`, `\s`, `\b`, `\p{…}`, flags such as `(?i)`.
 
-Nothing here is proved. The tests compare 24 000 random searches and their groups with a slow matcher that tries one way after the other, and count the steps of patterns that take such a matcher exponential time.
+Nothing here is proved. The tests compare more than 22 000 random searches and their groups with a slow matcher that tries one way after the other (up to 24 000, less those on which it gives up), and count the steps of patterns that take such a matcher exponential time.
 
 ```sh
 stack/test.sh regex

@@ -281,6 +281,9 @@ fn steps_and_depth_are_limited() {
     // Two characters and the end.
     assert!(Regex::with_steps("ab", 3).is_ok());
     assert!(Regex::with_steps("ab", 2).unwrap_err().why.contains("too many steps"));
+    // A group that is repeated 0 times has no step, and counts all the same.
+    assert!(Regex::with_steps("(a){0}(b){0}", 2).is_ok());
+    assert!(Regex::with_steps("(a){0}(b){0}(c){0}", 2).unwrap_err().why.contains("too many groups"));
     // Far too many steps to be written out before they are counted.
     assert!(Regex::new("(?:(?:(?:a{999999}){999999}){999999}){999999}").unwrap_err().why.contains("too many steps"));
 }

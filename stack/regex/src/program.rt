@@ -39,6 +39,10 @@ pub(crate) struct Program {
 impl Program {
     /// Writes the steps of a pattern, `most` of them at most.
     pub(crate) fn new(pattern: Pattern, most: usize) -> Result<Program, Refused> {
+        // A search keeps two places for each group, also for one that has no steps, such as `(a){0}`.
+        if pattern.names.len() > most {
+            return Err(Refused { at: 0, why: "the pattern has too many groups" });
+        }
         let mut writer = Writer { steps: Vec::new(), most };
         writer.node(&pattern.root)?;
         writer.add(Step::Done)?;
