@@ -719,7 +719,7 @@ fn last_bound_first<'a>(it: TraitImplRef<'a>) -> Vec<(usize, BoundRef<'a>)> {
     bounds
 }
 
-/// Returns the region for each lifetime in `ty`, resolved through `at`, or `Region::Static` when a declared lifetime has no stored region.
+/// Returns the region for each of `ty`'s own lifetimes, resolved through `at`, or `Region::Static` when a declared lifetime has no stored region.
 fn regions_at(ty: TypeRef<'_>, at: &Arguments<'_>) -> Vec<Region> {
     let mut regions = Vec::new();
     for lifetime in ty.lifetimes() {
