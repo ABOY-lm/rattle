@@ -207,5 +207,5 @@ fn read(answer: &Value) -> Option<Option<Job>> {
     };
     let word = |name: &str| message.get(name)?.as_str().map(str::to_string);
     let tries = message.get("Attributes")?.get("ApproximateReceiveCount")?.as_str()?.parse().ok()?;
-    Some(Some(Job { id: word("MessageId")?, body: word("Body")?, tries, receipt: word("ReceiptHandle")?.as_str().into() }))
+    Some(Some(Job { id: word("MessageId")?, body: word("Body")?, tries, receipt: word("ReceiptHandle")?.as_str().into(), ends: None }))
 }

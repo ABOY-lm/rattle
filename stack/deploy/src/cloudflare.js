@@ -5,6 +5,8 @@
 const IDLE_MS = 10 * 60 * 1000;
 // A container that isn't healthy after this long is stopped, and the request is answered with 503.
 const START_MS = 30 * 1000;
+// What a container of an older image has to end its requests, before it is stopped for the new one.
+const DRAIN_MS = 30 * 1000;
 
 export default {
   async fetch(request, env) {
@@ -31,8 +33,9 @@ export class App {
   }
 
   async fetch(request) {
+    const ready = this.ready();
     try {
-      await this.ready();
+      await ready;
     } catch {
       return new Response("The app is not ready.\n", { status: 503, headers: { "Retry-After": "5" } });
     }
@@ -51,8 +54,11 @@ export class App {
     try {
       return await this.app().fetch(new Request(url, new Request(request, { headers, redirect: "manual" })));
     } catch {
-      // Never sent again: the app may have acted on it. The next request asks for the health first.
-      this.forget();
+      // Never sent again: the app may have acted on it. The next request asks for the health first, unless another
+      // has begun to since this one went out.
+      if (this.starting === ready) {
+        this.forget();
+      }
       return new Response("The app did not answer.\n", { status: 502 });
     }
   }
@@ -83,9 +89,17 @@ export class App {
   }
 
   async start() {
+    const image = this.container.images.app;
+    // A deploy starts this object again and leaves its container as it is, with the image from before.
+    if (this.container.running) {
+      const old = (await this.container.inspect())?.image;
+      if (old && old !== image) {
+        await this.drain();
+      }
+    }
     if (!this.container.running) {
       this.container.start({
-        image: this.container.images.app,
+        image,
         instance: SIZE,
         env: { ...this.variables, PORT: String(PORT) },
         enableInternet: true,
@@ -104,6 +118,17 @@ export class App {
     }
     await this.container.destroy();
     throw new Error("the app was not healthy in time");
+  }
+
+  async drain() {
+    const ended = this.container.monitor().catch(() => {});
+    this.container.signal(15);
+    let timer;
+    await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(resolve, DRAIN_MS)))]);
+    clearTimeout(timer);
+    if (this.container.running) {
+      await this.container.destroy();
+    }
   }
 
   async healthy() {

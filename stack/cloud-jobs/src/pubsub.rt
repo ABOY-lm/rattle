@@ -178,7 +178,7 @@ fn read(answer: &Value) -> Option<Option<Job>> {
     let body = String::from_utf8(base64::decode(message.get("data")?.as_str()?)?).ok()?;
     // Absent or 0 when the subscription does not count.
     let tries = received.get("deliveryAttempt").and_then(|n| n.as_f64()).map_or(1, |n| (n as u32).max(1));
-    Some(Some(Job { id: message.get("messageId")?.as_str()?.to_string(), body, tries, receipt: received.get("ackId")?.as_str()?.into() }))
+    Some(Some(Job { id: message.get("messageId")?.as_str()?.to_string(), body, tries, receipt: received.get("ackId")?.as_str()?.into(), ends: None }))
 }
 
 /// `{"error": {"code": 404, "message": .., "status": "NOT_FOUND"}}`

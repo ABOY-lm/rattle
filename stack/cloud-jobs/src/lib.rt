@@ -43,6 +43,8 @@ pub struct Job {
     pub tries: u32,
     /// What the queue wants back to delete it.
     receipt: Receipt,
+    /// The second since 1970 from which on the queue has dropped it, where a job must not be hidden for longer.
+    ends: Option<i64>,
 }
 
 /// Without the body, which a log should not have by accident.

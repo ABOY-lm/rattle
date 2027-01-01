@@ -110,7 +110,7 @@ Tested in `src/tests.rt` and `src/tests/clouds.rt`, the first four with each clo
 
 - a job leaves the queue only after it succeeded, or if it was done before;
 - one that fails or panics comes back after 10 seconds, then 20, then 40, up
-  to an hour;
+  to an hour. Pub/Sub does it its own way, which the table above tells;
 - one whose machine stops in the middle comes back after `hold`, five minutes
   if nothing else is said;
 - one that the queue delivers twice runs once, as far as `Once` remembers. If

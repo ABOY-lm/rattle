@@ -79,8 +79,9 @@ fn origin(address: &str) -> Result<String, Error> {
     if !url.is_private() {
         return Err(Error::BadQueue("another machine is reached over https only"));
     }
-    if url.target != "/" {
-        return Err(Error::BadQueue("the address has a path"));
+    // A fragment is never sent, so `Url` leaves it out. What is asked for would stand behind it.
+    if url.target != "/" || address.contains('#') {
+        return Err(Error::BadQueue("the address has more than a host"));
     }
     Ok(address.trim_end_matches('/').to_string())
 }
@@ -89,13 +90,23 @@ fn origin(address: &str) -> Result<String, Error> {
 /// every second.
 pub fn until<J>(wait: Duration, ask: impl Fn() -> Result<Option<J>, Error>) -> Result<Option<J>, Error> {
     let start = Instant::now();
+    until_by(wait, ask, || start.elapsed(), sleep)
+}
+
+/// The same with a clock, which says how long it has been, and a way to rest.
+pub fn until_by<J>(
+    wait: Duration,
+    ask: impl Fn() -> Result<Option<J>, Error>,
+    elapsed: impl Fn() -> Duration,
+    rest: impl Fn(Duration),
+) -> Result<Option<J>, Error> {
     loop {
         let job = ask()?;
-        let left = wait.saturating_sub(start.elapsed());
+        let left = wait.saturating_sub(elapsed());
         if job.is_some() || left.is_zero() {
             return Ok(job);
         }
-        sleep(left.min(Duration::from_secs(1)));
+        rest(left.min(Duration::from_secs(1)));
     }
 }
 

@@ -484,7 +484,7 @@ fn an_answer_that_cannot_be_read_is_an_error() {
         let error = Error::Service(400, "QueueDoesNotExist".to_string());
         assert_eq!(queue.receive(ZERO), Err(error.clone()));
         // A delete that was refused is no success.
-        let job = Job { id: "i".into(), body: "SECRET-BODY".into(), tries: 1, receipt: "r".into() };
+        let job = Job { id: "i".into(), body: "SECRET-BODY".into(), tries: 1, receipt: "r".into(), ends: None };
         assert_eq!((queue.delete(&job), queue.keep(&job, ZERO)), (Err(error.clone()), Err(error)));
         assert_eq!(format!("{job:?}"), r#"Job("i", delivered 1 times)"#);
         *service.says.lock().unwrap() = Some((200, " ".repeat(7 * 1024 * 1024 + 1)));

@@ -146,7 +146,7 @@ fn read(answer: &Response) -> Option<Option<Job>> {
     let Some(message) = only(&list, "messages")? else { return Some(None) };
     let word = |name: &str| message.get(name)?.as_str();
     let tries = message.get("deliveryCount")?.as_f64()? as u32;
-    Some(Some(Job { id: id(answer)?, body: word("content")?.to_string(), tries, receipt: word("receipt")?.into() }))
+    Some(Some(Job { id: id(answer)?, body: word("content")?.to_string(), tries, receipt: word("receipt")?.into(), ends: None }))
 }
 
 /// The number of the one message in the answer, digit for digit. `json` reads numbers with 53 bits and these have 64, so

@@ -147,17 +147,20 @@ impl Queue {
         self.ask("DELETE", &self.one(job, &receipt), None).map(|_| ())
     }
 
-    /// Lets a job that still runs stay hidden for `time` from now on, at most seven days.
+    /// Lets a job that still runs stay hidden for `time` from now on, at most seven days, and at most until just before
+    /// the queue drops it: the service refuses a longer time.
     pub fn keep(&self, job: &Job, time: Duration) -> Result<(), Error> {
         // Held meanwhile, since the receipt is good for one change, and the next one needs the new receipt.
         let mut receipt = job.receipt.lock();
-        let target = format!("{}&visibilitytimeout={}", self.one(job, &receipt), whole(time.min(MAX_HIDDEN)));
+        // A second less, since this clock is read in whole seconds.
+        let left = job.ends.map_or(MAX_HIDDEN, |ends| Duration::from_secs((ends - now() - 1).max(0) as u64));
+        let target = format!("{}&visibilitytimeout={}", self.one(job, &receipt), whole(time.min(MAX_HIDDEN).min(left)));
         let answer = self.ask("PUT", &target, Some(&job.body))?;
         *receipt = answer.header("x-ms-popreceipt").ok_or(Error::Unreadable)?.to_string();
         Ok(())
     }
 
-    /// Lets the job come back after `time`.
+    /// Lets the job come back after `time`, with the limits of `keep`.
     pub fn give_back(&self, job: &Job, time: Duration) -> Result<(), Error> {
         self.keep(job, time)
     }
@@ -210,7 +213,8 @@ fn read(xml: &str) -> Option<Option<Job>> {
     }
     let body = String::from_utf8(base64::decode(element(xml, "MessageText")?)?).ok()?;
     let tries = element(xml, "DequeueCount")?.parse().ok()?;
-    Some(Some(Job { id: element(xml, "MessageId")?.to_string(), body, tries, receipt: element(xml, "PopReceipt")?.into() }))
+    let ends = Some(datetime::http::parse(element(xml, "ExpirationTime")?, now())?);
+    Some(Some(Job { id: element(xml, "MessageId")?.to_string(), body, tries, receipt: element(xml, "PopReceipt")?.into(), ends }))
 }
 
 /// The text of the only element `name`. Nothing that is read here has a character that XML has to escape, so a text

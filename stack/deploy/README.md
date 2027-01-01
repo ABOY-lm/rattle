@@ -46,6 +46,7 @@ A container there has no address of its own. A Durable Object holds it, and a sm
 - **At most `max` containers run**, and each request goes to one of them at random. A person's next request can meet another one: keep sessions and data outside, in a database, or set `max` to 1.
 - **The size** is the smallest of Cloudflare's six that has the memory, at most 12 GB. The Worker chooses it.
 - **The first request waits** until the health path answers 200. After 30 seconds the container is stopped and the answer is 503. The health is asked for at a start and after a lost connection, not all the time.
+- **A new version takes over with the next request.** A deploy leaves a running container as it is. The Worker sees that its image is the older one, sends it SIGTERM, gives it 30 seconds to end, and starts the new one. That request waits meanwhile.
 - **A request is never sent twice.** If the app breaks off, the client gets 502, since the app may have acted on it already.
 - **The Worker's variables and secrets are the app's.** `npx wrangler secret put DATABASE_URL` is enough. `PORT` is always the one of the file.
 - **Plain HTTP is sent to HTTPS.** `X-Forwarded-Proto` and `X-Forwarded-For` are written by the Worker, so the app may believe them: what a client sends in them is thrown away.

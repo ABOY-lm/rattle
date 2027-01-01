@@ -7,10 +7,12 @@
 //! service's reference says. The first tests ask the same of all three.
 
 use super::{never, ZERO};
+use crate::web::{now, until_by};
 use crate::{azure, oracle, pubsub, Error, Job, Once, Outcome, Recent};
 use aws::base64;
 use client::Roots;
 use google_storage::{Token, Tokens};
+use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -56,6 +58,8 @@ struct Stand {
     /// The clock goes on by one second with each look for a job.
     ticks: AtomicBool,
     given: AtomicU64,
+    /// After how many seconds Azure drops a job. Zero is a month.
+    drops: AtomicU64,
     /// Answers a delete, and delivers the job again all the same.
     keeps_deleted: AtomicBool,
     asked: Mutex<Vec<Asked>>,
@@ -107,6 +111,10 @@ impl Stand {
             job.receipt = format!("r+/={}", self.number());
         }
         Some(job.receipt.clone())
+    }
+
+    fn dropped_after(&self) -> u64 {
+        Some(self.drops.load(SeqCst)).filter(|n| *n > 0).unwrap_or(30 * 24 * 3600)
     }
 
     fn count(&self) -> usize {
@@ -300,7 +308,9 @@ impl Cloud for azure::Queue {
                 let id = stand.put(&body(), hidden());
                 (201, String::new(), xml(&format!("<QueueMessagesList><QueueMessage><MessageId>{id}</MessageId><PopReceipt>p</PopReceipt></QueueMessage></QueueMessagesList>")))
             }
-            "GET" => ok(stand.take(number(target, "?numofmessages=1&visibilitytimeout=", "")).map_or(xml("<QueueMessagesList />"), |job| listed(&job))),
+            "GET" => ok(stand.take(number(target, "?numofmessages=1&visibilitytimeout=", "")).map_or(xml("<QueueMessagesList />"), |job| listed(&job, stand.dropped_after()))),
+            // By the reference: not later than the job expires.
+            "PUT" if hidden() > stand.dropped_after() => (400, String::new(), xml("<Error><Code>OutOfRangeQueryParameterValue</Code></Error>")),
             "PUT" => {
                 let Some(new) = stand.hide(&receipt(), hidden(), true) else { return gone() };
                 // The service keeps the body that comes with the change.
@@ -321,10 +331,11 @@ fn xml(text: &str) -> String {
 }
 
 /// The answer of the reference to `Get Messages`.
-fn listed(job: &Kept) -> String {
+fn listed(job: &Kept, drops: u64) -> String {
+    let ends = datetime::http::format(now() + drops as i64);
     let (data, date) = (base64::encode(job.body.as_bytes()), "Wed, 23 Dec 2026 08:05:09 GMT");
     xml(&format!(
-        "<QueueMessagesList><QueueMessage><MessageId>{}</MessageId><InsertionTime>{date}</InsertionTime><ExpirationTime>{date}</ExpirationTime><PopReceipt>{}</PopReceipt><TimeNextVisible>{date}</TimeNextVisible><DequeueCount>{}</DequeueCount><MessageText>{data}</MessageText></QueueMessage></QueueMessagesList>",
+        "<QueueMessagesList><QueueMessage><MessageId>{}</MessageId><InsertionTime>{date}</InsertionTime><ExpirationTime>{ends}</ExpirationTime><PopReceipt>{}</PopReceipt><TimeNextVisible>{date}</TimeNextVisible><DequeueCount>{}</DequeueCount><MessageText>{data}</MessageText></QueueMessage></QueueMessagesList>",
         job.id, job.receipt, job.tries
     ))
 }
@@ -490,7 +501,7 @@ each! {
 
     fn a_refusal_is_an_error_without_the_job_or_a_key(queue, stand) {
         stand.jobs.lock().unwrap().clear();
-        let job = Job { id: "1".into(), body: "SECRET-BODY".into(), tries: 1, receipt: "SECRET-RECEIPT".into() };
+        let job = Job { id: "1".into(), body: "SECRET-BODY".into(), tries: 1, receipt: "SECRET-RECEIPT".into(), ends: None };
         // The word of each service for it.
         for (status, body, word) in [
             (404, r#"{"error":{"code":404,"message":"SECRET-BODY","status":"NOT_FOUND"},"code":"NOT_FOUND","x":"<Code>NOT_FOUND</Code>"}"#, "NOT_FOUND"),
@@ -520,7 +531,7 @@ each! {
     fn another_machine_is_asked_over_https_only(queue, _stand) {
         assert!(format!("{queue:?}").contains("http://127.0.0.1:"));
         assert!(Q::at_address("https://queue.example").is_ok() && Q::at_address("https://queue.example/").is_ok());
-        for bad in ["http://queue.example", "http://169.254.169.254", "https://queue.example/path", "https://queue.example?a", "queue.example", ""] {
+        for bad in ["http://queue.example", "http://169.254.169.254", "https://queue.example/path", "https://queue.example?a", "https://queue.example#a", "https://queue.example/#", "queue.example", ""] {
             assert!(matches!(Q::at_address(bad), Err(Error::BadQueue(_))), "{bad}");
         }
     }
@@ -534,17 +545,30 @@ fn a_service_that_does_not_wait_is_asked_again() {
         stand.ticks.store(true, SeqCst);
         stand.put("b", 2);
         assert_eq!((queue.receive(ZERO), stand.requests().len()), (Ok(None), 1));
-        // One look, a second, and the look that finds it, long before the time is over.
+        // One look, a second, and the look that finds it. However slow this machine is, twenty seconds are enough for two.
         let start = std::time::Instant::now();
         assert_eq!(queue.receive(secs(20)).unwrap().unwrap().body, "b");
-        assert!(start.elapsed() >= secs(1) && start.elapsed() < secs(15));
-        let (looks, start) = (stand.now.load(SeqCst), std::time::Instant::now());
-        assert_eq!(queue.receive(Duration::from_millis(300)), Ok(None));
-        assert!(start.elapsed() >= Duration::from_millis(300));
-        assert_eq!((looks, stand.now.load(SeqCst)), (3, 5));
+        assert!(start.elapsed() >= secs(1));
+        assert_eq!(stand.now.load(SeqCst), 3);
     }
     with(one::<pubsub::Queue>);
     with(one::<azure::Queue>);
+}
+
+#[test]
+fn the_looks_for_a_job_are_a_second_apart_and_end_with_the_time() {
+    let looks = |wait: Duration, found: Option<u64>| {
+        let (clock, looks) = (Cell::new(ZERO), RefCell::new(Vec::new()));
+        let ask = || {
+            looks.borrow_mut().push(clock.get().as_millis());
+            Ok((found == Some(clock.get().as_secs())).then_some("b"))
+        };
+        let job = until_by(wait, ask, || clock.get(), |time| clock.set(clock.get() + time)).unwrap();
+        (job, looks.take())
+    };
+    assert_eq!(looks(ZERO, None), (None, vec![0]));
+    assert_eq!(looks(Duration::from_millis(2300), None), (None, vec![0, 1000, 2000, 2300]));
+    assert_eq!(looks(secs(20), Some(2)), (Some("b"), vec![0, 1000, 2000]));
 }
 
 #[test]
@@ -675,11 +699,29 @@ fn azure_asks_for_what_was_meant() {
 }
 
 #[test]
+fn azure_hides_no_job_until_after_it_is_dropped() {
+    with(|queue: &azure::Queue, stand| {
+        stand.drops.store(100, SeqCst);
+        queue.send("b", ZERO).unwrap();
+        let job = queue.receive(ZERO).unwrap().unwrap();
+        let hidden = || stand.jobs.lock().unwrap()[0].from;
+        queue.keep(&job, secs(3600)).unwrap();
+        assert!(hidden() < 100);
+        queue.give_back(&job, secs(5)).unwrap();
+        assert_eq!(hidden(), 5);
+        // It is over already.
+        let late = Job { ends: Some(now() - 9), ..job };
+        queue.keep(&late, secs(3600)).unwrap();
+        assert_eq!(hidden(), 0);
+    });
+}
+
+#[test]
 fn azure_refuses_an_answer_that_cannot_be_read() {
     with(|queue: &azure::Queue, stand| {
-        let good = listed(&kept("b"));
+        let good = listed(&kept("b"), 100);
         let another = good.replace("</QueueMessagesList>", "<QueueMessage><MessageId>8</MessageId></QueueMessage></QueueMessagesList>");
-        for bad in ["", "{}", "<QueueMessage></QueueMessage>", &another, &good.replace("MessageId", "M"), &good.replace("PopReceipt", "P"), &good.replace("Yg==", "Y"), &good.replace("Yg==", "/w=="), &good.replace(">7<", ">&#55;<"), &good.replace(">1<", ">x<"), &good.replace(">r</PopReceipt>", ">r")] {
+        for bad in ["", "{}", "<QueueMessage></QueueMessage>", &another, &good.replace("MessageId", "M"), &good.replace("PopReceipt", "P"), &good.replace("ExpirationTime", "E"), &good.replace(" GMT</Exp", "</Exp"), &good.replace("Yg==", "Y"), &good.replace("Yg==", "/w=="), &good.replace(">7<", ">&#55;<"), &good.replace(">1<", ">x<"), &good.replace(">r</PopReceipt>", ">r")] {
             assert_ne!(bad, good);
             stand.say(200, bad);
             assert_eq!(queue.receive(ZERO), Err(Error::Unreadable), "{bad}");
@@ -687,7 +729,7 @@ fn azure_refuses_an_answer_that_cannot_be_read() {
         stand.say(201, "");
         assert_eq!(queue.send("b", ZERO), Err(Error::Unreadable));
         // Without the new receipt the job could not be deleted.
-        let job = Job { id: "7".into(), body: "b".into(), tries: 1, receipt: "r".into() };
+        let job = Job { id: "7".into(), body: "b".into(), tries: 1, receipt: "r".into(), ends: None };
         assert_eq!((queue.keep(&job, ZERO), job.receipt.lock().as_str()), (Err(Error::Unreadable), "r"));
     });
 }
