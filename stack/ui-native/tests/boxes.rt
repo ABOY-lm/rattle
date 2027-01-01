@@ -7,6 +7,8 @@ use ui::element::{Element, Node};
 use ui::render::render_to_string;
 use ui_native::{Kind, Layout, Page, Px, Rect, Sheet, layout};
 
+mod flex_boxes;
+
 fn node(tag: &str, id: &str, css: &str, children: Vec<Element>) -> Element {
     Element::node(Node::new(tag).unwrap().attr("id", id).unwrap().attr("style", css)
         .unwrap().with_children(children).unwrap())
@@ -46,9 +48,89 @@ fn show_refused_sheet(root: Element, picks: &[(&str, &[usize])], css: &str, equi
     trace(&root, picks, css, &found);
 }
 
+/// Collects IDs and input paths of nodes that generated boxes.
+fn flex_picks<'a>(element: &'a Element, path: &mut Vec<usize>, found: &Layout<'_>,
+                  picks: &mut Vec<(&'a str, Vec<usize>)>) {
+    let Element::Node(node) = element else { return; };
+    if found.find(path).is_none() { return; }
+    let name = node.attrs().iter().find(|(name, _)| name == "id").unwrap().1.as_str();
+    picks.push((name, path.clone()));
+    for (slot, child) in node.children().iter().enumerate() {
+        path.push(slot);
+        flex_picks(child, path, found, picks);
+        path.pop();
+    }
+}
+
+/// Emits a flex fixture with all visible nodes in tree order.
+fn show_flex(root: Element, css: &str) {
+    let sheet = Sheet::parse(css).unwrap();
+    let found = layout(&Page::new(&root, Px::whole(400), Px::whole(600)).sheet(&sheet)).unwrap();
+    let mut picks = Vec::new();
+    flex_picks(&root, &mut Vec::new(), &found, &mut picks);
+    let paths: Vec<(&str, &[usize])> = picks.iter().map(|(name, path)| (*name, path.as_slice())).collect();
+    trace(&root, &paths, css, &found);
+}
+
+/// Shows the box order Chrome uses when a child moves to the end.
+fn show_flex_order() {
+    let pair = || [
+        node("div", "first", "width:20px;height:10px", vec![]),
+        node("div", "second", "width:30px;height:10px", vec![]),
+    ];
+    let [first, second] = pair();
+    let root = node("main", "page", "display:flex", vec![first, second]);
+    let css = "#first { order:1 }";
+    let sheet = Sheet::parse(css).unwrap();
+    let error = layout(&Page::new(&root, Px::whole(400), Px::whole(600)).sheet(&sheet)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].name, "order");
+    let [first, second] = pair();
+    let reference = node("main", "page", "display:flex", vec![second, first]);
+    let boxes = layout(&Page::new(&reference, Px::whole(400), Px::whole(600))).unwrap();
+    trace(&root, &[("page", &[]), ("first", &[1]), ("second", &[0])], css, &boxes);
+}
+
 fn main() {
     let mode = std::env::args().nth(1);
     match mode.as_deref() {
+        Some("flex") => flex_boxes::run(std::env::args().nth(2).unwrap().parse::<usize>().unwrap()),
+        Some("flex-padded-shrink") => show_flex(node("main", "page", "display:flex;width:90px", vec![
+            node("div", "first", "flex:0 1 80px;padding:0 5px", vec![]),
+            node("div", "second", "flex:0 1 40px;padding:0 10px", vec![]),
+        ]), ""),
+        Some("flex-hidden") => show_flex(node("main", "page", "display:flex", vec![
+            node("span", "first", "width:10px", vec![]),
+            node("div", "hidden", "display:none;flex:100 0 90px", vec![Element::text("hidden")]),
+            node("div", "second", "width:20px", vec![]),
+        ]), ""),
+        Some("flex-cascade") => show_flex(node("main", "page",
+            "display:flex;flex:0 0 1rem;font-size:5px", vec![
+                node("div", "first", "flex:inherit;flex-basis:2em;height:10px", vec![]),
+                node("div", "second", "width:10px;flex:inherit;flex-basis:initial;height:10px", vec![]),
+                node("div", "third", "width:6px;flex:none;flex-grow:1;flex:unset;height:10px", vec![]),
+                node("div", "fourth", "width:3px;flex:inherit;height:10px", vec![]),
+            ]), "#first {flex-basis:4em !important}"),
+        Some("flex-indefinite-cross-maximum") => show_flex(node("main", "page", "display:flex", vec![
+            node("div", "first", "width:20px;height:10px;max-height:1000000%", vec![]),
+            node("div", "second", "width:20px;height:200px", vec![]),
+        ]), ""),
+        Some("flex-minimum") => show_flex(node("main", "page", "display:flex", vec![
+            node("div", "first", "width:5px;flex:0 0 20px;min-width:30px;max-width:10px", vec![]),
+            node("div", "second", "width:5px;flex:0 0 20px", vec![]),
+        ]), ""),
+        Some("flex-binary32") => show_flex(node("main", "page", "display:flex;width:0.03125px", vec![
+            node("div", "first", "flex:1.2 0 0px", vec![]),
+            node("div", "second", "flex:.4 0 0px", vec![]),
+        ]), ""),
+        Some("flex-fractional-limit") => show_refused_sheet(
+            node("main", "page", "display:flex;width:0.015625px", vec![node("div", "first", "", vec![])]),
+            &[("page", &[]), ("first", &[0])], "#first{flex:.49 0 0px}", "#first{flex:0 0 0px}"),
+        Some("flex-order") => show_flex_order(),
+        Some("flex-wrap") => show_refused_sheet(node("main", "page", "width:100px", vec![
+            node("div", "first", "width:60px;height:10px", vec![]),
+            node("div", "second", "width:60px;height:10px", vec![]),
+        ]), &[("page", &[]), ("first", &[0]), ("second", &[1])],
+            "main{display:flex;flex-wrap:wrap}", "main{display:block}"),
         Some("tiny") => {
             let root = node("main", "page", "", vec![
                 node("div", "first", "height:0.99999999px", vec![]),
