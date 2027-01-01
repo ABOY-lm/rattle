@@ -155,9 +155,54 @@ fn columns_count_utf_16_units() {
     assert_eq!(lines.place(text, z), (1, 3));
     assert_eq!(lines.offset(text, 1, 3), z);
     assert_eq!(lines.line(text, 0), "a");
+    // Both bytes of CRLF are at the end of the same line.
+    assert_eq!(lines.place(text, 2), (0, 1));
     // Past the end of a line, and of the file.
     assert_eq!(lines.offset(text, 0, 99), 1);
     assert_eq!(lines.offset(text, 99, 0), text.len());
+}
+
+#[test]
+fn line_endings_keep_comments_and_positions_on_the_same_line() {
+    let text = "// heading\rfn f() {}\r\né𝄞z\n\r";
+    let lines = Lines::new(text);
+    let z = text.find('z').unwrap();
+    assert_eq!(lines.place(text, z), (2, 3));
+    assert_eq!(lines.offset(text, 2, 3), z);
+    assert_eq!(lines.line(text, 1), "fn f() {}");
+    assert_eq!(lines.offset(text, 3, 1), text.len() - 1);
+    assert_eq!(lines.place(text, text.len()), (4, 0));
+    let source = "// old file\rstruct P {\r    a: u8,\r}\rfn f() { <|>P; }";
+    let matches = found(&[("src/lib.rt", source)]);
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].code, "struct P {\n    a: u8,\n}");
+}
+
+#[test]
+fn an_incomplete_escape_stops_at_the_end_of_its_line() {
+    for end in ["\r", "\n", "\r\n"] {
+        for start in ["'\\x", "'\\"] {
+            let text = format!("{start}{end}struct P;");
+            let lexed = lex(&text);
+            let words: Vec<&str> = lexed.tokens.iter().filter(|t| t.kind == Kind::Word).map(|t| &text[t.start..t.end]).collect();
+            assert_eq!(words, ["struct", "P"], "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hover_counts_lines_separated_by_cr() {
+    for fields in [38, 39] {
+        let mut item = String::from("struct P {\r");
+        for i in 0..fields {
+            item.push_str(&format!("    field{i}: u8,\r"));
+        }
+        item.push('}');
+        let text = format!("{item}\rfn f() {{ <|>P; }}");
+        let matches = found(&[("src/lib.rt", &text)]);
+        let wanted = if fields == 38 { item.replace('\r', "\n") } else { String::from("struct P") };
+        assert_eq!(matches[0].code, wanted);
+    }
 }
 
 #[test]
@@ -325,7 +370,7 @@ fn used(files: &[(&str, &str)]) -> Vec<String> {
             let source = workspace.source(path).unwrap();
             source.lines.place(&source.text, at).0 + 1
         };
-        let uses = references(workspace, path, offset);
+        let uses = references(workspace, path, offset, &mut crate::check::Methods::default());
         let shown = uses.iter().map(|u| {
             let name = u.path.strip_prefix(&workspace.root).unwrap().display().to_string();
             format!("{name}:{}{}", line(workspace, &u.path, u.at.start), if u.is_declaration { "!" } else { "" })
@@ -391,6 +436,30 @@ fn a_rename_changes_each_place_and_no_other() {
     let files = [("src/lib.rt", "mod part; use part::{<|>go}; fn f() { go(); part::go(); }"), ("src/part.rt", "pub fn go() {}")];
     let new = ["mod part; use part::{n}; fn f() { n(); part::n(); }", "pub fn n() {}"];
     assert_eq!(renamed(&files, "n").unwrap(), new);
+}
+
+#[test]
+fn a_rename_in_a_file_that_is_not_read_whole_is_refused() {
+    // The macro's words use up what may be spent on looking ahead, and from there on no variable is known:
+    // the parameter of `g` would keep its name, and its use would not.
+    let after = "fn target() {}\nfn g(_: u8, target: u8) -> u8 { target }\nfn h(own: u8) -> u8 { own }\n";
+    let text = format!("m! {{ {} }}\n{after}", "let ".repeat(2_000));
+    // (deeper than the items of a file are read)
+    let deep = format!("{}{}\n{after}", "mod a { ".repeat(40), "} ".repeat(40));
+    for text in [text, deep] {
+        for (asked, name) in [("fn target", "target"), ("fn h(own", "own")] {
+            let at = text.find(asked).unwrap() + asked.len() - name.len();
+            let asked = format!("{}<|>{}", &text[..at], &text[at..]);
+            let error = renamed(&[("src/lib.rt", &asked)], "n").expect_err(name);
+            // (a variable that was not read is not known at all)
+            let unread = name == "own" && error.contains("is not declared in this workspace");
+            assert!(unread || error.contains("too intricate to be read whole"), "{error}");
+        }
+    }
+    // A file without the name takes no part.
+    let other = format!("m! {{ {} }}", "let ".repeat(2_000));
+    let files = [("src/lib.rt", "mod a;\nfn <|>target() {}"), ("src/a.rt", other.as_str())];
+    assert!(renamed(&files, "n").is_ok());
 }
 
 #[test]
@@ -1118,6 +1187,74 @@ fn errors_come_from_the_text_in_the_editor_and_go_with_it() {
     assert_eq!(fs::read_to_string(editor.folder.0.join("src/lib.rt")).unwrap(), "fine");
 }
 
+/// Start positions returned by Find References, in the editor's UTF-16 units.
+#[cfg(unix)]
+fn reference_starts(editor: &mut Editor, uri: &str, line: usize, column: usize, include: bool) -> Vec<(usize, usize)> {
+    let position = format!(r#"{{"line":{line},"character":{column}}}"#);
+    let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{position},"context":{{"includeDeclaration":{include}}}}}"#);
+    location_starts(&editor.ask("textDocument/references", &params))
+}
+
+#[cfg(unix)]
+fn location_starts(answer: &str) -> Vec<(usize, usize)> {
+    let answer = json::decode(answer).unwrap();
+    let Value::Array(found) = answer.get("result").unwrap() else { panic!("{answer:?}") };
+    found.iter().map(|f| {
+        let start = f.get("range").unwrap().get("start").unwrap();
+        let read = |key| start.get(key).unwrap().as_f64().unwrap() as usize;
+        (read("line"), read("character"))
+    }).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn type_hints_follow_the_checked_bindings_in_the_requested_range() {
+    let text = "/* 𝄞 */ let x = 1u8 + 1;\nlet mut y = x;\nlet z: u8 = y;\nlet n = 0;";
+    let mut report = String::new();
+    for (name, ty) in [("x", "u8"), ("y", "u8"), ("z", "u8"), ("n", "u8"), ("n", "i32")] {
+        let start = text.find(name).unwrap();
+        let end = start + name.len();
+        report.push_str(&format!("binding\tsrc/lib.rt\t{start}\t{end}\t{ty}\n"));
+    }
+    let script = format!("printf '%s' '{report}' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'
+        ! grep -q bad src/lib.rt");
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    let ask = |editor: &mut Editor, first: usize, line: usize, last: usize| {
+        let range = format!(r#"{{"start":{{"line":0,"character":{first}}},"end":{{"line":{line},"character":{last}}}}}"#);
+        let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"range":{range}}}"#);
+        let answer = json::decode(&editor.ask("textDocument/inlayHint", &params)).unwrap();
+        let Value::Array(hints) = answer.get("result").unwrap() else { panic!("{answer:?}") };
+        hints.iter().map(|hint| {
+            assert_eq!(hint.get("kind").unwrap().as_f64(), Some(1.0));
+            assert_eq!(hint.get("label").unwrap().as_str(), Some(": u8"));
+            let at = hint.get("position").unwrap();
+            let read = |key| at.get(key).unwrap().as_f64().unwrap() as usize;
+            (read("line"), read("character"))
+        }).collect::<Vec<_>>()
+    };
+    let all = |editor: &mut Editor| ask(editor, 0, 4, 0);
+    // The compiler strips the BOM and counts bytes. The editor counts UTF-16 units.
+    let text = format!("\u{feff}{text}");
+    let x = text[..text.find("x =").unwrap() + 1].encode_utf16().count();
+    editor.open("src/lib.rt", &text);
+    assert!(all(&mut editor).is_empty());
+    assert_eq!(editor.check().len(), 1);
+    assert_eq!(ask(&mut editor, x, 1, 9), [(0, x)]);
+    assert_eq!(ask(&mut editor, x + 1, 1, 10), [(1, 9)]);
+    // Neither the annotated z nor the conflicting records for n give a hint.
+    assert_eq!(all(&mut editor), [(0, x), (1, 9)]);
+    fs::write(editor.folder.0.join("src/other.rt"), "type T = bool;").unwrap();
+    assert!(all(&mut editor).is_empty());
+    editor.check();
+    assert_eq!(all(&mut editor).len(), 2);
+    editor.change("src/lib.rt", &format!("{text} bad"));
+    assert!(all(&mut editor).is_empty());
+    editor.check();
+    assert!(all(&mut editor).is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn the_compiler_distinguishes_methods_with_the_same_name() {
@@ -1162,15 +1299,76 @@ fn the_compiler_distinguishes_methods_with_the_same_name() {
     assert_eq!(ask(&mut editor, calls, "x.len"), [0]);
     assert_eq!(ask(&mut editor, calls, "y.len"), [1]);
     assert_eq!(ask(&mut editor, calls, "x.len(); }"), [0, 1]);
+    // Both searches keep the last call, whose records disagree.
+    let column = |at| text[text.find(calls).unwrap()..at + 2].encode_utf16().count();
+    let (first, second, unknown) = (column(x), column(y), column(last));
+    assert_eq!(reference_starts(&mut editor, &uri, 2, first, true), [(0, left), (2, first), (2, unknown)]);
+    assert_eq!(reference_starts(&mut editor, &uri, 1, b.find("len").unwrap(), false), [(2, second), (2, unknown)]);
     // The second call now ends exactly where the first one did.
     let shifted = calls.replacen("x.len(); ", "", 1);
     editor.change("src/lib.rt", &text.replace(calls, &shifted));
+    assert_eq!(reference_starts(&mut editor, &uri, 2, first, true).len(), 4);
     assert_eq!(ask(&mut editor, &shifted, "y.len"), [0, 1]);
     editor.change("src/lib.rt", &text.replace("x: &A", "x: &B"));
     assert_eq!(ask(&mut editor, calls, "x.len"), [0, 1]);
     // A failed check may have left its output behind.
     assert!(editor.check()[0].contains("checked"));
     assert_eq!(ask(&mut editor, calls, "x.len"), [0, 1]);
+}
+
+#[cfg(unix)]
+#[test]
+fn calls_on_self_stay_with_their_impl() {
+    let a = "impl W<A> { fn len(&self) {} fn f(&self) { self.len(); } }";
+    let b = a.replace("W<A>", "W<B>");
+    let name = a.find("len").unwrap();
+    let call = a.find("self.len()").unwrap();
+    let column = call + "self.".len();
+    let mut report = String::new();
+    for offset in [0, a.len() + 1] {
+        let start = offset + call;
+        let end = start + "self.len()".len();
+        let target = offset + name;
+        let stop = target + "len".len();
+        report.push_str(&format!("method\tsrc/lib.rt\t{start}\t{end}\tsrc/lib.rt\t{target}\t{stop}\n"));
+    }
+    let script = format!("printf '%s' '{report}' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'");
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    editor.open("src/lib.rt", &format!("{a}\n{b}"));
+    assert_eq!(reference_starts(&mut editor, &uri, 0, name, false), [(0, column), (1, column)]);
+    assert!(editor.check()[0].contains("checked"));
+    for line in [0, 1] {
+        let place = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":{line},"character":{column}}}}}"#);
+        assert_eq!(location_starts(&editor.ask("textDocument/definition", &place)), [(line, name)]);
+        assert_eq!(reference_starts(&mut editor, &uri, line, name, false), [(line, column)]);
+        assert_eq!(reference_starts(&mut editor, &uri, line, column, true), [(line, name), (line, column)]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unresolved_call_keeps_references_beyond_the_definition_limit() {
+    let mut text = String::new();
+    for i in 0..=crate::lookup::MAX_FOUND {
+        text.push_str(&format!("impl T{i} {{ fn len(&self) {{}} }}\n"));
+    }
+    let name = text.rfind("len").unwrap();
+    let calls = "fn f() { x.len(); y.len(); }";
+    let call = text.len() + calls.find("x.len").unwrap();
+    text.push_str(calls);
+    // Only x.len() is checked. Its declaration is beyond the usual result limit.
+    let script = format!("printf 'method\\tsrc/lib.rt\\t{call}\\t{}\\tsrc/lib.rt\\t{name}\\t{}\\n' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'", call + 7, name + 3);
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    editor.open("src/lib.rt", &text);
+    assert!(editor.check()[0].contains("checked"));
+    let line = crate::lookup::MAX_FOUND + 1;
+    let x = calls.find("len").unwrap();
+    let y = calls.rfind("len").unwrap();
+    assert_eq!(reference_starts(&mut editor, &uri, line, y, false), [(line, x), (line, y)]);
 }
 
 #[cfg(unix)]
@@ -1194,6 +1392,7 @@ fn method_offsets_exclude_a_leading_byte_order_mark_in_either_file() {
         assert_eq!(answer.matches("start").count(), 1, "{answer}");
         let start = target.encode_utf16().count() + name;
         assert!(answer.contains(&format!(r#""start":{{"line":0,"character":{start}}}"#)), "{answer}");
+        assert_eq!(reference_starts(&mut editor, &uri, 0, column, true), [(0, column - 1), (0, start)]);
     }
 }
 
@@ -1251,10 +1450,17 @@ fn a_change_on_disk_invalidates_method_answers() {
     assert_eq!(second.matches("start").count(), 1);
     assert!(second.contains(r#""line":2"#));
 
+    // A search from A's declaration must also notice a change on disk.
+    let name = source.lines().nth(1).unwrap().find("len").unwrap();
+    assert!(reference_starts(&mut editor, &uri, 1, name, false).is_empty());
+    fs::write(&model, "pub type Picked = A;\n\n").unwrap();
+    assert_eq!(reference_starts(&mut editor, &uri, 1, name, false), [(3, column)]);
+    assert!(editor.check()[0].contains("checked"));
+
     // The change can also arrive between starting the check and using its result.
     editor.tell("textDocument/didSave", "src/lib.rt", "}");
     let early = editor.server.tick(editor.now + PAUSE);
-    fs::write(model, "pub type Picked = A;\n").unwrap();
+    fs::write(model, "pub type Picked = B;\n").unwrap();
     if early.is_empty() {
         assert!(editor.check()[0].contains("checked"));
     }
@@ -1813,7 +2019,11 @@ fn the_editor_extension_shows_what_the_server_says() {
         for stream in listener.incoming() {
             let stream = stream.unwrap();
             let input = io::BufReader::new(stream.try_clone().unwrap());
-            let server = Server::new(COMPILER.iter().map(|w| (*w).to_owned()).collect());
+            let script = format!("if grep -q 'let x =' src/lib.rt; then
+                printf 'binding\\tsrc/lib.rt\\t13\\t14\\tu8\\n' > \"$1\"
+            fi\n{}", COMPILER[2]);
+            let command = ["sh", "-c", &script, "check", "{analysis}"];
+            let server = Server::new(command.iter().map(|w| (*w).to_owned()).collect());
             sender.send(run(input, stream, server).unwrap()).unwrap();
         }
     });
@@ -1851,4 +2061,37 @@ fn the_server_ends_as_the_editor_asks() {
         assert_eq!(output.matches("Content-Length").count(), answers, "{output}");
         assert_eq!(output.contains("-32002"), answers == 3);
     }
+}
+
+#[test]
+fn hover_over_a_declaration_with_wide_blanks_does_not_cut_one() {
+    // The first line is indented by one byte, the second starts with a blank of three: moving the text
+    // left by one byte cut that blank in two, and the server stopped.
+    let text = "struct P {\n x: Map<u8,\n\u{3000}u8>,\n}\nfn f() { p.<|>x; }";
+    let hovered = found(&[("src/lib.rt", text)]);
+    assert_eq!(hovered.len(), 1);
+    assert_eq!(hovered[0].code, "x: Map<u8,\n\u{3000}u8>");
+    let text = "struct P {\n\tx: Map<u8,\n\u{a0}\u{a0}u8>,\n}\nfn f() { p.<|>x; }";
+    assert_eq!(found(&[("src/lib.rt", text)])[0].code, "x: Map<u8,\n\u{a0}\u{a0}u8>");
+}
+
+#[test]
+fn text_that_looks_ahead_from_each_word_is_read_in_one_pass() {
+    // Each of these makes every word look for the end of a statement, an arm or a pattern, which is not
+    // there: n words cost n * n steps, and a file of a megabyte kept the server busy for minutes.
+    let n = 40_000;
+    for word in ["fn ", "let ", "for ", "=> ", "a => ", "where ", "if let "] {
+        let text = word.repeat(n);
+        let (tell, hear) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let source = crate::source::Source::new(text);
+            let _ = tell.send(source.tokens.len());
+        });
+        let tokens = hear.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(tokens.is_ok(), "{word:?} repeated {n} times was not read in 20 seconds");
+    }
+    // Code that someone wrote is nowhere near the limit.
+    let code = "fn f(x: u8) {\nlet y = 1;\nfor z in x { match z { A(w) => w, _ => y } }\n}\n".repeat(2_000);
+    let source = crate::source::Source::new(code);
+    assert_eq!(source.binds.len(), 2_000 * 4, "x, y, z and w of each copy are found");
 }

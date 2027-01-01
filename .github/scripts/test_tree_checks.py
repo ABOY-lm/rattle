@@ -32,6 +32,8 @@ class OneList(unittest.TestCase):
         own = programs()
         # What a caller runs for another reason: the bot and the landing regenerate this file.
         own.remove(".github/scripts/redtest_checklist.py")
+        # The list only asks it whether the stack's planted bugs fit; planting those of CI is a step of its own.
+        own.remove(".github/scripts/ci_controls.py")
         repo = jobs(workflow_texts()["antt.yml"])["repo"]
         self.assertRegex(repo, r'(?m)^ +python3 -B \.github/scripts/tree_checks\.py --all --base "\$BASE" --upstream refs/upstream/main$')
         self.assertIn("PR_BODY: ${{ github.event.pull_request.body }}", repo)
@@ -148,8 +150,8 @@ class Code(unittest.TestCase):
     def test_the_scripts_load_no_code_from_elsewhere(self):
         """The merge bot takes T.CODE from main; code that is not named there would run as a pull request wrote it."""
         self.assertEqual(self.watched(T.CODE), [])
-        # The watch sees what it looks for.
-        self.assertEqual(len(self.watched(T.CODE[:1])), 3)
+        # The watch sees what it looks for. (How many scripts it sees depends on the files there are: a planted bug's copy has few.)
+        self.assertTrue(self.watched(T.CODE[:1]))
 
 
 class Merged(unittest.TestCase):

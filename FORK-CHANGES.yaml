@@ -16,6 +16,7 @@ rules:
   drop-when-upstream-takes-it: When upstream takes one of these changes, the entry goes away.
   check: python3 -B .github/scripts/fork_changes.py refs/upstream/main
 files:
+  - {"path": "rattle/compiler/elaborate/src/draft.rt", "change": "edited", "why": "Add doc comments for empty_scope and kind_of (issue #8857)"}
   - {"path": "antt/crates/antt-appendvec/Cargo.toml", "change": "edited", "why": "Depend on libc only on Unix, where the append vector uses it"}
   - {"path": "AGENTS.md", "change": "edited", "why": "Point agents at this fork's process and checks"}
   - {"path": "CLAUDE.md", "change": "edited", "why": "This fork's merge rules: topic branch, PR, CI, merge commit"}
@@ -276,7 +277,6 @@ files:
   - {"path": "antt/crates/antt-matches/src/why.rs", "change": "edited", "why": "Mutual blocks cut by call components (#488); remap `barred_by` call sites after member splitting"}
   - {"path": "antt/docs/elaborator/matches/s11.md", "change": "edited", "why": "Mutual blocks cut by call components (#488)"}
   - {"path": "antt/docs/elaborator/s4-bidirectional-rules.md", "change": "edited", "why": "R4.15.2a: a form lifted over a recursive call's result (#31)"}
-  - {"path": "antt/crates/antt-elab/src/tests/the_walk/a_child_and_an_item.rs", "change": "edited", "why": "Tests pass on macOS's case-blind filesystem (#447)"}
   - {"path": "antt/crates/antt-elab/src/tests/the_walk/behind_a_row.rs", "change": "edited", "why": "Tests pass on macOS's case-blind filesystem (#447)"}
   - {"path": "antt/crates/antt/tests/project_gate.rs", "change": "edited", "why": "List the callers example as held by a test of its own; Windows: a project's folder is written with `/` before it is looked up in the lists (#16); list the proof benchmark's exercises as held by proof_bench.rs (#128)"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "On Windows the default cache folder is `%LOCALAPPDATA%\\antt\\cache` (was `$HOME/.cache/antt`, which a plain Windows shell does not set); `antt fmt` rewrites a hard-linked file in place there too, as on Unix (#16)"}
@@ -299,7 +299,7 @@ files:
   - {"path": "antt/crates/antt/tests/cli_progress.rs", "change": "edited", "why": "Windows: leave out the tests that need a pseudo-terminal (#289)"}
   - {"path": "antt/crates/antt/tests/cli_summary.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
   - {"path": "antt/crates/antt/tests/cli_unused_use.rs", "change": "edited", "why": "Windows: compare paths with `/` (#289)"}
-  - {"path": "antt/crates/antt/tests/common/consumer.rs", "change": "edited", "why": "Windows: make the link to this tree there too (#289)"}
+  - {"path": "antt/crates/antt/tests/common/consumer.rs", "change": "deleted", "why": "No test uses it"}
   - {"path": "antt/crates/antt/tests/common/mod.rs", "change": "edited", "why": "Windows: helpers that write the paths in antt's output with `/`, and an editor's URI (#289)"}
   - {"path": "antt/crates/antt/tests/common/seen.rs", "change": "edited", "why": "A cache's files are named with `/` on Windows too, so `records/` is told from the rest there"}
   - {"path": "antt/crates/antt/tests/cured_by_the_new_matches.rs", "change": "edited", "why": "Calls under a binder are still refused alike; calls outside one are admitted (#31)"}
@@ -1093,3 +1093,7 @@ files:
   - {"path": "rattle/bootstrap/for-musl.sh", "change": "edited", "why": "Write Cargo's home as `/cargo` in executables, so that where it lies does not change them (#233)"}
   - {"path": "rattle/bootstrap/steps.sh", "change": "edited", "why": "`build_antt` reaches the allocator through a link in `antt/target`, so that the checkout's folder does not change antt, and takes the package to build (#233)"}
   - {"path": "rattle/bazel/antt.BUILD.bazel", "change": "edited", "why": "A cargo_build_script for antt-cli, whose build.rs copies the project note templates into OUT_DIR"}
+  - {"path": "rattle/library/std/src/rc.rt", "change": "edited", "why": "`Rc::new_cyclic` builds a value that can hold a `Weak` to itself, in a module of its own (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/rc/weak.rt", "change": "edited", "why": "the pointer in `Weak` can be reached from `Rc`'s own module, for `new_cyclic` (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/arc.rt", "change": "edited", "why": "`Arc::new_cyclic` builds a value that can hold a `Weak` to itself, in a module of its own (#1805)"}
+  - {"path": "rattle/library/third_party/rust/std/src/sync/arc/weak.rt", "change": "edited", "why": "the pointer in `Weak` can be reached from `Arc`'s own module, for `new_cyclic` (#1805)"}

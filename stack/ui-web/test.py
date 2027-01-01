@@ -7,6 +7,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -56,7 +57,23 @@ def server_only(directory):
     return subprocess.check_output([server], text=True, encoding="utf-8"), wasm[0]
 
 
+def check_hydrate_names():
+    """hydrate.js is a module of its own: a function of ui.js that it calls and is not handed stops the app at the first
+    repair. The page below joins all scripts and cannot see that, so compare the two lists here."""
+    ui = (HERE / "src/ui.js").read_text(encoding="utf-8")
+    text = (HERE / "hydrate.js").read_text(encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+    lists = []
+    for source, call in [(code, "hydrate(host, app, {"), (ui, "hydrate?.(host, app, {")]:
+        lists.append({name.split("=")[0].strip() for name in source.split(call, 1)[1].split("}", 1)[0].split(",")})
+    called = {name for name in re.findall(r"function (\w+)\(", ui)
+              if f"function {name}(" not in code and re.search(rf"(?<![\w$.]){name}\(", code)}
+    if len(called) < 4 or not called <= lists[0] & lists[1]:
+        raise SystemExit(f"hydrate.js calls {sorted(called)}, takes {sorted(lists[0])} and is given {sorted(lists[1])}")
+
+
 def run(directory):
+    check_hydrate_names()
     counter(directory)
     counter_wasm = (directory / "counter.wasm").read_bytes()
     if os.fsencode(HERE.parent) in counter_wasm:
@@ -195,15 +212,16 @@ try {{
     print("counter, forms, patches, SVG, SVG integration points, nested dispatch, hydration, text boundaries, early edits, custom elements, scripts, replaced snippets, console logs, JavaScript interop, every standard event, touch gestures, notifications, geolocation, the browser's languages, the window's size and preferences, timers and waiting handlers passed")
 
 
-def compare_native_boxes(chrome, html, rows):
+def compare_native_boxes(chrome, css, html, rows, width):
     """Compare every content and border edge against Chrome in CSS pixels."""
     chrome.page("Emulation.setDeviceMetricsOverride", {
-        "width": 400, "height": 600, "deviceScaleFactor": 1, "mobile": False,
+        "width": width, "height": 600, "deviceScaleFactor": 1, "mobile": False,
     })
     frame = chrome.page("Page.getFrameTree")["frameTree"]["frame"]["id"]
     chrome.page("Page.setDocumentContent", {
         "frameId": frame,
-        "html": '<!doctype html><body style="margin:0;overflow:hidden">' + html + "</body>",
+        "html": '<!doctype html><head><style>body{margin:0;overflow:hidden}</style><style>'
+        + css + '</style></head><body>' + html + "</body>",
     })
     visible = chrome.evaluate("[...document.body.querySelectorAll('*')].filter(n => n.getClientRects().length).length")
     if visible != len(rows):
@@ -229,14 +247,41 @@ def run_native_boxes(directory):
     version = subprocess.check_output([chrome_browser(), "--version"], text=True)
     if BOX_CHROME not in version:
         raise SystemExit(f"Expected Chrome {BOX_CHROME}, found {version.strip()}")
-    source = HERE.parent / "ui-native/tests/boxes.rt"
-    driver = build_programs(directory / "out", ["ui", "ui-native"], {"boxes": source})["boxes"]
+    tests = HERE.parent / "ui-native/tests"
+    programs = build_programs(directory / "out", ["ui", "ui-native", "ui-primitives"], {
+        "boxes": tests / "boxes.rt",
+        "corpus": tests / "corpus.rt",
+    })
+    subprocess.run([programs["corpus"]], check=True)
     chrome = Chrome(directory / "profile")
     try:
-        for args in [[], ["tiny"], ["large"]]:
-            output = subprocess.check_output([driver, *args], text=True)
-            html, rows = output.split("\n\x1e\n", 1)
-            compare_native_boxes(chrome, html, rows.splitlines())
+        cases = [(400, []), (768, ["sheet"]), (400, ["tiny"]), (400, ["large"]),
+                 (400, ["media-precision"]), (400, ["percent-rounding"]), (400, ["em-rounding"]),
+                 (400, ["s-flag"]), (400, ["attribute-replacement"])]
+        cases.extend((400, [mode]) for mode in (
+            "sheet-semicolon", "sheet-block-tokens", "sheet-quotes", "sheet-comment",
+            "sheet-unclosed-comment", "sheet-comment-after-escape", "sheet-escaped-property",
+            "sheet-html-comment", "sheet-comment-token-selector", "sheet-unclosed",
+            "sheet-important", "sheet-after-broken-rule", "sheet-nested-media",
+            "sheet-unclosed-media", "sheet-at-rule-in-style",
+            "sheet-long-fraction", "font-default-small", "font-default-code", "font-author-size",
+        ))
+        cases.extend((400, [mode]) for mode in (
+            "flex-padded-shrink", "flex-hidden", "flex-cascade", "flex-indefinite-cross-maximum",
+            "flex-minimum", "flex-binary32", "flex-fractional-limit", "flex-order", "flex-wrap",
+        ))
+        cases.extend((400, [mode]) for mode in (
+            "defaults-headings", "defaults-lists", "defaults-rule", "defaults-sheet",
+        ))
+        cases.extend((400, ["flex", str(case)]) for case in range(104))
+        cases.extend((400, ["flex-margins", str(case)]) for case in range(32))
+        cases.extend((400, ["flex-lines", str(case)]) for case in range(32))
+        cases.extend((400, ["flex-reverse", str(case)]) for case in range(112))
+        for width, args in cases:
+            output = subprocess.check_output([programs["boxes"], *args], text=True, encoding="utf-8")
+            page, rows = output.split("\n\x1e\n", 1)
+            css, html = page.split("\n", 1)
+            compare_native_boxes(chrome, css, html, rows.splitlines(), width)
     finally:
         chrome.close()
 

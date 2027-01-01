@@ -43,7 +43,9 @@ submitted values locally. Reset restores the initial signal values.
 An unchanged signal can refuse an edit even when there are no patches.
 The host reconciles the live field with its rendered default, skips
 matching values to keep the caret, and lets the IME finish composing
-before replacing a draft. Ordinary inputs keep their existing behavior.
+before replacing a draft. A refused radio edit restores the group's
+choice over the whole form, or the whole tree for a radio in no form.
+Ordinary inputs keep their existing behavior.
 The code field of [`ui-primitives`](../ui-primitives/README.md) carries the
 mark too, since it refuses characters.
 
@@ -113,7 +115,7 @@ python3 -B stack/ui-web/test_rich_text.py
 ```
 
 The [native tests](src/tests.rs) check both frame shapes, dispatch and teardown.
-The last command also needs Chrome or Chromium. Set `CHROME` to its executable
+The last two commands also need Chrome or Chromium. Set `CHROME` to its executable
 if needed. The [browser tests](tests.js) run the compiled counter, check its DOM
 writes and exercise all six patch kinds, including focus across keyed moves. An SVG
 chart built from a frame must match the same chart parsed from the server's
@@ -139,7 +141,9 @@ host listens while the event captures, so an event that does not bubble
 still reaches the app. Event names are lowercase letters, digits and `-`.
 
 A handler sends events out with `ui_web::emit::emit(name, detail)`. They
-leave after the event's patches, to `mount`'s `emit(name, detail)` option.
+leave after the event's patches, to `mount`'s `emit(name, detail)` option. Outside an event
+that `ui-web` delivered (under `ui-live`, in a server render) nothing would take them:
+`emit` answers `EmitError::NoPage`, as `script::run` does.
 
 [`element.js`](element.js) exports an app as a custom element that plain
 HTML can use. [The dial](examples/dial.rt) is one:
@@ -232,9 +236,10 @@ python3 -B stack/ui-web/test_rich_text.py webkit
 ```
 
 The native-model probe drives the same page adapter in Chrome and applies
-patches from a Linux Rattle program. It checks typing, Undo, trusted HTML
-paste, and DevTools composition, including an edit after the commit. It
-uses the Linux Rattle compiler and runs without the Wasm browser target.
+patches from a Linux Rattle program. It checks typing, Undo, hostile and
+trusted HTML paste, and DevTools composition, including an edit after the
+commit. It uses the Linux Rattle compiler and runs without the Wasm browser
+target.
 
 ```sh
 python3 -B stack/ui-web/test_rich_text.py native

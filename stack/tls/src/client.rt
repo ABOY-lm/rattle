@@ -117,7 +117,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub use crate::connection::Failed;
-use crate::connection::{Limits, Random, Truncated};
+use crate::connection::{copy_queued, take_queued, Limits, Random, Truncated};
 use crate::error::{Alert, AlertDescription, Error, Result};
 use crate::extension::{self, Extension, KeyShareEntry, types};
 use crate::handshake::{self, Message, types as handshake_types};
@@ -738,8 +738,12 @@ impl ClientConnection {
 
     /// Up to `max` bytes of application data that have come.
     pub fn read(&mut self, max: usize) -> Vec<u8> {
-        let n = max.min(self.queue.len());
-        self.queue.drain(..n).collect()
+        take_queued(&mut self.queue, max, |front, back| [front, back].concat())
+    }
+
+    /// Like `read`, into the caller's buffer. Zero means no bytes were copied, not necessarily EOF.
+    pub fn read_into(&mut self, buf: &mut [u8]) -> usize {
+        copy_queued(&mut self.queue, buf)
     }
 
     /// Sends application data; takes what fits (see `ServerConnection::write`), none before `Connected`.

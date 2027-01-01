@@ -11,12 +11,13 @@ with it over standard input and output. AnTT files have
 |---|---|
 | Errors and warnings as you type | A command that you give, such as a step of the `rattle` compiler |
 | Go to definition | Names and scopes, with the compiler's choice of method when available |
+| Inlay hints for inferred scalar types | A successful `rattle analysis` check |
 | Hover: the declaration and its doc comment | The same |
 | Completion: variables, items, fields, methods, variants, keywords | Names and scopes |
-| Find references | Names and scopes, over the workspace if the name is public |
+| Find references | Names and scopes, over the workspace if the name is public, with the compiler's choice of method when available |
 | Document symbols: fields in their type, methods in their `impl` | The text of the file |
 | Workspace symbols: search for a declaration by name | The outlines of the files in the workspace |
-| Rename | The same as references, and only where no place is in doubt |
+| Rename | Names and scopes, and only where no place is in doubt |
 
 ## Errors
 
@@ -39,11 +40,11 @@ lsp -- rattle mir src/lib.rt --crate-name hello --output {out} --interface /path
 
 Without a command, navigation uses names and scopes alone.
 
-## Go to a method
+## Go to a method and see inferred types
 
 When two types have a method called `len`, the compiler can tell which one
-`x.len()` calls. To use its answer for go to definition and hover, run
-`analysis` as the check command.
+`x.len()` calls. To use its answer for go to definition, hover and find
+references, and to see inferred types, run `analysis` as the check command.
 
 ```
 lsp -- rattle analysis src/lib.rt --crate-name hello --output {analysis} --interface /path/to/core.interface
@@ -55,10 +56,17 @@ Each line starts with a kind, a file, a start and an end, separated by tabs.
 Offsets count bytes from zero after any leading UTF-8 byte order mark
 and exclude the end. A `method` line gives
 the span of the call, then the file, start and end of the method's name.
+A `binding` line gives the span of a local name followed by its scalar type.
 The server skips unknown kinds and ignores reports larger than 4 MiB.
 
-After a successful check, the server uses these answers to choose among
-the declarations it found itself. An edit in the editor discards them.
+In `let x = 1u8 + 1`, the editor can show `: u8` just after `x` without
+changing the file. This works for simple `let` and `let mut` bindings.
+Patterns, explicit type annotations and types such as references and structs
+get no hints. Editors that support inlay hint refresh can show the new
+types as soon as the check finishes.
+
+After a successful check, the server uses these answers for hints and to
+choose among the declarations it found itself. An edit discards them.
 Before using an answer, the server also compares the names and file
 metadata of closed source files under the crate folder with those at the
 start of the check. It cannot detect edits to files outside that folder,
@@ -73,8 +81,14 @@ not search them for declarations.
 This covers ordinary calls to methods in the same crate. If a function calls a macro,
 the compiler reports no method targets for that function, even for calls
 outside the expansion. Those calls, calls through traits and calls with
-explicit type arguments can still give several answers. References and
-rename keep their usual rules.
+explicit type arguments can still give several answers.
+
+Find references works from either a method declaration or a call. For
+example, a search for `A::len` leaves out calls known to use `B::len`.
+Calls that the compiler could not distinguish remain possible references.
+The compiler checks one configuration at a time, so a call can refer to a
+different method under another `#[cfg]`.
+Rename still needs to establish every use by name and scope.
 
 ## What it reads
 
@@ -201,6 +215,9 @@ In your user settings:
 "rattle-lsp.check": ["rattle", "mir", "src/lib.rt", "--crate-name", "hello", "--output", "{out}", "--interface", "/path/to/core.interface"]
 ```
 
+For type hints, use `"analysis"` in place of `"mir"` and `"{analysis}"` in
+place of `"{out}"` in the check above. Enable **Editor: Inlay Hints** in VS Code.
+
 A workspace's settings can't change these two, and the program doesn't start in
 a workspace that you have not trusted. Without a path there is only
 highlighting. The command **Rattle language server: Restart** starts the program
@@ -249,6 +266,10 @@ Emacs, with Eglot:
 
 Any other editor needs the same three things: the path, the ending `.rt` and the
 folder.
+
+A file is read with a budget of looking ahead (100 steps for each token, and 100,000 more), so that text
+that is nothing but `let let let ...` costs a pass and not a minute; past the budget, the rest of the file has
+no variables.
 
 Nothing here is proved. Tests: `stack/test.sh lsp`. Negative controls:
 `stack/controls.py lsp`.

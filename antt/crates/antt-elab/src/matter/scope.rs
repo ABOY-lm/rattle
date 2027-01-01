@@ -144,6 +144,8 @@ pub enum Finding in Scope {
         operator: Box<NamedItem>,
         of_type: Box<NamedItem>,
     },
+    /// An operator is written behind a name between its arguments, where in front of them the same name is a path that a host lends.
+    InfixNameIsLentToo = "infix-name-is-lent-too" { written: NamedItem, in_front: NamedItem },
     /// A host lends a name behind a type that has a member of that name.
     LentNameIsAMemberToo = "lent-name-is-a-member-too" { written: NamedItem, owner: NamedItem },
     /// A path goes on behind a definition that is spelled like a child of its module, in a term that a host hands over; or like the next name of a mount's path, behind a row.
@@ -3744,6 +3746,12 @@ impl Worded for Finding {
                     .words(".")
                     .name(operator)
                     .words("` prefix for the member, or bring the module in under another name)");
+            }
+            Finding::InfixNameIsLentToo { written, in_front } => {
+                ticked(to, written);
+                to.words(" is ambiguous: in front of its arguments, ");
+                ticked(to, in_front);
+                to.words(" is a name that the host lends, and between them this would be the module's operator; write the module's whole name behind `package.`, or lend under another name");
             }
             Finding::LentNameIsAMemberToo { written, owner } => {
                 ticked(to, written);

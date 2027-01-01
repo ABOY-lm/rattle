@@ -12,19 +12,26 @@ const {Client} = require("./client.js");
 
 const FILES = {language: "rattle", scheme: "file"};
 
-let log, problems;
+let log, problems, hints;
 // The server that runs now, and whether it knows the open files.
 let client = null, isReady = false;
 // The end of the last start or stop, so that two never overlap.
 let last = Promise.resolve();
 
+// What the server says, and why it stopped, can quote the project's files and what the
+// compiler wrote. VS Code makes a link, to a command too, of `[words](target)` in a
+// message, so no `](` is left in one.
+const plain = (text) => text.replace(/\s+/g, " ").replaceAll("](", "] (");
+
 function activate(context) {
     log = vscode.window.createOutputChannel("Rattle language server");
     problems = vscode.languages.createDiagnosticCollection("rattle-lsp");
+    hints = new vscode.EventEmitter();
     const {workspace, languages} = vscode;
     context.subscriptions.push(
         log,
         problems,
+        hints,
         vscode.commands.registerCommand("rattle-lsp.restart", restart),
         workspace.onDidChangeConfiguration((change) => change.affectsConfiguration("rattle-lsp") && restart()),
         workspace.onDidChangeWorkspaceFolders(restart),
@@ -39,6 +46,7 @@ function activate(context) {
         languages.registerDocumentSymbolProvider(FILES, {provideDocumentSymbols: symbols}),
         languages.registerWorkspaceSymbolProvider({provideWorkspaceSymbols: workspaceSymbols}),
         languages.registerHoverProvider(FILES, {provideHover: hover}),
+        languages.registerInlayHintsProvider(FILES, {onDidChangeInlayHints: hints.event, provideInlayHints: inlayHints}),
         languages.registerDefinitionProvider(FILES, {provideDefinition: definition}),
         languages.registerReferenceProvider(FILES, {provideReferences: references}),
         languages.registerCompletionItemProvider(FILES, {provideCompletionItems: completion}, ".", ":"),
@@ -48,14 +56,24 @@ function activate(context) {
 }
 
 function deactivate() {
+    giveUpWaiting();
     return next(stop);
 }
 
+// A program that has not answered `initialize` yet would hold up each step
+// behind it for good, so a start that waits for it is ended first.
+function giveUpWaiting() {
+    if (!isReady) client?.abort();
+}
+
 function restart() {
-    return next(async () => {
+    giveUpWaiting();
+    const queued = next(async () => {
         await stop();
-        await start();
+        // A later restart or deactivation could not abort a server we hadn't started yet.
+        if (last === queued) await start();
     });
+    return queued;
 }
 
 function next(step) {
@@ -68,6 +86,7 @@ async function stop() {
     client = null;
     isReady = false;
     problems.clear();
+    hints.fire();
     await old?.stop();
 }
 
@@ -98,9 +117,13 @@ async function start() {
         processId: process.pid,
         rootUri: folders[0]?.uri ?? null,
         workspaceFolders: folders,
-        capabilities: {textDocument: {documentSymbol: {hierarchicalDocumentSymbolSupport: true}}},
+        capabilities: {
+            textDocument: {documentSymbol: {hierarchicalDocumentSymbolSupport: true}},
+            workspace: {inlayHint: {refreshSupport: true}},
+        },
     });
     if (!answer || client !== started) return;
+    started.hasHints = !!answer.capabilities?.inlayHintProvider;
     started.tell("initialized", {});
     isReady = true;
     vscode.workspace.textDocuments.forEach(opened);
@@ -111,7 +134,8 @@ function ended(which, why) {
     client = null;
     isReady = false;
     problems.clear();
-    vscode.window.showErrorMessage(`The Rattle language server stopped: ${why}`, "Restart")
+    hints.fire();
+    vscode.window.showErrorMessage(plain(`The Rattle language server stopped: ${why}`), "Restart")
         .then((pressed) => pressed && restart());
 }
 
@@ -194,6 +218,18 @@ async function completion(document, position) {
     return new vscode.CompletionList(items, found.isIncomplete);
 }
 
+async function inlayHints(document, {start, end}, token) {
+    if (!isReady || !client.hasHints || token.isCancellationRequested) return null;
+    const server = client, version = document.version;
+    const position = ({line, character}) => ({line, character});
+    const found = await server.ask("textDocument/inlayHint", {
+        textDocument: {uri: document.uri.toString()}, range: {start: position(start), end: position(end)},
+    }, token);
+    if (server !== client || version !== document.version || token.isCancellationRequested) return null;
+    return found?.map(({position: {line, character}, label}) =>
+        new vscode.InlayHint(new vscode.Position(line, character), label, vscode.InlayHintKind.Type));
+}
+
 async function workspaceSymbols(query, token) {
     if (!isReady || token.isCancellationRequested) return null;
     const found = await client.ask("workspace/symbol", {query}, token);
@@ -217,8 +253,10 @@ function symbol({name, kind, range: whole, selectionRange, children = []}) {
 function notice(method, params) {
     if (method === "textDocument/publishDiagnostics") {
         problems.set(vscode.Uri.parse(params.uri), params.diagnostics.map(problem));
+    } else if (method === "workspace/inlayHint/refresh") {
+        hints.fire();
     } else if (method === "window/showMessage") {
-        vscode.window.showErrorMessage(`Rattle: ${params.message}`);
+        vscode.window.showErrorMessage(plain(`Rattle: ${params.message}`));
     } else if (method === "window/logMessage") {
         log.appendLine(params.message);
     }

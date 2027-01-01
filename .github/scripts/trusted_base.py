@@ -11,8 +11,10 @@ script and the CODEOWNERS list it would change, never by its own copies.
 A core maintainer may merge any PR with no second review (the ruleset lets
 the core-maintainers team bypass code-owner review). So a PR by anyone, the
 owner included, also fails here when it touches a path whose CODEOWNERS line
-does not name @openrattleorg/core-maintainers: .github/ (bar the templates),
-tools/, MAINTAINERS, the licence files, README.md and site/. Judging the author would leave a hole: a core maintainer could merge
+does not name @openrattleorg/core-maintainers: MAINTAINERS, the licence files,
+README.md, site/, and what guards the owner's login or the release key (the
+owner-only lines at the end of the .github/ and tools/ part of CODEOWNERS).
+Judging the author would leave a hole: a core maintainer could merge
 a second account's PR, or push to the owner's PR and merge it.
 
 It passes on those paths only when the owner has approved the PR's exact head
@@ -37,6 +39,10 @@ touched nothing.
 Usage: trusted_base.py BASE_REV HEAD_REV   (PR body in $PR_BODY, its number in $PR)
        trusted_base.py --paths FILE...     (print the trusted ones; for tests)
 """
+import sys
+if __name__ == "__main__":  # no file beside this one can stand in for a standard module, with python3 -I or without
+    HERE = __file__.rpartition("/")[0] or "."
+    sys.path = [p for p in sys.path if p != HERE] + [HERE]
 import json
 import os
 import re
@@ -121,6 +127,7 @@ def trusted(path, pats):
 
 
 CORE_TEAM = "@openrattleorg/core-maintainers"
+OWNER_ALONE = "@" + review_hold.OWNER
 
 
 def core_maintainers(text=None):
@@ -130,16 +137,43 @@ def core_maintainers(text=None):
     return review_hold.core_maintainers(text)
 
 
-def owners(path, text=None):
-    """The owners GitHub gives path: those of the last CODEOWNERS line matching it."""
+def owner_rules(text=None):
+    """CODEOWNERS as (pattern, owners) pairs, in file order."""
     if text is None:
         text = (ROOT / ".github/CODEOWNERS").read_text()
-    found = []
-    for line in text.splitlines():
-        parts = line.split("#", 1)[0].split()
-        if parts and (parts[0] == "*" or trusted(path, [parts[0]])):
-            found = parts[1:]
+    rules = []
+    for raw in text.splitlines():
+        parts = raw.split("#", 1)[0].split()
+        if parts:
+            rules.append((parts[0], tuple(parts[1:])))
+    return rules
+
+
+def _matches_owner(path, pat):
+    """One reading of CODEOWNERS: a form that patterns() refuses never matches, so it never clears an owner."""
+    if pat == "*":
+        return True
+    return any(form.match(pat) for form in FORMS) and trusted(path, [pat])
+
+
+def owners_of(path, rules):
+    """GitHub's rule: the last matching line decides; a line with no owner clears it.
+
+    Fail closed: a path that no line matches is treated as the owner's alone.
+    """
+    found = (OWNER_ALONE,)
+    for pat, names in rules:
+        if _matches_owner(path, pat):
+            found = names
     return found
+
+
+def owners(path, text=None):
+    """The owners GitHub gives path: those of the last CODEOWNERS line matching it.
+
+    Fail closed: a path that no line matches is treated as the owner's alone.
+    """
+    return list(owners_of(path, owner_rules(text)))
 
 
 def owner_only(files, text=None):

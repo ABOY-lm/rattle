@@ -65,6 +65,12 @@ class Client {
         this.send({method, params});
     }
 
+    // Ends the program at once, without the farewell, and with no report.
+    abort() {
+        this.onEnd = null;
+        this.child.kill();
+    }
+
     async stop() {
         this.onEnd = null;
         const late = setTimeout(() => this.child.kill(), FAREWELL);
@@ -103,6 +109,7 @@ class Client {
     message({id, method, params, result, error}) {
         if (method !== undefined) {
             this.onNotice(method, params);
+            if (method === "workspace/inlayHint/refresh" && id != null) this.send({id, result: null});
         } else {
             const done = this.waiting.get(id), fail = this.failures.get(id);
             this.waiting.delete(id);

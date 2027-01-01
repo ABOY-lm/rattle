@@ -135,6 +135,7 @@ fn an_unknown_path_is_404_with_the_not_found_page() {
         let (status, post) = get(base, "GET", "/post/7");
         assert_eq!(status, 200);
         assert!(post.ends_with("<body><div><main><h1>Page</h1><p>Post(7)</p></main></div></body></html>"), "{post}");
+        assert_eq!(get(base, "GET", "/post/7/"), (200, post));
     });
 }
 
@@ -310,5 +311,24 @@ fn no_page_answer_can_panic_by_construction() {
     for (file, source) in [("lib.rt", include_str!("lib.rt")), ("site.rs", include_str!("site.rs"))] {
         let found = no_panic::sites(source);
         assert!(found.is_empty(), "{file} can panic here: {found:?}");
+    }
+}
+
+#[test]
+fn a_segment_that_means_something_else_on_windows_is_refused_on_every_system() {
+    use super::site::{file_for, SiteError};
+    use std::path::Path;
+
+    let dir = Path::new("site");
+    let refused = [
+        "C:", "c:x", "a:b", "a.txt::$DATA", "nul", "NUL", "nul.txt", "Con", "prn.x.y", "aux .txt", "com1", "COM9.log", "lpt1", "com\u{b9}", "CONIN$",
+        "CLOCK$", "a.", "a ", "...", "a?b", "a*", "a<b", "a>b", "a|b", "a\"b", "a\nb", "a\u{7f}", "a\\b",
+    ];
+    for name in refused {
+        let bad = Err(SiteError::BadSegment { link: "/x".into(), segment: name.into() });
+        assert_eq!(file_for(dir, "/x", &["a".into(), name.into()]), bad, "{name:?}");
+    }
+    for name in ["console", "com10", "nulled", "aux2", "lpt", "a.b", "my page", "caf\u{e9}", ".well-known"] {
+        assert_eq!(file_for(dir, "/x", &[name.into()]), Ok(dir.join(name).join("index.html")), "{name:?}");
     }
 }

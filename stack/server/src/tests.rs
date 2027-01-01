@@ -5,6 +5,7 @@ use crate::{fallible, handle, parse_more, run, serve, Call, Failure, Handler, Li
 use http::request::{parse, Parsed, Refused, MAX_HEAD};
 use http::response::Response;
 use http::router::Router;
+use std::cell::RefCell;
 use std::io::{Cursor, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
@@ -31,6 +32,26 @@ fn own_listener() -> TcpListener {
         }
     }
     panic!("no free port from {FIRST} on");
+}
+
+/// An output that takes nothing, such as standard error once its reader has ended.
+struct Unread;
+
+impl Write for Unread {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn a_reason_that_standard_error_does_not_take_ends_nothing() {
+    crate::fallible::report(&mut Unread, "constant reason");
+    let mut out = Vec::new();
+    crate::fallible::report(&mut out, "constant reason");
+    assert_eq!(out, b"server: a handler failed: constant reason\n");
 }
 
 #[test]
@@ -110,11 +131,28 @@ fn exchange_to_its_end(router: &Router<Handler>, request: &[u8]) -> (String, Res
         .map(|step| {
             let mut pipe = Pipe { step, input: Cursor::new(request.to_vec()), output: Vec::new() };
             let ended = handle(&mut pipe, router).map_err(|e| e.kind());
-            (String::from_utf8(pipe.output).unwrap(), ended)
+            (undated(&String::from_utf8(pipe.output).unwrap()), ended)
         })
         .collect();
     assert_eq!(answers[0], answers[1], "{}", String::from_utf8_lossy(request));
     answers[0].clone()
+}
+
+/// `out` without its `Date` lines, which say when the test ran. `tests/date.rt` looks at them.
+fn undated(out: &str) -> String {
+    let mut parts = out.split("\r\nDate: ");
+    let mut kept = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        // Only a date as the server writes it, 29 bytes: a body with `Date: ` in it stays as it is.
+        match part.get(25..31) {
+            Some(" GMT\r\n") => kept.push_str(&part[29..]),
+            _ => {
+                kept.push_str("\r\nDate: ");
+                kept.push_str(part);
+            }
+        }
+    }
+    kept
 }
 
 fn status(response: &str) -> &str {
@@ -312,6 +350,26 @@ fn two_requests_share_one_connection_until_one_asks_to_close() {
 }
 
 #[test]
+fn a_pipeline_keeps_the_space_for_a_long_tail_and_gives_it_back_for_a_short_one() {
+    let short = b"GET /hi HTTP/1.1\r\nHost: a\r\n\r\n";
+    let long = b"GET /there HTTP/1.1\r\nHost: b\r\nAccept: text/plain\r\nUser-Agent: test\r\n\r\n";
+    let mut buffer = Vec::with_capacity(2 * short.len() + long.len());
+    buffer.extend_from_slice(short);
+    buffer.extend_from_slice(long);
+    buffer.extend_from_slice(short);
+    let capacity = buffer.capacity();
+    crate::discard_head(&mut buffer, short.len());
+    assert_eq!(buffer.capacity(), capacity);
+    assert!(buffer.starts_with(long));
+    crate::discard_head(&mut buffer, long.len());
+    assert_eq!(buffer.as_slice(), short);
+    assert!(buffer.capacity() < capacity);
+    crate::discard_head(&mut buffer, short.len());
+    assert!(buffer.is_empty());
+    assert_eq!(buffer.capacity(), 0);
+}
+
+#[test]
 fn pipelined_requests_are_answered_in_order() {
     let router = router(Arc::new(AtomicUsize::new(0)));
     let out = exchange(
@@ -409,7 +467,7 @@ fn a_handler_that_says_close_has_the_last_word_and_says_it_once() {
 fn exchange_in_steps(router: &Router<Handler>, request: &[u8], step: usize) -> String {
     let mut pipe = Pipe { step, input: Cursor::new(request.to_vec()), output: Vec::new() };
     handle(&mut pipe, router).unwrap();
-    String::from_utf8(pipe.output).unwrap()
+    undated(&String::from_utf8(pipe.output).unwrap())
 }
 
 #[test]
@@ -637,7 +695,7 @@ fn a_read_that_a_signal_interrupts_is_made_again() {
         for step in [1, usize::MAX] {
             let mut stream = Signals::new(request.as_bytes(), step, true);
             handle(&mut stream, &router).unwrap();
-            assert_eq!(String::from_utf8(stream.pipe.output).unwrap(), expected, "{step}: {request}");
+            assert_eq!(undated(&String::from_utf8(stream.pipe.output).unwrap()), expected, "{step}: {request}");
         }
     }
 }
@@ -687,6 +745,13 @@ fn a_head_that_arrives_in_pieces_is_looked_at_once() {
         assert_eq!(seen, cut);
         assert_eq!(parse_more(head, &mut seen), parse(head), "{cut}");
     }
+    // Across successive reads, even one byte at a time, seen never runs ahead.
+    let mut seen = 0;
+    for end in 0..head.len() {
+        assert_eq!(parse_more(&head[..end], &mut seen), Ok(Parsed::Incomplete));
+        assert_eq!(seen, end);
+    }
+    assert_eq!(parse_more(head, &mut seen), parse(head));
     // The part that was looked at is not looked at again: a blank line there is not found.
     let more = [&head[..], b"more"].concat();
     assert_eq!(parse_more(&more, &mut head.len()), Ok(Parsed::Incomplete));
@@ -730,13 +795,17 @@ fn a_chunked_body_reaches_the_handler_decoded_and_the_next_request_is_answered()
     let inner = "3\r\nGET\r\n0\r\n\r\n";
     let out = exchange(&router, format!("{post}{inner}POST /echo/d HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nz").as_bytes());
     assert_eq!((answers(&out), out.contains("c GET"), out.ends_with("d z")), (2, true, true), "{out}");
+    // The same however the bytes are divided.
+    for step in [2, 3, 7, 64] {
+        assert_eq!(exchange_in_steps(&router, format!("{post}{inner}POST /echo/d HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nz").as_bytes(), step), out, "by {step}");
+    }
     // Exactly the limit is accepted, as one chunk or many.
     let half = MAX_BODY / 2;
     let body = "x".repeat(half);
     let big = format!("{post}{half:x}\r\n{body}\r\n{half:x}\r\n{body}\r\n0\r\n\r\n");
     let out = exchange(&router, big.as_bytes());
     assert_eq!((status(&out), out.len() > MAX_BODY), ("200", true));
-    assert_eq!(calls.load(Ordering::SeqCst), 2 + 4 + 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 2 + 4 + 2 * 4 + 2);
 }
 
 #[test]
@@ -778,7 +847,44 @@ fn a_chunked_body_that_is_refused_closes_the_connection_and_never_reaches_a_hand
         let out = exchange(&router, format!("{head}{te}\r\n{cut}").as_bytes());
         assert_eq!(status(&out), "400", "{cut:?}: {out}");
     }
+    // One byte past the limit, in the second chunk, is seen from its size however the bytes arrive.
+    let over = format!("{head}{te}\r\n5\r\nhello\r\n{:x}\r\n{lookalike}", MAX_BODY - 4);
+    for step in [1, 2, 3, 7, 64, usize::MAX] {
+        let out = exchange_in_steps(&router, over.as_bytes(), step);
+        assert_eq!((answers(&out), status(&out)), (1, "413"), "by {step}: {out}");
+        assert!(out.contains("Connection: close\r\n") && out.ends_with("body too large"), "by {step}: {out}");
+    }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_chunked_body_is_refused_or_ends_early_the_same_however_it_arrives() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let router = router(Arc::clone(&calls));
+    let head = "POST /echo/c HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let next = "GET /hi HTTP/1.1\r\nHost: a\r\n\r\n";
+    let trailers = format!("0\r\n{}\r\n", "T: 1\r\n".repeat(33));
+    let refused = [
+        ("5\r\nhelloX\r\n0\r\n\r\n", "400", "bad chunked body"),
+        ("5\r\nhello\r\n0\r\n\n", "400", "bad chunked body"),
+        (trailers.as_str(), "431", "chunk line or trailers too large"),
+    ];
+    let body = "5;x=y\r\nhello\r\n0\r\nT: 1\r\n\r\n";
+    for step in [1, 2, 3, 7, 64, usize::MAX] {
+        // The first error is the answer, and the last one: what follows it is no request.
+        for (bad, want, why) in refused {
+            let out = exchange_in_steps(&router, format!("{head}{bad}{next}").as_bytes(), step);
+            assert_eq!((answers(&out), status(&out)), (1, want), "{bad:?} by {step}: {out}");
+            assert!(out.contains("Connection: close\r\n") && out.ends_with(why), "{bad:?} by {step}: {out}");
+        }
+        // The client stops before the end, wherever that is.
+        for cut in 0..body.len() {
+            let out = exchange_in_steps(&router, format!("{head}{}", &body[..cut]).as_bytes(), step);
+            assert_eq!((answers(&out), status(&out)), (1, "400"), "{cut} by {step}: {out}");
+            assert!(out.ends_with("the body ended early"), "{cut} by {step}: {out}");
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "a handler saw a body that did not end");
 }
 
 #[test]
@@ -883,7 +989,7 @@ fn a_streamed_response_reads_nothing_for_head_204_205_and_304() {
     let router = streams(Arc::clone(&pulled));
     let mut pipe = Pipe { step: usize::MAX, input: Cursor::new(b"HEAD /pieces HTTP/1.1\r\nHost: a\r\n\r\nGET /nocontent HTTP/1.1\r\nHost: a\r\n\r\nGET /unchanged HTTP/1.1\r\nHost: a\r\n\r\nGET /reset HTTP/1.1\r\nHost: a\r\n\r\n".to_vec()), output: Vec::new() };
     handle(&mut pipe, &router).unwrap();
-    let out = String::from_utf8(pipe.output).unwrap();
+    let out = undated(&String::from_utf8(pipe.output).unwrap());
     assert_eq!(
         out,
         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nHTTP/1.1 204 No Content\r\n\r\nHTTP/1.1 304 Not Modified\r\n\r\nHTTP/1.1 205 Reset Content\r\nContent-Length: 0\r\n\r\n"
@@ -1482,6 +1588,35 @@ fn a_client_that_reads_slowly_cannot_hold_a_response_or_a_streamed_piece_past_th
     assert!(client.output.len() > 40_000);
 }
 
+/// The socket is told what is left of the one deadline, not the whole time again: a call that moved some bytes used
+/// part of it. (So an answer in one piece is one `put`, and the socket gets all that is left.)
+#[test]
+fn the_socket_is_given_only_what_is_left_after_each_piece() {
+    let never = AtomicBool::new(false);
+    let timeout = Duration::from_secs(30);
+    let pause = Duration::from_millis(2);
+    let chunked = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n14\r\nabcdefghijabcdefghij\r\n0\r\n\r\n";
+    let length = "POST /echo HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 20\r\n\r\nabcdefghijabcdefghij";
+    for request in [chunked, length] {
+        let (reads, writes) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let (read, write) = (|left| reads.borrow_mut().push(left), |left| writes.borrow_mut().push(left));
+        let mut client = Slow::new(request.as_bytes(), 10, 10, pause);
+        let life = Life { stopping: &never, set_timeout: Some(&read), set_write_timeout: Some(&write), timeout, peer: None, can_switch: false, prior_knowledge: false, reserve: None, reserve_tunnel: None, release_tunnel: None };
+        let began = Instant::now();
+        run(&mut client, &big(), &life).map(drop).unwrap();
+        let took = began.elapsed();
+        // The ticks of the wait for the first byte come before the request.
+        let reads: Vec<Duration> = reads.into_inner().into_iter().filter(|left| *left > crate::IDLE_TICK).collect();
+        for (what, given) in [("read", reads), ("write", writes.into_inner())] {
+            assert!(given.len() > 5, "{what}: {given:?}");
+            assert!(given[0] <= timeout, "{what}: {given:?}");
+            // Between two calls lies one piece, which took about `pause` (a sleep may end a little early).
+            assert!(given.windows(2).all(|two| two[1] + pause / 2 <= two[0]), "{what}: {given:?}");
+            assert!(given[given.len() - 1] + took >= timeout, "{what}: less than what is left, {given:?}");
+        }
+    }
+}
+
 #[test]
 fn a_write_is_given_at_most_a_slice_so_the_deadline_is_checked_between_slices() {
     // On macOS the timeout of a socket counts each wait for room, not the
@@ -1561,6 +1696,7 @@ fn a_handler_sees_the_client_address_over_a_socket_and_none_on_a_pipe() {
 }
 
 mod h2;
+mod date;
 #[cfg(any(unix, windows))]
 mod asynch;
 #[cfg(any(unix, windows))]
@@ -1570,3 +1706,9 @@ mod signals;
 mod switch;
 mod transport;
 mod tunnel;
+
+#[test]
+fn only_the_servers_date_lines_are_taken_out_of_an_answer() {
+    let out = "HTTP/1.1 200 OK\r\nDate: Tue, 29 Dec 2026 08:00:00 GMT\r\nContent-Length: 13\r\n\r\nhi\r\nDate: extra";
+    assert_eq!(undated(out), "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nhi\r\nDate: extra");
+}

@@ -73,6 +73,7 @@ KNOWN_PROGRAM=()
 KNOWN_TEST_FAILS=(
   "notes::tests::with_tls_the_same_routes_are_served_over_https_and_without_it_over_http|starts openssl, and Rattle's std starts no program yet"
   "notes::tests::over_tls_the_limits_on_sign_in_attempts_hold_as_they_do_over_http|starts openssl, and Rattle's std starts no program yet"
+  "load::tests::a_worker_that_panics_ends_the_run_and_is_counted|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "jobs::tests::a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "log::tests::a_writer_that_panics_is_a_lost_line_and_the_sink_goes_on|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "log::tests::a_5xx_is_an_error_line_and_a_panic_is_500_and_goes_on_to_the_server|a panic aborts the process under Rattle, so catch_unwind catches nothing"
@@ -84,6 +85,8 @@ KNOWN_TEST_FAILS=(
   "server::tests::a_failure_in_the_first_piece_gives_a_clean_500_not_a_cut_200|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "server::tests::switch::a_101_hands_the_socket_over_with_the_bytes_read_past_the_request|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "ui_live::tests::a_handler_that_panics_ends_only_its_session|a panic aborts the process under Rattle, so catch_unwind catches nothing"
+  "ui_state::tests::components::after_a_caught_panic_the_tree_renders_again_with_its_state|a panic aborts the process under Rattle, so catch_unwind catches nothing"
+  "ui_live::tests::a_state_that_panics_while_it_is_dropped_ends_no_other_connection|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::a_check_that_panics_fails_alone_and_runs_again_next_time|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "metrics::tests::requests_are_counted_and_timed_by_method_route_pattern_and_status|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "client::pool::tests::a_poisoned_idle_lock_is_recovered|a panic aborts the process under Rattle, so catch_unwind catches nothing"
@@ -103,9 +106,10 @@ KNOWN_TEST_FAILS=(
   "ui_desktop::tests::an_app_that_panics_leaves_the_previous_window_and_environment_in_place|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "ui_desktop::tests::tasks::work_that_panics_is_an_answer|a panic aborts the process under Rattle, so catch_unwind catches nothing"
   "app::tests::a_packaged_app_has_the_program_its_icon_and_its_files|it starts a process, which Rattle's std does not do yet"
+  "app::tests::an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded|it starts a process, which Rattle's std does not do yet"
   "app::tests::bash_completes_commands_options_folders_and_shells|it starts a process, which Rattle's std does not do yet"
   "app::tests::deb::dpkg_reads_the_package_and_its_program_runs|it starts a process, which Rattle's std does not do yet"
-  "app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet"
+  "ui_pwa::tests::a_page_asked_for_by_its_folder_or_with_a_query_is_the_kept_one|it starts a process, which Rattle's std does not do yet"
   "docs::tests::a_search_finds_names_the_best_match_first|it starts a process, which Rattle's std does not do yet"
   "bindgen::tests::the_c_compiler_agrees_with_every_layout_and_constant|it starts a process, which Rattle's std does not do yet"
   "bindgen::tests::an_array_without_a_length_has_its_place_and_its_element_checked|it starts a process, which Rattle's std does not do yet"
@@ -119,6 +123,11 @@ KNOWN_TEST_FAILS=(
   "serverless::tests::edge::the_node_function_starts_the_program_and_never_lets_a_failed_event_go_on|it starts a process, which Rattle's std does not do yet"
   "ui_state::tests::selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change|a component that two functions render has two ids under Rattle, one for each (#1165)"
 )
+# This test returns successfully when rpm is absent, and needs this exception
+# only where it can start rpm and Rattle's std cannot start the process.
+if [ -e /usr/bin/rpm ]; then
+  KNOWN_TEST_FAILS+=("app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet")
+fi
 # ---------------------------------------------------------------------------------------------------------
 
 # folder:crate_name:dependencies (comma separated crate names), in build order: the list of test.sh
@@ -230,9 +239,10 @@ link_program() {
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
   "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
   objects+=("$into/$name.rto")
-  # Programs using gpu or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
+  # Programs using gpu, vulkan, foreign_gtk or linux need a host image, for dlopen, dlsym and indirect calls of what they
+  # open, and for the C library's calls that linux makes.
   local image=()
-  if [[ "$seen " == *" gpu "* || "$seen " == *" foreign_gtk "* ]]; then
+  if [[ "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* || "$seen " == *" linux "* ]]; then
     "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
     "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
     image=(--image "$into/$name.image")
@@ -337,7 +347,9 @@ check_gpu_borrow() {
     echo "the host could read the output before the stream waited"
     return 1
   fi
-  grep -Fxq 'error: this is borrowed while it is mutably borrowed' "$dir/error" || { cat "$dir/error"; return 1; }
+  # The pinned compiler omits the code that newer compilers print.
+  local message='this is borrowed while it is mutably borrowed'
+  grep -Fxq -e "error: $message" -e "error[borrow-conflict]: $message" "$dir/error" || { cat "$dir/error"; return 1; }
 }
 
 run_crate() {

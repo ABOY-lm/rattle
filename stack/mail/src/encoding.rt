@@ -25,7 +25,8 @@
 //!   encoded-words of at most 67 characters each (RFC 2047 section 2
 //!   allows 75, but the header name needs room on the first line),
 //!   with the spaces of the text encoded inside a word so none is
-//!   lost; pure ASCII is left alone;
+//!   lost; pure ASCII is left alone, unless it has a `=?`, which could
+//!   be read as the start of an encoded-word;
 //! - `extended_value` percent-encodes every byte that RFC 2231 does not
 //!   allow as it is in an extended parameter value.
 
@@ -55,15 +56,15 @@ pub fn base64(data: &[u8]) -> String {
 pub fn base64_wrapped(data: &[u8]) -> String {
     let encoded = base64(data);
     let mut out = String::with_capacity(encoded.len() + encoded.len() / 76 * 2);
-    let mut line_len = 0;
-    for c in encoded.chars() {
-        if line_len == 76 {
-            out.push_str("\r\n");
-            line_len = 0;
-        }
-        out.push(c);
-        line_len += 1;
+    let mut rest = encoded.as_str();
+    // Base64 is ASCII, so a line may be cut at any byte.
+    while rest.len() > 76 {
+        let (line, after) = rest.split_at(76);
+        out.push_str(line);
+        out.push_str("\r\n");
+        rest = after;
     }
+    out.push_str(rest);
     out
 }
 
@@ -84,7 +85,8 @@ fn qp_safe(b: u8) -> bool {
 /// characters with a soft line break (`=` before CRLF), so no line
 /// exceeds 76.
 pub fn quoted_printable(data: &[u8]) -> String {
-    let mut out = String::new();
+    // Plain text grows by little: a soft break of 3 bytes for each line of 75.
+    let mut out = String::with_capacity(data.len() + data.len() / 16);
     let mut line_len = 0;
     let mut i = 0;
     while i < data.len() {
@@ -109,16 +111,29 @@ pub fn quoted_printable(data: &[u8]) -> String {
         let before_break = data.get(i + 1) == Some(&b'\n')
             || (data.get(i + 1) == Some(&b'\r') && data.get(i + 2) == Some(&b'\n'));
         let trailing_ws = matches!(b, b' ' | b'\t') && (last || before_break);
-        let encoded = if qp_safe(b) && !trailing_ws { (b as char).to_string() } else { format!("={b:02X}") };
-        if line_len + encoded.len() > 75 {
+        let literal = qp_safe(b) && !trailing_ws;
+        let width = if literal { 1 } else { 3 };
+        if line_len + width > 75 {
             out.push_str("=\r\n");
             line_len = 0;
         }
-        out.push_str(&encoded);
-        line_len += encoded.len();
+        if literal {
+            out.push(char::from(b));
+        } else {
+            push_escape(&mut out, '=', b);
+        }
+        line_len += width;
         i += 1;
     }
     out
+}
+
+/// Appends `mark` and the two upper case hex digits of `byte`: `=C3`, `%C3`.
+fn push_escape(out: &mut String, mark: char, byte: u8) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    out.push(mark);
+    out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+    out.push(char::from(DIGITS[usize::from(byte & 15)]));
 }
 
 /// The longest encoded-word this crate writes. RFC 2047 section 2 allows
@@ -131,47 +146,36 @@ pub const MAX_ENCODED_WORD: usize = 67;
 /// whichever is shorter. Text too long for one word of 67 characters is
 /// split into several encoded-words joined by a single space; the
 /// spaces of `text` are encoded inside a word, so none is lost between
-/// words on display. Pure ASCII is returned unchanged.
+/// words on display. Pure ASCII is returned unchanged, unless it has a
+/// `=?`: a reader could take that for the start of an encoded-word, and
+/// show what it decodes to instead of the text.
 pub fn encoded_word(text: &str) -> String {
-    if text.is_ascii() {
+    if text.is_ascii() && !text.contains("=?") {
         return text.to_string();
     }
-    let mut words: Vec<String> = Vec::new();
-    let mut chunk = String::new();
-    for c in text.chars() {
-        let mut candidate = chunk.clone();
-        candidate.push(c);
-        if encoded_len(&candidate) <= MAX_ENCODED_WORD {
-            chunk = candidate;
-        } else {
-            if !chunk.is_empty() {
-                words.push(encode_one(&chunk));
-            }
-            chunk = c.to_string();
+    let mut out = String::new();
+    let mut start = 0;
+    let mut q = 0;
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        let cost = if c == ' ' || (c.is_ascii() && q_plain(c as u8)) { 1 } else { 3 * c.len_utf8() };
+        // Both forms have 12 bytes of framing. Split only when neither fits.
+        if q + cost + 12 > MAX_ENCODED_WORD && (end - start).div_ceil(3) * 4 + 12 > MAX_ENCODED_WORD {
+            out.push_str(&encode_one(&text[start..at]));
+            out.push(' ');
+            start = at;
+            q = 0;
         }
+        q += cost;
     }
-    if !chunk.is_empty() {
-        words.push(encode_one(&chunk));
-    }
-    words.join(" ")
+    out.push_str(&encode_one(&text[start..]));
+    out
 }
 
 /// What RFC 2047 section 5 (3) lets a `Q` encoded-word in a phrase hold
 /// unencoded. A comma or a bracket there would split an address list.
 fn q_plain(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!*+-/".contains(&byte)
-}
-
-/// The length of the encoded-word `encode_one` would produce for
-/// `text`: the shorter of the base64 and Q forms. Both grow as `text`
-/// grows, so a chunk that fits can be extended character by character.
-fn encoded_len(text: &str) -> usize {
-    let b64 = 12 + text.len().div_ceil(3) * 4;
-    let mut q = 12;
-    for &b in text.as_bytes() {
-        q += if b == b' ' || q_plain(b) { 1 } else { 3 };
-    }
-    b64.min(q)
 }
 
 /// One encoded-word for `text`, which must be non-empty and short enough
@@ -187,7 +191,7 @@ fn encode_one(text: &str) -> String {
         match b {
             b' ' => q_body.push('_'),
             _ if q_plain(b) => q_body.push(b as char),
-            _ => q_body.push_str(&format!("={b:02X}")),
+            _ => push_escape(&mut q_body, '=', b),
         }
     }
     let q = format!("=?UTF-8?Q?{q_body}?=");
@@ -204,7 +208,7 @@ pub fn extended_value(text: &str) -> String {
         if b.is_ascii_alphanumeric() || b"!#$&+-.^_`{|}~".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            push_escape(&mut out, '%', b);
         }
     }
     out

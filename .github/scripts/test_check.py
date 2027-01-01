@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import pr_box
+from stack_scope import EXTERNAL_INPUTS
 from test_ci_queue import jobs, workflow_texts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +41,7 @@ class Ci:
     def __init__(self, files):
         self.jobs = jobs(workflow_texts()["antt.yml"])
         self.required = re.search(r"^    needs: \[(.+)\]$", self.jobs["ci-ok"], re.M)[1].split(", ")
-        self.outputs = C.stack_scope(files, "BASE")
+        self.outputs = {**C.stack_scope(files, "BASE"), **C.repo_scope(files)}
         for name, pattern in re.findall(r"echo \"(\w+)=\$\(touches '(.+)'\)\"", self.jobs["changes"]):
             self.outputs[name] = "true" if any(re.search(pattern, f) for f in files) else "false"
 
@@ -52,7 +53,8 @@ class Ci:
             if asked:
                 if (self.outputs[asked[1]] == asked[3]) != (asked[2] == "=="):
                     return False
-            elif part not in ("!cancelled()", "strategy.job-index == 0"):
+            elif part not in ("!cancelled()", "strategy.job-index == 0",
+                              "(github.event_name != 'pull_request' || needs.changes.result == 'success')"):
                 raise AssertionError(f"antt.yml has a condition that this test cannot judge: {part}")
         return True
 
@@ -80,6 +82,7 @@ class Ci:
 
 class SameAsCi(unittest.TestCase):
     CHANGES = ([".github/workflows/antt.yml"], [".github/scripts/stack_browser.py"], [".github/scripts/stack_scope.py"],
+               [".github/scripts/subjects.py"],
                ["antt/lib/x.antt"], ["antt/crates/antt-text/src/lib.rs"], ["stack/ui-web/src/lib.rs"],
                ["stack/postgres/src/lib.rt"], ["stack/cargo-rattle/cargo-rattle"], ["stack/README.md"], ["stack/test.sh"],
                ["docs/a.md"])
@@ -92,7 +95,23 @@ class SameAsCi(unittest.TestCase):
         self.assertLessEqual(scripts(self.jobs["repo"]) - {"tree_checks.py"}, scripts(words(here)))
         for check in C.tree_checks.CHECKS:  # one only warns, on a pull request and on main
             self.assertEqual(check.name in [s.name for s in here], not check.warns, check.name)
-        self.assertIn("unittest discover -s .github/scripts", words(here))
+        self.assertIn("repo_tests.py run test_", words(here))
+
+    def test_the_unit_tests_and_planted_bugs_of_ci_are_those_of_here(self):
+        # The same modules for the same change, on a runner and here: both ask repo_tests.py, and are compared word by word.
+        asked = set()
+        for files in self.CHANGES + (["MISTAKES.yaml"], ["stack/controls.py", "stack/json/src/lib.rt"]):
+            ci = Ci(files).commands("repo")
+            steps = {s.name: (s.cwd, plain(s.cmd)) for s in C.repo_steps("BASE", "UP", files)}
+            self.assertIn(steps["unit tests of the repo checks"], ci, files)
+            controls = [words for _, words in ci if "ci_controls.py" in " ".join(words)]
+            self.assertEqual(len(controls), 1, controls)
+            if controls[0][-1] == "none":
+                self.assertNotIn("planted CI bugs are caught", steps, files)
+            else:
+                self.assertEqual(steps["planted CI bugs are caught"], (".", controls[0]), files)
+            asked.add(controls[0][-1] == "none")
+        self.assertEqual(asked, {True, False})
 
     def test_ci_runs_what_check_runs(self):
         # What --before-ci leaves out runs in the job it names, for the same change and with the same words;
@@ -116,6 +135,35 @@ class SameAsCi(unittest.TestCase):
         self.assertTrue(folders)
         for folder in folders:
             self.assertIn((".", ["python3", "-m", "unittest", "discover", "-s", folder]), Ci(["stack/test.sh"]).commands("stack"))
+
+    def test_external_stack_inputs_select_the_same_crates_here_and_in_ci(self):
+        for target, crate in EXTERNAL_INPUTS.items():
+            with self.subTest(target=target):
+                expected = Ci([f"stack/{crate}/src/lib.rt"]).outputs["stack_crates"].split()
+                self.assertIn(crate, expected)
+                command = ["stack/test.sh", *expected]
+                self.assertIn((".", command), Ci([target]).commands("stack-rattle"))
+                steps = C.steps_for([target], "BASE", "UP")
+                self.assertIn(("stack-rattle", command), [(step.job, plain(step.cmd)) for step in steps])
+
+    def test_another_emitted_ptx_does_not_select_stack(self):
+        target = next(path for path, folder in EXTERNAL_INPUTS.items() if folder == "gpu")
+        files = [Path(target).with_name("group.ptx").as_posix()]
+        ci = Ci(files)
+        self.assertEqual(ci.outputs["stack"], "false")
+        self.assertEqual(ci.outputs["stack_crates"], "")
+        self.assertEqual(ci.commands("stack-rattle"), [])
+        self.assertFalse(any(step.job == "stack-rattle" for step in C.steps_for(files, "BASE", "UP")))
+
+    def test_stack_node_tests_run_here_and_in_ci(self):
+        command = ["node", "--test", "stack/*/test_*.mjs"]
+        # With no file to run, node ends green.
+        self.assertTrue(list(ROOT.glob(command[-1])))
+        for path in ("stack/ui-live/src/live.js", "stack/ui-live/test_live.mjs"):
+            with self.subTest(path=path):
+                steps = C.steps_for([path], "BASE", "UP")
+                self.assertIn(("stack", command), [(s.job, s.cmd) for s in steps])
+                self.assertIn((".", command), Ci([path]).commands("stack"))
 
     def test_every_command_of_the_build_job_runs_here(self):
         here = words(C.antt_steps([]))
@@ -173,7 +221,11 @@ class Scope(unittest.TestCase):
         return [s.name for s in C.steps_for(list(files), "BASE", "UP", **kw)]
 
     def test_a_docs_change_runs_only_the_repo_checks(self):
-        self.assertEqual(self.names("docs/a.md"), [s.name for s in C.repo_steps("BASE", "UP")])
+        names = self.names("docs/a.md")
+        self.assertEqual(names, [s.name for s in C.repo_steps("BASE", "UP", ["docs/a.md"])])
+        self.assertIn("shell syntax", names)
+        self.assertNotIn("planted CI bugs are caught", names)
+        self.assertIn("planted CI bugs are caught", self.names(".github/scripts/plan.py"))
 
     def test_antt_and_stack_changes_add_their_own(self):
         self.assertIn("release build", self.names("antt/lib/x.antt"))
@@ -284,7 +336,7 @@ class Report(unittest.TestCase):
         code, said = self.run_main(0, "--before-ci", files="stack/ui-web/src/lib.rs")
         self.assertEqual((code, pr_box.named(said)), (0, ["0123456789ab"]))
         self.assertIn("`tools/check.py --before-ci` passed at", said)
-        self.assertEqual(self.ran, [s.name for s in C.repo_steps("BASE", "UP") if not s.missing])
+        self.assertEqual(self.ran, [s.name for s in C.repo_steps("BASE", "UP", ["stack/ui-web/src/lib.rs"]) if not s.missing])
         self.assertRegex(said, "left to the pull request's CI: stack crate tests, .*cargo rattle")
 
     def test_before_ci_runs_what_no_job_of_ci_runs(self):

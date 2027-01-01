@@ -24,6 +24,10 @@ again when this answer has changed.
 Usage: red_runs.py REPO HEAD_SHA [--wait] [--landing-paths FILE]
        (exit 0: free, 1: red, 2: not readable, 3: still going)
 """
+import sys
+if __name__ == "__main__":  # no file beside this one can stand in for a standard module, with python3 -I or without
+    HERE = __file__.rpartition("/")[0] or "."
+    sys.path = [p for p in sys.path if p != HERE] + [HERE]
 import os
 import subprocess
 import sys

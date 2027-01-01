@@ -32,10 +32,14 @@ db.expire("visits", 3600)?;
 | `del` | `DEL key ...`: how many keys were removed |
 | `incr` | `INCR key`: the value after the increment |
 | `expire` | `EXPIRE key seconds`: whether the expiry was set (the key exists) |
+| `exists`, `ttl` | `EXISTS key`, and `PTTL key` as a `Ttl`: `Missing`, `Persistent` or `Expires(Duration)` |
 | `scan` | Iterates over keys as bytes. Redis can return the same key more than once |
 | `hset`, `hget` | Set a hash field and report whether it was new, or read its bytes (`None` if the hash or field is missing) |
+| `hdel`, `hgetall` | Remove several fields of a hash and return how many there were, or read every field with its value |
 | `rpush`, `lpop` | Append one item and return the new list length, or remove and return the first item (`None` if the list is empty) |
+| `lpush`, `rpop`, `lrange` | Put several values at the head of a list, take the last item, or read a range of the list |
 | `sadd`, `smembers` | Add one member and report whether it was new, or read all members in no particular order |
+| `srem`, `sismember` | Remove several members and return how many there were, or tell whether the set has a member |
 | `into_subscriber`, `Subscriber` | Subscribing to channels and waiting for their messages. See "Subscribing" below |
 | `resp::Parser` | The incremental parser for every RESP2 and RESP3 reply type, with limits on depth, element count, bulk size, line length and reply size |
 | `resp::command` | Writes a command as an array of bulk strings; no argument is ever concatenated into another |
@@ -134,7 +138,7 @@ The parser reads every reply type of RESP2 and RESP3:
 | Boolean | `#t\r\n` / `#f\r\n` | `Boolean` (RESP3) |
 | Double | `,3.14\r\n`, `,inf\r\n`, `,-inf\r\n`, `,nan\r\n` | `Double` (RESP3) |
 | Big number | `(3492890...\r\n` | `BigNumber` (RESP3) |
-| Verbatim string | `=15\r\ntxt:Some string\r\n` | `VerbatimString` (RESP3) |
+| Verbatim string | `=15\r\ntxt:Some string\r\n` | `VerbatimString` (RESP3); it holds the format too, and `as_str` gives `Some string` |
 | Map | `%1\r\n<key><value>` | `Map` (RESP3) |
 | Set | `~2\r\n...` | `Set` (RESP3) |
 | Push | `>2\r\n...` | `Push` (RESP3) |
@@ -159,7 +163,7 @@ Commands are written as an array of bulk strings, each argument with its own len
 
 `QueueLimits` (for `into_subscriber`): `max_messages` 1,000 and `max_message_bytes` 64 MiB, for the messages that arrive while a call of the subscriber waits for its confirmation. A single message is bounded by the parser limits, as every reply is.
 
-Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+Looking up a host name counts toward `connect_timeout` too. `std` cannot give the lookup itself a time limit, so it runs in a thread of its own. If the deadline passes first, `connect` returns `Error::Timeout` and leaves the lookup to finish alone.
 
 ## Not here yet
 

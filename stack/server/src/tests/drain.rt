@@ -7,7 +7,7 @@
 //! No test here depends on who is faster: the clients send more than they are answered for, before the server can
 //! close or in greater number than the socket holds.
 
-use super::{answers, exchange, router, status, streams};
+use super::{answers, exchange, router, status, streams, undated};
 use crate::asynch::{drain, Gate};
 use crate::{accept_connections, discard, AsyncConfig, Call, Drain, Handler, Patience, Server, Shared, Stopper};
 use crate::{DRAIN_TIME, IDLE_TICK, MAX_BODY, MAX_CONNECTIONS, MAX_DRAIN, MAX_DRAINS, MAX_REQUESTS};
@@ -78,7 +78,7 @@ fn connect(address: SocketAddr) -> TcpStream {
 fn whole(client: &mut TcpStream, what: &str) -> String {
     let mut out = Vec::new();
     let end = client.read_to_end(&mut out);
-    let out = String::from_utf8_lossy(&out).into_owned();
+    let out = undated(&String::from_utf8_lossy(&out));
     assert!(end.is_ok(), "{what}: {end:?} after {out:?}");
     out
 }
@@ -184,7 +184,7 @@ fn a_101_goes_out_with_the_connection_field_of_its_handler_and_is_no_last_answer
             let mut client = connect(server.address);
             client.write_all(b"GET /up HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\n\r\n").unwrap();
             let out = whole(&mut client, server.mode);
-            assert_eq!(out, format!("HTTP/1.1 101 \r\nConnection: {field}\r\n\r\nthe new protocol"), "{}", server.mode);
+            assert_eq!(out, format!("HTTP/1.1 101 Switching Protocols\r\nConnection: {field}\r\n\r\nthe new protocol"), "{}", server.mode);
         }
     }
 }

@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::pool::{Pool, PoolError};
 use crate::resp::{command, Limits, Parser, Value};
 use crate::reuse::{self, PoolOptions, Why};
-use crate::{Config, Connection, Options};
+use crate::{Config, Connection, Options, Ttl};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread::JoinHandle;
@@ -179,6 +179,22 @@ fn resp3_types_parse() {
         }
         other => panic!("expected an attribute, got {other:?}"),
     }
+}
+
+/// `INFO` and `CLIENT LIST` are bulk strings in RESP2 and verbatim strings in RESP3: the text is the same.
+#[test]
+fn the_text_of_a_verbatim_string_has_no_format() {
+    let replies = [bulk(b"id=3 name="), b"=14\r\ntxt:id=3 name=\r\n".to_vec(), b"=14\r\nmkd:id=3 name=\r\n".to_vec()].concat();
+    for value in parse_all(&replies, Limits::default()).unwrap() {
+        assert_eq!(value.as_str(), Some("id=3 name="), "{value:?}");
+    }
+    let edges = parse_all(b"=4\r\ntxt:\r\n=6\r\ntxt:\xff\xff\r\n", Limits::default()).unwrap();
+    assert_eq!(edges.iter().map(Value::as_str).collect::<Vec<_>>(), [Some(""), None]);
+    // One that a caller made, shorter than its format, is no string and no panic.
+    assert_eq!(Value::VerbatimString(b"txt".to_vec()).as_str(), None);
+    assert_eq!(Value::VerbatimString(b"txtXdata".to_vec()).as_str(), None);
+    // Only the first `:` is not text, and the end of the text stays.
+    assert_eq!(Value::VerbatimString(b"txt:db0:keys=1\r\n".to_vec()).as_str(), Some("db0:keys=1\r\n"));
 }
 
 #[test]
@@ -468,6 +484,58 @@ fn after_a_protocol_error_the_parser_keeps_returning_it() {
     parser.feed(b"+OK\r\n");
     let third = parser.next_value();
     assert!(matches!(third, Err(Error::Protocol(_))));
+}
+
+#[test]
+fn a_length_that_is_missing_or_negative_is_refused() {
+    let refused = |bytes: &[u8], what| assert_eq!(parse_all(bytes, Limits::default()), Err(Error::Protocol(what)));
+    refused(b"$\r\n", "a bulk length is not a decimal number");
+    refused(b"$-2\r\n", "a negative bulk length");
+    refused(b"=-2\r\n", "a negative verbatim length");
+    refused(b"!-1\r\n", "a negative blob error length");
+}
+
+#[test]
+fn a_body_that_is_not_followed_by_crlf_is_refused() {
+    let refused = |bytes: &[u8], what| assert_eq!(parse_all(bytes, Limits::default()), Err(Error::Protocol(what)));
+    refused(b"$2\r\nabXX", "a bulk string is not followed by \\r\\n");
+    refused(b"=5\r\ntxt:aXX", "a verbatim string is not followed by \\r\\n");
+    refused(b"!2\r\nabXX", "a blob error is not followed by \\r\\n");
+}
+
+#[test]
+fn a_verbatim_string_needs_its_colon_and_may_have_no_data() {
+    assert_eq!(parse_all(b"=4\r\ntxt:\r\n", Limits::default()), Ok(vec![Value::VerbatimString(b"txt:".to_vec())]));
+    assert_eq!(parse_all(b"=7\r\ntxtXabc\r\n", Limits::default()), Err(Error::Protocol("a verbatim string has no ':' after its format")));
+}
+
+#[test]
+fn the_bulk_limit_covers_big_numbers_verbatim_strings_and_blob_errors() {
+    let limits = Limits { max_bulk: 3, ..Limits::default() };
+    assert_eq!(parse_all(b"(123\r\n", limits), Ok(vec![Value::BigNumber("123".to_string())]));
+    assert_eq!(parse_all(b"(1234\r\n", limits), Err(Error::TooLarge("a big number from the server")));
+    assert_eq!(parse_all(b"=5\r\ntxt:a\r\n", limits), Err(Error::TooLarge("a verbatim string from the server")));
+    assert_eq!(parse_all(b"!3\r\nabc\r\n", limits), Ok(vec![Value::BlobError(b"abc".to_vec())]));
+}
+
+#[test]
+fn a_reply_of_exactly_the_reply_limit_is_taken() {
+    // `$3\r\nabc\r\n` is nine bytes.
+    assert_eq!(parse_all(b"$3\r\nabc\r\n", Limits { max_reply: 9, ..Limits::default() }), Ok(vec![Value::BulkString(Some(b"abc".to_vec()))]));
+    // Seven bytes of an unfinished reply are still within a limit of seven.
+    assert_eq!(parse_all(b"$5\r\nabc", Limits { max_reply: 7, ..Limits::default() }), Ok(Vec::new()));
+}
+
+#[test]
+fn a_null_with_anything_after_the_underscore_is_refused() {
+    assert_eq!(parse_all(b"_x\r\n", Limits::default()), Err(Error::Protocol("a null is not exactly _\\r\\n")));
+}
+
+#[test]
+fn a_header_that_claims_more_than_the_element_budget_is_refused_at_once() {
+    // None of the three elements has to arrive.
+    let limits = Limits { max_elements: 2, ..Limits::default() };
+    assert_eq!(parse_all(b"*3\r\n", limits), Err(Error::TooLarge("too many elements in a reply")));
 }
 
 // ---- the command writer ----
@@ -1170,6 +1238,36 @@ fn a_server_that_closes_the_connection_gives_an_io_error() {
     });
 }
 
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    let fake = Fake::raw(|mut stream| stream.write_all(&err("ERR max number of clients reached")).unwrap());
+    let mut conn = connect(&fake);
+    fake.finish(); // It has closed: what the client sends next is answered with a reset.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    conn.wire.write(b"*", deadline).unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // the reset comes back
+    assert_eq!(conn.wire.read_value(deadline), Ok(Value::Error("ERR max number of clients reached".to_string())));
+    // A write says that the connection is over, and not that a timeout was refused. On a Mac it can take a few.
+    let kind = loop {
+        match conn.wire.write(b"*", deadline) {
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+            Err(Error::Io(kind)) => break kind,
+            Err(other) => panic!("{other:?}"),
+        }
+    };
+    assert!(std::time::Instant::now() < deadline, "the connection is over");
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+    assert!(crate::unless_ended(Err(std::io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = crate::unless_ended(Err(std::io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+}
+
 #[test]
 fn a_password_is_sent_before_hello() {
     over_sockets(|socket| {
@@ -1216,6 +1314,141 @@ fn a_refused_sign_in_keeps_the_code_and_not_the_servers_words() {
             fake.finish();
         }
     });
+}
+
+// ---- hashes, lists, sets and keys ----
+
+/// Reads one command, checks its words and sends the reply.
+fn exchange(p: &mut Peer, words: &[&str], reply: &[u8]) {
+    let expected: Vec<Vec<u8>> = words.iter().map(|w| w.as_bytes().to_vec()).collect();
+    assert_eq!(p.read_command(), expected);
+    p.send(reply);
+}
+
+#[test]
+fn hash_helpers_send_their_commands_and_read_their_replies() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["HSET", "user", "name", "alice"], &integer(1));
+        exchange(p, &["HSET", "user", "name", "bob"], &integer(0));
+        exchange(p, &["HGET", "user", "name"], &bulk(b"bob"));
+        exchange(p, &["HGET", "user", "age"], &null_bulk());
+        exchange(p, &["HGETALL", "user"], &array(&[bulk(b"name"), bulk(b"bob"), bulk(b"city"), bulk(b"Lyon")]));
+        exchange(p, &["HGETALL", "nobody"], &array(&[]));
+        exchange(p, &["HDEL", "user", "name", "city"], &integer(2));
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    assert!(conn.hset("user", "name", b"alice").unwrap());
+    assert!(!conn.hset("user", "name", b"bob").unwrap());
+    assert_eq!(conn.hget("user", "name").unwrap(), Some(b"bob".to_vec()));
+    assert_eq!(conn.hget("user", "age").unwrap(), None);
+    assert_eq!(conn.hgetall("user").unwrap(), vec![
+        (b"name".to_vec(), b"bob".to_vec()),
+        (b"city".to_vec(), b"Lyon".to_vec()),
+    ]);
+    assert_eq!(conn.hgetall("nobody").unwrap(), Vec::new());
+    assert_eq!(conn.hdel("user", &["name", "city"]).unwrap(), 2);
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn list_helpers_send_their_commands_and_read_their_replies() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["RPUSH", "queue", "a"], &integer(1));
+        exchange(p, &["RPUSH", "queue", "bc"], &integer(2));
+        exchange(p, &["LPUSH", "queue", "z"], &integer(3));
+        exchange(p, &["LRANGE", "queue", "0", "-1"], &array(&[bulk(b"z"), bulk(b"a"), bulk(b"bc")]));
+        exchange(p, &["LPOP", "queue"], &bulk(b"z"));
+        exchange(p, &["RPOP", "queue"], &bulk(b"bc"));
+        exchange(p, &["LPOP", "empty"], &null_bulk());
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    assert_eq!(conn.rpush("queue", b"a").unwrap(), 1);
+    assert_eq!(conn.rpush("queue", b"bc").unwrap(), 2);
+    assert_eq!(conn.lpush("queue", &[b"z"]).unwrap(), 3);
+    assert_eq!(conn.lrange("queue", 0, -1).unwrap(), vec![b"z".to_vec(), b"a".to_vec(), b"bc".to_vec()]);
+    assert_eq!(conn.lpop("queue").unwrap(), Some(b"z".to_vec()));
+    assert_eq!(conn.rpop("queue").unwrap(), Some(b"bc".to_vec()));
+    assert_eq!(conn.lpop("empty").unwrap(), None);
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn set_and_key_helpers_send_their_commands_and_read_their_replies() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["SADD", "tags", "x"], &integer(1));
+        exchange(p, &["SADD", "tags", "y"], &integer(1));
+        exchange(p, &["SISMEMBER", "tags", "x"], &integer(1));
+        exchange(p, &["SMEMBERS", "tags"], &array(&[bulk(b"x"), bulk(b"y")]));
+        exchange(p, &["SREM", "tags", "x"], &integer(1));
+        exchange(p, &["EXISTS", "tags"], &integer(1));
+        exchange(p, &["EXISTS", "none"], &integer(0));
+        exchange(p, &["PTTL", "none"], &integer(-2));
+        exchange(p, &["PTTL", "tags"], &integer(-1));
+        exchange(p, &["PTTL", "session"], &integer(1500));
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    assert!(conn.sadd("tags", b"x").unwrap());
+    assert!(conn.sadd("tags", b"y").unwrap());
+    assert!(conn.sismember("tags", b"x").unwrap());
+    assert_eq!(conn.smembers("tags").unwrap(), vec![b"x".to_vec(), b"y".to_vec()]);
+    assert_eq!(conn.srem("tags", &[b"x"]).unwrap(), 1);
+    assert!(conn.exists("tags").unwrap());
+    assert!(!conn.exists("none").unwrap());
+    assert_eq!(conn.ttl("none").unwrap(), Ttl::Missing);
+    assert_eq!(conn.ttl("tags").unwrap(), Ttl::Persistent);
+    assert_eq!(conn.ttl("session").unwrap(), Ttl::Expires(Duration::from_millis(1500)));
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn resp3_maps_and_sets_are_read_by_the_helpers() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["HELLO", "3"], b"%1\r\n$5\r\nproto\r\n:3\r\n");
+        exchange(p, &["HGETALL", "user"], b"%1\r\n$4\r\nname\r\n$3\r\nbob\r\n");
+        exchange(p, &["SMEMBERS", "tags"], b"~1\r\n$1\r\nx\r\n");
+        exchange(p, &["RPOP", "empty"], b"_\r\n");
+        assert!(p.closed());
+    });
+    let mut conn = Connection::connect(&fake.config().resp3(), &options()).unwrap();
+    assert_eq!(conn.hgetall("user").unwrap(), vec![(b"name".to_vec(), b"bob".to_vec())]);
+    assert_eq!(conn.smembers("tags").unwrap(), vec![b"x".to_vec()]);
+    assert_eq!(conn.rpop("empty").unwrap(), None);
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn a_hash_reply_with_a_field_and_no_value_is_a_protocol_error() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["HGETALL", "user"], &array(&[bulk(b"name")]));
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    let result = conn.hgetall("user");
+    assert!(matches!(result, Err(Error::Protocol(_))), "{result:?}");
+    assert!(!conn.is_usable());
+    drop(conn);
+    fake.finish();
+}
+
+#[test]
+fn a_list_reply_with_a_null_element_is_a_protocol_error() {
+    let fake = Fake::start(|p| {
+        exchange(p, &["LRANGE", "queue", "0", "1"], &array(&[bulk(b"a"), null_bulk()]));
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    let result = conn.lrange("queue", 0, 1);
+    assert!(matches!(result, Err(Error::Protocol(_))), "{result:?}");
+    assert!(!conn.is_usable());
+    drop(conn);
+    fake.finish();
 }
 
 #[test]

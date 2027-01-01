@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::check::Methods;
 use crate::lexer::{is_word, Kind};
 use crate::lookup::{choose, declared, definitions, first_of_path, is_shorthand, named, own_name, shown, token_at, Declared, Found, Key, Named, Reach};
 use crate::source::{Decl, Source, What, KEYWORDS};
@@ -66,7 +67,7 @@ impl Finder<'_> {
 }
 
 /// The places of the name at a place, in the order of the files.
-pub fn references(workspace: &mut Workspace, path: &Path, offset: usize) -> Vec<Use> {
+pub fn references(workspace: &mut Workspace, path: &Path, offset: usize, methods: &mut Methods<'_>) -> Vec<Use> {
     let Some(source) = workspace.source(path) else {
         return Vec::new();
     };
@@ -83,7 +84,7 @@ pub fn references(workspace: &mut Workspace, path: &Path, offset: usize) -> Vec<
         let same = tokens(&source, name).filter(|&t| named(&source, t) == local);
         return same.map(|t| place(path, &source, t, source.tokens[t].start == start)).collect();
     }
-    let targets = definitions(workspace, path, offset);
+    let targets = crate::lookup::with_calls(workspace, path, offset, methods);
     let name = own_name(&source, token, name).to_owned();
     let files = scope(workspace, &targets, &name);
     let mut finder = Finder { workspace, name: name.clone(), near: HashMap::new(), far: None };
@@ -99,7 +100,18 @@ pub fn references(workspace: &mut Workspace, path: &Path, offset: usize) -> Vec<
         for token in tokens(&source, &name) {
             let (found, is_declaration) = match named(&source, token) {
                 Some(Named::Declared(decl)) => (matches(&shown(finder.workspace, &file, &source, &source.decls[decl])), true),
-                Some(Named::Other(key)) => (finder.definitions(&file, &key).iter().any(matches), false),
+                Some(Named::Other(key)) => {
+                    // A list of possible targets can be cut short at MAX_FOUND.
+                    // Only rule out other calls when we know which one was meant.
+                    let method = if targets.len() == 1 {
+                        key.method(finder.workspace, &file, &source, token, methods)
+                    } else {
+                        None
+                    };
+                    let mut found = finder.definitions(&file, &key);
+                    crate::lookup::narrow(finder.workspace, &mut found, method);
+                    (found.iter().any(matches), false)
+                }
                 Some(Named::ThroughAlias(local)) => {
                     let same = aliases.entry(local).or_insert_with(|| {
                         definitions(finder.workspace, &file, source.tokens[token].start).iter().any(matches)
@@ -186,6 +198,11 @@ fn missed(workspace: &Workspace, name: &str, (path, why): &Missed) -> String {
     format!("`{name}` is not renamed: {} may have it, and can't be looked at: {why}", inside(workspace, path).display())
 }
 
+/// The same for a file that was not read to its end, in which a variable can pass for an item.
+fn partly_read(workspace: &Workspace, name: &str, path: &Path) -> String {
+    format!("`{name}` is not renamed: {} has it, and is too intricate to be read whole", inside(workspace, path).display())
+}
+
 const FIELD_TOO: &str = "it is a field's name and a variable's at once; write `field: variable` there first";
 const TAKEN: &str = "the new name is already used";
 const TYPE_PARAMETER: &str = "a type parameter has this name";
@@ -195,6 +212,9 @@ const IN_TEXT: &str = "a string has it in braces, which may print it";
 fn variable(workspace: &mut Workspace, path: &Path, source: &Source, bind: usize, new: Option<&str>) -> Result<Edits, String> {
     let own = &source.binds[bind];
     let name = own.name.as_str();
+    if source.is_partial {
+        return Err(partly_read(workspace, name, path));
+    }
     let refuse = |workspace: &Workspace, at: usize, why: &str| Err(unsure(workspace, path, source, at, name, why));
     if let Some(param) = source.binds.iter().find(|b| b.is_type && b.name == name && b.live.contains(&own.at.start)) {
         return refuse(workspace, param.at.start, TYPE_PARAMETER);
@@ -278,6 +298,9 @@ fn item(workspace: &mut Workspace, path: &Path, offset: usize, name: &str, new: 
     let mut edits: Edits = Vec::new();
     for file in files {
         let source = finder.workspace.source(&file).ok_or("a file can't be read")?;
+        if source.is_partial && tokens(&source, name).next().is_some() {
+            return Err(partly_read(finder.workspace, name, &file));
+        }
         let imports = |finder: &mut Finder| {
             tokens(&source, name).any(|t| match named(&source, t) {
                 Some(Named::Other(key)) if source.in_import(source.tokens[t].start) => finder.definitions(&file, &key).contains(&target),
