@@ -173,6 +173,19 @@ modeled `Float32` operation order, and preserves the inputs and all other memory
 Every finite instruction order of such a launch is free of conflicting global accesses in the model, whose arithmetic result carries
 no separate rounding claim or GPU hardware guarantee.
 
+`emitted/matmul_any.ptx` multiplies matrices of any inner size, with fewer threads than columns if need be. The theorem
+`matmul_any` of `PTXModel/EmittedMatmulAnyThread.lean` says of it:
+
+> Under `Fits`, every finite schedule runs without a failed turn, preserves all cells outside the output, and has no
+> conflicting accesses to the same byte by different threads. Once every thread has had its required number of turns,
+> every thread has returned and each output cell holds its left-to-right FP32 dot product. An empty dot product yields
+> positive zero.
+
+`Fits` in `EmittedMatmulAnyMemory.lean` requires a covering grid, a positive block width, and 32-bit bounds on
+indices, cell counts and the column stride increment. It also requires aligned, valid buffers within the 64-bit
+address space and an output disjoint from the inputs. `EmittedMatmulAnyTests.lean` covers three rectangular launches,
+including one with an empty inner dimension.
+
 ### Kernels whose threads work together
 
 `emitted/group.ptx` has nine kernels of `rattle/tests/ptx/kernels/lib.rt` as `emit_ptx` wrote them, cut out of the
