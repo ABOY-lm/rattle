@@ -480,7 +480,9 @@ fn idle_eof_refuses_the_next_call_before_sending_any_request() {
     while socket_has_input(&client) {
         client.receive(deadline, false, None).unwrap();
     }
-    assert_eq!(call(&mut client, b"").unwrap_err().status.code, Code::Unavailable);
+    // The message says that this request never went out.
+    let refused = call(&mut client, b"").unwrap_err().status;
+    assert_eq!((refused.code, refused.message.as_str()), (Code::Unavailable, "the connection takes no further request"));
     assert!(client.is_over());
     drop(client);
     server.join().unwrap();

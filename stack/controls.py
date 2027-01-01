@@ -2684,7 +2684,7 @@ CONTROLS = [
      """        let control_only = events.is_empty() && !ready_only;
         let handled = self.handle(events, reply);
         let written = if control_only { Ok(()) } else { self.write_output(Some(deadline)) };""",
-     "settings_and_ping_are_answered_while_waiting_for_status"),
+     ("settings_and_ping_are_answered_while_waiting_for_status", "broken_http2_ends_the_call_and_writes_goaway")),
     ("grpc-client", "grpc-client/src/lib.rt",
      "if let Err(error) = self.drain_ready(deadline, None) {",
      "if let Err(error) = time_left(deadline) {",
