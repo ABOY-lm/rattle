@@ -766,7 +766,8 @@ CONTROLS = [
     ("scripts/proved_text.py", "(?:\\|[^|]*\\| )?\\{", "",
      "test_proved_text", "test_a_variable_with_the_name_of_a_clause_is_kept"),
     ("scripts/proved_text.py", "elif MODEL.match(text)", "elif False",
-     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate")),
+     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
+                          "test_a_brace_in_a_comment_or_a_text_is_no_brace", "test_code_after_a_model_on_its_line_is_kept")),
     # A line inside a text of the program is passed over like a contract.
     ("scripts/proved_text.py", """if '"' in CLOSED.sub("", line)""", "if False",
      "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
