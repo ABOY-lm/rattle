@@ -585,8 +585,8 @@ impl Random {
 fn random_patterns_find_what_trying_every_way_finds() {
     let mut random = Random(0x2326_2326_2326_2326);
     let (mut matched, mut missed, mut skipped) = (0, 0, 0);
-    for _ in 0..6000 {
-        let pattern = random.pattern(3);
+    for round in 0..6000 {
+        let pattern = format!("{}{}", if round % 2 == 0 { "" } else { "(?m)" }, random.pattern(3));
         let mut tree = parse(&pattern).unwrap();
         tree.root = written_out(&tree.root);
         let regex = Regex::new(&pattern).unwrap();
