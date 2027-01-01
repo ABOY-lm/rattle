@@ -19330,7 +19330,32 @@ def build_clean(work, folder, package):
     return said[-2000:] if build.returncode else None
 
 
-def run(control, work, clean, package):
+def wrong_tests(control, failed, row_names):
+    """Explain a mismatch and suggest a names field when only unlisted tests failed as well."""
+    tests = tests_of(control)
+    names = (row_names,) if isinstance(row_names, str) else row_names
+    named = {name.removeprefix("?") for name in names}
+    extra = set(failed).difference(tests)
+    unlisted = sorted(extra - named)
+    waiting = sorted(extra & named)
+    passed = [name for name in must_fail(control) if name not in failed]
+
+    lines = [f"errored: wanted only {', '.join(tests)} to fail, got {failed}"]
+    if unlisted:
+        lines.append("Failing tests the row does not name: " + ", ".join(unlisted))
+    if passed:
+        lines.append("Required tests that did not fail: " + ", ".join(passed))
+    if waiting:
+        lines.append("Failing tests the row names but this run left out: " + ", ".join(waiting))
+    if passed or waiting:
+        lines.append("Check the planted fault or the tests before changing the row.")
+    elif unlisted:
+        lines.append("First check that each unlisted test catches this planted fault for the right reason.")
+        lines.append(f"Then use this names field: {names + tuple(unlisted)!r}")
+    return "\n".join(lines)
+
+
+def run(control, work, clean, package, *, row_names=None):
     crate, path, old, new = control[:4]
     tests = tests_of(control)
     source = os.path.join(work, path)
@@ -19373,7 +19398,8 @@ def run(control, work, clean, package):
     own = os.path.splitext(os.path.basename(path))[0] + "::"
     failed = [name for module, name in failed if module in ("", own) or name in tests]
     if not as_named(control, failed):
-        return "errored: wanted only %s to fail, got %s\n%s" % (", ".join(tests), failed, log[-2000:])
+        names = control[4] if row_names is None else row_names
+        return wrong_tests(control, failed, names) + "\n" + log[-2000:]
     return None
 
 
@@ -19433,7 +19459,8 @@ def main():
     controls = [c for c in controls if not IGNORED.get(sys.platform, set()).intersection(must_fail(c))]
     waiting = Waiting()
     every = len(controls)
-    controls = [c for c in map(waiting.without, controls) if must_fail(c)]
+    controls = [(waiting.without(c), c[4]) for c in controls]
+    controls = [(c, names) for c, names in controls if must_fail(c)]
     if every > len(controls):
         print("controls.py: %d controls wait for Rattle to run their tests" % (every - len(controls)))
     controls = shard(controls, part, parts)
@@ -19441,11 +19468,11 @@ def main():
     jobs = int(os.environ.get("STACK_JOBS") or min(os.cpu_count() or 1, 8))
     copies = queue.SimpleQueue()
 
-    def in_a_copy(control):
+    def in_a_copy(control, row_names):
         work = copies.get()
         began = time.monotonic()
         try:
-            return run(control, work, clean, package), time.monotonic() - began
+            return run(control, work, clean, package, row_names=row_names), time.monotonic() - began
         finally:
             copies.put(work)
 
@@ -19466,8 +19493,8 @@ def main():
         if broken:
             print("controls.py: the clean code does not build\n" + broken, file=sys.stderr)
             return 1
-        tries = results_of([pool.submit(in_a_copy, control) for control in controls])
-        for control, (problem, seconds) in zip(controls, tries):
+        tries = results_of([pool.submit(in_a_copy, control, names) for control, names in controls])
+        for (control, _), (problem, seconds) in zip(controls, tries):
             took.setdefault(control[0], []).append(seconds)
             print("%s %s: %s -> %s" % ("ok  " if problem is None else "FAIL", control[1],
                                        control[3].strip() or "(deleted)", ", ".join(tests_of(control))), flush=True)
