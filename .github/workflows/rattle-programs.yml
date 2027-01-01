@@ -232,6 +232,11 @@ jobs:
     steps:
       - *checkout
       - *processor
+      # The debug information's tests read programs with gdb, and the variants of the programs fill what the image leaves free.
+      - name: Get gdb, and make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          command -v gdb > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq gdb > /dev/null; }
       - uses: bazelbuild/setup-bazelisk@b39c379c82683a5f25d34f0d062761f62693e0b2 # v3.0.0
       # What crypto-proofs.yml saved on main: core and std, proved by this compiler if its sources have not changed since.
       - name: Restore the Bazel disk cache
