@@ -40,18 +40,59 @@ unsafe extern "C" {
 /// How long `status` waits for macOS, which answers from another process.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-/// The last answer to `status`.
-static STATUS: (Mutex<Option<isize>>, Condvar) = (Mutex::new(None), Condvar::new());
+/// One question of `status` with a place of its own for the answer, so that an answer which comes too late cannot be
+/// taken for the answer to a later question.
+#[repr(C)]
+pub(crate) struct Question {
+    /// What macOS is given. It has to stay first: `settled` finds the rest through it.
+    block: Block,
+    said: Mutex<Option<isize>>,
+    told: Condvar,
+}
 
-static SETTLED: Block = Block::new(settled as *const c_void);
+/// The questions that macOS has answered, to be asked again. It may read a block after the answer, so none is freed.
+static ANSWERED_QUESTIONS: Mutex<Vec<&'static Question>> = Mutex::new(Vec::new());
+
+impl Question {
+    /// An answered question made new, or another one.
+    pub(crate) fn take() -> &'static Self {
+        let spare = ANSWERED_QUESTIONS.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let Some(question) = spare else {
+            let block = Block::new(settled as *const c_void);
+            return Box::leak(Box::new(Self { block, said: Mutex::new(None), told: Condvar::new() }));
+        };
+        *question.said.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        question
+    }
+
+    /// Writes down the answer.
+    pub(crate) fn settle(&self, status: isize) {
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some(status);
+        self.told.notify_all();
+    }
+
+    /// The answer, once it is there. A question without one in time is not asked again: its answer may still come.
+    pub(crate) fn wait(&'static self, patience: Duration) -> Option<isize> {
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = self.told.wait_timeout_while(said, patience, |said| said.is_none());
+        let status = *waited.unwrap_or_else(PoisonError::into_inner).0;
+        if status.is_some() {
+            ANSWERED_QUESTIONS.lock().unwrap_or_else(PoisonError::into_inner).push(self);
+        }
+        status
+    }
+}
+
 static ANSWERED: Block = Block::new(answered as *const c_void);
 
 /// Called on a thread of the system's with the `UNNotificationSettings`.
-unsafe extern "C" fn settled(_: *const Block, settings: Id) {
-    // SAFETY: the settings are live during the call, and the method gives an `NSInteger`.
-    let status = unsafe { send_for_int(settings, sel(c"authorizationStatus")) };
-    *STATUS.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(status);
-    STATUS.1.notify_all();
+unsafe extern "C" fn settled(question: *const Block, settings: Id) {
+    // SAFETY: the settings are live during the call, and the method gives an `NSInteger`. The block is the first field
+    // of a `Question`, which is never freed, and `status` passed a pointer to all of it.
+    unsafe {
+        let status = send_for_int(settings, sel(c"authorizationStatus"));
+        (*question.cast::<Question>()).settle(status);
+    }
 }
 
 /// Called on a thread of the system's when the user has answered. The answer is not lost: `status` has it.
@@ -85,14 +126,13 @@ pub fn status() -> Option<isize> {
     if !in_app() {
         return None;
     }
-    let mut status = STATUS.0.lock().unwrap_or_else(PoisonError::into_inner);
-    *status = None;
-    // SAFETY: the block is a static that takes the one object of the method and may be called on any thread.
+    let question = Question::take();
+    // SAFETY: the block is never freed, takes the one object of the method and may be called on any thread.
     pooled(|| unsafe {
-        send_block(center(), sel(c"getNotificationSettingsWithCompletionHandler:"), &raw const SETTLED);
+        let block = std::ptr::from_ref(question).cast::<Block>();
+        send_block(center(), sel(c"getNotificationSettingsWithCompletionHandler:"), block);
     });
-    let waited = STATUS.1.wait_timeout_while(status, PATIENCE, |status| status.is_none());
-    *waited.unwrap_or_else(PoisonError::into_inner).0
+    question.wait(PATIENCE)
 }
 
 /// Has macOS ask the user, if it has not before, and returns at once. `false` outside an app, where nothing is asked.
@@ -152,7 +192,8 @@ pub(crate) fn delegate() -> Id {
 }
 
 /// Hands macOS a notice to show at once; one with the same `name` takes the place of the last. `false` outside an app.
-/// macOS drops it without a word when the user has not allowed notices: ask `status` first.
+/// `true` says only that macOS was given it: it is not asked whether it took it, and it drops the notice without a word
+/// when the user has not allowed notices, so ask `status` first.
 pub fn show(name: &str, title: &str, body: &str) -> bool {
     if !in_app() {
         return false;

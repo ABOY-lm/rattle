@@ -29,7 +29,7 @@ zeroed buffer): this crate has no logic of its own to get wrong.
 
 On macOS, `webview` opens the frameworks (CoreGraphics too, for a picture) with `dlopen` when it is called, IOSurface when
 `draw_to` is called, and Metal never: the texture is the caller's. The switch for `clear` is a method that WebKit has but
-does not document, so `open` asks for it first and answers `NoFramework` without it.
+does not document, so `open` with `clear` asks for it first and answers `NoFramework` without it.
 `platform` also loads its frameworks when called. Every program that uses `crypto` links this crate too.
 The web view and platform functions are used by
 [`ui-desktop`](../ui-desktop/README.md), which decides what to answer.

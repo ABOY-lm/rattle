@@ -125,14 +125,14 @@ A notice is a plugin that needs `Permission::Notices`. That one needs no reason 
 ("remind", _) => native::ask(Permission::Notices), // macOS asks once, at a moment that you pick
 ("done", _) => {
     let notice = Notice { name: "order".into(), title: "Ready".into(), body: "Table 4".into() };
-    state.said = native::call(notice); // Ok(true): macOS took it. Err(denied) without the user's yes
+    state.said = native::call(notice); // Ok(true): macOS was given it. Err(denied) without the user's yes
 }
 ```
 
 | Good to know | |
 |---|---|
 | A notice with the `name` of an earlier one takes its place | So a count goes up and does not pile up |
-| It shows while the app is in front too | macOS leaves that to the program, which says yes here |
+| It shows while the app is in front too | macOS leaves that to the program, which says yes here; in a host with its own notification delegate, that one decides |
 | `Ok(true)` does not say that anybody saw it | The user can turn banners off, or have a focus on; then it is in the list only |
 | `access` asks another process | It takes a moment, and is `Unsupported` if macOS says nothing for two seconds |
 | A click on it brings the app to the front, and the app hears nothing | No buttons, sounds or pictures, no later time and no taking back either |

@@ -255,7 +255,8 @@ impl Plugin for Badge {
 }
 
 /// A notice in the system's Notification Center, shown at once, also while the app is in front. One with the same
-/// `name` takes the place of the last. The answer is whether the system took it, not whether anybody saw it.
+/// `name` takes the place of the last. The answer is whether the system was given it, not whether it took it or
+/// anybody saw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub name: String,

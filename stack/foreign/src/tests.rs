@@ -115,12 +115,13 @@ mod platform {
 /// None of these shows a notice or a question: this test program is not in an app.
 #[cfg(target_os = "macos")]
 mod notify {
-    use crate::notify::{ask, delegate, in_app, load, request, show, status};
+    use crate::notify::{Question, ask, delegate, in_app, load, request, show, status};
     use crate::platform::{Block, pooled};
     use crate::webview::{Id, Sel, sel, send, text};
     use std::ffi::c_void;
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     #[test]
     fn outside_an_app_nothing_is_asked_or_shown() {
@@ -128,6 +129,23 @@ mod notify {
         assert_eq!(status(), None);
         assert!(!ask());
         assert!(!show("order", "Ready", "Table 4"));
+    }
+
+    /// The only test that asks a `Question`: outside an app `status` makes none.
+    #[test]
+    fn an_answer_that_comes_late_is_not_taken_for_a_later_one() {
+        let late = Question::take();
+        assert_eq!(late.wait(Duration::ZERO), None, "macOS says nothing in time");
+        let next = Question::take();
+        assert!(!std::ptr::eq(late, next));
+        late.settle(1);
+        assert_eq!(next.wait(Duration::ZERO), None, "that was the answer to the first");
+        next.settle(2);
+        assert_eq!(next.wait(Duration::ZERO), Some(2));
+        // An answered one is asked again, and its old answer is gone.
+        let again = Question::take();
+        assert!(std::ptr::eq(again, next));
+        assert_eq!(again.wait(Duration::ZERO), None);
     }
 
     #[test]
