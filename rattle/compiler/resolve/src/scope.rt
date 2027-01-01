@@ -525,7 +525,7 @@ impl<'a> Scope<'a> {
 
     /// The item with this id, if it is known and not stale.
     ///
-    /// Returns `Error::Awaits` with the id's short hash while a cycle keeps it undefined.
+    /// Returns `Error::Awaits` with the id's short hash if the item is not yet known or is stale.
     pub(crate) fn item(&self, id: ItemId) -> Result<&'a Item, Error>
         ensures has { IfOk result (λ it. IsOneOf (items_of self.now) it.now) }
         ensures id { IfOk result (λ it. it.now.path.id ≡ id) }
@@ -652,7 +652,8 @@ impl<'a> Scope<'a> {
 
     /// Adds a trait bound as a fresh witness parameter and returns its type.
     ///
-    /// Covers the bound's needs first, then stores it among the witnesses so a fact can use it.
+    /// First updates the scope's type count to the type table's current count, then stores the
+    /// bound among the witnesses so a fact can use it.
     pub(crate) fn add_witness(&mut self, types: &mut Inference, bound: TraitBound) -> Ty
         requires ready { IsReady self.old types.old }
         requires bound { IsBound (items_of self.old) types.old.table bound }
