@@ -446,8 +446,8 @@ impl Places {
     }
 
     /// The scanning half of `find`: walks `parent`'s children from the most recently attached
-    /// through `earlier_sibling`, and returns the first whose step is `step`. Siblings share the
-    /// parent, so only the step needs checking.
+    /// through `earlier_sibling`, and returns the first whose step is `step`. Siblings of a parent
+    /// that has not had its parts moved away share that parent, so only the step is checked.
     #[inline(always)]
     fn search(&self, parent: Place, step: Step) -> Option<Place>
         requires { Holds self.now parent }
