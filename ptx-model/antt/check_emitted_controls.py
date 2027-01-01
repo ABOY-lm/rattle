@@ -13,8 +13,10 @@ import tempfile
 
 MODEL = Path(__file__).resolve().parents[1]
 CODE = Path("antt/emitted/src/EmittedVectorAdd.antt")
-REPLAY = "src/EmittedVectorAddProof/Solo.antt"
+VECTOR_PROOF = "src/ElementwiseVectorAdd.antt"
+CERTIFICATE_REFUSAL = "in `vector-add-accepted`"
 EXAMPLES = "src/EmittedVectorAddExamples.antt"
+ELEMENTWISE_EXAMPLES = "src/ElementwiseExamples.antt"
 LEAN_CHECK = "PTXModel/EmittedVectorAddAnTT.lean"
 LISTING_REFUSAL = "anttCode anttSource"
 
@@ -55,32 +57,32 @@ def main():
             CODE,
             "add32 5 3 4,",
             "add32 5 1 4,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "store into an input",
             CODE,
             "stF32 22 2,",
             "stF32 12 2,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "read another thread's output",
             CODE,
             "ldF32 0 12,",
             "ldF32 0 5,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "drop the bounds branch",
             CODE,
             "braUnless 0 44,",
             "braUnless 0 22,",
-            REPLAY,
-            "initial-replay",
+            VECTOR_PROOF,
+            CERTIFICATE_REFUSAL,
         ),
         (
             "drop the 32-bit addition wrap",
@@ -95,11 +97,19 @@ def main():
             Path("antt/emitted/src/EmittedVectorAddStatement.antt"),
             "45 ≤ turn-count l q order",
             "44 ≤ turn-count l q order",
-            "src/EmittedVectorAddProof.antt",
-            "emitted-vector-add-finishes",
+            VECTOR_PROOF,
+            "vector-every-order-finishes",
+        ),
+        (
+            "use only the active path length",
+            Path("antt/emitted/src/ElementwiseSchedule.antt"),
+            "max cert.active-turns cert.inactive-turns ≤ turn-count",
+            "cert.active-turns ≤ turn-count",
+            "src/ElementwiseSchedule.antt",
+            "in `path-turns-from-uniform`",
         ),
     ]
-    for module in (REPLAY, EXAMPLES, "src/EmittedVectorAddProof.antt"):
+    for module in (VECTOR_PROOF, EXAMPLES, "src/EmittedVectorAddProof.antt", ELEMENTWISE_EXAMPLES):
         checked(module, [*ant_check, module], MODEL / "antt/emitted")
 
     lean = ["lean", LEAN_CHECK]
@@ -148,6 +158,12 @@ def main():
             path.write_bytes(original)
 
         if not options.antt_only:
+            replace_once(copied / "emitted/vector_add_again.ptx",
+                         "add.rn.f32 %f3, %f2, %f0;", "add.rn.f32 %f3, %f2, %f1;")
+            checked("second saved PTX operand only", lean, copied,
+                    refusal="anttCode againAnTTSource", env=env)
+            replace_once(copied / "emitted/vector_add_again.ptx",
+                         "add.rn.f32 %f3, %f2, %f1;", "add.rn.f32 %f3, %f2, %f0;")
             replace_once(copied / "emitted/vector_add.ptx", "add.u32 %r5, %r3, %r4;", "add.u32 %r5, %r1, %r4;")
             checked("saved PTX opcode only", lean, copied,
                     refusal='decide (read ptxSource "vector_add" = some code)', env=env)

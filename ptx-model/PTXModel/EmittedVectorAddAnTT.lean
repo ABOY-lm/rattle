@@ -61,4 +61,16 @@ private def anttCode (text : String) : Option (List String) :=
 #guard (renderCode code).isSome
 #guard (anttSource.splitOn "\n").any (·.trimAscii.toString == s!"values-bytes = {valuesBytes}")
 
+private def againPtxSource : String := include_str "../emitted/vector_add_again.ptx"
+private def againAnTTSource : String := include_str "../antt/emitted/src/ElementwiseSecond.antt"
+private def againCode : Option String :=
+  read againPtxSource "vector_add_again" >>= renderCode
+
+#guard againCode.isSome
+#guard againCode.map tokens == anttCode againAnTTSource
+#guard parameterTypes againPtxSource "vector_add_again" = ["u64", "u64", "u64", "u32"]
+#guard match valuesSize againPtxSource "vector_add_again" with
+  | some bytes => (againAnTTSource.splitOn "\n").any (·.trimAscii.toString == s!"values-bytes = {bytes}")
+  | none => false
+
 end PTXModel.Emitted.VectorAdd
