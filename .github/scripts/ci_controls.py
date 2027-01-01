@@ -741,8 +741,12 @@ CONTROLS = [
      "test_rustc_uses", ("test_a_document_counts_by_its_code_blocks", "test_what_starts_no_program_is_no_call",
                           "test_a_translation_may_repeat_the_lines_of_its_english_page_and_no_others")),
     # Shipped text that is no longer the proved one passes.
-    ("scripts/proved_text.py", "        if a != b:\n", "        if False:\n",
-     "test_proved_text", ("test_a_changed_line_is_named", "test_a_shipped_file_of_rattle_is_read_too")),
+    ("scripts/proved_text.py", '        if a != b and a.replace(OWN, "pub fn ", 1) != b:\n', "        if False:\n",
+     "test_proved_text", ("test_a_changed_line_is_named", "test_a_shipped_file_of_rattle_is_read_too",
+                          "test_the_shipped_function_may_be_private_to_its_crate")),
+    # A function of one crate only, whose proved text is public, counts as changed.
+    ("scripts/proved_text.py", ' and a.replace(OWN, "pub fn ", 1) != b', "",
+     "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
     # Only the Rust files are read, though new ones are .rt files.
     ("scripts/proved_text.py", "**/*.r[st]", "**/*.rs",
      "test_proved_text", "test_a_shipped_file_of_rattle_is_read_too"),
