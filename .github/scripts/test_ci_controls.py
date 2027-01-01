@@ -59,7 +59,8 @@ class Verdict(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             base = pathlib.Path(folder)
             C.world(base)
-            copied = sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file())
+            copied = sorted(path.relative_to(base).as_posix() for path in base.rglob("*")
+                            if path.is_file() or path.is_symlink())
         self.assertGreater(len(copied), 100)
         self.assertEqual([path for path in copied if not C.in_world(path)], [])
         for path in ("GC.yaml", "tools/check.py", ".github/scripts/ci_controls.py", "stack/controls.py"):
