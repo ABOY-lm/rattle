@@ -173,7 +173,13 @@ fn read_file(answer: &Value) -> Option<File> {
         id: text(answer, "fileId")?.to_string(),
         size: number(answer.get("contentLength")?)?,
         content_type: text(answer, "contentType").unwrap_or("").to_string(),
-        sha1: text(answer, "contentSha1").and_then(checksum),
+        sha1: match answer.get("contentSha1") {
+            None | Some(Value::Null) => None,
+            Some(field) => match checksum(field.as_str()?) {
+                Some(sum) if sum.len() != 40 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) => return None,
+                sum => sum,
+            },
+        },
         uploaded: number(answer.get("uploadTimestamp")?)?,
     })
 }

@@ -1,6 +1,6 @@
 # rattle-crypto
 
-SHA-2 (256, 384, 512), HMAC with each of the three, SHA-1 and HMAC-SHA-1 (for one-time codes only), RSA signatures, P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-128-GCM, AES-256-GCM, X25519, ECDSA P-256,
+SHA-2 (256, 384, 512), HMAC with each of the three, SHA-1 and HMAC-SHA-1 (for one-time codes, and SHA-1 for the checksum that [`b2`](../b2/README.md) has to send), RSA signatures, P-384 signature verification, HKDF, PBKDF2, ChaCha20-Poly1305, AES-128-GCM, AES-256-GCM, X25519, ECDSA P-256,
 random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
@@ -557,7 +557,7 @@ no key generation and no encryption.
   `DigestInfo`, a BER length, a missing NULL) can not pass. Wycheproof's one `acceptable` case,
   the `DigestInfo` without its NULL, is refused on purpose.
 - **PSS** with MGF1 over the same hash, the trailer `BC` and the salt length the caller names.
-- **SHA-1 and MD5 are not offered** (`Hash` has no variant for them; `sha1` is in the crate for one-time codes only).
+- **SHA-1 and MD5 are not offered** (`Hash` has no variant for them; `sha1` is in the crate for one-time codes and for the checksum of `b2`).
 - **Tests.** `src/testdata/wycheproof/` holds a small part of Wycheproof (`rsa_signature_{2048_sha256,
   3072_sha384,4096_sha512}`, `rsa_pss_{2048_sha256_mgf1_32,2048_sha384_mgf1_48,4096_sha512_mgf1_64}`):
   every acceptable case and the first three cases of each result and set of flags, with the commit,

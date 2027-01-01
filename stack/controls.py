@@ -21436,6 +21436,15 @@ CONTROLS = [
     ("b2", "b2/src/bucket.rt",
      "if plain(b) { char::from(b).to_string() }", "if plain(b) || b == b'?' { char::from(b).to_string() }",
      "a_name_reaches_one_file"),
+    ("b2", "b2/src/bucket.rt",
+     "Some(sum) if sum.len() != 40 || !sum.bytes()", "Some(sum) if !sum.bytes()",
+     "a_list_with_a_checksum_that_is_none_is_unreadable"),
+    ("b2", "b2/src/bucket.rt",
+     "sum.len() != 40 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) =>", "sum.len() != 40 =>",
+     "a_list_with_a_checksum_that_is_none_is_unreadable"),
+    ("b2", "b2/src/bucket.rt",
+     "None | Some(Value::Null) => None,", "None => None,",
+     "a_list_with_a_checksum_that_is_none_is_unreadable"),
 ]
 
 

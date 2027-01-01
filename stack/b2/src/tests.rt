@@ -388,6 +388,22 @@ fn a_name_reaches_one_file() {
 }
 
 #[test]
+fn a_list_with_a_checksum_that_is_none_is_unreadable() {
+    let list = |sum: &str| ok(&format!(r#"{{"files":[{}],"nextFileName":null}}"#, HELLO.replace(&format!("\"{SUM}\""), sum)));
+    let wrong = ["\"\"".to_string(), "\"x\"".into(), "7".into(), format!("\"{}\"", &SUM[1..]), format!("\"{}g\"", &SUM[1..])];
+    let mut answers = vec![begin()];
+    answers.extend(wrong.iter().map(|sum| list(sum)));
+    answers.extend([list("null"), list(&format!("\"unverified:{}\"", SUM.to_uppercase()))]);
+    let fake = Fake::new(answers);
+    let bucket = fake.bucket();
+    for sum in &wrong {
+        assert_eq!(bucket.list("", None), Err(Error::Unreadable), "{sum}");
+    }
+    assert_eq!(bucket.list("", None).unwrap().files[0].sha1, None);
+    assert_eq!(bucket.list("", None).unwrap().files, [hello()]);
+}
+
+#[test]
 fn a_list_goes_on_where_it_ended() {
     // The service shows numbers as texts in places. A folder and a hidden file are not files.
     let quoted = HELLO.replace(":5,", ":\"5\",").replace("1760000000123", "\"1760000000123\"");
