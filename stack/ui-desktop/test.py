@@ -596,19 +596,23 @@ def script_alert(work, env):
     print("app quit while a WebKit script alert covered the page")
 
 
-def accept(title):
-    # GTK completes a typed name as it goes, and the first Return may only end that. Press it again until the app has
-    # its answer. Each answer gives the window another title than the one before.
+def type_name(name, title):
+    # A chooser that is still reading its folder can lose the letters. Without an answer, type the whole name again in
+    # place of what is there. Each answer gives the window another title than the one before.
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
+        time.sleep(0.5)
+        xdo("key", "ctrl+a")
+        xdo("type", "--delay", "40", name)
+        time.sleep(0.3)
         xdo("key", "Return")
-        for _ in range(20):
-            time.sleep(0.05)
+        for _ in range(60):
             found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + re.escape(title) + "$"],
                                    capture_output=True, text=True, timeout=TIMEOUT)
             if found.returncode == 0:
                 return
-    raise AssertionError(f"Return gave no window titled {title!r}")
+            time.sleep(0.05)
+    raise AssertionError(f"typing {name} gave no window titled {title!r}")
 
 
 def native_panels(work, env):
@@ -635,8 +639,7 @@ def native_panels(work, env):
             x11_click(owner, 60, 22, bar)
             chooser = x11_window("Open review file")
             xdo("windowactivate", "--sync", chooser)
-            xdo("type", "--delay", "40", str(work / name))
-            accept(title)
+            type_name(str(work / name), title)
             assert x11_window(title) == owner
         x11_click(owner, 60, 57, bar)
         chooser = x11_window("Save review file")

@@ -237,6 +237,7 @@ fn filenames(api: &Api, dialog: Ptr) -> Vec<String> {
 pub(super) mod test_support {
     use super::*;
     use std::cell::RefCell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     thread_local! {
         static TEARDOWN: RefCell<Vec<(usize, c_ulong)>> = const { RefCell::new(Vec::new()) };
@@ -259,7 +260,9 @@ pub(super) mod test_support {
 
     /// Checks that only what is there, and has an ending that the program asked for, can be opened.
     pub(crate) fn check_wanted() {
-        let folder = std::env::temp_dir().join(format!("foreign-gtk-panel-{}", std::process::id()));
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("foreign-gtk-panel-{}-{made}", std::process::id()));
         std::fs::create_dir_all(folder.join("folder.txt")).unwrap();
         for name in ["note.txt", "NOTE2.TXT", "notetxt"] { std::fs::write(folder.join(name), "").unwrap(); }
         let fits = |name: &str, folders: bool, extensions: &[&str]| {
