@@ -1177,6 +1177,9 @@ fn a_method_is_the_one_of_the_type_that_is_written() {
         ("trait Len { fn len(&self, b: bool); } impl Len for P {} fn f(x: P) { x.len(<|>) }", Some("fn len(&self, [p: u8])")),
         ("trait Len { fn len(&self, b: bool) {} } impl Len for Q<u8> {} fn f(x: P) { x.len(<|>) }", Some("fn len(&self, [p: u8])")),
         ("trait Len { fn len(&self, b: bool) {} } impl Len for P {} fn f() { P::len(<|>) }", Some("fn len([&self], p: u8)")),
+        // The type's own constant can hold another function than the trait's.
+        ("trait Go { fn go(b: bool); } impl Go for P { fn go(b: bool) {} } fn f() { P::go(<|>) }", Some("fn go([b: bool])")),
+        ("fn t(a: u8) {} trait Go { fn go(b: bool); } impl Go for P { fn go(b: bool) {} } impl P { const go: fn(u8) = t; } fn f() { P::go(<|>) }", None),
     ] {
         assert_eq!(call_at(&[("src/lib.rt", &format!("{types}{code}"))]).as_deref(), shown, "{code}");
     }

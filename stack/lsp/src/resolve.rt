@@ -405,7 +405,9 @@ impl Resolver<'_> {
                     return Err(Miss::Unsure);
                 }
                 for one in &source.impls {
-                    let is_in_it = |d: &crate::source::Decl| d.what == What::Fn && d.name == name && one.whole.contains(&d.at.start);
+                    // `P::name` can be a constant that holds a function. It comes before a trait's function too.
+                    let is_it = |what: What| what == What::Fn || !is_method && what == What::Const;
+                    let is_in_it = |d: &crate::source::Decl| is_it(d.what) && d.name == name && one.whole.contains(&d.at.start);
                     let has = |i: &usize| {
                         let d = &source.decls[*i];
                         is_in_it(d) && brace(&source, token_of(&source, d.at.start)) == Some(one.open)
@@ -442,6 +444,9 @@ impl Resolver<'_> {
             return Err(Miss::Unsure);
         };
         let source = self.source(&path)?;
+        if source.decls[own].what != What::Fn {
+            return Err(Miss::Unsure);
+        }
         if is_method && !takes_self(&source, token_of(&source, source.decls[own].at.start)) {
             return Err(Miss::Unsure);
         }
