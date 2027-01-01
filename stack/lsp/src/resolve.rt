@@ -378,11 +378,27 @@ impl Resolver<'_> {
         } else if self.has_variant(path, *decl, name)? {
             return Err(Miss::Unsure);
         } else {
-            for file in self.files.clone() {
+            let files = self.files.clone();
+            // A method that an empty `impl Trait for` brings can come before the type's own, as its receiver decides.
+            let mut bringing: Vec<String> = Vec::new();
+            if is_method {
+                for file in &files {
+                    bringing.extend(self.source(file).map(|source| traits_with(&source, name)).unwrap_or_default());
+                }
+                for file in files.iter().take(if bringing.is_empty() { 0 } else { files.len() }) {
+                    let Ok(source) = self.source(file) else {
+                        continue;
+                    };
+                    let brought = |i: &Import| i.path.last().is_some_and(|last| bringing.contains(last));
+                    let others: Vec<String> = imports(&source).into_iter().filter(brought).filter_map(|i| i.name).collect();
+                    bringing.extend(others);
+                }
+            }
+            for file in files {
                 let Ok(source) = self.source(&file) else {
                     continue;
                 };
-                if !source.text.contains(name) {
+                if !source.text.contains(name) && bringing.is_empty() {
                     continue;
                 }
                 if has_unread(&source, name) {
@@ -394,21 +410,27 @@ impl Resolver<'_> {
                         let d = &source.decls[*i];
                         is_in_it(d) && brace(&source, token_of(&source, d.at.start)) == Some(one.open)
                     };
-                    let Some(own) = (0..source.decls.len()).find(has) else {
+                    let own = (0..source.decls.len()).find(has);
+                    let brings = || (0..one.open).any(|i| {
+                        one.head.contains(&source.tokens[i].start) && source.word(i).is_some_and(|word| bringing.iter().any(|b| b == word))
+                    });
+                    if own.is_none() && !(one.is_of_trait && brings()) {
                         continue;
-                    };
+                    }
                     let written = one.ty.and_then(|of| Some((of, source.word(of)?)));
                     // It can be for every type, or for this one in a way that is not clear.
                     let is_close = written.is_none_or(|(of, name)| name == about.name || is_generic(&source, of, name));
-                    match self.type_of(&file, &source, one) {
-                        Ok(item) if item == *of => all.push((file.clone(), own, one.is_of_trait, true)),
+                    let is_sure = match self.type_of(&file, &source, one) {
+                        Ok(item) if item == *of => true,
                         // Another name for some type, which can be this one.
-                        Ok(Item::Decl(at, i)) if self.source(&at)?.decls[i].what == What::Type => {
-                            all.push((file.clone(), own, one.is_of_trait, false))
-                        }
-                        Err(_) if is_close => all.push((file.clone(), own, one.is_of_trait, false)),
-                        _ => {}
-                    }
+                        Ok(Item::Decl(at, i)) if self.source(&at)?.decls[i].what == What::Type => false,
+                        Err(_) if is_close => false,
+                        _ => continue,
+                    };
+                    let Some(own) = own else {
+                        return Err(Miss::Unsure);
+                    };
+                    all.push((file.clone(), own, one.is_of_trait, is_sure));
                 }
             }
         }
@@ -569,6 +591,16 @@ fn has_unread(source: &Source, name: &str) -> bool {
             && !source.decls.iter().any(|d| d.at.start == start)
             && !source.in_clause(start)
     })
+}
+
+/// The traits of a file with a method of this name that has a body, so that an impl need not write it.
+fn traits_with(source: &Source, name: &str) -> Vec<String> {
+    let has_body = |d: &crate::source::Decl| source.text.get(d.whole.clone()).is_some_and(|text| text.trim_end().ends_with('}'));
+    let is_it = |d: &crate::source::Decl| d.what == What::Fn && d.member && d.name == name && has_body(d);
+    let has_it = |d: &&crate::source::Decl| {
+        d.what == What::Trait && source.decls.iter().any(|method| is_it(method) && d.whole.contains(&method.at.start))
+    };
+    source.decls.iter().filter(has_it).map(|d| d.name.clone()).collect()
 }
 
 /// Whether a name is a generic parameter where a token is.

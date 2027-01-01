@@ -1170,6 +1170,13 @@ fn a_method_is_the_one_of_the_type_that_is_written() {
         ("impl<T> Other for T { fn new(t: u8) {} } fn f() { P::new(<|>) }", Some("fn new([p: u8])")),
         ("impl Other for Alias { fn len(&self, o: bool) {} } fn f(mut x: P) { x.len(<|>) }", None),
         ("impl Q<u8> { fn len(&self, b: u8) {} } fn f(x: Q<u8>) { x.len(<|>) }", None),
+        // A method that the trait brings can come first, as with `&self` before the type's own `&mut self`.
+        ("trait Len { fn len(&self, b: bool) {} } impl Len for P {} fn f(x: P) { x.len(<|>) }", None),
+        ("trait Len { fn len(&self, b: bool) {} } impl<T> Len for T {} fn f(x: P) { x.len(<|>) }", None),
+        ("trait Len { fn len(&self, b: bool) {} } use Len as L; impl L for P {} fn f(x: P) { x.len(<|>) }", None),
+        ("trait Len { fn len(&self, b: bool); } impl Len for P {} fn f(x: P) { x.len(<|>) }", Some("fn len(&self, [p: u8])")),
+        ("trait Len { fn len(&self, b: bool) {} } impl Len for Q<u8> {} fn f(x: P) { x.len(<|>) }", Some("fn len(&self, [p: u8])")),
+        ("trait Len { fn len(&self, b: bool) {} } impl Len for P {} fn f() { P::len(<|>) }", Some("fn len([&self], p: u8)")),
     ] {
         assert_eq!(call_at(&[("src/lib.rt", &format!("{types}{code}"))]).as_deref(), shown, "{code}");
     }
@@ -1180,6 +1187,13 @@ fn a_method_is_the_one_of_the_type_that_is_written() {
         ("src/b.rt", "struct P; impl P { fn len(&self, b: u8) {} } impl super::a::P { pub fn len(&self, a: u8) {} }"),
     ];
     assert_eq!(call_at(&files).as_deref(), Some("pub fn len(&self, [a: u8])"));
+    // So can the trait and its empty impl.
+    let files = [
+        ("src/lib.rt", "mod a; mod b; struct P; impl P { fn len(&mut self, p: u8) {} } fn f(mut x: P) { x.len(<|>) }"),
+        ("src/a.rt", "pub trait Len { fn len(&self, a: bool) {} }"),
+        ("src/b.rt", "impl super::a::Len for super::P {}"),
+    ];
+    assert_eq!(call_at(&files), None);
 }
 
 #[test]
