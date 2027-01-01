@@ -781,6 +781,13 @@ def global_shortcuts(work, env):
                 said += byte
             assert said.decode() == line + "\n", (said, line)
 
+        def repeats():
+            # Takes the repeats of F9 that are on their way.
+            until = time.monotonic() + 0.5
+            while time.monotonic() < until:
+                if select.select([owner.stdout], [], [], 0.1)[0]:
+                    says("shortcut 4 delivered")
+
         def answer(line):
             owner.stdin.write(line + "\n")
             owner.stdin.flush()
@@ -796,8 +803,20 @@ def global_shortcuts(work, env):
         # The key repeats well within this time, and none of that is for the shortcut that has the chord now.
         readable, _, _ = select.select([owner.stdout], [], [], 2)
         assert not readable, owner.stdout.readline()
-        xdo("keyup", "F9", "keydown", "F9", "keyup", "F9", "keyup", "shift", "keyup", "ctrl")
-        finished(owner, ["shortcut 4 delivered", "shortcut queue run returned"])
+        # A new press repeats, also after a tap of Caps Lock with the key still down.
+        xdo("keyup", "F9", "keydown", "F9")
+        says("shortcut 4 delivered")
+        xdo("key", "Caps_Lock")
+        repeats()
+        says("shortcut 4 delivered")
+        xdo("keyup", "F9", "key", "Caps_Lock")
+        repeats()
+        xdo("key", "F10")
+        says("shortcut 5 delivered")
+        says("press once more")
+        xdo("key", "F10", "keyup", "shift", "keyup", "ctrl")
+        answer("pressed")
+        finished(owner, ["shortcut queue run returned"])
     print("X11 global shortcuts, Caps Lock, conflict, a held key, programmatic press, unregister, last-window replacement and release on quit")
 
 
