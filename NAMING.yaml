@@ -114,6 +114,7 @@ words:
   - {"word": "ui", "meaning": "User interface"}
   - {"word": "uuid", "meaning": "Universally unique identifiers (RFC 9562), as in Rust's uuid crate"}
   - {"word": "vulkan", "meaning": "Vulkan compute API and SPIR-V shaders"}
+  - {"word": "warehouse", "meaning": "A data warehouse: a database for questions over very many rows"}
   - {"word": "web", "meaning": "The web and browsers"}
   - {"word": "ws", "meaning": "WebSockets"}
   - {"word": "x", "meaning": "X.509 certificates, as in TLS (the folder is `x509`; the script drops trailing digits, so its word is `x`)"}
