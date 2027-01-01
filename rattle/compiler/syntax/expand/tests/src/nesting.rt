@@ -206,7 +206,7 @@ fn a_macro_writes_calls_in_any_position() {
 
 #[test]
 fn a_macro_takes_no_generic_arguments() {
-    for call in ["m<u8>!(A)", "m::<3>!(A)", "m::<>!(A)", "a<N = 3>::m!(A)"] {
+    for call in ["m<u8>!(A)", "m::<3>!(A)", "m::<>!(A)", "a<N = u8>::m!(A)"] {
         let rules = format!("{{ (start) => {{ const A: {call} = 1; }}; ($a:ident) => {{ $a }} }}");
         assert_eq!(expand(&rules, "start"), Err(Error::GenericArguments));
     }

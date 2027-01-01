@@ -7,8 +7,8 @@ error: a macro takes no generic arguments
 error: a macro takes no generic arguments
   --> arguments_on_macros.rt:23:5
    |
-23 |     three::<N = 3>!()
-   |     ^^^^^^^^^^^^^^^^^
+23 |     three::<N = u8>!()
+   |     ^^^^^^^^^^^^^^^^^^
 
 error: a macro takes no generic arguments
   --> arguments_on_macros.rt:28:9

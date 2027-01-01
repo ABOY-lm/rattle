@@ -20,7 +20,7 @@ fn by_number() -> usize {
 }
 
 fn by_name() -> usize {
-    three::<N = 3>!()
+    three::<N = u8>!()
 }
 
 fn in_a_pattern(x: usize) {

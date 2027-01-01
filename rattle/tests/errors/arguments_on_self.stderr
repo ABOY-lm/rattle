@@ -7,7 +7,7 @@ error: these generic arguments don't fit
 error: these generic arguments don't fit
   --> arguments_on_self.rt:14:9
    |
-14 |         Self::<N = 3>(1)
+14 |         Self::<N = u8>(1)
    |         ^^^^
 
 error: these generic arguments don't fit
@@ -25,7 +25,7 @@ error: these generic arguments don't fit
 error: these generic arguments don't fit
   --> arguments_on_self.rt:33:9
    |
-33 |         Self::<N = 3> { size: 1 }
+33 |         Self::<N = u8> { size: 1 }
    |         ^^^^
 
 error: these generic arguments don't fit

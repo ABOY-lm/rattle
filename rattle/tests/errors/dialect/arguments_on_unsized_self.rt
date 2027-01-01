@@ -26,7 +26,7 @@ impl Sizes for str {
     }
 
     fn by_name() -> usize {
-        Self::<N = 3>::size()
+        Self::<N = u8>::size()
     }
 
     fn of_a_constant() -> usize {

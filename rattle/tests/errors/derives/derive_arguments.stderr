@@ -7,7 +7,7 @@ error: these generic arguments don't fit
 error: these generic arguments don't fit
  --> derive_arguments.rt:9:16
   |
-9 | #[derive(Drop, Clone::<N = 3>)]
+9 | #[derive(Drop, Clone::<N = u8>)]
   |                ^^^^^
 
 error: these generic arguments don't fit

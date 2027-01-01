@@ -11,7 +11,7 @@ impl Buf<7> {
     }
 
     fn by_name() -> Buf<7> {
-        Self::<N = 3>(1)
+        Self::<N = u8>(1)
     }
 
     fn alone() -> fn(usize) -> Buf<7> {
@@ -30,7 +30,7 @@ struct Named {
 
 impl Named {
     fn literal() -> Named {
-        Self::<N = 3> { size: 1 }
+        Self::<N = u8> { size: 1 }
     }
 
     fn pattern(self) -> usize {
