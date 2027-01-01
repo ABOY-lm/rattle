@@ -54,6 +54,7 @@ pub fn format(source: &str) -> Formatted {
         }
         let open = i + 2;
         let Some(close) = matching(&tokens, source, open) else {
+            skipped.push(source[..tokens[i].start].matches('\n').count() + 1);
             break;
         };
         // The layout and the skipped lines both refer to the original source.
