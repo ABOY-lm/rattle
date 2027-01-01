@@ -654,6 +654,9 @@ CONTROLS = [
      "flex_item_margins_do_not_collapse_with_siblings_or_children"),
 
     ("ui-native", "ui-native/src/flex.rt",
+     'normal: first == "normal" })', "normal: true })",
+     "align_content_on_a_block_is_diagnosed"),
+    ("ui-native", "ui-native/src/flex.rt",
      "used + gap + outer > limit", "used + gap + outer >= limit",
      ("wrapping_uses_outer_hypothetical_sizes_and_keeps_an_exact_fit",
       "an_oversized_item_wraps_alone_before_shrinking")),

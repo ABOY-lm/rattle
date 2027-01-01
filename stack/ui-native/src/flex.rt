@@ -61,7 +61,7 @@ impl Align {
 
 /// The alignment of wrapped lines in the cross axis.
 #[derive(Clone, Copy)]
-struct ContentAlign { align: Align, safe: bool }
+struct ContentAlign { align: Align, safe: bool, normal: bool }
 
 impl ContentAlign {
     /// Parses the line distributions and positional alignments.
@@ -78,7 +78,7 @@ impl ContentAlign {
             "normal" | "stretch" if qualified => return None,
             _ => Align::parse(position, false)?,
         };
-        Some(Self { align, safe: first == "safe" })
+        Some(Self { align, safe: first == "safe", normal: first == "normal" })
     }
 }
 
@@ -123,7 +123,7 @@ impl Default for Properties {
     fn default() -> Self {
         Self { main: 0, wrap: false, grow: 0, shrink: ONE, basis: Basis::Auto, gap: [Length::default(); 2],
                align: Align::Stretch, item_align: None, justify: Align::Start,
-               content_align: ContentAlign { align: Align::Stretch, safe: false }, min: [None; 2], max: [None; 2] }
+               content_align: ContentAlign { align: Align::Stretch, safe: false, normal: true }, min: [None; 2], max: [None; 2] }
     }
 }
 
@@ -296,6 +296,9 @@ pub(super) fn length(value: Option<Length>, basis: Option<Px>) -> Option<Option<
 }
 
 impl Properties {
+    /// Whether `align-content` has another value than `normal`. On a block that moves the content too.
+    pub(super) fn aligns_content(self) -> bool { !self.content_align.normal }
+
     /// Applies a declaration to its longhands.
     pub(super) fn set(&mut self, setting: Setting) {
         match setting.0 {

@@ -1101,6 +1101,19 @@ fn each_wrapped_line_distributes_its_own_rounded_flex_shares() {
 }
 
 #[test]
+fn align_content_on_a_block_is_diagnosed() {
+    for (css, works) in [
+        ("height:40px;align-content:center", false), ("height:40px;align-content:stretch", false),
+        ("height:40px;align-content:normal", true), ("display:flex;height:40px;align-content:center", true),
+    ] {
+        let root = node("main", css, vec![node("div", "width:10px;height:10px", vec![])]);
+        let result = layout(&page(&root));
+        assert_eq!(result.is_ok(), works, "{css}");
+        if let Err(error) = result { assert_eq!(error.diagnostics()[0].name, "align-content"); }
+    }
+}
+
+#[test]
 fn align_content_distributes_the_cross_space_between_lines() {
     for (align, first, second) in [
         ("normal", 0, 34), ("stretch", 0, 34), ("start", 0, 10), ("flex-start", 0, 10),

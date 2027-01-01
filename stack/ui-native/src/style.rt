@@ -643,6 +643,9 @@ impl<'a> Style<'a> {
                 refused.add(Kind::Tag, Some(path), "inline-line", tag);
             }
         }
+        if matches!(style.display, Display::Block | Display::ListItem) && style.flex.aligns_content() {
+            refused.add(Kind::Declaration, Some(path), "align-content", "only flex containers align their content");
+        }
         if style.display == Display::ListItem && style.marker {
             refused.add(Kind::Font, Some(path), "list-marker", "a visible marker needs line metrics");
         }

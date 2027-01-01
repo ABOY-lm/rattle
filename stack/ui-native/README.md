@@ -173,7 +173,8 @@ Each line accepts up to 256 visible items.
 
 `align-content` supports `normal`, `stretch`, `start`, `end`, `flex-start`,
 `flex-end`, `center`, `space-between`, `space-around` and `space-evenly`.
-Positional values accept `safe` or `unsafe`. A `nowrap` container has a
+Positional values accept `safe` or `unsafe`. On a box that is no flex
+container any value but `normal` is diagnosed. A `nowrap` container has a
 single line that fills its cross size. A `wrap` container measures each
 line from its items and aligns the lines even when there is only one.
 Percentage gaps with an indefinite basis resolve to zero. A fractional
