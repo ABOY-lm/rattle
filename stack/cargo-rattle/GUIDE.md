@@ -15,7 +15,7 @@ The outputs below are real, with long paths and hashes shortened. They come from
 | See the dependencies | `metadata`, `tree` | Python |
 | Pin and copy them | `lock`, `vendor` | Python |
 | Check a package against the index's rules | `publish`, `yank`, `unyank` | Python; `gh` only for `--submit` |
-| Find and update packages | `search`, `update` | Python and a [filled index](#what-is-not-there-yet) |
+| Find and update packages | `search`, `update` | Python and the network, or a checkout of the index |
 | Use your own index, or short names for commands | [`.rattle/config.toml`](README.md#settings) | Python |
 | See what a build needs and what is missing | `doctor` | Python |
 | Check again after each change | `watch` | What the command needs that it runs |
@@ -97,7 +97,7 @@ The rules that `pack` and the index apply, so that you meet them here and not la
 - **Only some files are seen.** Below each crate's `src/`, `specs/`, `lemmas/` and `proofs/`, the build sees `.rt`, `.rs` and `.antt` files. A build file (`BUILD.bazel`, a `.bzl` file) or a symbolic link there is an error, and `pack` leaves build files out. The build writes its own.
 - **The other keys of a crate** are `deps`, `test_deps`, `axioms`, `const_eval`, `sliced`, `unproved`, `unproved_tests` and the limits on memory and threads. Any other key is an error. A package cannot have foreign code (`cc_deps`, `rust_deps`).
 - **At most 32 MiB** as an archive.
-- **No other package yet**: see [below](#what-is-not-there-yet).
+- **Other packages** go in `requires`, a name and the least version of each, like `"requires": {"ascii": "0.2.0"}`. A crate's `deps` can then name their crates. A program that uses your package lists them in its `packages` too.
 
 Pack it, from inside the folder:
 
@@ -251,7 +251,7 @@ The index is a Git repository, `openrattleorg/crates-index`, with one JSON Lines
 
    It needs a license (`--license`, or `license` in `rattle.toml`). `--description` and `--repository` are optional. `publish` also takes a `.zip` that `pack` made, or the URL of an uploaded archive. It learns your numeric GitHub id from `gh api user`, a read. Give `--owner ID=LOGIN` to work without `gh`. `--index FOLDER` checks against a checkout of the index.
 
-3. **Send it.** The same command with `--submit` asks the URL for the archive and refuses if the bytes differ from the ones it hashed. With your own `gh` login, it forks the index, creates a branch, writes the records and opens the pull request. It prints those four steps before it takes the first. You can also add the printed records to the named file yourself.
+3. **Send it.** The same command with `--submit` asks the URL for the archive and refuses if the bytes differ from the ones it hashed. With your own `gh` login, it forks the index, creates a branch, writes the records and opens the pull request. It prints those four steps before it takes the first. You can also add the printed records to the named file yourself. Approval usually takes 3 days; if yours is not approved after 3 days, [message us on Discord](https://discord.gg/gbQxNXMdR2) and we will look into it.
 
 4. **Yank a bad version.** A yank is a new line, since no line of the index is ever changed. Locks that name the version keep building; `add` and `update` skip it:
 
@@ -267,12 +267,13 @@ To bump a version, change `version` in `Rattle.json`, pack again and publish the
 ## Find and update packages
 
 ```console
-$ cargo rattle search --index /path/to/crates-index parser
+$ cargo rattle search json
+$ cargo rattle search --index /path/to/crates-index json   # a checkout, without the network
 $ cargo rattle update --dry-run
 $ cargo rattle update              # moves each package to its newest compatible version
 ```
 
-Search a checkout with `--index FOLDER` until the public site serves its generated `search.json`. `update` moves each entry of `Rattle.json` to the newest version that is not yanked and compatible with the one you have: the same first number, or the same first two while the first is 0. It writes `Rattle.json` and `Rattle.lock.json`. `--precise VERSION` sets one package, and `--dry-run` writes nothing. It never removes an entry.
+`search` reads the public index's list, `https://crates.openrattle.org/search.json`, or with `--index FOLDER` a checkout. `update` moves each entry of `Rattle.json` to the newest version that is not yanked and compatible with the one you have: the same first number, or the same first two while the first is 0. It writes `Rattle.json` and `Rattle.lock.json`. `--precise VERSION` sets one package, and `--dry-run` writes nothing. It never removes an entry.
 
 ## Install a program
 
@@ -290,8 +291,6 @@ $ cargo rattle uninstall NAME
 |---|---|
 | `doc` | Not a command |
 | Installing a package by name | `cargo rattle install tiny` is refused: `cannot install tiny from the index yet: a package archive holds crates and no build file ...`. Only `--path DIR` works. `--git` and `--registry` are not there |
-| A package that needs another package | A manifest with `requires`, or a `deps` entry that names a crate of another package, is refused by `publish` and by `crates.bzl`, so no such package can be built. Only `std` and the crates of the package itself can be named |
-| A filled index and generated search listing | On 27 December 2026 `openrattleorg/crates-index` served `config.json`, `hosts.txt` and `reserved.txt` from GitHub and contained no package files. The public site returned 404 for `search.json`. The default search reports `search-missing` until that file is served. Use `--index FOLDER` to search a checkout. |
 | `audit`, `review`, `owners` | Planned in the RFCs, not commands |
 | Lock file in the build | A build never reads `Rattle.lock.json` |
 | Test of one test | The unit is a Bazel target |

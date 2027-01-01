@@ -11,7 +11,7 @@ use crate::error::{Error, ServerError};
 use crate::exchange::{Exchange, Limits, Outcome};
 use crate::frontend;
 use crate::login::{Login, Step};
-use crate::message::{decode_body, Backend, Column, Decoder, TxStatus};
+use crate::message::{decode_body, Backend, Column, Decoder, Format, TxStatus};
 use crate::scram::{pbkdf2_sha256, Scram, MECHANISM};
 use crate::reuse::{self, Next, PoolOptions, Why};
 use crate::{resolve, Config, Connection, Options, Pool, PoolError};
@@ -345,7 +345,7 @@ fn each_message_is_decoded_to_what_the_docs_say() {
         (frame(b't', &parameters), Backend::ParameterDescription(vec![23, 25])),
         (
             row_description(&[("id", 23), ("name", 25)]),
-            Backend::RowDescription(vec![Column { name: "id".into(), type_oid: 23 }, Column { name: "name".into(), type_oid: 25 }]),
+            Backend::RowDescription(vec![Column { name: "id".into(), type_oid: 23, format: Format::Text }, Column { name: "name".into(), type_oid: 25, format: Format::Text }]),
         ),
         (data_row(&[Some(b"1"), None, Some(b"")]), Backend::DataRow(vec![Some(b"1".to_vec()), None, Some(Vec::new())])),
         (frame(b'C', &cstr("INSERT 0 5")), Backend::CommandComplete("INSERT 0 5".into())),
@@ -688,7 +688,7 @@ fn feed(exchange: &mut Exchange, messages: Vec<Backend>) -> Result<Outcome, Erro
 }
 
 fn columns(names: &[&str]) -> Backend {
-    Backend::RowDescription(names.iter().map(|n| Column { name: n.to_string(), type_oid: 25 }).collect())
+    Backend::RowDescription(names.iter().map(|n| Column { name: n.to_string(), type_oid: 25, format: Format::Text }).collect())
 }
 
 fn row(values: &[&str]) -> Backend {
@@ -914,7 +914,7 @@ trait Channel: Read + Write + Send {
 
 impl Channel for TcpStream {
     fn set_timeout(&mut self, timeout: Duration) {
-        self.set_read_timeout(Some(timeout)).unwrap();
+        crate::unless_ended(self.set_read_timeout(Some(timeout))).unwrap();
     }
     fn nodelay(&mut self) {
         self.set_nodelay(true).unwrap();
@@ -1156,6 +1156,92 @@ fn a_session_signs_in_with_scram_asks_and_ends_in_order() {
 }
 
 #[test]
+fn a_binary_query_reads_values_with_max_statements_zero() {
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+        assert!(p.scram("pencil", false));
+        p.send(&ready(b'I'));
+        let frames: Vec<(u8, Vec<u8>)> = (0..5).map(|_| p.msg()).collect();
+        assert_eq!(frames.iter().map(|f| f.0).collect::<Vec<u8>>(), b"PBDES");
+        let bind = &frames[1].1;
+        // Bind asks for binary result format (one result format code = 1).
+        assert_eq!(&bind[bind.len() - 4..], &[0, 1, 0, 1]);
+        // Binary row description (format 1) and binary int4 value.
+        let mut rd = (1i16).to_be_bytes().to_vec();
+        rd.extend(cstr("n"));
+        rd.extend_from_slice(&0i32.to_be_bytes());
+        rd.extend_from_slice(&0i16.to_be_bytes());
+        rd.extend_from_slice(&23u32.to_be_bytes()); // int4
+        rd.extend_from_slice(&4i16.to_be_bytes());
+        rd.extend_from_slice(&(-1i32).to_be_bytes());
+        rd.extend_from_slice(&1i16.to_be_bytes()); // binary
+        let mut out = frame(b'1', &[]);
+        out.extend(frame(b'2', &[]));
+        out.extend(frame(b'T', &rd));
+        out.extend(data_row(&[Some(&7i32.to_be_bytes())]));
+        out.extend(frame(b'C', &cstr("SELECT 1")));
+        out.extend(ready(b'I'));
+        p.send(&out);
+        assert_eq!(p.msg(), (b'X', vec![]));
+        assert!(p.closed());
+    });
+    let mut conn = connect(&fake);
+    let rows = conn.query_with_format("SELECT $1::int4", &[&7i32], Format::Binary).unwrap();
+    assert_eq!(rows.get(0).unwrap().get_i32(0).unwrap(), Some(7));
+    conn.close().unwrap();
+    fake.finish();
+}
+
+#[test]
+fn a_kept_statement_can_be_read_in_text_then_binary() {
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+        assert!(p.scram("pencil", false));
+        p.send(&ready(b'I'));
+
+        // First call (named prepared statement): Parse/Bind/Describe/Execute/Sync, text result.
+        let frames: Vec<(u8, Vec<u8>)> = (0..5).map(|_| p.msg()).collect();
+        assert_eq!(frames.iter().map(|f| f.0).collect::<Vec<u8>>(), b"PBDES");
+        p.answer(&[("n", 23)], &[vec![Some(&b"7"[..])]], "SELECT 1", b'I');
+
+        // Second call (same SQL, reused): Describe(S) Bind Execute Sync.
+        let frames: Vec<(u8, Vec<u8>)> = (0..4).map(|_| p.msg()).collect();
+        assert_eq!(frames.iter().map(|f| f.0).collect::<Vec<u8>>(), b"DBES");
+        // Bind asks for binary result format (one result format code = 1).
+        let bind = &frames[1].1;
+        assert_eq!(&bind[bind.len() - 4..], &[0, 1, 0, 1]);
+        // ParameterDescription + RowDescription (text, from statement describe) + BindComplete + DataRow(binary) + CommandComplete + ReadyForQuery
+        let mut rd = (1i16).to_be_bytes().to_vec();
+        rd.extend(cstr("n"));
+        rd.extend_from_slice(&0i32.to_be_bytes());
+        rd.extend_from_slice(&0i16.to_be_bytes());
+        rd.extend_from_slice(&23u32.to_be_bytes()); // int4
+        rd.extend_from_slice(&4i16.to_be_bytes());
+        rd.extend_from_slice(&(-1i32).to_be_bytes());
+        rd.extend_from_slice(&0i16.to_be_bytes()); // statement describe reports text
+        let mut out = frame(b't', &0i16.to_be_bytes()); // ParameterDescription: 0 params
+        out.extend(frame(b'T', &rd));
+        out.extend(frame(b'2', &[]));
+        out.extend(data_row(&[Some(&7i32.to_be_bytes())])); // binary int4 bytes
+        out.extend(frame(b'C', &cstr("SELECT 1")));
+        out.extend(ready(b'I'));
+        p.send(&out);
+
+        assert_eq!(p.msg(), (b'X', vec![]));
+        assert!(p.closed());
+    });
+    let mut conn = Connection::connect(&fake.config(), &Options { nonce: fixed_nonce, connect_timeout: Duration::from_secs(5), timeout: Duration::from_secs(5), max_statements: 2, ..Options::default() }).unwrap();
+    let rows = conn.query("SELECT 7::int4", &[]).unwrap();
+    assert_eq!(rows.get(0).unwrap().get_i32(0).unwrap(), Some(7));
+    let rows = conn.query_with_format("SELECT 7::int4", &[], Format::Binary).unwrap();
+    assert_eq!(rows.get(0).unwrap().get_i32(0).unwrap(), Some(7));
+    conn.close().unwrap();
+    fake.finish();
+}
+
+#[test]
 fn a_wrong_password_is_the_servers_error_with_its_sqlstate() {
     let fake = Fake::start(|p| {
         p.startup();
@@ -1224,6 +1310,48 @@ fn a_fatal_error_ends_the_connection() {
     assert!(!conn.is_usable());
     assert_eq!(conn.query("SELECT 1", &[]), Err(Error::Unusable));
     fake.finish();
+}
+
+// On Windows the reset drops what the client had not read yet.
+#[cfg_attr(windows, ignore = "Windows drops unread data when the peer resets")]
+#[test]
+fn the_reason_that_a_server_gave_before_it_closed_is_read_after_the_reset() {
+    let (signed_in, wait) = std::sync::mpsc::channel();
+    let fake = Fake::start(move |p| {
+        p.trust_login();
+        wait.recv().unwrap(); // so that the reason isn't read with the sign-in
+        p.send(&err_frame("57P01", "terminating connection due to administrator command"));
+        // Closes here. What the client sends next is answered with a reset.
+    });
+    let mut conn = connect(&fake);
+    signed_in.send(()).unwrap();
+    fake.finish();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    conn.wire.write(b"Q", deadline).unwrap();
+    std::thread::sleep(Duration::from_millis(50)); // the reset comes back
+    let Ok(Backend::Error(e)) = conn.wire.read_message(deadline) else { panic!("the reason is lost") };
+    assert_eq!(e.sqlstate, "57P01");
+    // A write says that the connection is over, and not that a timeout was refused.
+    let Err(Error::Io(kind)) = conn.wire.write(b"Q", deadline) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn asking_for_tls_on_a_connection_that_was_reset_says_that_it_is_over() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    drop(listener.accept().unwrap());
+    stream.write_all(b"x").unwrap(); // answered with a reset
+    std::thread::sleep(Duration::from_millis(50));
+    let Err(Error::Io(kind)) = crate::request_tls(&mut stream, Instant::now() + Duration::from_secs(5)) else { panic!("the connection is over") };
+    assert_ne!(kind, std::io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn only_the_refusal_of_a_connection_that_is_over_is_left_out_of_the_timeouts() {
+    assert!(crate::unless_ended(Err(std::io::ErrorKind::InvalidInput.into())).is_ok());
+    let other = crate::unless_ended(Err(std::io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(other.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 #[test]
@@ -1307,7 +1435,7 @@ fn a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline() {
         }
     });
     let mut conn = Connection::connect(&fake.config(), &Options { timeout: Duration::from_millis(500), ..options() }).unwrap();
-    let big = "x".repeat(40 * 1024 * 1024);
+    let big = "x".repeat(64 * 1024 * 1024);
     let start = Instant::now();
     let result = conn.query("SELECT length($1::text)", &[&big]);
     assert_eq!(result, Err(Error::Timeout));
@@ -1550,7 +1678,7 @@ fn without_a_system_source_the_default_nonce_fails_with_a_clear_error() {
 // ---- the pool: its decisions on their own ----
 
 fn pool_options() -> PoolOptions {
-    PoolOptions { max_size: 4, checkout_timeout: Duration::from_secs(5), max_lifetime: Some(Duration::from_secs(100)), max_idle_age: Some(Duration::from_secs(10)) }
+    PoolOptions { max_size: 4, checkout_timeout: Duration::from_secs(5), max_lifetime: Some(Duration::from_secs(100)), max_idle_age: Some(Duration::from_secs(10)), check_listening: true }
 }
 
 #[test]
@@ -1745,7 +1873,7 @@ impl Many {
 }
 
 fn pool_of(many: &Many, max_size: usize) -> Pool {
-    Pool::new(&many.config(), &options(), &PoolOptions { max_size, checkout_timeout: Duration::from_secs(5), max_lifetime: None, max_idle_age: None }).unwrap()
+    Pool::new(&many.config(), &options(), &PoolOptions { max_size, checkout_timeout: Duration::from_secs(5), max_lifetime: None, max_idle_age: None, check_listening: true }).unwrap()
 }
 
 fn one_row(db: &mut Connection) {
@@ -1780,7 +1908,9 @@ fn a_returned_connection_is_used_again_with_one_sign_in() {
 #[test]
 fn get_waits_at_most_the_checkout_timeout_and_says_so() {
     let many = Many::serving();
-    let pool = Pool::new(&many.config(), &options(), &PoolOptions { max_size: 1, checkout_timeout: Duration::from_millis(250), ..pool_options() }).unwrap();
+    // The first `get` has to sign in within this time too, and a busy machine can take hundreds of milliseconds for that.
+    let checkout_timeout = Duration::from_secs(2);
+    let pool = Pool::new(&many.config(), &options(), &PoolOptions { max_size: 1, checkout_timeout, ..pool_options() }).unwrap();
     let held = pool.get().unwrap();
     let start = Instant::now();
     let error = pool.get().unwrap_err();
@@ -1788,11 +1918,11 @@ fn get_waits_at_most_the_checkout_timeout_and_says_so() {
     match &error {
         PoolError::Timeout { waited, max_size } => {
             assert_eq!(*max_size, 1);
-            assert!(*waited >= Duration::from_millis(200), "waited {waited:?}");
+            assert!(*waited >= Duration::from_millis(1900), "waited {waited:?}");
         }
         other => panic!("wanted a timeout, got {other:?}"),
     }
-    assert!(took >= Duration::from_millis(200) && took < Duration::from_secs(3), "took {took:?}");
+    assert!(took >= Duration::from_millis(1900) && took < Duration::from_secs(10), "took {took:?}");
     let text = error.to_string();
     assert!(text.contains("all 1 are in use") && text.contains("max_size"), "{text}");
     assert_eq!((pool.stats().open, many.accepted()), (1, 1), "a timeout opens nothing");
@@ -1963,15 +2093,18 @@ fn a_connection_past_its_lifetime_is_closed_when_it_is_returned() {
 #[test]
 fn an_idle_connection_past_its_lifetime_is_closed_and_replaced() {
     let many = Many::serving();
-    let life = PoolOptions { max_size: 2, max_lifetime: Some(Duration::from_secs(1)), max_idle_age: None, ..pool_options() };
+    let life = PoolOptions { max_size: 2, max_lifetime: Some(Duration::from_secs(4)), max_idle_age: None, ..pool_options() };
     let pool = Pool::new(&many.config(), &options(), &life).unwrap();
-    let first = pool.get().unwrap(); // opened at 0 ms
-    std::thread::sleep(Duration::from_millis(800));
-    let second = pool.get().unwrap(); // opened at 800 ms
+    // Each step has about 2 s to spare, since a sign-in can take hundreds of milliseconds on a busy machine.
+    let first = pool.get().unwrap();
+    let opened = Instant::now(); // the first is at least this old
+    std::thread::sleep(Duration::from_secs(2));
+    let second = pool.get().unwrap(); // at least 2 s younger
     drop(second);
     drop(first); // the older one is returned last, so it is the next to be handed out
     assert_eq!((pool.stats().idle, many.accepted()), (2, 2));
-    std::thread::sleep(Duration::from_millis(400)); // 1,200 ms: the first is past its lifetime, the second is 400 ms old
+    // At 4.2 s the first is past its lifetime, and the second is at most 2.2 s old.
+    std::thread::sleep((opened + Duration::from_millis(4200)).saturating_duration_since(Instant::now()));
     let mut db = pool.get().unwrap(); // held, so that returning it cannot hide a reuse of the old one
     one_row(&mut db);
     many.wait_ended(1);

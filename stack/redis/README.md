@@ -23,6 +23,7 @@ db.expire("visits", 3600)?;
 | Part | What it does |
 |---|---|
 | `Connection::connect` | TCP connect, the TLS handshake (when `config.tls` is set), then `AUTH` (when a password is set), `HELLO 3` (when `config.resp3`) and `SELECT` (when a database is set), in that order. One deadline, `connect_timeout`, covers connecting and all of them |
+| `Pool` | A blocking pool of signed-in connections; `get` waits at most `checkout_timeout` and returns a `PooledConnection` that goes back on drop when still reusable |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
 | `command` | Sends one command as an array of bulk strings and reads its one reply. A server error reply comes back as `Error::Server` and the connection stays usable |
 | `pipe` | Sends several commands in one write and reads all their replies, in order. All the commands share one deadline. A server error reply stays in its place in the vector; the connection stays in step |
@@ -133,7 +134,7 @@ The parser reads every reply type of RESP2 and RESP3:
 | Boolean | `#t\r\n` / `#f\r\n` | `Boolean` (RESP3) |
 | Double | `,3.14\r\n`, `,inf\r\n`, `,-inf\r\n`, `,nan\r\n` | `Double` (RESP3) |
 | Big number | `(3492890...\r\n` | `BigNumber` (RESP3) |
-| Verbatim string | `=15\r\ntxt:Some string\r\n` | `VerbatimString` (RESP3) |
+| Verbatim string | `=15\r\ntxt:Some string\r\n` | `VerbatimString` (RESP3); it holds the format too, and `as_str` gives `Some string` |
 | Map | `%1\r\n<key><value>` | `Map` (RESP3) |
 | Set | `~2\r\n...` | `Set` (RESP3) |
 | Push | `>2\r\n...` | `Push` (RESP3) |
@@ -158,11 +159,11 @@ Commands are written as an array of bulk strings, each argument with its own len
 
 `QueueLimits` (for `into_subscriber`): `max_messages` 1,000 and `max_message_bytes` 64 MiB, for the messages that arrive while a call of the subscriber waits for its confirmation. A single message is bounded by the parser limits, as every reply is.
 
-Looking up a host name has no deadline (`std` cannot bound it); an address needs none.
+Looking up a host name counts toward `connect_timeout` too. `std` cannot give the lookup itself a time limit, so it runs in a thread of its own. If the deadline passes first, `connect` returns `Error::Timeout` and leaves the lookup to finish alone.
 
 ## Not here yet
 
-A client certificate for TLS, the system's root store, addresses written as `redis://` or `rediss://` (the host, the port and TLS are set one by one), the other start-up options of `HELLO` (such as `SETNAME`), push message delivery to a callback on a `Connection` (a push message is read and dropped while the client waits for a reply; it is never taken for the reply), subscribing to patterns (`PSUBSCRIBE`) and to shard channels (`SSUBSCRIBE`), whose messages a `Subscriber` refuses as a protocol error, other commands on a RESP3 connection while it is subscribed, subscribing again by itself after a lost connection, connection pooling (see `postgres` for a pool) and connecting again by itself.
+A client certificate for TLS, the system's root store, addresses written as `redis://` or `rediss://` (the host, the port and TLS are set one by one), the other start-up options of `HELLO` (such as `SETNAME`), push message delivery to a callback on a `Connection` (a push message is read and dropped while the client waits for a reply; it is never taken for the reply), subscribing to patterns (`PSUBSCRIBE`) and to shard channels (`SSUBSCRIBE`), whose messages a `Subscriber` refuses as a protocol error, other commands on a RESP3 connection while it is subscribed, subscribing again by itself after a lost connection, and connecting again by itself.
 
 ```sh
 stack/test.sh redis
