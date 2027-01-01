@@ -186,10 +186,13 @@ build_crate() {
   local opts=(); mapfile -t opts < <(interfaces "$name" "$out/lib")
   local exports=() lib; for lib in ${libraries//,/ }; do exports+=("$std/$lib.rtg"); done
   for dep in $(below "$name"); do exports+=("$out/lib/$dep.rtg"); done
+  # The library of crypto alone is optimized. With --panic unwind a test follows most calls, and crypto calls a function
+  # for almost every byte: without -O3 the tests of what is built on it take three times as long.
+  local level=(); [ "$name$tests" != crypto ] || level=(-O3)
   mkdir -p "$where"
   "$rattle" interface "${common[@]}" --output "$where/$name.rti" --codegen-output "$where/$name.rtc" "${opts[@]}" "$root" &&
   "$rattle" bodies "${common[@]}" --output "$where/$name.rtb" --export-output "$where/$name.rtg" "${opts[@]}" "$root" &&
-  "$rattle" object "${common[@]}" --output "$where/$name.rto" "$where/$name.rtb" "${exports[@]}" &&
+  "$rattle" object "${common[@]}" "${level[@]}" --output "$where/$name.rto" "$where/$name.rtb" "${exports[@]}" &&
   ln -sfn "$name.rto" "$where/$name.rts"
 }
 

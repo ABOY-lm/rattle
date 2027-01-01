@@ -228,6 +228,9 @@ CONTROLS = [
     # The stack is built with --panic unwind. A step that is not told so, or a panic that unwinds and is read as another end.
     ("../stack/rattle.sh", 'every_step=(--library-crates "$libraries" --panic unwind)', 'every_step=(--library-crates "$libraries")',
      "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
+    # Without it the tests over crypto take three times as long, and the parts of the planted bugs run out of time.
+    ("../stack/rattle.sh", "level=(-O3)", "level=()",
+     "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
     ("../stack/rattle.sh", "    101 | 132) reason=panicked ;;", "    132) reason=panicked ;;",
      "test_stack_controls", ("test_a_test_that_came_to_no_verdict_catches_no_bug",
                              "test_a_test_that_should_panic_may_unwind_or_end_the_program")),

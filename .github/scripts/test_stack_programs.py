@@ -106,6 +106,8 @@ class WhatRattleShBuildsWhenAsked(Asked):
             self.assertIn("--panic unwind", " ".join(call))
             self.assertEqual({Path(part).parent.name for part in call if Path(part).stem in ("core", "std")}, {"std-unwind"})
         self.assertEqual(calls[-4:], steps, "after the libraries")
+        optimized = [call[call.index("--crate-name") + 1] for call in calls if "-O3" in call]
+        self.assertEqual(optimized, ["crypto"])
         asked = self.out / "asked"
         self.assertIn(str(self.source), steps[0])
         self.assertEqual([Path(part).name for part in steps[0] if part.endswith(".rti") and "/lib/" in part],
