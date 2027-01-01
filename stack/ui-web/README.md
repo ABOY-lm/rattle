@@ -52,7 +52,7 @@ mark too, since it refuses characters.
 ## Where the work happens
 
 - The app exports `ui_start` and calls `ui_web::start::<MyApp>(initial_state)`.
-  The [Rust side](src/lib.rs) sends the initial tree as JSON. Text is a string.
+  The [Rust side](src/lib.rt) sends the initial tree as JSON. Text is a string.
   An element is `[tag, attributes, children]`. Keys stay in the runtime.
 - The [host](src/ui.js) delivers every event in `ui_state::events::names()`
   that an element listens for, and `unsupported()` is empty.
@@ -114,7 +114,7 @@ python3 -B stack/ui-web/test_theme.py
 python3 -B stack/ui-web/test_rich_text.py
 ```
 
-The [native tests](src/tests.rs) check both frame shapes, dispatch and teardown.
+The [native tests](src/tests.rt) check both frame shapes, dispatch and teardown.
 The last two commands also need Chrome or Chromium. Set `CHROME` to its executable
 if needed. The [browser tests](tests.js) run the compiled counter, check its DOM
 writes and exercise all six patch kinds, including focus across keyed moves. An SVG
@@ -482,6 +482,26 @@ address is the app's, and refuses the rest. The address bar stays as it is.
 [The opened example](examples/opened.rt) shows where each link leads.
 It was tried in Chrome with good and bad ones when it was written; that test is
 not in this repository.
+
+## Passkeys
+
+```rust
+use ui_web::passkey;
+
+passkey::register("passkey", "/passkey/start", "/passkey/finish")?; // for the account that is signed in
+passkey::sign_in("passkey", "/sign-in/start", "/sign-in/finish")?;  // asks for no name
+```
+
+Each asks your server for a challenge, hands it to the browser, and sends the
+browser's answer back; the server's side is
+[`passkeys`](../passkeys/README.md). Call them from a click.
+`passkey::Outcome::read` says what became of it: `Done` with the text the
+server answered, `Dismissed` (closed, too slow, or no passkey here: browsers
+do not say which), `Exists` when this device has one for the account already,
+`Refused` with the server's status, `Unsupported`, or `Failed` with a reason.
+Offering passkeys in a name field as the person types is not there yet.
+It was tried in Chrome with its virtual authenticator when it was written, by a
+test that is not in this repository.
 
 ## Heavy work in a browser worker
 

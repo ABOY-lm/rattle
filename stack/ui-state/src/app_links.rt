@@ -30,6 +30,7 @@ pub struct AppLinks<'a> {
     pub schemes: &'a [&'a str],
 }
 
+/// Whether `name` is in the list.
 fn ours(list: &[&str], name: &str) -> bool {
     list.iter().any(|own| own.eq_ignore_ascii_case(name))
 }

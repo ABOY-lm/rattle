@@ -416,6 +416,7 @@ mod geo;
 mod js;
 mod notify;
 mod opened;
+mod passkey;
 mod print;
 mod safe_area;
 mod share;
