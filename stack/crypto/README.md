@@ -431,7 +431,7 @@ u-coordinate of 32 bytes. It is a crate of its own, `x25519/`, which uses only R
 - `x25519/src/x25519.rt`: the code of `src/x25519.rt` (its constants, the field functions, the ladder and
   `x25519`), with contracts. `src/x25519.rt` has the same text without the contracts between its marks
   `BEGIN x25519/src/x25519.rt` and `END x25519/src/x25519.rt`, and `.github/scripts/proved_text.py` fails if the
-  two differ by anything but the contracts and the header. Change both together.
+  two differ by anything but the contracts, the header and the `pub(crate)` of `x25519`. Change both together.
 - `x25519/proofs/`: the proofs of the contracts.
 
 | Function (all private) | What Rattle proves |
@@ -444,7 +444,8 @@ u-coordinate of 32 bytes. It is a crate of its own, `x25519/`, which uses only R
 | `ladder_step` | The new x_2, z_2, x_3, z_3 are those of the RFC's loop body |
 | `x25519(k, u)` | `result ≡ specs.x25519 k u` |
 
-All of them are `#[total]`: they end and never panic, and no sum or product overflows.
+All of them are `#[total]`: where what a contract `requires` holds, they end and never panic, and no sum or product
+overflows. `x25519` itself requires nothing.
 
 Check the proof with:
 
