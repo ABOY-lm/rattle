@@ -53,18 +53,23 @@ pub(crate) struct Set {
     negated: bool,
 }
 
-impl Set {
-    /// Puts ranges in order and joins those that overlap.
-    fn new(mut ranges: Vec<(char, char)>, kinds: Vec<(Kind, bool)>, negated: bool) -> Set {
-        ranges.sort();
-        let mut joined: Vec<(char, char)> = Vec::new();
-        for (from, to) in ranges {
-            match joined.last_mut() {
-                Some(last) if from <= last.1 => last.1 = last.1.max(to),
-                _ => joined.push((from, to)),
-            }
+/// Puts ranges in order and joins those that overlap.
+fn join(mut ranges: Vec<(char, char)>) -> Vec<(char, char)> {
+    ranges.sort();
+    let mut joined: Vec<(char, char)> = Vec::new();
+    for (from, to) in ranges {
+        match joined.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => joined.push((from, to)),
         }
-        Set { ranges: joined, kinds, negated }
+    }
+    joined
+}
+
+impl Set {
+    /// A set of these characters in any order, or of all others.
+    fn new(ranges: Vec<(char, char)>, kinds: Vec<(Kind, bool)>, negated: bool) -> Set {
+        Set { ranges: join(ranges), kinds, negated }
     }
 
     /// Whether the character is in the set.
@@ -108,7 +113,7 @@ struct Flags {
 #[derive(Clone, Debug)]
 pub(crate) enum Node {
     /// Matches without reading anything. Every other part has a step at least, so a part that is repeated takes no
-    /// more work than the steps it gets. So this one is never in a sequence or repeated a fixed number of times.
+    /// more work than the steps it gets. So this one is never in a sequence and never repeated.
     Empty,
     /// One character of the set with this number.
     One(usize),
@@ -259,6 +264,8 @@ impl Parser<'_> {
     /// The set of these characters as the flags have it.
     fn set(&self, mut ranges: Vec<(char, char)>, kinds: Vec<(Kind, bool)>, negated: bool) -> Set {
         if self.flags.cases {
+            // Joined first, so that no range gets its other cases twice.
+            ranges = join(ranges);
             add_cases(&mut ranges);
         }
         Set::new(ranges, kinds, negated)
@@ -421,7 +428,10 @@ impl Parser<'_> {
                 break;
             }
             if let Some(kind) = self.kind()? {
-                kinds.push(kind);
+                // Each once, however often it is written: a search asks all of them about each character.
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
                 continue;
             }
             let from = self.member(open, first)?;
@@ -466,7 +476,7 @@ impl Parser<'_> {
         if let Some('*' | '+' | '?' | '{') = self.peek() {
             return Err(Refused { at, why: "a repetition of a repetition needs a group" });
         }
-        if most == Some(0) || matches!(node, Node::Empty) && most == Some(least) {
+        if most == Some(0) || matches!(node, Node::Empty) {
             return Ok(Node::Empty);
         }
         Ok(Node::Repeat { node: Box::new(node), least, most, greedy })

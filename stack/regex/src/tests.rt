@@ -315,7 +315,17 @@ fn all_matches() {
 fn parts_that_match_nothing_take_no_work() {
     let tree = |pattern: &str| format!("{:?}", parse(pattern).unwrap().root);
     assert_eq!(tree("(?:(?:)(?:){5}(?:b){0}b(?:b){0,0}?(?:(?:)(?:))){3}"), tree("(?:b){3}"));
-    assert_eq!(tree("(?:){999999}"), tree(""));
+    for times in ["{999999}", "{999999,}", "*", "+?", "?"] {
+        assert_eq!(tree(&format!("(?:){times}")), tree(""), "{times}");
+    }
+}
+
+/// A class is as large as what it means, however often that is written.
+#[test]
+fn a_class_holds_everything_once() {
+    let sets = |pattern: &str| format!("{:?}", parse(pattern).unwrap().sets);
+    assert_eq!(sets(&format!("[{}]", "\\d\\W".repeat(50))), sets("[\\d\\W]"));
+    assert_eq!(sets(&format!("(?i)[{}]", "a-zA-F".repeat(50))), sets("(?i)[a-zA-F]"));
 }
 
 #[test]
