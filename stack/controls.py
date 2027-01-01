@@ -2680,11 +2680,15 @@ CONTROLS = [
      "if self.http.release(stream, 0).is_err() {",
      "even_the_last_response_bytes_go_back_to_the_connection_window"),
     ("grpc-client", "grpc-client/src/lib.rt",
-     "        let handled = self.handle(events, reply);\n        let written = self.write_output(Some(deadline));",
+     "        let handled = self.handle(events, reply.as_deref_mut());\n        let written = self.write_output(Some(deadline), reply);",
      """        let control_only = events.is_empty() && !ready_only;
-        let handled = self.handle(events, reply);
-        let written = if control_only { Ok(()) } else { self.write_output(Some(deadline)) };""",
+        let handled = self.handle(events, reply.as_deref_mut());
+        let written = if control_only { Ok(()) } else { self.write_output(Some(deadline), reply) };""",
      ("settings_and_ping_are_answered_while_waiting_for_status", "broken_http2_ends_the_call_and_writes_goaway")),
+    # A server that refuses a call and closes: its status is thrown away with the failed write.
+    ("grpc-client", "grpc-client/src/lib.rt",
+     "                self.read_last(&mut wire, deadline, reply);", "                let _ = (reply, deadline);",
+     "an_answer_that_came_before_a_failed_write_counts"),
     ("grpc-client", "grpc-client/src/lib.rt",
      "if let Err(error) = self.drain_ready(deadline, None) {",
      "if let Err(error) = time_left(deadline) {",
