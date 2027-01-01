@@ -5020,7 +5020,9 @@ rows:
     rust: "serde_yaml_ng, saphyr"
     openrattle: "No"
     issue: 2332
-    reason: "No crate yet."
+    reason: "The yaml crate reads bounded block and flow collections and typed scalars, and writes deterministic flow documents. Aliases are refused, not expanded."
+    done_steps: [typed scalars and string-key collections, deterministic writer, input and nesting bounds]
+    open_steps: [anchors and bounded alias expansion, block scalars, multiline flow and scalars]
   - id: lib-semver
     area: library
     feature: "Semantic versions and their requirements"
