@@ -26,6 +26,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`protobuf`](protobuf/README.md) | Protocol Buffers (proto3) binary messages with typed fields and bounded decoding, without I/O | | [#2327](https://github.com/openrattleorg/rattle/issues/2327) |
 | [`bson`](bson/README.md) | Bounded BSON 1.1 document and value codec, without I/O | | [#2325](https://github.com/openrattleorg/rattle/issues/2325) |
 | [`xml`](xml/README.md) | Bounded streaming XML 1.0 in UTF-8, with a deterministic escaping writer and no DTD or external entities | | [#2331](https://github.com/openrattleorg/rattle/issues/2331) |
+| [`yaml`](yaml/README.md) | Bounded YAML 1.2 configuration subset: typed scalars, block and flow collections and a deterministic writer; no aliases | | [#2332](https://github.com/openrattleorg/rattle/issues/2332) |
 | [`regex`](regex/README.md) | Regular expressions with a search in linear time for every pattern: alternatives, repetitions, classes, anchors, flags, and captures by number or name. No classes of single scripts | | [#2326](https://github.com/openrattleorg/rattle/issues/2326) |
 | [`ui-terminal`](ui-terminal/README.md) | Terminal renderer for `ui-state` apps: layout, form controls, keyboard and mouse | `ui`, `ui-state` | [#885](https://github.com/openrattleorg/rattle/issues/885) |
 | [`ui-web`](ui-web/README.md) | Browser renderer for WebAssembly apps, with a counter and a size check | `ui`, `ui-state`, `json` | [#259](https://github.com/openrattleorg/rattle/issues/259) |
