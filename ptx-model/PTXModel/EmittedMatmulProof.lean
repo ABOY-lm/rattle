@@ -183,7 +183,7 @@ theorem step_inv (l : Launch) (m : Global) (valid : BitVec 64 → Bool) (fits : 
   rcases fine with h | fine
   · exact absurd h done
   unfold soloStep at soloNext
-  simp only [done, if_false] at soloNext
+  simp only [done] at soloNext
   cases ha : action l g t (c.threads g t) with
   | none => simp [ha] at fine
   | some act =>
