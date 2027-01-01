@@ -53,7 +53,7 @@ RUNS_ALL = {".github/workflows/antt.yml", ".github/scripts/stack_scope.py", ".gi
 # The program that runs each test (rattle.sh): what another one said of a planted bug is no proof either.
 HARNESS = "rattle/bazel/harness/"
 # Inputs outside stack/ used by a crate. Keep antt.yml's stack filter in step.
-EXTERNAL_INPUTS = {"ptx-model/emitted/reductions.ptx": "gpu"}
+EXTERNAL_INPUTS = {"ptx-model/emitted/matmul.ptx": "gpu", "ptx-model/emitted/reductions.ptx": "gpu"}
 # In stack/, but no crate builds or reads them, so no control can notice them.
 # `stack/db-proofs/` is a standalone Bazel crate checked by `crypto-proofs.yml`.
 NO_CONTROL = ("stack/cargo-rattle/", "stack/db-proofs/", "stack/README.md")
