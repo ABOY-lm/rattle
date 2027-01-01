@@ -711,7 +711,7 @@ CONTROLS = [
       "grid::implicit_lines_have_every_name", "grid::lines_named_start_and_end_make_an_area",
       "grid::repeated_tracks_repeat_the_names_of_their_lines", "grid::what_a_grid_cannot_do_is_refused_by_name")),
     ("ui-native", "ui-native/src/sheet.rt",
-     "b'(' | b')' | b'[' | b';' if listed => return Err(index),", "",
+     "b'(' | b')' | b'[' | b';' | b'}' if listed => return Err(index),", "",
      "ambiguous_sheet_delimiters_report_their_byte_offsets"),
     ("ui-native", "ui-native/src/sheet.rt",
      "if open == 0 && !listed => quote", "if !listed => quote",
