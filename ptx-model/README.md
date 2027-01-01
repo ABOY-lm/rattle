@@ -315,6 +315,7 @@ STACK_OUT="$PWD/out" STACK_PROGRAMS=$'gpu_matmul_reference\tgpu-core/src/shapes/
 (cd ptx-model && lake build ptx-cosim)
 python3 -B ptx-model/cosim/fresh_emitted.py matmul --reference out/asked/gpu_matmul_reference \
   --rattle /path/to/rattle --emit-ptx /path/to/emit_ptx
+python3 -B ptx-model/cosim/fresh_emitted.py matmul_any --rattle /path/to/rattle --emit-ptx /path/to/emit_ptx
 ```
 
 One block selects an output row and one lane selects a column. Each active
@@ -324,6 +325,10 @@ output word, both input buffers, the output sentinel and the global access
 count. A swapped store index must produce a distinct transpose. An overlapping
 store must identify both writers, and a short output buffer must identify the
 first unmapped address. A physical NVIDIA run is pending.
+
+The `matmul_any` command uses its own FP32 reference fixtures for inner sizes
+zero, one and five, including a 1,025-column product on 256 lanes. It checks
+the same three faults as `matmul`.
 
 ## Limits
 
