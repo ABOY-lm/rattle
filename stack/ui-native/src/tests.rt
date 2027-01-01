@@ -1042,10 +1042,10 @@ fn unresolved_intrinsic_flex_sizes_are_diagnosed() {
 }
 
 #[test]
-fn reverse_and_invalid_flex_flow_keep_their_declaration_locations() {
+fn invalid_flex_flow_keeps_its_declaration_location() {
     let root = node("main", "display:flex", vec![]);
     for (property, value) in [
-        ("flex-wrap", "wrap-reverse"), ("flex-flow", "column wrap-reverse"),
+        ("flex-wrap", "reverse"), ("flex-flow", "column wrap wrap-reverse"),
         ("flex-flow", "row column"), ("flex-flow", "wrap nowrap"),
         ("align-content", "safe space-around"), ("align-content", "last baseline"),
     ] {
@@ -1514,16 +1514,88 @@ fn a_hidden_flex_item_leaves_its_input_slot_but_no_gap() {
     assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(15, 0, 20, 0));
 }
 
-/// Refuses reordering with the original stylesheet location.
+/// Checks the sequence by `order`, equal numbers by the document, and that the boxes keep their paths.
 #[test]
-fn order_cannot_silently_keep_source_order() {
-    let root = node("main", "display:flex", vec![node("div", "", vec![]), node("div", "", vec![])]);
-    let css = "div:first-child { order:1 }";
-    let sheet = Sheet::parse(css).unwrap();
-    let error = layout(&page(&root).sheet(&sheet)).unwrap_err();
-    let issue = &error.diagnostics()[0];
-    assert_eq!(issue.name, "order");
-    assert_eq!(issue.at, At::Sheet { sheet: 0, offset: css.find("order").unwrap() });
+fn order_changes_the_sequence_and_keeps_the_paths() {
+    let root = node("main", "display:flex;gap:1px", vec![
+        node("div", "width:10px;height:5px;order:2", vec![]),
+        node("div", "width:20px;height:5px", vec![]),
+        node("div", "display:none;order:-5", vec![]),
+        node("div", "width:30px;height:5px;order:-1", vec![]),
+        node("div", "width:15px;height:5px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    for (at, x, width) in [(0, 68, 10), (1, 31, 20), (3, 0, 30), (4, 52, 15)] {
+        assert_eq!(boxes.border_box(boxes.find(&[at]).unwrap()), rect(x, 0, width, 5), "{at}");
+    }
+    // It decides which items share a line, too.
+    let root = node("main", "display:flex;width:50px;flex-wrap:wrap", vec![
+        node("div", "width:40px;height:5px;order:1", vec![]),
+        node("div", "width:30px;height:5px", vec![]),
+        node("div", "width:20px;height:5px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 5, 40, 5));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(30, 0, 20, 5));
+
+    let root = node("main", "display:flex", vec![node("div", "", vec![])]);
+    for value in ["1.5", "first", "2147483648"] {
+        let css = format!("div {{ order:{value} }}");
+        let sheet = Sheet::parse(&css).unwrap();
+        let error = layout(&page(&root).sheet(&sheet)).unwrap_err();
+        assert_eq!(error.diagnostics()[0].name, "order");
+        assert_eq!(error.diagnostics()[0].at, At::Sheet { sheet: 0, offset: css.find("order").unwrap() });
+    }
+}
+
+/// Checks both reversed directions. `start` stays at the left or upper edge and `flex-start` doesn't.
+#[test]
+fn reversed_directions_begin_at_the_other_edge() {
+    for (justify, first, second) in [
+        ("normal", 89, 66), ("flex-start", 89, 66), ("end", 89, 66), ("start", 23, 0), ("flex-end", 23, 0),
+        ("space-between", 89, 0), ("center", 56, 33),
+    ] {
+        for (direction, flip) in [("row-reverse", false), ("column-reverse", true)] {
+            let root = node("main", &format!(
+                "display:flex;width:100px;height:100px;flex-direction:{direction};gap:3px;justify-content:{justify}"
+            ), vec![
+                node("div", "width:10px;height:10px;margin:0 1px 1px 0", vec![]),
+                node("div", "width:20px;height:20px", vec![]),
+            ]);
+            let boxes = layout(&page(&root)).unwrap();
+            for (at, place, size) in [(0, first, 10), (1, second, 20)] {
+                let expected = if flip { rect(0, place, size, size) } else { rect(place, 0, size, size) };
+                assert_eq!(boxes.border_box(boxes.find(&[at]).unwrap()), expected, "{direction} {justify} {at}");
+            }
+        }
+    }
+    // Without a height of its own a column ends with its first item.
+    let root = node("main", "display:flex;flex-direction:column-reverse", vec![
+        node("div", "height:10px", vec![]), node("div", "height:20px;padding:3px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 26, 100, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 0, 100, 26));
+}
+
+/// Checks the lines and the items in them when lines follow each other upwards.
+#[test]
+fn reversed_lines_begin_at_the_lower_edge() {
+    for (content, item, first, second) in [
+        ("flex-start", "flex-start", 45, 25), ("flex-start", "start", 40, 25), ("start", "flex-start", 20, 0),
+        ("end", "end", 45, 25), ("flex-end", "flex-end", 15, 0), ("space-between", "flex-start", 45, 0),
+    ] {
+        let root = node("main", &format!(
+            "display:flex;width:50px;height:50px;flex-wrap:wrap-reverse;align-content:{content};align-items:{item}"
+        ), vec![
+            node("div", "width:20px;height:5px", vec![]),
+            node("div", "width:30px;height:10px", vec![]),
+            node("div", "width:40px;height:15px", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, first, 20, 5), "{content} {item}");
+        assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(0, second, 40, 15), "{content} {item}");
+    }
 }
 
 /// Checks that the minimum wins a max-size conflict after a definite flex basis.
