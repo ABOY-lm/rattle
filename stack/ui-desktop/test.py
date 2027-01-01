@@ -19,7 +19,7 @@ button of a build of examples/counter.rt. Use --report for the Markdown feature 
 display, --primary-origin X Y runs the two-window case with the primary monitor's origin in root coordinates.
 """
 
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
 from pathlib import Path
@@ -302,13 +302,24 @@ def x11_click(wid, x, y, bar):
     xdo("mousemove", "--window", wid, x, y + bar, "click", 1)
 
 
-def has_window_manager():
-    """Whether a window manager runs on this screen. The root names its window, which is gone when it has ended."""
-    def names(*where):
-        found = subprocess.run(["xprop", *where, "_NET_SUPPORTING_WM_CHECK"], capture_output=True, text=True, timeout=TIMEOUT)
-        return found.stdout.rpartition("# ")[2].strip() if found.returncode == 0 and "window id # " in found.stdout else None
-    window = names("-root")
-    return window is not None and names("-id", window) == window
+@contextmanager
+def screen_without_manager():
+    """Refuse a screen that has a window manager. Xvfb starts anew when its last client leaves, and a program that
+    connects just then fails. So this client stays until the block ends."""
+    def manager(answer):
+        # A window manager names a window of its own on the root and on that window, which is gone when it has ended.
+        return answer.rpartition("# ")[2].strip() if "window id # " in answer else None
+    with subprocess.Popen(["xprop", "-root", "-spy", "_NET_SUPPORTING_WM_CHECK"], stdout=subprocess.PIPE,
+                          text=True) as client:
+        try:
+            window = manager(client.stdout.readline())
+            if window is not None:
+                own = subprocess.run(["xprop", "-id", window, "_NET_SUPPORTING_WM_CHECK"], capture_output=True,
+                                     text=True, timeout=TIMEOUT)
+                assert manager(own.stdout) != window, "the screen has a window manager already, run this in xvfb-run"
+            yield
+        finally:
+            client.terminate()
 
 
 STARTED_OPENBOX = False
@@ -318,12 +329,10 @@ STARTED_OPENBOX = False
 def openbox():
     global STARTED_OPENBOX
     # Only one of ours may be replaced: it can hold the screen for a moment after it ended.
-    if not STARTED_OPENBOX:
-        assert not has_window_manager(), "this screen has a window manager already; run the test in xvfb-run"
     replace = ["--replace"] if STARTED_OPENBOX else []
-    STARTED_OPENBOX = True
-    with subprocess.Popen(["openbox", *replace], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                          text=True) as manager:
+    with nullcontext() if STARTED_OPENBOX else screen_without_manager():
+        manager = subprocess.Popen(["openbox", *replace], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        STARTED_OPENBOX = True
         try:
             # A window that opens before Openbox manages the screen may stay unmapped, and xdotool waits for it in vain.
             deadline = time.monotonic() + TIMEOUT
@@ -335,10 +344,15 @@ def openbox():
                 assert manager.poll() is None, "Openbox ended early: " + manager.stderr.read()
                 assert time.monotonic() < deadline, "Openbox doesn't manage the screen"
                 time.sleep(0.02)
-            yield
-        finally:
+        except BaseException:
             manager.terminate()
             manager.communicate(timeout=TIMEOUT)
+            raise
+    try:
+        yield
+    finally:
+        manager.terminate()
+        manager.communicate(timeout=TIMEOUT)
 
 
 @contextmanager
