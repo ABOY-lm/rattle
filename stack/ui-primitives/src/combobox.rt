@@ -6,7 +6,7 @@
 //! is no option; emptied and left, nothing is chosen. Focus stays on the
 //! box; the active option is announced through `aria-activedescendant`.
 
-use crate::part::{bool_text, open_text, Part};
+use crate::part::{self, bool_text, open_text, Part};
 use crate::roving::{first, last, step, Orientation};
 use crate::{Key, Reply, Target};
 use ui::element::{BuildError, Element};
@@ -170,12 +170,12 @@ impl Combobox {
 
     /// The ID shared by the result list and the input's control relation.
     pub(crate) fn list_id(&self) -> String {
-        format!("{}-list", self.id)
+        part::list_id(&self.id)
     }
 
     /// The stable ID for an option at its original index.
     pub(crate) fn option_id(&self, at: usize) -> String {
-        format!("{}-option-{at}", self.id)
+        part::option_id(&self.id, at)
     }
 
     /// Ends the current search and forgets the choice before a new dialog opens.
