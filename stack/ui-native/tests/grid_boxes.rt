@@ -42,7 +42,60 @@ pub(super) fn sums(case: usize) {
     show_flex(node("main", "root", &format!("display:grid;{css}"), items), "");
 }
 
-/// Emits one of 1,400 pages with a grid of seven items.
+/// Emits small pages that compare intrinsic track sizing with Chrome.
+pub(super) fn content(case: usize) {
+    let (css, items): (&str, &[(&str, &str)]) = match case {
+        // Can the content pass supply the whole width when the automatic minimum is zero?
+        0 => ("width:120px;grid-template-columns:min-content max-content;gap:0 4px", &[
+            ("grid-column:span 2;height:1px", "width:100px"), ("grid-column:2;height:1px", ""),
+        ]),
+        // Do small shares still divide in proportion, and does the first keep its larger single-item base?
+        1 => ("width:60px;grid-template-columns:minmax(min-content, 0.1fr) minmax(max-content, 0.3fr)", &[
+            ("grid-column:span 2;height:1px", "width:100px"),
+            ("grid-column:1;height:1px;min-width:30px", ""), ("grid-column:2;height:1px", ""),
+        ]),
+        // Does the first track pass its upper limit even though the second has room up to its growth limit?
+        2 => ("width:100px;grid-template-columns:minmax(min-content, 10px) minmax(0, max-content)", &[
+            ("grid-column:span 2;height:1px", "width:100px"),
+            ("grid-column:2;width:100px;height:1px", ""), ("grid-column:1;height:1px", ""),
+        ]),
+        // Can a finite max-content limit take what the initially unbounded fit-content track cannot?
+        3 => ("width:100px;column-gap:4px;grid-template-columns:fit-content(20px) minmax(0, max-content)", &[
+            ("grid-column:span 2;min-width:0;height:1px", "width:80px"),
+            ("grid-column:2;min-width:10px;height:1px", ""),
+        ]),
+        // Can the minimum pass grow the fit-content track past its cap after the fixed maximum fills?
+        4 => ("width:100px;grid-template-columns:fit-content(20px) minmax(auto, 30px)", &[
+            ("grid-column:span 2;height:1px", "width:80px"),
+            ("grid-column:2;height:1px", ""),
+        ]),
+        // Do intrinsic rows keep growing past a max-height on the grid if no row takes a share?
+        5 => ("width:100px;max-height:20px;grid-template-rows:fit-content(25px) max-content", &[
+            ("min-height:0", "height:35px"), ("height:15px", ""),
+        ]),
+        // The cap does not count while the minimum is shared out, although it would fit within the limits.
+        6 => ("width:100px;grid-template-columns:fit-content(20px) minmax(auto, 30px)", &[
+            ("grid-column:span 2;height:1px", "width:48px"),
+            ("grid-column:2;height:1px", ""),
+        ]),
+        // Does the minimum pass count beside the 30px that the first share has, before the content pass adds to both?
+        7 => ("width:60px;grid-template-columns:minmax(min-content, 1fr) minmax(auto, 3fr) minmax(max-content, 1fr)", &[
+            ("grid-column:span 3;height:1px;min-width:40px", "width:100px"),
+            ("grid-column:1;height:1px;min-width:30px", ""), ("grid-column:2;height:1px;min-width:10px", ""),
+            ("grid-column:3;height:1px", ""),
+        ]),
+        _ => panic!("no such grid content case"),
+    };
+    let items = items.iter().enumerate().map(|(index, &(item, inner)): (usize, &(&str, &str))| {
+        let children = if inner.is_empty() { vec![] } else {
+            vec![node("div", &format!("inner-{index}"), inner, vec![])]
+        };
+        node("div", &format!("item-{index}"), item, children)
+    }).collect();
+    show_flex(node("main", "root", &format!("display:grid;{css}"), items), "");
+}
+
+/// Emits one of 1,700 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
@@ -74,7 +127,22 @@ pub(super) fn show(case: usize) {
         ]));
     }
 
-    let named = case >= 1_200;
+    let named = (1_200..1_400).contains(&case);
+    // Here each item holds a box, so that its content can be larger than its automatic minimum.
+    let filled = case >= 1_400;
+    if filled {
+        css += &format!(";grid-template-columns:{}", pick.of(&[
+            "min-content max-content 1fr", "fit-content(30px) auto", "fit-content(20%) min-content 20px",
+            "minmax(min-content, 30px) minmax(0, max-content)", "minmax(max-content, 1fr) minmax(5px, min-content) 1fr",
+            "minmax(0, max-content) fit-content(25px) auto", "minmax(min-content, 0.2fr) minmax(0, 0.3fr)",
+            "repeat(3, fit-content(18px))",
+        ]));
+        css += &format!(";grid-auto-columns:{}", pick.of(&["min-content", "fit-content(15px) auto", "max-content 9px"]));
+        css += &format!(";grid-template-rows:{}", pick.of(&[
+            "none", "min-content fit-content(12px)", "minmax(0, max-content) auto", "fit-content(9px) 1fr",
+        ]));
+        css += &format!(";grid-auto-rows:{}", pick.of(&["auto", "max-content", "fit-content(10px)", "minmax(min-content, 8px)"]));
+    }
     if named {
         css += &format!(";grid-template-columns:{}", pick.of(&[
             "[a] 20px [b c] 1fr [a] auto [d]", "repeat(3, [a] 25px [b])",
@@ -119,7 +187,13 @@ pub(super) fn show(case: usize) {
                 css += pick.of(&["", "", " / span b", " / side", " / 2", " / span 2 a", " / d", " / -1 a"]);
             }
         }
-        items.push(node("div", &format!("item-{index}"), &css, vec![]));
+        let mut inner = Vec::new();
+        if filled {
+            css += pick.of(&["", ";min-width:0", ";min-height:0", ";min-width:0;min-height:0"]);
+            let size = format!("width:{}px;height:{}px", 5 + pick.below(70), 3 + pick.below(30));
+            inner.push(node("div", &format!("inner-{index}"), &size, vec![]));
+        }
+        items.push(node("div", &format!("item-{index}"), &css, inner));
     }
     show_flex(node("main", "root", &css, items), "");
 }

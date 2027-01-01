@@ -307,6 +307,7 @@ struct Prepared<'a> {
     /// Whether a flex or grid container places the box.
     arranged: bool,
     children: Vec<(usize, usize)>,
+    /// The min-content and max-content sizes coincide for the textless boxes we can measure.
     intrinsic: [Option<i64>; 2],
 }
 

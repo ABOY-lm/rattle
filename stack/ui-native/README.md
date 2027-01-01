@@ -202,20 +202,27 @@ align at `start`, as in Chrome. Geometry and work limits also apply.
 
 Use `display: grid` with `grid-template-columns`, `grid-template-rows`,
 `grid-auto-columns`, `grid-auto-rows` and `grid-auto-flow`, `dense` included.
-A track is a length, a percentage, `auto`, a share such as `2fr`, or `minmax()`
-of these with a share only as the upper limit, and `repeat()` writes up to 1,000
-of them. Lines get names in brackets, or from the areas of `grid-template-areas`.
+A track is a length, a percentage, `auto`, `min-content`, `max-content`, a share
+such as `2fr`, or `minmax()` of these with a share only as the upper limit.
+`fit-content()` with a length or percentage is a whole track: its content sizes
+it up to that cap, or beyond if the items can't be smaller. `repeat()` writes up
+to 1,000 tracks. Lines get names in brackets, or from the areas of
+`grid-template-areas`.
 Items go to the lines, spans or areas that `grid-column`, `grid-row`, `grid-area`
 or their four parts give by number or name, and the others fill the free cells. Gaps,
 `order` and the alignment of items and tracks work as for flex containers, with
 `justify-items` and `justify-self` for the columns.
 
-`repeat()` takes a number, `auto-fill` or `auto-fit`. These are diagnosed:
-`min-content`, `max-content` and `fit-content()`, escapes in names, and
-percentages of a height that isn't given.
-An item needs a width or height of its own if an automatic track depends on it
-and it holds a flex or grid container, or is an empty grid with tracks. A grid
-takes up to 1,000 items, and far fewer if the flow is dense.
+`repeat()` takes a number, `auto-fill` or `auto-fit`, and the last two need a
+length or percentage in each of their tracks. These are diagnosed: escapes in
+names, and percentages of a height that isn't given, also in `fit-content()`.
+
+Without text, the narrowest and the widest content of an item are the same size.
+A track that depends on its items needs to know their sizes. So an item that
+holds a flex or grid container, or is an empty grid with tracks, needs a width
+or height of its own there. In a track sized by its content the item can't have
+a minimum or maximum size in percent either. The error names the track's keyword.
+A grid takes up to 1,000 items, and far fewer if the flow is dense.
 
 An item over several tracks widens them as in Chrome, which differs from CSS in
 two cases. Shares that add up to less than one grow in proportion, and nothing is
