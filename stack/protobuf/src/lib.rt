@@ -7,6 +7,8 @@
 #[doc(hidden)]
 pub mod field;
 mod message;
+#[cfg(test)]
+mod tests;
 #[doc(hidden)]
 pub mod wire;
 
