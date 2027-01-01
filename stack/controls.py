@@ -13971,7 +13971,7 @@ CONTROLS = [
      "quote(input, &mut code);", "quote(\"\", &mut code);\n    code.push_str(input);",
      "workers::no_input_can_add_code_to_the_snippet"),
     ("ui-web", "ui-web/src/workers.rs",
-     "run(channel, \"return null;\")", "{\n        let _ = channel;\n        Ok(())\n    }",
+     "run(channel, \"return channel.signal.aborted ? new Promise(() => {}) : null;\")", "{\n        let _ = channel;\n        Ok(())\n    }",
      "workers::work_starts_only_where_a_browser_runs_the_app"),
     ("ui-web", "ui-web/src/workers.rs",
      "TEXT.set(output);", "drop(output);",

@@ -63,9 +63,11 @@ pub fn start(channel: &str, work: Work, input: &str) -> Result<(), ScriptError> 
     run(channel, &snippet(index, input))
 }
 
-/// Stops the work on `channel`, which answers `Cancelled`.
+/// Stops the work on `channel`, which answers `Cancelled`, unless the same
+/// event puts something else there.
 pub fn cancel(channel: &str) -> Result<(), ScriptError> {
-    run(channel, "return null;")
+    // An answer now would be taken for that of the new work.
+    run(channel, "return channel.signal.aborted ? new Promise(() => {}) : null;")
 }
 
 thread_local! {
