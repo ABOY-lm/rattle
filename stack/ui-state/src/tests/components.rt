@@ -218,11 +218,11 @@ fn finding_many_keyed_children_again_costs_about_as_much_as_making_them() {
     fn rows(order: &Vec<usize>, cx: &mut Scope) -> Element {
         tag("ul", order.iter().map(|at| cx.child(Some(&at.to_string()), row, *at)).collect())
     }
-    let mut order: Vec<usize> = (0..3000).collect();
+    let mut order: Vec<usize> = (0..8000).collect();
     let time = |tree: &mut Tree, order: &Vec<usize>| {
         let started = std::time::Instant::now();
         let rendered = tree.render(rows, order.clone());
-        assert_eq!((tree.len(), rendered.dropped.len()), (3001, 0));
+        assert_eq!((tree.len(), rendered.dropped.len()), (8001, 0));
         started.elapsed()
     };
     // The best of five tries each, so that a pause of a busy machine in
