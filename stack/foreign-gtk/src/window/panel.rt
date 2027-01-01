@@ -210,7 +210,7 @@ fn filenames(api: &Api, dialog: Ptr) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod test_support {
     use super::*;
     use std::cell::RefCell;
 
@@ -234,8 +234,7 @@ mod tests {
     }
 
     /// Checks that a retired chooser cannot deliver responses during or after its destruction.
-    #[test]
-    fn a_retired_panel_disconnects_before_destroy() {
+    pub(crate) fn check_retired_panel() {
         let mut api = Api::stub();
         api.disconnect = disconnect;
         api.dialog_destroy = destroy;

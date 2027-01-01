@@ -174,3 +174,9 @@ fn window_sizes_use_whole_pixels_and_an_unset_minimum() {
     assert_eq!([side(-1.0), side(75.9), side(20_000.0)], [1, 75, 16_384]);
     assert_eq!([minimum(0.0), minimum(0.5), minimum(20_000.0)], [-1, 1, 16_384]);
 }
+
+/// Checks that GTK cannot call a retired chooser's handler during destruction.
+#[test]
+fn a_retired_panel_disconnects_before_destroy() {
+    super::panel::test_support::check_retired_panel();
+}

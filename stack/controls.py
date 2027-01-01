@@ -13471,7 +13471,7 @@ CONTROLS = [
      "focus_events_go_to_the_window_that_changed"),
     ("foreign-gtk", "foreign-gtk/src/window/panel.rt",
      "                (api.disconnect)(ptr, self.response);", "",
-     "panel::tests::a_retired_panel_disconnects_before_destroy"),
+     "a_retired_panel_disconnects_before_destroy"),
     ("foreign-gtk", "foreign-gtk/src/window/native_menu.rt",
      "        self.items.signals.clear();", "",
      "native_menu::tests::a_retired_menu_disconnects_before_destroy"),
