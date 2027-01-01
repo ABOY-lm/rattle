@@ -202,7 +202,7 @@ align at `start`, as in Chrome. Geometry and work limits also apply.
 Use `display: grid` with `grid-template-columns`, `grid-template-rows`,
 `grid-auto-columns`, `grid-auto-rows` and `grid-auto-flow`, `dense` included.
 A track is a length, a percentage, `auto`, a share such as `2fr`, or `minmax()`
-of these, and `repeat()` writes up to 1,000 of them.
+of these with a share only as the upper limit, and `repeat()` writes up to 1,000 of them.
 Items go to the lines or spans that `grid-column`, `grid-row`, `grid-area` or
 their four parts name by number, and the others fill the free cells. Gaps,
 `order` and the alignment of items and tracks work as for flex containers, with
@@ -213,5 +213,10 @@ These are diagnosed: named lines and areas, `auto-fill`, `min-content`,
 An item needs a width or height of its own if an automatic track depends on it
 and it holds a flex or grid container. A grid takes up to 1,000 items, and far
 fewer if the flow is dense.
+
+An item over several tracks widens them as in Chrome, which differs from CSS in
+two cases. Shares that add up to less than one grow in proportion, and nothing is
+split equally. And past the upper limits the tracks with an automatic minimum
+grow on, even if another track under the item still has room.
 
 The same `--native-boxes` run compares the flex and grid fixtures at the 1/64 px edge bound.
