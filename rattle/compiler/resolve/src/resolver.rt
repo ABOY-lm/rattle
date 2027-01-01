@@ -630,7 +630,7 @@ fn of_kind<'d, 's>(declared: &[(Kind, &'d Declared<'s>)], wanted: Kind) -> Vec<&
     chosen
 }
 
-/// Return the declared traits that have derived impls (derivable `lang` traits and twins) when `is_derivable` is true, and the rest when false, in declared order.
+/// Return the declared traits that may need derived impls — derivable `lang` traits and twins — when `is_derivable` is true, and the rest when false, in declared order.
 fn traits_where<'d, 's>(
     declared: &[(Kind, &'d Declared<'s>)],
     is_derivable: bool,
