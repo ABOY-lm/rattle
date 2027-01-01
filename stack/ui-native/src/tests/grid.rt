@@ -259,7 +259,10 @@ fn rows_repeat_up_to_the_largest_or_at_least_to_the_smallest_height() {
           &[[0, 0, 50, 10], [0, 10, 50, 10], [0, 20, 50, 10], [50, 0, 50, 10]]);
     check(&format!("{css};min-height:35px"), &items,
           &[[0, 0, 100, 10], [0, 10, 100, 10], [0, 20, 100, 10], [0, 30, 100, 10]]);
-    check(css, &items, &[[0, 0, 25, 10], [25, 0, 25, 10]]);
+    check(css, &items, &[[0, 0, 25, 10], [25, 0, 25, 10], [50, 0, 25, 10], [75, 0, 25, 10]]);
+    // The largest height of all limits the rows too.
+    check("grid-template-rows:repeat(auto-fill, 100000px);grid-auto-flow:column;max-height:1000000px", &["", ""],
+          &[[0, 0, 100, 100_000], [0, 100_000, 100, 100_000]]);
 }
 
 #[test]
@@ -272,6 +275,33 @@ fn tracks_of_auto_fit_without_an_item_go_away_with_a_gap() {
           &[[0, 0, 20, 1], [25, 0, 20, 1]]);
     // A written track beside them stays.
     check("grid-template-columns:30px repeat(auto-fit, 20px)", &["grid-column:3;height:1px"], &[[30, 0, 20, 1]]);
+}
+
+#[test]
+fn a_nested_container_with_a_size_needs_no_measuring() {
+    let root = node("main", "display:grid;grid-template-columns:auto auto;justify-content:start", ["", "max-width:15px"]
+        .iter().map(|css: &&str| {
+            node("div", &format!("display:grid;width:20px;height:10px;{css}"), vec![node("div", "width:60px", vec![])])
+        }).collect());
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 20, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(20, 0, 15, 10));
+}
+
+#[test]
+fn parts_of_a_unit_add_up_as_in_chrome() {
+    // The edges of the last track, in units of 1/64 px.
+    for (css, last, expected) in [
+        ("width:1996.09375px;grid-template-columns:repeat(500, minmax(2px, 1fr) 1fr)", 1000, [127_373, 127_500]),
+        ("grid-template-columns:repeat(8, 10px);justify-content:space-between", 8, [5754, 6394]),
+        ("grid-template-columns:repeat(7, 10px);justify-content:space-around", 7, [5621, 6261]),
+        ("grid-template-columns:repeat(7, 10px);justify-content:space-evenly", 7, [5520, 6160]),
+    ] {
+        let root = grid(css, &[&format!("grid-column:{last};height:1px")]);
+        let boxes = layout(&page(&root)).unwrap_or_else(|error| panic!("{css}: {error:?}"));
+        let found = boxes.border_box(boxes.find(&[0]).unwrap());
+        assert_eq!([found.x.units(), found.x.units() + found.width.units()], expected, "{css}");
+    }
 }
 
 #[test]

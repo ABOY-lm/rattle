@@ -19,6 +19,29 @@ impl Picks {
     fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
 }
 
+/// Emits one of 8 pages on which parts of a unit add up, or a nested container is measured.
+pub(super) fn sums(case: usize) {
+    let (css, count, item) = [
+        ("width:1996.09375px;grid-template-columns:repeat(500, minmax(2px, 1fr) 1fr)", 1000, ""),
+        ("width:100px;grid-template-columns:repeat(8, 10px);justify-content:space-between", 8, ""),
+        ("width:100px;grid-template-columns:repeat(7, 10px);justify-content:space-around", 7, ""),
+        ("width:100px;grid-template-columns:repeat(7, 10px);justify-content:space-evenly", 7, ""),
+        ("width:50px;height:100px;grid-template-rows:repeat(8, 10px);align-content:space-between", 8, ""),
+        ("width:50px;height:100px;grid-template-rows:repeat(7, 10px);align-content:space-around", 7, ""),
+        ("width:100px;grid-template-columns:auto auto;justify-content:start", 3,
+         "display:grid;width:20px;height:10px;max-width:15px"),
+        ("width:200px;grid-template-rows:repeat(auto-fill, 100000px);grid-auto-flow:column;max-height:1000000px", 3,
+         ""),
+    ][case];
+    let items = (0..count).map(|index: i32| {
+        let inner = if item.is_empty() { vec![] } else {
+            vec![node("div", &format!("inner-{index}"), "width:60px", vec![])]
+        };
+        node("div", &format!("item-{index}"), item, inner)
+    }).collect();
+    show_flex(node("main", "root", &format!("display:grid;{css}"), items), "");
+}
+
 /// Emits one of 1,200 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
