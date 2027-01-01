@@ -223,3 +223,15 @@ fn x11_shortcuts_retire_pending_presses_by_owner() {
 fn a_retired_panel_disconnects_before_destroy() {
     super::panel::test_support::check_retired_panel();
 }
+
+/// Checks media handlers span each reload and disconnect when the window closes.
+#[test]
+fn media_reload_keeps_signals_and_close_disconnects_them() {
+    super::media_requests::test_support::check_reload_and_close();
+}
+
+/// Checks that answering a request cancels its timer before calling WebKit.
+#[test]
+fn a_media_answer_disarms_expiry_before_calling_webkit() {
+    super::media_requests::test_support::check_answer_teardown();
+}

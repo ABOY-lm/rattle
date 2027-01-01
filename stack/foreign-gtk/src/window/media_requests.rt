@@ -230,7 +230,7 @@ unsafe extern "C" fn load_changed(view: Ptr, kind: c_int, _: Ptr) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod test_support {
     use super::*;
     use super::super::tests::{shown, test_run, Idle};
     use std::cell::RefCell;
@@ -261,8 +261,7 @@ mod tests {
     }
 
     /// Keeps both signals during reload, then disconnects them before releasing the closing view.
-    #[test]
-    fn media_reload_keeps_signals_and_close_disconnects_them() {
+    pub(crate) fn check_reload_and_close() {
         let mut api = Api::stub();
         api.disconnect = disconnect;
         api.unref = unref;
@@ -282,8 +281,7 @@ mod tests {
     }
 
     /// Answers cancel the timer before WebKit gets a decision.
-    #[test]
-    fn a_media_answer_disarms_expiry_before_calling_webkit() {
+    pub(crate) fn check_answer_teardown() {
         let mut api = Api::stub();
         api.source_remove = remove;
         api.permission_allow = decision;
