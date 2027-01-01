@@ -195,11 +195,10 @@ std::fs::write("counter.png", picture.png())?;
 
 It is taken once the app has drawn itself and its `<img>` images and fonts are there, one pixel for each point of
 `size`, in sRGB and in the light appearance. An image that only a style names is not waited for if the app added the
-element. An image that never finishes loading is waited for without end; an app that can't start or quits first, or a
-side over 16,384 points, is `Err(NoPicture)`. The system draws the text, so its exact pixels can differ
-between two versions of macOS or two screens: compare boxes and colours, or allow a small difference. It pictures an
-app's first state, so give it the state you want to see. It shows no scrollbars,
-whatever the Mac's setting. It was only tried with a user logged in to the Mac's desktop.
+element. On macOS an image that never finishes loading is waited for without end. Linux has the waits listed
+[below](#on-linux). An app that can't start or quits first, or a side over 16,384 points, gives `Err(NoPicture)`.
+System text rendering can vary between systems and displays. Compare boxes and colours with a small tolerance.
+The picture shows the app's first state and hides its scrollbars, including on macOS with scrollbars set to Always.
 
 ## Inside another program
 
@@ -228,11 +227,11 @@ panel took about a millisecond on the Mac it was tried on.
 | `render` answers `Err(NoPicture)` and leaves the memory alone | It has another length, the app quit or can't start, or the page was silent for 10 seconds |
 | `is_open()` is `false` once the app called `quit` | The host's own event loop goes on; drop the `Offscreen` |
 | The host's menu, its delegate and its windows are left as they are | Its run loop does run inside `render`, so a timer of the host can fire there |
-| The hidden window is in `NSApplication`'s list and says that it is visible | WebKit stops the animations of a page that is not. A host that goes through that list will meet it |
+| On macOS the hidden window is in `NSApplication`'s list and says that it is visible | WebKit stops the animations of a page that is not. A host that goes through that list will meet it |
 | The page is opaque and has one pixel for each point | No see-through panels and no Retina sharpness yet |
 | Pixels go through memory | Copying them into a texture of the graphics card is the host's work |
 | Not there yet | The wheel, the other mouse buttons, a double click, keys held with Shift or Command, a new size |
-| In a drag the page reads `event.buttons` as 0 | macOS reports the real mouse there; `pointerdown` and `pointerup` are right |
+| On macOS the page reads `event.buttons` as 0 during a drag | The system reports the real mouse there; `pointerdown` and `pointerup` are right |
 
 ## Menus and a tray icon
 
@@ -293,7 +292,8 @@ shortcuts::register("find", &Shortcut::new("k", COMMAND_SHIFT))?;
 The keys are held for this program alone, so no other gets them while it runs. macOS does not tell when another program
 holds the same keys without asking for them alone: they are then registered here with no word of it. A letter is looked
 up in the keyboard layout in use when it is registered, and stays on that key if the user changes the layout. An app in
-`offscreen` is refused with `Failed`, since the keys are the host program's to give, and one in a `picture` hears nothing.
+`offscreen` on macOS is refused with `Failed`, and one in a `picture` hears nothing. Linux returns `Unsupported`
+for global shortcut registration in either mode.
 
 ## How it works
 
@@ -395,10 +395,16 @@ The window manager can constrain the requested size.
 Popup menus open at the pointer. Menu shortcuts use GTK accelerators and the Edit commands use WebKit
 editing actions.
 
+`picture` and `Offscreen` use a GTK window backed by memory. They need a connection to X11 or Wayland.
+A release with unusable coordinates during a press uses the last accepted pointer position.
+A picture gives the page up to 10 seconds to become ready, then up to 10 seconds to return the snapshot.
+While waiting for WebKit, they dispatch events from the main GLib context, including callbacks from the host.
+Their document uses a light CSS color scheme. WebKitGTK still supplies the system value to
+`prefers-color-scheme` media queries.
+
 These desktop features are still pending on Linux:
 
-- Global shortcut registration returns `Unsupported`.
-- Camera and microphone permissions, `picture` and `offscreen::open` report `Unsupported`.
+- Global shortcut registration and camera and microphone permissions return `Unsupported`.
 - The tray stays out of the Linux backend. GTK 3's status icon API depends on an X11 tray protocol, and
   Wayland desktops differ in how they host status items. The Dock badge is a macOS feature.
 
