@@ -45,6 +45,7 @@ sys.path.insert(0, str(ROOT / SCRIPTS))
 import pr_box  # noqa: E402  (the lines for the description)
 import repo_tests  # noqa: E402  (which unit tests of the repo checks a change runs, and whose planted bugs)
 import rattle_compiler  # noqa: E402  (which systems have a Rattle compiler)
+from stack_scope import EXTERNAL_INPUTS  # noqa: E402  (inputs outside stack/)
 import tree_checks  # noqa: E402  (the list of the quick checks)
 # Their tests need more memory or time than a check before each push should
 # take, and no required job runs them.
@@ -166,7 +167,8 @@ def steps_for(files, base, upstream, quick=False):
     ci = ".github/workflows/antt.yml" in files
     if ci or any(f.startswith("antt/") for f in files):
         steps += antt_steps(files)
-    if ci or any(f"{SCRIPTS}/{own}" in files for own in ("stack_scope.py", "stack_browser.py", "subjects.py")) or any(f.startswith("stack/") for f in files):
+    if (ci or any(f"{SCRIPTS}/{own}" in files for own in ("stack_scope.py", "stack_browser.py", "subjects.py"))
+            or any(f.startswith("stack/") or f in EXTERNAL_INPUTS for f in files)):
         steps += stack_steps(files, base)
     return steps
 

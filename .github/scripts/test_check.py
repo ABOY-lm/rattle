@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import pr_box
+from stack_scope import EXTERNAL_INPUTS
 from test_ci_queue import jobs, workflow_texts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -132,6 +133,25 @@ class SameAsCi(unittest.TestCase):
         self.assertTrue(folders)
         for folder in folders:
             self.assertIn((".", ["python3", "-m", "unittest", "discover", "-s", folder]), Ci(["stack/test.sh"]).commands("stack"))
+
+    def test_external_stack_inputs_select_the_same_crates_here_and_in_ci(self):
+        for target, crate in EXTERNAL_INPUTS.items():
+            with self.subTest(target=target):
+                expected = Ci([f"stack/{crate}/src/lib.rt"]).outputs["stack_crates"].split()
+                self.assertIn(crate, expected)
+                command = ["stack/test.sh", *expected]
+                self.assertIn((".", command), Ci([target]).commands("stack-rattle"))
+                steps = C.steps_for([target], "BASE", "UP")
+                self.assertIn(("stack-rattle", command), [(step.job, plain(step.cmd)) for step in steps])
+
+    def test_another_emitted_ptx_does_not_select_stack(self):
+        target = next(path for path, folder in EXTERNAL_INPUTS.items() if folder == "gpu")
+        files = [Path(target).with_name("group.ptx").as_posix()]
+        ci = Ci(files)
+        self.assertEqual(ci.outputs["stack"], "false")
+        self.assertEqual(ci.outputs["stack_crates"], "")
+        self.assertEqual(ci.commands("stack-rattle"), [])
+        self.assertFalse(any(step.job == "stack-rattle" for step in C.steps_for(files, "BASE", "UP")))
 
     def test_stack_node_tests_run_here_and_in_ci(self):
         command = ["node", "--test", "stack/*/test_*.mjs"]

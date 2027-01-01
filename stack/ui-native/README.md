@@ -15,9 +15,10 @@ assert_eq!(boxes.content_box(root_box).width, Px::whole(312));
 ```
 
 Coordinates start at the top left of a plain, zero-margin body. Pass a viewport
-size excluding scrollbars. The parent's content width minus horizontal
-padding gives auto width, with a minimum of zero. Auto height stacks the
-children's border boxes. Children can extend past a specified height.
+size excluding scrollbars. In block flow, the parent's content width minus
+horizontal padding, borders and fixed margins gives auto width, with a
+minimum of zero. Auto height stacks the children's border boxes with their
+margins. Children can extend past a specified height.
 `BoxId` belongs to the layout that returned it. Paths count every child
 in the input tree, including hidden nodes and whitespace.
 
@@ -31,13 +32,10 @@ This applies to inline and sheet declarations.
 Used lengths, viewport sizes and edges range from zero to 1,000,000 CSS px.
 
 `address`, `article`, `aside`, `div`, `footer`, `header`, `main`, `nav`
-and `section` default to block boxes. The supported plain inline tags
-(`a`, `b`, `cite`, `code`, `em`, `i`, `small`, `span`, `strong` and custom
-tags with a hyphen) need `display: block`. `hidden` and `display: none`
-omit a subtree. An explicit display override on a hidden node and
-`hidden="until-found"` are refused. Nested anchors and unsupported tags are refused before pruning hidden
-subtrees. HTML parsing can move nodes out of a hidden paragraph, and
-a hidden style element can still apply CSS.
+and `section` default to block boxes. A plain inline element can use
+`display: block` or `display: flex`, or participate as a direct flex item.
+`display: none` omits a subtree. Structural checks run before pruning to
+catch markup that could change the parsed tree or apply CSS.
 
 The inline reader keeps color, background color, per-side border colors,
 border radius, opacity and cursor for later painting. It accepts the
@@ -55,7 +53,7 @@ there are more, and stops at the first overflowing geometry.
 On Linux x86-64 with Chrome for Testing 159.0.8154.112, set `CHROME` to
 its executable and run `python3 -B stack/ui-web/test.py --native-boxes`.
 The probe compiles its driver with Rattle and checks both rectangles by
-fixture ID, including both browser rounding cases.
+fixture ID. The same runner covers browser rounding, flex and HTML defaults.
 
 ## Sheets
 
@@ -111,10 +109,91 @@ index and byte offset. An omitted element's descendants skip declaration
 matching. The structural HTML check still visits the entire tree.
 
 The probe also counts a fixed corpus of ten unchanged `ui-primitives`
-views inside a common utility-styled wrapper at 768 px. It generates the
-sheet with `ui::utility::sheet` and checks the wrapper's responsive padding.
+views in block and flex wrappers at 768 px. It generates the sheet with
+`ui::utility::sheet` and checks the wrapper's responsive padding.
 The corpus comprises spinner, skeleton, progress, separator, empty badge,
 visible badge, avatar, breadcrumb, pagination and tabs. Five of the ten are expected to be accepted in this slice. The same command
 compares the stylesheet fixtures' content and border boxes in Chrome. It
 checks that Chrome drops the `s` rule and applies a rule matching U+FFFD
 after HTML rendering.
+
+## HTML defaults
+
+Paragraphs, `h1` through `h6`, lists and `hr` have their standards-mode
+display and spacing. Heading sizes are relative to the inherited size
+and keep their rank inside `section` and `article`. Paragraph, heading,
+list and rule vertical margins use the element's own computed size.
+Lists have a 40 CSS px inline-start indent and nested lists have zero
+default block margins. An `hr` has auto inline margins and a 1 CSS px
+border on each side. These values follow the [HTML rendering section](https://html.spec.whatwg.org/multipage/rendering.html#rendering).
+
+Author styles override the defaults, including ordinary `hidden`.
+`hidden="until-found"` gives an attribute diagnostic. The cascade accepts
+nonnegative margins and `auto`, and uniform `border-width` and `border-style`
+or a uniform width-and-style `border` shorthand. Adjacent block margins
+collapse to the larger value. Layout diagnoses collapse at a parent edge
+or through an adjoining empty box.
+
+A visible list marker gives `list-marker`. Use `list-style: none` to lay out
+the list item without a marker. Empty `span` and `label` with zero insets
+and margins have zero-sized rectangles. Other inline line boxes give
+`inline-line`. When a default needs an unknown font size, layout gives
+`default-em`.
+
+## Textless flex
+
+Use `display: flex` on a supported element. Items are laid out
+in rows or columns, with gaps, grow, shrink, basis,
+min and max sizes, cross-axis alignment and main-axis justification.
+The flex shorthand, `flex-basis: content` and explicit auto values
+participate in the same cascade.
+
+For textless block descendants, the intrinsic width is their largest
+outer width and the intrinsic height is their stacked outer height.
+Flex factors store the binary32 value of the CSS decimal. Line adjustment
+distributes rounded 1/64 px shares and freezes items that hit their bounds.
+The available-size and freezing rules follow the
+[flexible-length algorithm](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths).
+
+Flex items accept nonnegative margins in pixels, `em`, `rem` and percentages
+and accept `auto`. All four percentage margins use the container's content
+width. Fixed margins count toward the outer size and reduce the space
+available for stretch. Flex item margins never collapse. Auto margins
+absorb positive space before alignment, use zero on overflow and prevent
+stretch in the cross axis. A fractional share of a layout unit for an auto
+margin is diagnosed at the item. Intrinsic sizing still requires a known
+basis for descendant margins.
+
+Use `flex-wrap: wrap` or `flex-flow` to allow multiple lines. The outer
+hypothetical main size, including fixed margins and the main-axis gap,
+determines where each line ends. An oversized item starts its own line.
+An indefinite-height column uses one line. A column whose auto height is
+limited by `max-height` is diagnosed when that limit could cause wrapping.
+Each line accepts up to 256 visible items.
+
+`align-content` supports `normal`, `stretch`, `start`, `end`, `flex-start`,
+`flex-end`, `center`, `space-between`, `space-around` and `space-evenly`.
+Positional values accept `safe` or `unsafe`. On a box that is no flex
+container any value but `normal` is diagnosed. A `nowrap` container has a
+single line that fills its cross size. A `wrap` container measures each
+line from its items and aligns the lines even when there is only one.
+Percentage gaps with an indefinite basis resolve to zero. A fractional
+line offset or stretch share is diagnosed, as is stretch into extra
+cross space from a minimum on an indefinite size.
+
+`row-reverse`, `column-reverse` and `wrap-reverse` begin at the right or lower
+edge. `flex-start` and `flex-end` turn with them, `start` and `end` don't.
+Items follow each other by `order`, a whole number, and then by the document.
+The boxes keep their paths and their order in the document.
+
+Baseline values of `align-content`, negative margins and unresolved
+intrinsic sizes are diagnosed. When a
+subunit factor sum limits free space, the limit must be a whole layout unit.
+A nonempty nested flex container with definite dimensions can participate when its automatic
+minimum is available or it has an explicit main-axis minimum such as
+`min-width: 0` in a row. An unresolved cross-axis percentage uses the item's
+intrinsic size. Stretch applies to computed `auto` cross sizes. An unresolved
+percentage minimum is zero. Overflowing `space-around` and `space-evenly`
+align at `start`, as in Chrome. Geometry and work limits also apply.
+
+The same `--native-boxes` run compares the flex fixtures at the 1/64 px edge bound.
