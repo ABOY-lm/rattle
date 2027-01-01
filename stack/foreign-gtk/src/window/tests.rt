@@ -5,7 +5,7 @@ use super::{focus_changed, minimum, place, primary_origin, run, side, valid_zoom
 use super::gtk::{Api, Ptr, Rectangle};
 use super::request::{LINK_CLICKED, MAX_BODY, check_length, clicked};
 use std::cell::{Cell, RefCell};
-use std::ffi::{CString, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -64,6 +64,46 @@ fn zoom_requires_a_finite_positive_factor() {
 #[test]
 fn an_abandoned_snapshot_releases_its_surface() {
     super::image::test_support::check_abandoned_snapshot();
+}
+
+/// Checks that waiting for a page asks no more once the answer was yes.
+#[test]
+fn a_wait_ends_with_the_first_yes() {
+    super::image::test_support::check_wait();
+}
+
+/// Checks that a host hears of a panic that happened between two pictures.
+#[test]
+fn a_panic_between_pictures_reaches_the_host() {
+    super::image::test_support::check_panic_between_pictures();
+}
+
+thread_local! {
+    static STARTUP: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Records the source of a script that runs before the page's own.
+unsafe extern "C" fn record_script(source: *const c_char, _: c_int, _: c_int, _: *const *const c_char, _: *const *const c_char) -> Ptr {
+    // SAFETY: appearance passes a C string.
+    STARTUP.with_borrow_mut(|scripts| scripts.push(unsafe { CStr::from_ptr(source) }.to_str().unwrap().to_owned()));
+    null_mut()
+}
+
+/// Checks that without a wish of the program a picture is light and a window is as the system is.
+#[test]
+fn a_page_off_the_screen_is_light_unless_told_otherwise() {
+    for (offscreen, dark, expected) in [
+        (true, None, Some("light")), (true, Some(true), Some("dark")), (false, None, None), (false, Some(false), Some("light")),
+    ] {
+        let mut api = Api::stub();
+        api.user_script_new = record_script;
+        let mut run = test_run(api, vec![shown(1, 10)], Idle::default());
+        run.offscreen = offscreen;
+        STARTUP.with_borrow_mut(Vec::clear);
+        run.appearance(shown(1, 10), dark);
+        let expected: Vec<String> = expected.map(|name| format!("globalThis.__appAppearance = '{name}'")).into_iter().collect();
+        STARTUP.with_borrow(|scripts| assert_eq!(*scripts, expected));
+    }
 }
 
 /// Checks that the GTK offscreen host ends when its original view closes.

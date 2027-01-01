@@ -519,6 +519,8 @@ impl Running {
 
     /// Tells a page which color scheme the program chose, or that the system's counts again.
     fn appearance(&self, shown: Shown, dark: Option<bool>) {
+        // Off the screen, a page is light unless the program says otherwise, whatever the system is.
+        let dark = if self.offscreen { dark.or(Some(false)) } else { dark };
         // A change also stores the value, for a page that loads now and has yet to read it.
         let (startup, change) = match dark {
             Some(true) => (Some(c"globalThis.__appAppearance = 'dark'"),
