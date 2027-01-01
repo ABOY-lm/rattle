@@ -18,7 +18,7 @@ pub struct PayloadEq {
 const ONE_BOUND: &str = "record { ends = λ bounds x y _ _. (bounds.0).0 (record { now = x }) (record { now = y }); panics = λ cause. cause }";
 const TWO_BOUNDS: &str = "record { ends = λ bounds. ((λ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y })), (λ x y _ _. ((bounds.1).0).0 (record { now = x }) (record { now = y }))); panics = λ cause. cause }";
 
-/// Only derived PartialEq::eq on these language items has this contract.
+/// Only derived PartialEq::eq on these library types has this contract.
 pub fn payload_eq(function: FunctionRef<'_>) -> Option<PayloadEq> {
     let (OwnerRef::Impl(owner), Implementation::Derived) = (
         function.owner(),
@@ -33,6 +33,17 @@ pub fn payload_eq(function: FunctionRef<'_>) -> Option<PayloadEq> {
         || owner.trait_of()?.item().lang()? != LangItem::PartialEq
     {
         return None;
+    }
+    // Bound has no language item. Match its defining path, including the
+    // crate, rather than its public re-export or a user's type of the same name.
+    if ty.item().path().as_str() == "core::ops::bounds::Bound" {
+        // Both variants compare T, so both defaults use the same witness.
+        return Some(PayloadEq {
+            first: "T-PartialEq",
+            second: None,
+            condition: "((x y : _) → left.now ≡ specs.bound.Included x → right.now ≡ specs.bound.Included y → inner (record { now = x }) (record { now = y })) × ((x y : _) → left.now ≡ specs.bound.Excluded x → right.now ≡ specs.bound.Excluded y → inner (record { now = x }) (record { now = y }))",
+            defaults: "record { ends = λ bounds. ((λ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y })), (λ x y _ _. (bounds.0).0 (record { now = x }) (record { now = y }))); panics = λ cause. cause }",
+        });
     }
     match ty.item().lang()? {
         // Compare the ends only after equal starts. RangeInclusive also compares

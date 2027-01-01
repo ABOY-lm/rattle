@@ -82,7 +82,7 @@ range_eq() {
     fn same<T: PartialEq>(a: &$1<T>, b: &$1<T>) -> bool"
 }
 
-for ty in Range RangeInclusive RangeFrom RangeTo RangeToInclusive; do
+for ty in Range RangeInclusive RangeFrom RangeTo RangeToInclusive Bound; do
   proved "$(range_eq "$ty") { *a == *b }"
 done
 
@@ -160,6 +160,21 @@ told "$wrapped total_if { ⊤ } { *a == *b }" 'goal eq-ends'
 told "$wrapped total_if {
     T-PartialEq.eq-total_if this-call (record { now = b.now.value }) (record { now = a.now.value })
   } { *a == *b }" 'goal eq-ends'
+
+# Both payload variants of Bound use the same witness, in operand order.
+for variant in Included Excluded; do
+  compare="#![total] use core::ops::Bound;
+    fn same<T: PartialEq + Copy>(x: T, y: T) -> bool"
+  body="{ Bound::$variant(x) == Bound::$variant(y) }"
+  told "$compare total_if { ⊤ } $body" 'goal eq-ends'
+  told "$compare total_if {
+      T-PartialEq.eq-total_if this-call (record { now = y }) (record { now = x })
+    } $body" 'goal eq-ends'
+done
+
+# The name alone does not give a user type the library model.
+proved '#![total] #[derive(Clone, Copy, PartialEq)] struct Bound<T>(T, T);
+  fn same<T: PartialEq + Copy>(a: &Bound<T>, b: &Bound<T>) -> bool { *a == *b }'
 
 # ---- Just the measure of a loop
 
