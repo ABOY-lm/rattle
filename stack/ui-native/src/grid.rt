@@ -532,6 +532,15 @@ impl Share {
     }
 }
 
+/// Lets tracks grow up to their limits in a grid of this size, and gives the rest to those that take a share.
+fn fill(tracks: &mut [Sizing], size: i64, gap: i64) {
+    let free = size - total(tracks, gap);
+    spread(tracks, free, false);
+    if tracks.iter().any(|track: &Sizing| track.flex.is_some()) {
+        Share::of(tracks, size - gap * (tracks.len() as i64 - 1)).apply(tracks);
+    }
+}
+
 /// The space on one axis: the size if it is known, and else the limits for it.
 #[derive(Clone, Copy)]
 struct Room { size: Option<i64>, bounds: [i64; 2], gap: i64 }
@@ -574,18 +583,13 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         }
     }
     for track in tracks.iter_mut() { track.limit = Some(track.limit.unwrap_or(track.base)); }
-    // Tracks grow up to their limits. Without a height they all reach them, in Chrome also past `max-height`.
     if let Some(size) = room.size {
-        spread(tracks, size - total(tracks, gap), false);
-    } else {
-        for track in tracks.iter_mut() { track.base = track.limit.unwrap_or(track.base); }
-    }
-    if tracks.iter().all(|track: &Sizing| track.flex.is_none()) { return Ok(()); }
-    let gaps = gap * (tracks.len() as i64 - 1);
-    if let Some(size) = room.size {
-        Share::of(tracks, size - gaps).apply(tracks);
+        fill(tracks, size, gap);
         return Ok(());
     }
+    let before = tracks.to_vec();
+    for track in tracks.iter_mut() { track.base = track.limit.unwrap_or(track.base); }
+    if tracks.iter().all(|track: &Sizing| track.flex.is_none()) { return Ok(()); }
     let mut share = Share { units: 0, of: 1 };
     for track in tracks.iter() {
         if let Some(factor) = track.flex {
@@ -599,13 +603,13 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         let most = most - gap * (covered.len() as i64 - 1);
         share = share.max(Share::of(&tracks[covered], most));
     }
-    let before = tracks.to_vec();
     share.apply(tracks);
+    // In Chrome the limits of the height count only if a track takes a share. Then all tracks start again with them.
     let whole = total(tracks, gap);
     let limited = whole.clamp(room.bounds[0], room.bounds[1]);
     if limited != whole {
         tracks.copy_from_slice(&before);
-        Share::of(tracks, limited - gaps).apply(tracks);
+        fill(tracks, limited, gap);
     }
     Ok(())
 }

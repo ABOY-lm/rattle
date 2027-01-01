@@ -108,7 +108,9 @@ fn rows_with_shares_follow_the_content_and_the_limits_of_the_height() {
 }
 
 #[test]
-fn automatic_rows_grow_past_the_largest_height() {
+fn automatic_rows_grow_past_the_largest_height_unless_a_row_takes_a_share() {
+    check("grid-template-rows:minmax(8px, auto) 1fr;max-height:20px", &["height:22px", "height:9px"],
+          &[[0, 0, 100, 22], [0, 11, 100, 9]]);
     check("grid-template-rows:minmax(8px, auto) 5px;max-height:10px", &["height:22px", ""],
           &[[0, 0, 100, 22], [0, 22, 100, 5]]);
     assert_eq!(height("grid-template-rows:minmax(8px, auto) 5px;max-height:10px", &["height:22px", ""]), 10 * 64);
@@ -198,7 +200,7 @@ fn percentages_of_an_item_refer_to_its_cells() {
 #[test]
 fn what_a_grid_cannot_do_is_refused_by_name() {
     for (property, value) in [
-        ("grid-template-columns", "[side] 10px"), ("grid-template-columns", "repeat(auto-fill, 10px)"),
+        ("grid-template-columns", "side 10px"), ("grid-template-columns", "repeat(auto-fill, 10px)"),
         ("grid-template-columns", "minmax(1fr, 10px)"), ("grid-template-columns", "min-content"),
         ("grid-template-columns", "repeat(1001, 1px)"), ("grid-template-columns", "repeat(0, 1px)"),
         ("grid-auto-rows", "none"), ("grid-auto-flow", "row column"),

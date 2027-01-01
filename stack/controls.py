@@ -714,7 +714,7 @@ CONTROLS = [
      "grid::rows_with_shares_follow_the_content_and_the_limits_of_the_height"),
     ("ui-native", "ui-native/src/grid.rt",
      "{ track.base = track.limit.unwrap_or(track.base); }", "{ track.base = track.base.max(0); }",
-     "grid::automatic_rows_grow_past_the_largest_height"),
+     "grid::automatic_rows_grow_past_the_largest_height_unless_a_row_takes_a_share"),
     ("ui-native", "ui-native/src/grid.rt",
      "at = edge[1] + gap + between;", "at = edge[1] + gap + between * 0;",
      "grid::free_space_goes_around_the_tracks"),
