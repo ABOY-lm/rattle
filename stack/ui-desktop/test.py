@@ -304,7 +304,9 @@ def x11_click(wid, x, y, bar):
 
 @contextmanager
 def openbox():
-    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as manager:
+    # The one before may still hold the screen for a moment after it ended, and then this one waits for it.
+    with subprocess.Popen(["openbox", "--replace"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                          text=True) as manager:
         try:
             # A window that opens before Openbox manages the screen may stay unmapped, and xdotool waits for it in vain.
             deadline = time.monotonic() + TIMEOUT
@@ -943,10 +945,10 @@ def feature_report(work, env):
             with redirect_stdout(messages):
                 check(work, env)
             status = "works"
-        except (Exception, SystemExit) as error:
+        except (Exception, SystemExit):
             # Whatever a check raises, its rows say so and the other checks still run.
             print(messages.getvalue(), end="", file=sys.stderr)
-            traceback.print_exception(error, file=sys.stderr)
+            traceback.print_exc(file=sys.stderr)
             failures.append(check.__name__)
             status = "check failed"
         for feature in features:
