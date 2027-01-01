@@ -630,9 +630,10 @@ impl Flow {
         self.state.join(&self.arms.start);
     }
 
-    /// Closes the statement `it` opened, joining back any exits to its level. A choice restores
-    /// the arms around it, a loop merges into its top and clears, and an `await` restores the
-    /// state saved after it; a block needs nothing more.
+    /// Closes the statement `it` opened, joining back any exits to its level. A choice joins in
+    /// what its earlier arms brought to the end and restores the arms around it, a loop merges
+    /// into its top and clears, and an `await` restores the state saved after it; a block needs
+    /// nothing more.
     fn close(&mut self, level: Level, it: Open)
         ensures { self.new ≡ self.old }
     {
