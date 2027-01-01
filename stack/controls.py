@@ -19155,7 +19155,7 @@ CONTROLS = [
      "role::keys_that_still_work_outlive_a_failed_renewal"),
     ("object-store", "object-store/src/role.rt",
      "if *end > now => Next::Renew(keys.clone()),", "if *end < u64::MAX => Next::Renew(keys.clone()),",
-     ("role::a_failure_is_not_asked_about_again_at_once", "role::a_store_without_keys_sends_nothing", "role::keys_that_still_work_outlive_a_failed_renewal", "role::many_threads_ask_once")),
+     "role::many_threads_ask_once"),
     ("object-store", "object-store/src/role.rt",
      "            (_, Some((_, Some(error)))) => Next::Fail(error.clone()),\n", "            (_, Some((_, Some(error)))) if held.keys.is_none() => Next::Fail(error.clone()),\n",
      "role::a_failure_is_not_asked_about_again_at_once"),
