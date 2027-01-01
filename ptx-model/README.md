@@ -165,6 +165,14 @@ Neither kernel has a data race. `PTXModel/EmittedRaceProof.lean` has a theorem f
 `EmittedAccessTrace.lean` says what counts as a conflict and records the loads and stores of a run without changing the
 run. `EmittedConflictTests.lean` and `EmittedRaceTests.lean` have examples of both.
 
+The proof for `emitted/matmul.ptx` covers launches of at most 2³² blocks of at most 2³² threads, packed row-major
+matrices with inner dimension three, aligned and valid buffers within the 64-bit address space, an output disjoint from
+both inputs, and right-hand and output indices that fit the kernel's 32-bit arithmetic.
+Any covering launch whose schedule gives its threads enough turns returns every thread, writes each dot product in the
+modeled `Float32` operation order, and preserves the inputs and all other memory.
+Every finite instruction order of such a launch is free of conflicting global accesses in the model, whose arithmetic result carries
+no separate rounding claim or GPU hardware guarantee.
+
 ### Kernels whose threads work together
 
 `emitted/group.ptx` has nine kernels of `rattle/tests/ptx/kernels/lib.rt` as `emit_ptx` wrote them, cut out of the
