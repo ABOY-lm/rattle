@@ -394,6 +394,11 @@ fn steps_and_depth_are_limited() {
     // A group that is repeated 0 times has no step, and counts all the same.
     assert!(Regex::with_steps("(a){0}(b){0}", 2).is_ok());
     assert!(Regex::with_steps("(a){0}(b){0}(c){0}", 2).unwrap_err().why.contains("too many groups"));
+    // Each way keeps the places of all groups, so many groups and many steps don't go together.
+    let groups = |count: usize, steps: usize| Regex::new(&format!("{}b{{{steps}}}", "(a?)".repeat(count)));
+    assert!(groups(90, 9000).is_ok() && groups(400, 1).is_ok());
+    assert!(groups(110, 9300).unwrap_err().why.contains("too many groups for so many steps"));
+    assert!(groups(2400, 1).unwrap_err().why.contains("too many groups for so many steps"));
     // Far too many steps to be written out before they are counted.
     assert!(Regex::new("(?:(?:(?:a{999999}){999999}){999999}){999999}").unwrap_err().why.contains("too many steps"));
 }
@@ -413,6 +418,32 @@ fn the_work_grows_with_the_text_and_not_faster() {
             // takes back at most one place.
             assert!(search.work() <= 4 * steps * (length + 2), "{pattern}: {} for {length}", search.work());
         }
+    }
+}
+
+/// Skipping may only leave out places where no match can start.
+#[test]
+fn the_first_characters_are_known() {
+    let of = |text: &str| text.bytes().fold(0u128, |bits: u128, byte: u8| bits | 1 << byte);
+    for (pattern, expected) in [
+        ("ab", Some(of("a"))), ("a*b|(?:c|d)e", Some(of("abcd"))), (r"(\b(x))+", Some(of("x"))), ("^a$", Some(of("a"))),
+        ("(?i)k", Some(of("kK"))), ("é", Some(0)), (r"\d", Some(of("0123456789"))),
+        // These can match without reading, or start with every character.
+        ("a*", None), ("a|", None), (r"\b", None), ("(?s).", None),
+    ] {
+        assert_eq!(Regex::new(pattern).unwrap().program.first, expected, "{pattern}");
+    }
+}
+
+#[test]
+fn a_search_skips_to_where_a_match_can_start() {
+    let text = format!("{}éxab", "-".repeat(10_000));
+    for (pattern, expected) in [("x(a)", Some("xa")), ("é", Some("é")), (r"\bab|xa", Some("xa")), ("y", None), ("b$", Some("b"))] {
+        let regex = Regex::new(pattern).unwrap();
+        let mut search = Search::new(&regex.program, 1);
+        let found = search.run(&text, 0, false);
+        assert_eq!(found.map(|(places, end): (Vec<usize>, usize)| &text[places[0]..end]), expected, "{pattern}");
+        assert!(search.work() < 100, "{pattern}: {}", search.work());
     }
 }
 

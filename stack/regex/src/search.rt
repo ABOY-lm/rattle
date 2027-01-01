@@ -160,6 +160,12 @@ impl<'a> Search<'a> {
         let mut at = from;
         let mut rest = text[from..].chars();
         loop {
+            // Without a way there is nothing to do up to a character that a match can start with.
+            if let Some(first) = program.first && found.is_none() && now.list.is_empty() {
+                let bytes = &text.as_bytes()[at..];
+                at += bytes.iter().position(|&byte: &u8| byte >= 128 || first >> byte & 1 == 1).unwrap_or(bytes.len());
+                rest = text[at..].chars();
+            }
             // A match may start here too, unless there is one that starts earlier.
             if found.is_none() {
                 walk.places.fill(NOWHERE);
