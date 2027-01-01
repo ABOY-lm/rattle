@@ -207,6 +207,7 @@ impl Facts {
         self.labels.get(id)
     }
 
+    /// The jump `id`: the step that it leaves from, and the jump before it to the same label.
     #[inline]
     pub fn jump(&self, id: JumpId) -> Jump
         requires { HasJump self.now id }
@@ -215,6 +216,7 @@ impl Facts {
         self.jumps.get(id)
     }
 
+    /// The local `id`: its root place, its scope and its last access.
     #[inline]
     pub fn local(&self, id: LocalId) -> Local
         requires { HasLocal self.now id }
@@ -223,6 +225,7 @@ impl Facts {
         self.locals.get(id)
     }
 
+    /// The place `id`: its parent, how it is reached from that, and its regions.
     #[inline]
     pub fn place(&self, id: PlaceId) -> Place
         requires { HasPlace self.now id }
@@ -231,6 +234,7 @@ impl Facts {
         self.places.get(id)
     }
 
+    /// The loan `id`: what is borrowed, how, into which origin and at which step.
     #[inline]
     pub fn loan(&self, id: LoanId) -> Loan
         requires { HasLoan self.now id }
@@ -239,6 +243,8 @@ impl Facts {
         self.loans.get(id)
     }
 
+    /// The last local in scope at the step being built, from which `Local::outer` leads to others. Plain
+    /// temporaries are left out, unless the body has freezes.
     #[inline]
     pub fn innermost(&self) -> Option<LocalId>
         ensures { IfSome result (HasLocal self.now) }
@@ -246,11 +252,14 @@ impl Facts {
         self.innermost
     }
 
+    /// Whether an access has been added since the last step was made.
     #[inline]
     pub fn has_pending_access(&self) -> bool {
         self.pending != self.accesses.next_id()
     }
 
+    /// The variable's local, or `None` if it has none: it isn't declared yet, or it holds no loan and can't be
+    /// lent.
     #[inline]
     pub fn local_of(&self, variable: Variable) -> Option<LocalId>
         requires { variable.field-0 < self.now.variables }
@@ -259,6 +268,7 @@ impl Facts {
         self.bindings.get(Id::new(variable.index()))
     }
 
+    /// The place that was remembered for the body's `source`, or `None` if there is none yet.
     #[inline]
     pub fn known_place(&self, source: body::Place) -> Option<PlaceId>
         requires { source.field-0 < self.now.sources }
@@ -267,6 +277,7 @@ impl Facts {
         self.known.get(Id::new(source.index()))
     }
 
+    /// The last place in the bucket of `hash`. `Place::earlier_in_bucket` leads to the others.
     #[inline]
     pub fn last_in_bucket(&self, hash: u32) -> Option<PlaceId>
         ensures { IfSome result (HasPlace self.now) }
@@ -274,6 +285,8 @@ impl Facts {
         self.buckets.get(Id::new(hash % self.buckets.len()))
     }
 
+    /// Makes `place` the last of the bucket of `hash`. Its `earlier_in_bucket` has to name the one that was last
+    /// before.
     #[inline]
     pub fn set_last_in_bucket(&mut self, hash: u32, place: PlaceId)
         requires { HasPlace self.old place }
