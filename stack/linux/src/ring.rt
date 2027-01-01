@@ -29,8 +29,9 @@ const ENTER: c_long = 426;
 const OFFSET_RINGS: u64 = 0;
 const OFFSET_REQUESTS: u64 = 0x1000_0000;
 /// Both queues are in one mapping, no answer is ever dropped, and Linux is done with a request's own record once
-/// it has been submitted. Linux has all three since 5.5.
-const FEATURES: u32 = 1 | 2 | 4;
+/// it has been submitted. Linux has all three since 5.5. The fourth came with 5.6, as reading, writing, sending and
+/// receiving did, and the ring doesn't use it.
+const FEATURES: u32 = 1 | 2 | 4 | 8;
 const GET_ANSWERS: c_long = 1;
 
 const FSYNC: u8 = 3;
@@ -61,7 +62,7 @@ const MOST: usize = 0x7fff_f000;
 /// The name of a request to cancel another, which has no ticket.
 const NO_TICKET: u64 = u64::MAX;
 
-/// Names one request of a ring.
+/// Names one request of a ring. After 4,294,967,295 further requests the same name can come again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Ticket(u64);
 
@@ -158,7 +159,7 @@ impl Ring {
     /// as many under way. Linux takes a size from 1 to 32768.
     ///
     /// The error is `Unsupported` where the system doesn't let the program use `io_uring`, as in many containers, or
-    /// is older than Linux 5.5.
+    /// is older than Linux 5.6.
     pub fn new(size: u32) -> io::Result<Ring> {
         // Linux's `io_uring_params`, whose numbers all have 32 bits but for two addresses that stay 0.
         let mut settings = [0u32; 30];
@@ -174,7 +175,7 @@ impl Ring {
         // SAFETY: Linux has just opened this descriptor, and nothing else has it.
         let file = unsafe { File::from_raw_fd(answer as i32) };
         if settings[5] & FEATURES != FEATURES {
-            return Err(io::Error::new(ErrorKind::Unsupported, "this io_uring is older than Linux 5.5"));
+            return Err(io::Error::new(ErrorKind::Unsupported, "this io_uring is older than Linux 5.6"));
         }
         let at = |index: usize| settings[index] as usize;
         let (size, most) = (settings[0], settings[1]);
@@ -228,8 +229,12 @@ impl Ring {
     }
 
     /// Asks for the next bytes of a connection, at least one and at most as many as `buffer` is long. 0 bytes mean that
-    /// the other side sends no more. `Err` gives the buffer back, as in `read`.
+    /// the other side sends no more. `Err` gives the buffer back, as in `read`, and also if it is empty: the answer
+    /// would be 0 bytes then, whatever the other side does.
     pub fn receive(&mut self, stream: &Arc<TcpStream>, buffer: Vec<u8>) -> Result<Ticket, Vec<u8>> {
+        if buffer.is_empty() {
+            return Err(buffer);
+        }
         self.request(RECEIVE, Target::Stream(stream.clone()), 0, buffer)
     }
 
@@ -251,7 +256,8 @@ impl Ring {
     }
 
     /// Asks Linux to give up a request. Its answer still comes: the error `ECANCELED`, or what it had done by then.
-    /// Nothing happens if its answer was taken already. An error means that Linux takes no more requests just now.
+    /// On Linux 5.6 the error of `accept` and `receive` can be `Interrupted` instead. Nothing happens if its answer was
+    /// taken already. An error means that Linux takes no more requests just now.
     pub fn cancel(&mut self, ticket: Ticket) -> io::Result<()> {
         if self.queued == self.size {
             self.submit()?;

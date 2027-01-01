@@ -17,7 +17,7 @@ proofs and gives a program plain memory in pages of its own.
 | `Ring::new` | A pair of queues shared with Linux. `Unsupported` where the system doesn't allow them |
 | `Ring::read`, `write`, `fsync` | Ask for an operation at an offset of a file and give a `Ticket`. A full ring gives the buffer back |
 | `Ring::accept`, `receive`, `send` | The same for TCP: the next connection of a listener, which comes in `Done::accepted`, and bytes of a connection |
-| `Ring::timer`, `cancel` | An answer after some time, and giving up a request. Its answer still comes, with the error `ECANCELED` or with what was done by then |
+| `Ring::timer`, `cancel` | An answer after some time, and giving up a request. Its answer still comes, with the error `ECANCELED` (on Linux 5.6 also `Interrupted`) or with what was done by then |
 | `Ring::submit`, `take`, `wait` | Hand the requests over, take an answer that is there, or wait for the next one |
 
 ```rust
@@ -36,7 +36,7 @@ The range has to be in the file when it is mapped. If someone shortens the file 
 reads as zeros, and touching a later page ends the program with `SIGBUS`. No check can prevent that, since the file can
 change right after it. Map only files that nobody shortens, or a copy.
 
-## Reads and writes with `io_uring`
+## Files and connections with `io_uring`
 
 ```rust
 use linux::Ring;
@@ -63,16 +63,21 @@ To give up on a connection that stays silent, ask for a timer together with the 
 ```rust
 let bytes = ring.receive(&stream, vec![0; 4096]).expect("there is room");
 let late = ring.timer(std::time::Duration::from_secs(10)).expect("there is room");
-if ring.wait()?.ticket == late {
+let first = ring.wait()?;
+if first.ticket == late {
     ring.cancel(bytes)?;
     // This hands the cancelling to Linux and gives the buffer back, with what may have come in the meantime.
     let given_up = ring.wait()?;
+} else {
+    // The bytes came in time and are in `first`. Take the timer's answer as well, or a later `wait` returns it.
+    ring.cancel(late)?;
+    ring.wait()?;
 }
 ```
 
 Two requests on the same connection or file can be carried out in any order. So wait for the answer before sending more.
 
-Many containers forbid `io_uring`. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
+Many containers forbid `io_uring`, and systems older than Linux 5.6 lack what a ring needs. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
 This crate's own tests fail there, since they couldn't check the ring.
 
 ## Not here yet
