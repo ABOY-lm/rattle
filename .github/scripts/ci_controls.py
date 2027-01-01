@@ -393,11 +393,17 @@ CONTROLS = [
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
     # A name that goes from the list of host images is not seen, so no program without its image is tested.
-    ("scripts/stack_scope.py", "set(lists[0][0].split()) ^ set(lists[1][0].split())",
-     "set(lists[1][0].split()) - set(lists[0][0].split())",
+    ("scripts/stack_scope.py", "for name in before ^ after}", "for name in after - before}",
      "test_stack_scope", ("test_only_the_changed_names_of_the_host_images_count", "test_the_real_files_can_be_compared")),
     # A change to rattle.sh beside a new name in the list no longer counts, so a broken runner runs for one crate only.
-    ("scripts/stack_scope.py", ' or HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new):', ":",
+    ("scripts/stack_scope.py", ' or HOST_IMAGE.sub("HOST_IMAGE", old) != HOST_IMAGE.sub("HOST_IMAGE", new):', ":",
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
+    # The list may move to another empty line, behind the code that reads it, and no planted fault runs.
+    ("scripts/stack_scope.py", 'HOST_IMAGE.sub("HOST_IMAGE", old) != HOST_IMAGE.sub("HOST_IMAGE", new)',
+     'HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new)',
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
+    # A name that no crate has is overlooked when both lists have it.
+    ("scripts/stack_scope.py", "if before | after <= set(folder_of)", "if before ^ after <= set(folder_of)",
      "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
     # A file moved out of a crate counts only at its new path, so the old crate's controls are skipped.
     (ANTT, 'files=$(git diff --name-only --no-renames "$BASE" "$tree")', 'files=$(git diff --name-only "$BASE" "$tree")',

@@ -137,17 +137,22 @@ class SharedFiles(unittest.TestCase):
         self.assertIsNone(S.changed_crates(TEST_SH, TEST_SH.replace(row, row + "  $(ls)\n")))
 
     def test_only_the_changed_names_of_the_host_images_count(self):
-        old = 'set -u\nHOST_IMAGE="log rattle_tls"\nCRATES=()\n'
+        old = 'set -u\nHOST_IMAGE="rattle_log rattle_tls"\n\nCRATES=()\n'
         self.assertEqual(S.changed_images(old, old, TEST_SH), set())
         # The list has names of crates and the answer has their folders.
         self.assertEqual(S.changed_images(old, old.replace(" rattle_tls", ""), TEST_SH), {"tls"})
         self.assertEqual(S.changed_images(old.replace(" rattle_tls", ""), old, TEST_SH), {"tls"})
-        self.assertIsNone(S.changed_images(old, old.replace("log", "log unknown"), TEST_SH))
+        self.assertIsNone(S.changed_images(old, old.replace("rattle_log", "rattle_log unknown"), TEST_SH))
         self.assertIsNone(S.changed_images(old, old.replace(" rattle_tls", "") + "echo\n", TEST_SH))
+        # A name that no crate has, though it is in both.
+        unknown = old.replace("rattle_log", "unknown")
+        self.assertIsNone(S.changed_images(unknown, unknown.replace(" rattle_tls", ""), TEST_SH))
+        # The list moved to the empty line below it, so what stands between may read it too early.
+        self.assertIsNone(S.changed_images(old, 'set -u\n\nHOST_IMAGE="rattle_log rattle_tls"\nCRATES=()\n', TEST_SH))
         # No list on one side, a second one, or one that the shell would work out.
         self.assertIsNone(S.changed_images("set -u\nCRATES=()\n", old, TEST_SH))
-        self.assertIsNone(S.changed_images(old, old + 'HOST_IMAGE="log"\n', TEST_SH))
-        self.assertIsNone(S.changed_images(old, old.replace("log", "$(ls)"), TEST_SH))
+        self.assertIsNone(S.changed_images(old, old + 'HOST_IMAGE="rattle_log"\n', TEST_SH))
+        self.assertIsNone(S.changed_images(old, old.replace("rattle_log", "$(ls)"), TEST_SH))
 
     def test_a_new_host_image_reaches_what_is_built_on_the_crate(self):
         files = ["stack/log/a.rs", "stack/rattle.sh"]

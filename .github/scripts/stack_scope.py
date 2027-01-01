@@ -136,11 +136,11 @@ def changed_crates(old, new):
 def changed_images(old, new, test_sh):
     """The crates that only one of two texts of rattle.sh links with a host image; None when anything else differs."""
     lists = [HOST_IMAGE.findall(text) for text in (old, new)]
-    if [len(found) for found in lists] != [1, 1] or HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new):
+    if [len(found) for found in lists] != [1, 1] or HOST_IMAGE.sub("HOST_IMAGE", old) != HOST_IMAGE.sub("HOST_IMAGE", new):
         return None
     folder_of = {name: folder for folder, name, _ in crate_rows(test_sh)}
-    differ = set(lists[0][0].split()) ^ set(lists[1][0].split())
-    return {folder_of[name] for name in differ} if differ <= set(folder_of) else None
+    before, after = (set(found[0].split()) for found in lists)
+    return {folder_of[name] for name in before ^ after} if before | after <= set(folder_of) else None
 
 
 def text_at(commit, name):
