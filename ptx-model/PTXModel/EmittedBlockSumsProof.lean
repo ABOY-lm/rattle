@@ -1456,6 +1456,25 @@ theorem greatest_i32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^
       greatestI32.algebra.onBits.fold length (fun i => (values i).toBitVec) := by
   rw [greatestI32.algebra.fold_onBits, greatestI32.host inp out k length wide pass values runs]
 
+/-- A left fold of signed wrapping addition. -/
+def sumI32 : Nat → (Nat → Int32) → Int32
+  | 0, _ => 0
+  | n + 1, f => sumI32 n f + f n
+
+private theorem sum_as_i32 (n : Nat) (values : Nat → Int32) :
+    (sum n (fun i => (values i).toUInt32)).toInt32 = sumI32 n values := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [sum, sumI32, ← ih]
+
+/-- The stack uses the emitted `sum_u32` entry for signed wrapping addition too. -/
+theorem sum_i32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → Int32)
+    (runs : ∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) :
+    (sumU32Host (2 ^ k) wide pass length (fun i => (values i).toUInt32)).toInt32 = sumI32 length values := by
+  rw [sum_u32_host inp out k length wide pass _ runs, sum_as_i32]
+
 private theorem example_ready (n : Nat) (hn : n ≤ 5) :
     (sumU32Launch 4096 65536 (reductionBlocks 4 n) 4 n).Ready := by
   have hb : reductionBlocks 4 n ≤ 2 := by unfold reductionBlocks; omega
@@ -1490,5 +1509,6 @@ example : ∃ pass, SumU32Pass 4096 65536 4 pass 0 (fun _ => 7) ∧
 #print axioms greatest_u32_host
 #print axioms least_i32_host
 #print axioms greatest_i32_host
+#print axioms sum_i32_host
 
 end PTXModel.EmittedGroup
