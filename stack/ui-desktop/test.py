@@ -359,8 +359,14 @@ def window_is_active(wid):
 
 
 def activate_window(wid):
+    def focused():
+        if not window_is_active(wid):
+            return False
+        focus = subprocess.run(["xdotool", "getwindowfocus"], text=True, capture_output=True, timeout=TIMEOUT)
+        return focus.returncode == 0 and focus.stdout.strip() == wid
+
     xdo("windowactivate", wid)
-    eventually(lambda: window_is_active(wid), f"Openbox did not activate window {wid}")
+    eventually(focused, f"Openbox did not focus window {wid}")
 
 
 def window_bar(wid, page_height):
