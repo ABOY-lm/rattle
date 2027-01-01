@@ -108,7 +108,7 @@ impl Even {
 <tr><td><code>requires { P }</code></td><td>Each verified caller must prove <code>P</code>. Nothing checks it at run time.</td></tr>
 <tr><td><code>ensures { Q }</code></td><td><code>Q</code> holds if the function returns.</td></tr>
 <tr><td><code>#[never_panics]</code></td><td>The function doesn't panic.</td></tr>
-<tr><td><code>#[total]</code></td><td>The function doesn't panic, and it terminates if no thread is starved.</td></tr>
+<tr><td><code>#[total]</code></td><td>The function doesn't panic, and it terminates if no thread is starved. A system call may block, so total code does no IO.</td></tr>
 <tr><td><code>#[unconfined]</code></td><td>The function may exit and do any IO, such as <code>println!</code>.</td></tr></tbody></table>
 <h2>Where to read on</h2>
 <table><thead><tr><th>To</th><th>Read</th></tr></thead><tbody>
