@@ -1826,7 +1826,7 @@ CONTROLS = [
      "a_check_that_hangs_fails_alone_within_its_time_and_is_started_once"),
     ("metrics", "metrics/src/instrument.rt",
      "me.record(&call.request.method, &pattern,", "me.record(&call.request.method, if pattern.is_empty() { \"\" } else { &call.request.path },",
-     "requests_are_counted_and_timed_by_method_route_pattern_and_status"),
+     ("requests_are_counted_and_timed_by_method_route_pattern_and_status", "wrap_counts_times_and_handles_edge_case_route_patterns")),
     ("client", "client/src/url.rt",
      "if authority.contains('@') {", "if false {",
      "urls_that_are_not_http_or_https_are_refused"),
@@ -5171,13 +5171,16 @@ CONTROLS = [
       "cron_seconds_are_opt_in_and_use_the_same_field_rules")),
     ("jobs", "jobs/src/queue.rt",
      "waiting.job.backoff.saturating_mul(1 << doublings)", "waiting.job.backoff.saturating_mul(1 + doublings)",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/queue.rt",
      "if runs < waiting.job.tries {", "if runs <= waiting.job.tries {",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/queue.rt",
      "left.sort_by_key(|w| (w.ready, w.order));", "left.sort_by_key(|w| std::cmp::Reverse(w.order));",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/schedule.rt",
      "entry.next = entry.cron.next_after(now, &self.zone);", "entry.next = entry.cron.next_after(entry.next.unwrap_or(now), &self.zone);",
      ("a_scheduler_hands_each_due_task_to_the_queue_once",
@@ -16705,13 +16708,13 @@ CONTROLS = [
      "an_answer_with_nothing_in_it_is_for_tell_only"),
     ("cloud-jobs", "cloud-jobs/src/sqs.rt",
      "                let time = self.wait_after(job.tries);\n                self.give_back(&job, time)?;", "                let time = self.wait_after(job.tries);\n                self.delete(&job)?;",
-     "a_job_that_fails_comes_back_after_a_wait_that_doubles"),
+     ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group")),
     ("cloud-jobs", "cloud-jobs/src/sqs.rt",
      "                let time = self.wait_after(job.tries);\n                self.give_back(&job, time)?;", "                let time = self.wait_after(job.tries);",
-     "a_job_that_fails_comes_back_after_a_wait_that_doubles"),
+     ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group")),
     ("cloud-jobs", "cloud-jobs/src/sqs.rt",
      "tries.saturating_sub(1)", "tries",
-     "a_job_that_fails_comes_back_after_a_wait_that_doubles"),
+     ("a_job_that_fails_comes_back_after_a_wait_that_doubles", "a_failed_fifo_job_keeps_the_order_of_its_group")),
     ("cloud-jobs", "cloud-jobs/src/sqs.rt",
      ".unwrap_or(u32::MAX)", ".unwrap_or(1)",
      "a_job_that_fails_comes_back_after_a_wait_that_doubles"),
@@ -18537,7 +18540,7 @@ def as_named(control, failed):
 
 class Waiting:
     """The tests that say nothing with Rattle yet, by crate: those of the crates that rattle.sh lists as not building,
-    those that it lists as failing, and those under cfg(panic = "unwind"), which Rattle leaves out of a build."""
+    those that it lists as failing, and those under cfg(all(panic = "unwind", panic = "abort")), which are in no build."""
 
     def __init__(self, stack=STACK):
         self.stack, self.found = stack, {}
@@ -18555,7 +18558,7 @@ class Waiting:
         return re.findall(r'^  "([^|"]+)\|', rows[1], re.M)
 
     def left_out(self, folder):
-        """The functions of FOLDER under cfg(panic = "unwind"), and the tests of its modules under it."""
+        """The functions of FOLDER under cfg(all(panic = "unwind", panic = "abort")), and the tests of its modules under it."""
         names = set()
         for path in sorted(glob.glob(os.path.join(self.stack, folder, "src", "**", "*.r[st]"), recursive=True)):
             with open(path, encoding="utf-8") as f:
@@ -18732,7 +18735,7 @@ HARNESS = os.path.join("rattle", "bazel", "harness")
 def package_of(setting):
     """The absolute path of the package of the Rattle compiler that SETTING names, or None when it is none."""
     package = os.path.abspath(setting)
-    there = os.access(os.path.join(package, "rattle"), os.X_OK) and os.path.isfile(os.path.join(package, "std", "std.rti"))
+    there = os.access(os.path.join(package, "rattle"), os.X_OK) and os.path.isfile(os.path.join(package, "std-unwind", "std.rti"))
     return package if there else None
 
 

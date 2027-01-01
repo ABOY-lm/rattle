@@ -147,7 +147,7 @@ Only the Rattle compiler builds the stack; what it cannot build or test yet is n
 
 A failure does not end the run. It goes on with every crate that does not use a library that failed to build, lists every failure, and exits 1.
 
-`stack/rattle.sh PACKAGE` does the building. Pass the absolute path to the folder containing `rattle` and its built `std/` (Linux x86-64). The script changes to `stack/` before it checks that path. Every build is `--unproved`, so nothing it prints is a theorem. Each test runs in a process of its own, as `rattle_test` runs it, and `notes` is started and asked for `/health`.
+`stack/rattle.sh PACKAGE` does the building. Pass the absolute path to the folder containing `rattle` and its built `std-unwind/` (Linux x86-64), which `rattle-std.sh` makes. The script changes to `stack/` before it checks that path. Every build is `--unproved`, so nothing it prints is a theorem, and `--panic unwind`, so that a test can catch a panic ([RFC 2080](../rfcs/2080-unwinding.md)). That is not the compiler's default: a program built without it ends at a panic. Each test runs in a process of its own, as `rattle_test` runs it, and `notes` is started and asked for `/health`.
 
 What does not pass yet is listed at the top of the script, each entry with its reason, and the list has to stay true both ways: a failure that is not listed fails the script, and so does a listed crate or test that now passes. Whoever fixes one deletes its line.
 

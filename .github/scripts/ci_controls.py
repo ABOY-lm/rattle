@@ -222,6 +222,12 @@ CONTROLS = [
     # A test that never ended counts as one that saw the bug, and one that fills the memory runs on unseen (#2062).
     ("../stack/controls.py", " - HOW_A_TEST_FAILS:", " and False:",
      "test_stack_controls", ("test_a_test_that_came_to_no_verdict_catches_no_bug", "test_whatever_else_rattle_sh_says_catches_nothing")),
+    # The stack is built with --panic unwind. A step that is not told so, or a panic that unwinds and is read as another end.
+    ("../stack/rattle.sh", 'every_step=(--library-crates "$libraries" --panic unwind)', 'every_step=(--library-crates "$libraries")',
+     "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
+    ("../stack/rattle.sh", "    101 | 132) reason=panicked ;;", "    132) reason=panicked ;;",
+     "test_stack_controls", ("test_a_test_that_came_to_no_verdict_catches_no_bug",
+                             "test_a_test_that_should_panic_may_unwind_or_end_the_program")),
     ("../stack/rattle.sh", "timeout --foreground ", "timeout ",
      "test_stack_controls", "test_a_test_runs_in_the_process_group_of_its_run"),
     # The tests of a crate wait for each other, or a planted bug builds what nothing reads: 24 minutes for a part (#2062).
