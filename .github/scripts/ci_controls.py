@@ -379,7 +379,14 @@ CONTROLS = [
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls",
                           "test_a_control_adds_its_crate_and_a_crate_row_adds_its_dependents",
-                          "test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on")),
+                          "test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on",
+                          "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it")),
+    # A file outside stack/ that a crate embeds changes, and the crate's tests stay out.
+    ("scripts/stack_scope.py", "            changed.add(EXTERNAL_INPUTS[f])\n", "",
+     "test_stack_scope", "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it"),
+    # A file that a crate embeds through a link is missing in the table, so a change to it runs no test of the crate.
+    ("scripts/stack_scope.py", '"ptx-model/emitted/matmul.ptx": "gpu", ', "",
+     "test_stack_scope", "test_the_links_out_of_stack_are_the_external_inputs"),
     # A new control is not seen as a change, so the pull request that brings it never runs it.
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
@@ -1862,6 +1869,12 @@ CONTROLS = [
     # A whole run asks for the stack's scope alone; the unit tests get no word. (Seen by the run of the step itself.)
     (ANTT, "echo stack=true; python3 -B .github/scripts/repo_tests.py scope " "--all; }", "echo stack=true; }",
      "test_ci_queue.WhatAPushToMainStarts", "test_the_unit_tests_of_the_repo_checks_are_scoped_by_the_files_of_the_change"),
+    # Each bug runs all tests of its module again, and the job outgrows its time.
+    ("scripts/ci_controls.py", "return [module] if wanted " "else found", "return [module]",
+     "test_ci_controls", "test_a_planted_bug_runs_the_classes_of_its_tests"),
+    # A test that is in no class of the file is taken for one that passes.
+    ("scripts/ci_controls.py", "return [module] if wanted " "else found", "return found",
+     "test_ci_controls", "test_a_planted_bug_runs_the_classes_of_its_tests"),
     # One control waits for the one before it again, and the job outgrows its time.
     ("scripts/ci_controls.py", "AT_ONCE = 4" "  #", "AT_ONCE = 1  #",
      "test_ci_controls", "test_controls_run_beside_each_other_and_are_told_in_order"),
@@ -1951,12 +1964,14 @@ WORLD_FILES = (
 
 NODE_TEST = re.compile(r"stack/[^/]+/test_[^/]+\.mjs")
 WORKSPACE = re.compile(r"stack/[^/]+/MODULE\.bazel")  # test_crypto_proofs.py asks that each such folder is checked
+PTX_LINK = re.compile(r"stack/[^/]+/src/[^/]+\.ptx")  # test_stack_scope.py reads where each of these links points
 
 
 def in_world(path):
     """Whether a control's copy holds the file of this path in the repository."""
     return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (
-        path.startswith("stack/") and path.endswith(".py")) or bool(NODE_TEST.fullmatch(path) or WORKSPACE.fullmatch(path))
+        path.startswith("stack/") and path.endswith(".py")) or bool(
+            NODE_TEST.fullmatch(path) or WORKSPACE.fullmatch(path) or PTX_LINK.fullmatch(path))
 
 
 def world(base, root=ROOT):
@@ -1965,25 +1980,42 @@ def world(base, root=ROOT):
     for folder in WORLD_FOLDERS:
         subjects.copy_tree(root / folder, base / folder, ("__pycache__",))
     for source in [root / name for name in WORLD_FILES] + sorted(
-            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs"), *(root / "stack").glob("*/MODULE.bazel")]):
+            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs"), *(root / "stack").glob("*/MODULE.bazel"),
+             *(root / "stack").glob("*/src/*.ptx")]):
         copy = base / source.relative_to(root)
         copy.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, copy)
+        shutil.copy2(source, copy, follow_symlinks=source.suffix != ".ptx")
+
+
+def classes_of(module, test, scripts=ROOT / ".github/scripts"):
+    """The classes of a module that hold the named tests, as MODULE.CLASS, or the module itself if a name is in none.
+
+    A planted bug runs only these. With each bug the whole module ran, and the 29 bugs of test_stack_controls.py took
+    half of the 20 minutes that the job has (1 January 2027)."""
+    if "." in module:
+        return [module]
+    found, wanted = [], set(test if isinstance(test, tuple) else (test,))
+    for node in ast.parse((scripts / f"{module}.py").read_text("utf-8")).body:
+        held = {it.name for it in node.body if isinstance(it, ast.FunctionDef)} & wanted if isinstance(node, ast.ClassDef) else ()
+        if held:
+            found.append(f"{module}.{node.name}")
+            wanted -= held
+    return [module] if wanted else found
 
 
 def run(control):
-    rel, old, new, module, _ = control
-    return tested(module, lambda base: apply(base, rel, old, new))
+    rel, old, new, module, test = control
+    return tested(module, lambda base: apply(base, rel, old, new), classes_of(module, test))
 
 
-def tested(module, plant=lambda base: None):
-    """The verdict on a module's tests in a copy of its own, which plant may change first."""
+def tested(module, plant=lambda base: None, parts=None):
+    """The verdict on a module's tests, or on those of some of its classes, in a copy of its own, which plant may change first."""
     with tempfile.TemporaryDirectory(prefix="ci-controls-") as tmp:
         base = pathlib.Path(tmp)
         world(base)
         plant(base)
         out = subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", module],
+            [sys.executable, "-B", "-m", "unittest", *(parts or [module])],
             cwd=base / ".github" / "scripts", capture_output=True, text=True, timeout=600,
         )
     return verdict(module, out)

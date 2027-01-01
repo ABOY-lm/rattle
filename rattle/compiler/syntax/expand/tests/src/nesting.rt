@@ -197,11 +197,19 @@ fn repetitions_follow_their_own_variables() {
 #[test]
 fn a_macro_writes_calls_in_any_position() {
     let rules =
-        "{ (start $p:path) => { a::m!(item); const A: m<u8>!(A) = { let m![A] = (m!(A)); $p! { A } }; }; (item) => { struct S; }; ($a:ident) => { $a } }";
+        "{ (start $p:path) => { a::m!(item); const A: m!(A) = { let m![A] = (m!(A)); $p! { A } }; }; (item) => { struct S; }; ($a:ident) => { $a } }";
     assert_eq!(
         expand(rules, "start m"),
         Ok("struct S ; const A : | A | = { let | A | = ( | A | ) ; A } ;".to_string())
     );
+}
+
+#[test]
+fn a_macro_takes_no_generic_arguments() {
+    for call in ["m<u8>!(A)", "m::<3>!(A)", "m::<>!(A)", "a<N = u8>::m!(A)"] {
+        let rules = format!("{{ (start) => {{ const A: {call} = 1; }}; ($a:ident) => {{ $a }} }}");
+        assert_eq!(expand(&rules, "start"), Err(Error::GenericArguments));
+    }
 }
 
 #[test]
