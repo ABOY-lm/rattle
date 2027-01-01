@@ -381,7 +381,9 @@ A trait takes those of the types in its methods' headers in the same way, and th
 
 A derived `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` gets its ghost members, its laws and its method's proof from its fields' impls. core's `specs/Derive/Shapes.antt` says what a comparison returns.
 
-The derived `==` of `Option`, `Result`, `Poll` and `ControlFlow` terminates if the payload comparisons it makes terminate. For example, comparing `Pending` with `Ready(x)` needs no evidence about the payload. Comparing `Ready(x)` with `Ready(y)` needs evidence for `x == y`, in that order. For `Range`, both comparisons use the same bound. The starts are always compared. The ends are compared only if the starts compare equal.
+The derived `==` of `Option`, `Result`, `Poll` and `ControlFlow` terminates if the payload comparisons it makes terminate. For example, comparing `Pending` with `Ready(x)` needs no evidence about the payload. Comparing `Ready(x)` with `Ready(y)` needs evidence for `x == y`, in that order.
+
+`Range` and `RangeInclusive` compare the starts first and the ends only if the starts compare equal. Both comparisons use the same bound. The exhaustion flag of `RangeInclusive` is a boolean and needs no guarantee from the endpoint type. `RangeFrom` compares only the starts. `RangeTo` and `RangeToInclusive` compare only the ends.
 
 These termination guarantees leave the panic condition unchanged. It still allows any panic permitted by the payload methods.
 

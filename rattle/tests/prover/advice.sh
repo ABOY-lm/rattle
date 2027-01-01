@@ -77,10 +77,14 @@ proved '#![total] fn nested<T: PartialEq>(a: &Result<Option<T>, Option<T>>, b: &
 proved '#![total] use core::task::Poll; fn same<T: PartialEq>(a: &Poll<T>, b: &Poll<T>) -> bool { *a == *b }'
 proved '#![total] use core::ops::ControlFlow; fn same<B: PartialEq, C: PartialEq>(a: &ControlFlow<B, C>, b: &ControlFlow<B, C>) -> bool { *a == *b }'
 
-# Range compares two fields through the same witness.
-range='#![total] use core::ops::Range;
-  fn same<T: PartialEq>(a: &Range<T>, b: &Range<T>) -> bool'
-proved "$range { *a == *b }"
+range_eq() {
+  echo "#![total] use core::ops::$1;
+    fn same<T: PartialEq>(a: &$1<T>, b: &$1<T>) -> bool"
+}
+
+for ty in Range RangeInclusive RangeFrom RangeTo RangeToInclusive; do
+  proved "$(range_eq "$ty") { *a == *b }"
+done
 
 # ---- The default tactic
 
@@ -120,11 +124,23 @@ told '#![total] use core::task::Poll;
 # A comparison always needs the starts, and needs the ends when the starts match.
 starts='T-PartialEq.eq-total_if this-call (record { now = a.now.start }) (record { now = b.now.start })'
 ends='T-PartialEq.eq-total_if this-call (record { now = a.now.end }) (record { now = b.now.end })'
-told "$range total_if { $starts } { *a == *b }" 'goal eq-ends'
-told "$range total_if { $ends } { *a == *b }" 'goal eq-ends'
-proved "$range total_if {
-    $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
-  } { *a == *b }"
+for ty in Range RangeInclusive; do
+  range=$(range_eq "$ty")
+  told "$range total_if { $starts } { *a == *b }" 'goal eq-ends'
+  told "$range total_if { $ends } { *a == *b }" 'goal eq-ends'
+  proved "$range total_if {
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
+    } { *a == *b }"
+done
+
+# A single endpoint still needs the comparison in the caller's order.
+for ty in RangeFrom RangeTo RangeToInclusive; do
+  field=end
+  if [[ $ty == RangeFrom ]]; then field=start; fi
+  told "$(range_eq "$ty") total_if {
+      T-PartialEq.eq-total_if this-call (record { now = b.now.$field }) (record { now = a.now.$field })
+    } { *a == *b }" 'goal eq-ends'
+done
 
 # ---- Just the measure of a loop
 

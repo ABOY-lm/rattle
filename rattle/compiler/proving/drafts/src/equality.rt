@@ -35,12 +35,25 @@ pub fn payload_eq(function: FunctionRef<'_>) -> Option<PayloadEq> {
         return None;
     }
     match ty.item().lang()? {
-        // Derived equality stops after the first unequal field.
-        LangItem::Range => Some(PayloadEq {
+        // Compare the ends only after equal starts. RangeInclusive also compares
+        // is_exhausted, a bool whose equality needs no guarantee from T.
+        LangItem::Range | LangItem::RangeInclusive => Some(PayloadEq {
             first: "T-PartialEq",
             second: None,
             condition: "inner (record { now = left.now.start }) (record { now = right.now.start }) × (T-PartialEq.eq left.now.start right.now.start ≡ true → inner (record { now = left.now.end }) (record { now = right.now.end }))",
             defaults: "record { ends = λ bounds. ((bounds.0).0 (record { now = left.now.start }) (record { now = right.now.start }), (λ _. (bounds.0).0 (record { now = left.now.end }) (record { now = right.now.end }))); panics = λ cause. cause }",
+        }),
+        LangItem::RangeFrom => Some(PayloadEq {
+            first: "T-PartialEq",
+            second: None,
+            condition: "inner (record { now = left.now.start }) (record { now = right.now.start })",
+            defaults: "record { ends = λ bounds. (bounds.0).0 (record { now = left.now.start }) (record { now = right.now.start }); panics = λ cause. cause }",
+        }),
+        LangItem::RangeTo | LangItem::RangeToInclusive => Some(PayloadEq {
+            first: "T-PartialEq",
+            second: None,
+            condition: "inner (record { now = left.now.end }) (record { now = right.now.end })",
+            defaults: "record { ends = λ bounds. (bounds.0).0 (record { now = left.now.end }) (record { now = right.now.end }); panics = λ cause. cause }",
         }),
         LangItem::Option => Some(PayloadEq {
             first: "T-PartialEq",
