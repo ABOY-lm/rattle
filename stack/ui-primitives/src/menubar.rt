@@ -78,7 +78,8 @@ impl Menubar {
     }
 
     /// Apply a key at the actual focused title or item. A stale item has no
-    /// effect. Tab and Shift+Tab close the menu without taking over focus.
+    /// effect. Tab and Shift+Tab leave focus to the renderer. Call `leave`
+    /// when focus goes outside the bar.
     pub fn key(&mut self, from: Focus, key: Key) -> Reply {
         let at = match from {
             Focus::Menu(at) if at < self.menus.len() => at,
@@ -87,8 +88,7 @@ impl Menubar {
         };
         let open = self.open();
         if matches!(key, Key::Tab | Key::BackTab) {
-            self.leave();
-            self.current = at;
+            // The focused item must stay in the Tab order until focus moves.
             return Reply::default();
         }
         let across = matches!(key, Key::Left | Key::Right);
@@ -132,7 +132,8 @@ impl Menubar {
     }
 
     /// The bar named `label`, with each popup immediately after its title.
-    /// The current title is the Tab stop unless focus is inside a popup.
+    /// The active popup item is the only Tab stop while it has focus;
+    /// otherwise the current title is the only stop.
     pub fn view(&self, label: &str) -> Result<Element, BuildError> {
         let menus = self.menus.iter().enumerate().map(|(at, (title, menu))| {
             let title_id = menu.button_id();
@@ -145,7 +146,7 @@ impl Menubar {
                         .attr("tabindex", if stop { "0" } else { "-1" })
                         .build(),
                 )
-                .child(menu.list_with_tab_stop("aria-labelledby", &title_id, false).build())
+                .child(menu.list("aria-labelledby", &title_id).build())
                 .build()
         });
         Part::new("ul", "menubar")

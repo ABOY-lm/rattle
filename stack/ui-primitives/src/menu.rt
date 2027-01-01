@@ -180,22 +180,13 @@ impl Menu {
 
     /// The menu itself, named by the attribute `naming`.
     pub(crate) fn list(&self, naming: &str, name: &str) -> Part {
-        self.list_with_tab_stop(naming, name, true)
-    }
-
-    /// The same list in a menubar, where items take focus by script but not by Tab.
-    pub(crate) fn list_with_tab_stop(&self, naming: &str, name: &str, tab_stop: bool) -> Part {
         let items = self.labels.iter().enumerate().map(|(at, text)| {
             let active = self.active == Some(at);
-            let item = Part::new("li", "item")
+            Part::new("li", "item")
                 .attr("role", "menuitem")
-                .attr("id", format!("{}-{at}", self.id));
-            let item = if tab_stop {
-                item.attr("tabindex", if active { "0" } else { "-1" })
-            } else {
-                item.attr("tabindex", "-1")
-            };
-            item.attr_if(self.disabled[at], "aria-disabled", "true")
+                .attr("id", format!("{}-{at}", self.id))
+                .attr("tabindex", if active { "0" } else { "-1" })
+                .attr_if(self.disabled[at], "aria-disabled", "true")
                 .attr_if(active, "data-state", "active")
                 .text(text)
                 .build()

@@ -229,11 +229,13 @@ clicks to `click_item`. Render before applying a returned focus target;
 if `chose` is set, run the command at that zero-based (menu, item) pair.
 Disabled commands can receive focus but cannot be chosen.
 
-Tab and Shift+Tab leave the widget. Apply the closed view after the
-renderer moves focus out, so that hiding the focused item or restoring
-the title's Tab stop does not interrupt native Tab traversal. When a
-click or focus goes outside, call `leave` without moving focus back.
-Escape closes the popup and returns focus to its title.
+Tab and Shift+Tab use the renderer's default focus movement. The bar
+keeps one Tab stop: the active command in an open popup, or the current
+title when no command has focus. Do not close the popup on keydown.
+Report focus leaving the bar to `leave` so it closes after focus has
+moved, not between keydown and the default action. Also call `leave`
+on an outside click. Escape closes the popup and returns focus to its
+title. Hovering over another title does not switch the open menu.
 
 ## Feed
 
