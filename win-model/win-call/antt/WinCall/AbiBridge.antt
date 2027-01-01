@@ -3,16 +3,19 @@
 -- Win64 ABI lemmas and synthetic `WinCall.During.Starts` fixtures using `rattleSampleImage`'s
 -- section layout and `routines.rt::lists()` import slots.
 -- Proves:
---   1. Universal Win64 ABI stack-alignment, shadow-space, and no-red-zone invariants matching
---      `rattle/compiler/backend/windows/src/routines.rt` (`_start` and `FRAME_BYTES = 40`).
+--   1. Universal Win64 ABI stack-alignment and shadow-space/stack-argument separation lemmas
+--      matching the stack arithmetic in `rattle/compiler/backend/windows/src/routines.rt`
+--      (`_start` and `FRAME_BYTES = 40`).
 --   2. Universal Win64 nonvolatile register preservation (`rbx, rbp, rdi, rsi, r12..r15`, `xmm6..15`,
 --      `df`, `mxcsr`, `x87`) and sequential call composition, including negative controls for
 --      SysV-vs-Win64 divergences (`rsi` clobber, 32-byte misalignment).
---   3. End-to-end `WinLoad.MappedImage` -> `WinCall.During.Starts` + `WinUser.Check.paramsFit`
---      proofs for both Rattle's `_start` `SetErrorMode(0x8003)` call and a 7-argument Win64
---      `CreateFileW` call (4 register args + 3 stack args at `[rsp+40]`, `[rsp+48]`, `[rsp+56]`
---      above 32-byte shadow space), plus a negative control refusing an invalid `CreateFileW`
---      disposition (`0`) on stack slot `[rsp+40]`.
+--   3. An initial control-register projection (`loaded_initial_control_regs`) and synthetic
+--      `WinCall.During.Starts` + `WinUser.Check.paramsFit` calls in model memory made for them,
+--      taking the layout and `routines.rt::lists()` import slots from `rattleSampleImage` (not
+--      connected to a loaded `WinLoad.Loading.Process`): `SetErrorMode(0x8003)` (slot 9) and a
+--      7-argument Win64 `CreateFileW` call (slot 15, 4 register args + 3 stack args at `[rsp+40]`,
+--      `[rsp+48]`, `[rsp+56]` above 32-byte shadow space), plus a negative control refusing an
+--      invalid `CreateFileW` disposition (`0`) on stack slot `[rsp+40]`.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from WinCall.After use After, isKept
 from WinCall.Before use mxcsrControl, x87Control
@@ -50,7 +53,7 @@ from std.Logic use ◌≢◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌∙◌, ◌≡◌
 
--- ## 1. Universal Win64 ABI stack-alignment, shadow-space, and no-red-zone lemmas
+-- ## 1. Universal Win64 ABI stack-alignment and shadow-space / stack-argument lemmas
 
 pub start_frame_aligned :
     (rsp : ℕ) → rsp % 16 ≡ 0 → 40 ≤ rsp → (rsp - 40) % 16 ≡ 8
@@ -131,7 +134,7 @@ pub refuses_changed_rsi :
 unfolding isKept
 refuses_changed_rsi changed returns = changed (returns.registers.kept Gpr.rsi refl)
 
--- ## 3. `WinLoad` -> `WinCall` process bridge (from proved `rattleSampleImage`)
+-- ## 3. Initial control-register projection and synthetic `WinCall.During.Starts` calls (taking layout and slots from `rattleSampleImage`)
 
 pub loaded_initial_control_regs :
     {file : File} {image : Image} {p : Process}
