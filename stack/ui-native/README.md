@@ -214,8 +214,8 @@ or their four parts give by number or name, and the others fill the free cells. 
 `min-content`, `max-content` and `fit-content()`, escapes in names, and
 percentages of a height that isn't given.
 An item needs a width or height of its own if an automatic track depends on it
-and it holds a flex or grid container. A grid takes up to 1,000 items, and far
-fewer if the flow is dense.
+and it holds a flex or grid container, or is an empty grid with tracks. A grid
+takes up to 1,000 items, and far fewer if the flow is dense.
 
 An item over several tracks widens them as in Chrome, which differs from CSS in
 two cases. Shares that add up to less than one grow in proportion, and nothing is

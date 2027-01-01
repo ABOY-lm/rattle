@@ -460,6 +460,11 @@ impl<'a> Properties<'a> {
         Ok(())
     }
 
+    /// Whether a grid takes no room on this axis while it has no items, since no tracks are written there.
+    pub(super) fn is_bare(self, axis: usize) -> bool {
+        self.template[axis].tracks().is_some_and(|written| written.list.is_empty() && written.filler.is_none())
+    }
+
     /// Whether the items are justified. On blocks that is another feature.
     pub(super) fn justifies_items(self) -> bool { self.justify_items != Align::Stretch }
 
@@ -1016,8 +1021,9 @@ pub(super) fn plan(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height
         }
         let gap = length(Some(flex.gap[axis]), available[axis]).ok_or((None, "gap outside the layout range"))?;
         gaps[axis] = gap.unwrap_or(0);
-        // Only a length limits the height here. A percentage of an unknown height doesn't.
-        let limit = (axis == 1 && matches!(flex.max[1], Some(Length::Pixels(_)))).then_some(limits[1][1]);
+        // A percentage of an unknown height is no limit. A length is one, also the largest of all.
+        let limited = matches!(flex.max[1], Some(Length::Pixels(_))) || limits[1][1] < MAX as i64;
+        let limit = (axis == 1 && limited).then_some(limits[1][1]);
         filled[axis] = written[axis].fill(available[axis], limits[axis][0], limit, gaps[axis])?;
     }
     let counts = [written[0].list.len() as i32, written[1].list.len() as i32];

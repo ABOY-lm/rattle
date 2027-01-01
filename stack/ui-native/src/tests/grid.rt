@@ -263,6 +263,26 @@ fn rows_repeat_up_to_the_largest_or_at_least_to_the_smallest_height() {
     // The largest height of all limits the rows too.
     check("grid-template-rows:repeat(auto-fill, 100000px);grid-auto-flow:column;max-height:1000000px", &["", ""],
           &[[0, 0, 100, 100_000], [0, 100_000, 100, 100_000]]);
+    // So does a percentage of a height that is known.
+    let inner = node("div", &format!("display:grid;{css};max-height:50%"), vec![node("div", "", vec![]); 6]);
+    let root = node("main", "height:100px", vec![inner]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0, 4]).unwrap()), rect(0, 40, 50, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[0, 5]).unwrap()), rect(50, 0, 50, 10));
+}
+
+#[test]
+fn an_empty_nested_grid_with_tracks_needs_a_size() {
+    let outer = |css: &str| node("main", "display:grid", vec![node("div", &format!("display:grid;{css}"), vec![])]);
+    for css in ["grid-template-rows:20px", "grid-template-rows:repeat(auto-fill, 20px)"] {
+        assert!(layout(&page(&outer(css))).is_err(), "{css}");
+        let root = outer(&format!("{css};height:30px"));
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 30), "{css}");
+    }
+    let root = outer("");
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 0));
 }
 
 #[test]
