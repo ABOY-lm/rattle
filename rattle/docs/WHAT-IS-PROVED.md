@@ -1,10 +1,10 @@
 # What "proved" means
 
-In short: when a proved build of your program ends with a verdict, `main`'s contract holds of its MIR (the compiler's intermediate code, the last step before machine code), and no run of that MIR has undefined behavior ([the threat model](THREAT_MODEL.md#what-a-verified-build-guarantees)). A second theorem, proved once about the compiler and not by your build, says that an executable built with a verdict does only what that MIR allows, on a model of x86-64 and Linux. It doesn't cover a program with [foreign code](THREAT_MODEL.md#with-foreign-code), not even if the program only links that code and never calls it. If it does call foreign functions, the first promise rests on their contracts too: each is an axiom, and one that is wrong voids it. This page goes from what you get, to what you have to trust, to the formal statement. Where a line number is named, a number may drift, so search for the name.
+In short: when a proved build of your program ends with a verdict, `main`'s contract holds of its MIR (the compiler's intermediate code, the last step before machine code), and no run of that MIR has undefined behavior ([the threat model](THREAT_MODEL.md#what-a-verified-build-guarantees)). A second theorem, proved once about the compiler and not by your build, says that an executable built with a verdict does only what that MIR allows, on a model of x86-64 and Linux. It doesn't cover a program with [foreign code](THREAT_MODEL.md#with-foreign-code). For such a program the first promise rests on the contracts of its foreign functions too: each is an axiom, and one that is wrong voids it. This page goes from what you get, to what you have to trust, to the formal statement. Where a line number is named, a number may drift, so search for the name.
 
 ## What you get
 
-For an executable that comes with a verdict and has no foreign code, linked code that it never calls included, if everything under "What you have to trust" is right, then:
+For an executable that comes with a verdict and has no foreign code, if everything under "What you have to trust" is right, then:
 
 - **No undefined behavior,** for any arguments and environment that the loader accepts (at most 6 MiB) and any schedule of threads.
 - **`main`'s contract holds:** `ensures`, "never panics" if the contract says so, and "ends" if `main` is `#[total]` and no thread is starved.
