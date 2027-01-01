@@ -6,11 +6,51 @@ public import PTXModel.EmittedBlockSums
 public import PTXModel.EmittedGroupSteps
 
 /-!
-The emitted `block_sums` and `sum_u32` share a reduction loop. The latter checks the input length before loading.
-Both proofs use the same shared-memory, global-memory and access-trace invariants.
+The emitted `block_sums` and the counted integer reductions share a halving loop and the same
+shared-memory, global-memory and access-trace invariants.
 -/
 
 @[expose] public section
+
+namespace PTXModel.EmittedGroup.ReductionAlgebra
+
+def fold {α : Type} (op : ReductionAlgebra α) : Nat → (Nat → α) → α
+  | 0, _ => op.identity
+  | n + 1, f => op.combine (fold op n f) (f n)
+
+theorem leftIdentity {α : Type} (op : ReductionAlgebra α) (a : α) : op.combine op.identity a = a :=
+  (op.comm _ _).trans (op.rightIdentity _)
+
+theorem fold_congr {α : Type} (op : ReductionAlgebra α) (n : Nat) (f g : Nat → α)
+    (h : ∀ i, i < n → f i = g i) : op.fold n f = op.fold n g := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [fold, fold, ih fun i hi => h i (by omega), h n (by omega)]
+
+theorem fold_append {α : Type} (op : ReductionAlgebra α) (n k : Nat) (f : Nat → α) :
+    op.fold (n + k) f = op.combine (op.fold n f) (op.fold k (fun i => f (i + n))) := by
+  induction k with
+  | zero => simp [fold, op.rightIdentity]
+  | succ k ih => rw [← Nat.add_assoc, fold, fold, ih, op.assoc, Nat.add_comm n k]
+
+theorem fold_combine {α : Type} (op : ReductionAlgebra α) (n : Nat) (f g : Nat → α) :
+    op.fold n (fun i => op.combine (f i) (g i)) = op.combine (op.fold n f) (op.fold n g) := by
+  induction n with
+  | zero => simp [fold, op.rightIdentity]
+  | succ n ih =>
+    simp only [fold, ih]
+    rw [op.assoc, ← op.assoc (op.fold n g), op.comm (op.fold n g) (f n),
+      op.assoc (f n), ← op.assoc]
+
+theorem fold_onBits (op : ReductionAlgebra UInt32) (n : Nat) (f : Nat → UInt32) :
+    op.onBits.fold n (fun i => (f i).toBitVec) = (op.fold n f).toBitVec := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    change (op.combine (UInt32.ofBitVec (op.onBits.fold n (fun i => (f i).toBitVec))) (f n)).toBitVec = _
+    rw [ih]
+
+end PTXModel.EmittedGroup.ReductionAlgebra
 
 namespace PTXModel.EmittedGroup.BlockSums
 
@@ -21,13 +61,14 @@ structure Launch where
   blocks : Nat
   threads : Nat
 
-  /-- The length argument of `sum_u32`. The older `block_sums` has no such argument. -/
+  /-- The counted kernels take a length argument. `block_sums` has no such argument. -/
   length : Option Nat := none
+  kernel : Reduction32 := .sum
 
 def Launch.inputWords (l : Launch) : Nat := l.length.getD (l.blocks * l.threads)
 
 def Launch.runGrid (l : Launch) : Grid :=
-  { code := if l.length.isSome then sumU32Code else code, blocks := l.blocks, shared := 4 * l.threads,
+  { code := if l.length.isSome then l.kernel.code else code, blocks := l.blocks, shared := 4 * l.threads,
     env := { args := (match l.length with
       | none => #[.u64 l.inp, .u64 l.out]
       | some n => #[.u64 l.inp, .u64 l.out, .u32 (UInt32.ofNat n)]), threads := l.threads },
@@ -38,9 +79,14 @@ def Launch.grid (l : Launch) : Grid := { l with length := none }.runGrid
 
 def Launch.offset (l : Launch) : Nat := if l.length.isSome then 5 else 0
 
+def Launch.extra (l : Launch) : Nat := if l.length.isSome then l.kernel.join.extra else 0
+
+def Launch.algebra (l : Launch) : ReductionAlgebra UInt32 :=
+  if l.length.isSome then l.kernel.algebra else Reduction32.sum.algebra
+
 def Launch.waitPc (l : Launch) : Nat := 25 + l.offset
 
-def Launch.exitPc (l : Launch) : Nat := 51 + l.offset
+def Launch.exitPc (l : Launch) : Nat := 51 + l.offset + l.extra
 
 /-- Both arrays start at multiples of 4, end below 4 GiB and are apart. -/
 structure Launch.Fits (l : Launch) : Prop where
@@ -69,12 +115,19 @@ theorem Launch.Fits.ready {l : Launch} (fits : l.Fits) : ({ l with length := non
     omega
 
 def Launch.seed (l : Launch) (m : Nat → UInt32) (x : Nat) : UInt32 :=
-  if x < l.inputWords then m (l.inp.toNat + x * 4) else 0
+  if x < l.inputWords then m (l.inp.toNat + x * 4) else l.algebra.identity
 
 /-- `f 0 + … + f (n - 1)`, wrapping. -/
 def sum : Nat → (Nat → UInt32) → UInt32
   | 0, _ => 0
   | n + 1, f => sum n f + f n
+
+theorem fold_sum (n : Nat) (f : Nat → UInt32) : Reduction32.sum.algebra.fold n f = sum n f := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    change Reduction32.sum.algebra.fold n f + f n = sum n f + f n
+    rw [ih]
 
 /-! ## The numbers in shared memory -/
 
@@ -86,7 +139,7 @@ def half (j : Nat) : Nat := l.threads / 2 ^ (j + 1)
 /-- What the shared cells of block `b` hold once every thread is through `j` rounds of the loop. -/
 def level (b : Nat) : Nat → Nat → UInt32
   | 0, i => l.seed m (b * l.threads + i)
-  | j + 1, i => if i < half l j then level b j i + level b j (i + half l j) else level b j i
+  | j + 1, i => if i < half l j then l.algebra.combine (level b j i) (level b j (i + half l j)) else level b j i
 
 end
 
@@ -122,9 +175,9 @@ theorem sum_add (n : Nat) (f g : Nat → UInt32) : sum n (fun i => f i + g i) = 
     simp only [sum, ih]
     ac_rfl
 
-/-- A round halves the cells that count and keeps their sum. -/
-theorem level_sum (l : Launch) (m : Nat → UInt32) (b k : Nat) (hk : l.threads = 2 ^ k) (j : Nat) (hj : j ≤ k) :
-    sum (2 ^ (k - j)) (level l m b j) = sum (2 ^ k) (level l m b 0) := by
+/-- A round halves the cells that count and preserves their reduction. -/
+theorem level_fold (l : Launch) (m : Nat → UInt32) (b k : Nat) (hk : l.threads = 2 ^ k) (j : Nat) (hj : j ≤ k) :
+    l.algebra.fold (2 ^ (k - j)) (level l m b j) = l.algebra.fold (2 ^ k) (level l m b 0) := by
   induction j with
   | zero => rfl
   | succ j ih =>
@@ -132,13 +185,13 @@ theorem level_sum (l : Launch) (m : Nat → UInt32) (b k : Nat) (hk : l.threads 
       rw [half, hk, Nat.pow_div hj (by omega)]
     have htwo : 2 ^ (k - j) = 2 ^ (k - (j + 1)) + 2 ^ (k - (j + 1)) := by
       rw [show k - j = k - (j + 1) + 1 by omega, Nat.pow_succ]; omega
-    rw [← ih (by omega), htwo, sum_append, ← sum_add]
-    refine sum_congr _ _ _ fun i hi => ?_
+    rw [← ih (by omega), htwo, l.algebra.fold_append, ← l.algebra.fold_combine]
+    refine l.algebra.fold_congr _ _ _ fun i hi => ?_
     simp only [level, hhalf, hi, if_true]
 
-/-- Once no half is left, the cell 0 has the sum of the block's numbers. -/
+/-- Once no half is left, cell 0 has the reduction of the block's numbers. -/
 theorem level_zero (l : Launch) (m : Nat → UInt32) (b k j : Nat) (hk : l.threads = 2 ^ k) (h : half l j = 0) :
-    level l m b j 0 = sum l.threads fun i => l.seed m (b * l.threads + i) := by
+    level l m b j 0 = l.algebra.fold l.threads fun i => l.seed m (b * l.threads + i) := by
   have hkj : k ≤ j := by
     apply Nat.le_of_not_lt
     intro hlt
@@ -154,11 +207,11 @@ theorem level_zero (l : Launch) (m : Nat → UInt32) (b k j : Nat) (hk : l.threa
         rw [half, hk]
         exact Nat.div_eq_of_lt (Nat.pow_lt_pow_right (by omega) (by omega))
       rw [← Nat.add_assoc, level, hz, if_neg (by omega), ih]
-  have hs := level_sum l m b k hk k (Nat.le_refl k)
+  have hs := level_fold l m b k hk k (Nat.le_refl k)
   have he := hstay (j - k)
   rw [show k + (j - k) = j by omega] at he
   rw [he, hk]
-  simpa [sum, hk, level] using hs
+  simpa [ReductionAlgebra.fold, l.algebra.leftIdentity, level] using hs
 
 /-! ## One thread -/
 
@@ -226,13 +279,19 @@ def HerePlain (phase : Nat) (t : Thread) : Prop :=
   | 51 => half l phase = 0
   | _ => False
 
--- After the input guard the counted kernel has five extra instructions and one extra register in each
--- of the predicate and 32-bit register files. Its 64-bit register numbers are the same.
+-- Counted kernels share the plain layout after the input guard. Compare-and-branch reductions
+-- have four more instructions in each round and use one more predicate at the output guard.
 def HereCounted (n phase : Nat) (t : Thread) : Prop :=
   let small (r v : Nat) := t.r r = UInt32.ofNat v
   let wide (r v : Nat) := t.rd r = .num (BitVec.ofNat 64 v)
   let x := b * l.threads + i
   let own := level l m b 0 i
+  let rest (pc : Nat) := HerePlain l m b i phase
+    { t with pc, r := fun r => t.r (r + 1), p := fun p => t.p (if p = 2 then l.kernel.join.outputPred else p + 1) }
+  let selecting (s : Select32) (chosen : Bool → Prop) :=
+    ∃ q, phase = q + 1 ∧ 0 < half l q ∧ small 9 (half l q) ∧ i < half l q ∧
+      t.rd 10 = .shared (BitVec.ofNat 64 (i * 4)) ∧ t.r 10 = level l m b q i ∧
+      t.r 12 = level l m b q (i + half l q) ∧ chosen (s.prefersRight (level l m b q i) (level l m b q (i + half l q)))
   match t.pc with
   | 0 | 1 | 2 | 3 | 4 | 6 => phase = 0
   | 5 => phase = 0 ∧ t.rd 2 = .offset 0
@@ -248,7 +307,19 @@ def HereCounted (n phase : Nat) (t : Thread) : Prop :=
   | 16 => phase = 0 ∧ x < n ∧ t.rd 5 = .num (l.inp + BitVec.ofNat 64 (x * 4))
   | 17 => phase = 0 ∧ t.r 7 = own
   | 18 => phase = 0 ∧ ¬ x < n
-  | _ => HerePlain l m b i phase { t with pc := t.pc - 5, r := fun r => t.r (r + 1), p := fun p => t.p (p + 1) }
+  | 45 => match l.kernel.join with
+    | .add => rest 40
+    | .select s => selecting s (· = t.p 3)
+  | 46 => match l.kernel.join with
+    | .add => rest 41
+    | .select s => selecting s (· = true)
+  | 47 => match l.kernel.join with
+    | .add => rest 42
+    | .select _ => rest 40
+  | 48 => match l.kernel.join with
+    | .add => rest 43
+    | .select s => selecting s (· = false)
+  | _ => rest (t.pc - 5 - if 49 ≤ t.pc then l.kernel.join.extra else 0)
 
 def Here (phase : Nat) (t : Thread) : Prop :=
   match l.length with
@@ -274,16 +345,16 @@ structure Local (phase : Nat) (t : Thread) : Prop where
 /-- Whether the thread's own shared cell already has the number of this phase. -/
 def wrote (phase : Nat) (t : Thread) : Bool :=
   if phase = 0 then 18 + l.offset ≤ t.pc
-  else t.pc < l.waitPc || 41 + l.offset ≤ t.pc || t.waits.isSome
+  else t.pc < l.waitPc || 41 + l.offset + l.extra ≤ t.pc || t.waits.isSome
 
 /-- It falls with each step, so every run ends. -/
 def rank (phase : Nat) (t : Thread) : Nat :=
   if t.done then 0
   else if t.pc < l.waitPc then 64 * half l phase + 50 + l.offset - t.pc
   else if t.pc = l.waitPc ∧ t.waits.isSome then 64 * half l phase + 25
-  else if t.pc ≤ 41 + l.offset then 64 * half l (phase - 1) + 49 + l.offset - t.pc
-  else if t.pc = 42 + l.offset then 64 * half l phase + 31
-  else 69 + l.offset - t.pc
+  else if t.pc ≤ 41 + l.offset + l.extra then 64 * half l (phase - 1) + 49 + l.offset - t.pc
+  else if t.pc = 42 + l.offset + l.extra then 64 * half l phase + 31
+  else 69 + l.offset + l.extra - t.pc
 
 /-- What an act does to the thread that does it. -/
 structure Moves (phase : Nat) (t t' : Thread) : Prop where
@@ -425,14 +496,14 @@ theorem goes_plain (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (plain : l
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, *]
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
   all_goals try simp [moves_iff, local_iff, Here, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, *]
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
     | exact ⟨index, rfl, hi, rfl, Or.inl rfl⟩
     | exact ⟨index + half l q, by rw [BitVec.ofNat_add], half_add_lt l q index hhere.1, rfl, Or.inr (by omega)⟩
-    | (simp [level, hhere.1]; done)
+    | (simp [level, hhere.1, Launch.algebra, plain, Reduction32.algebra, Reduction32.sum, Join32.combine]; done)
     | (simp [level, Launch.seed, Launch.inputWords, *]; done)
     | have := half_add_lt l q index hhere.1
       rw [Nat.mod_eq_of_lt (by omega : index + half l q < 2 ^ 32), BitVec.ofNat_add]
@@ -441,7 +512,8 @@ theorem goes_plain (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (plain : l
       omega
     | omega
 
-set_option maxHeartbeats 16000000 in
+-- The numbered instruction cases now cover both the add and compare-and-branch layouts.
+set_option maxHeartbeats 32000000 in
 theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat) (counted : l.length = some n) (b i phase : Nat) (hb : b < l.blocks) (hi : i < l.threads)
     (t : Thread) (h : Local l m b i phase t) (can : t.CanGo) : Goes l m b i phase t := by
   obtain ⟨hblock, hindex, hinp, hout, htid, hbase, hlen, -, -, hhere⟩ := h
@@ -476,47 +548,56 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
     have := small_lt 0 (half l j) (by omega) (by have := hhalf j; omega)
     simpa using this
   have index_zero : (UInt32.ofNat index == 0) = decide (index = 0) := small_eq index 0 (by omega) (by omega)
-  have hpc : pc < 57 := by
+  have hpc : pc < 61 := by
     apply Nat.lt_of_not_le
     intro hge
     obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hge
-    have hpc : d + 57 - 5 = d + 52 := by omega
-    have hs : ¬ HerePlain l m block index phase
-        { block := block, index := index, pc := d + 52, r := fun r' => r (r' + 1),
-          p := fun p' => p (p' + 1), rd := rd, f := f } := by
-      simp [HerePlain]
-    exact hs (by simpa [Here, counted, HereCounted, Nat.add_comm 57 d, hpc] using hhere)
+    have hge : 49 ≤ d + 61 := by omega
+    have hadd : d + 61 - 5 - 0 = d + 56 := by omega
+    have hselect : d + 61 - 5 - 4 = d + 52 := by omega
+    cases hj : l.kernel.join <;>
+      simpa [Here, counted, HereCounted, HerePlain, Nat.add_comm 61 d, hge, hj, Join32.extra, hadd, hselect] using hhere
   obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      | rfl | rfl | rfl | rfl | rfl | rfl :
+      | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl :
       pc = 0 ∨ pc = 1 ∨ pc = 2 ∨ pc = 3 ∨ pc = 4 ∨ pc = 5 ∨ pc = 6 ∨ pc = 7 ∨ pc = 8 ∨ pc = 9
       ∨ pc = 10 ∨ pc = 11 ∨ pc = 12 ∨ pc = 13 ∨ pc = 14 ∨ pc = 15 ∨ pc = 16 ∨ pc = 17 ∨ pc = 18 ∨ pc = 19
       ∨ pc = 20 ∨ pc = 21 ∨ pc = 22 ∨ pc = 23 ∨ pc = 24 ∨ pc = 25 ∨ pc = 26 ∨ pc = 27 ∨ pc = 28 ∨ pc = 29
       ∨ pc = 30 ∨ pc = 31 ∨ pc = 32 ∨ pc = 33 ∨ pc = 34 ∨ pc = 35 ∨ pc = 36 ∨ pc = 37 ∨ pc = 38 ∨ pc = 39
       ∨ pc = 40 ∨ pc = 41 ∨ pc = 42 ∨ pc = 43 ∨ pc = 44 ∨ pc = 45 ∨ pc = 46 ∨ pc = 47 ∨ pc = 48 ∨ pc = 49
-      ∨ pc = 50 ∨ pc = 51 ∨ pc = 52 ∨ pc = 53 ∨ pc = 54 ∨ pc = 55 ∨ pc = 56 := by omega
-  all_goals try simp [counted, Here, HereCounted, HerePlain, Launch.tidPc, Launch.basePc] at hhere hinp hout htid hbase hlen
-  all_goals try obtain ⟨q, rfl, hq, hr, hhere⟩ := hhere
-  all_goals try obtain ⟨q, rfl, hq, hr⟩ := hhere
-  -- The four branches: the input guard, the loop head, the half that works, and the output lane.
+      ∨ pc = 50 ∨ pc = 51 ∨ pc = 52 ∨ pc = 53 ∨ pc = 54 ∨ pc = 55 ∨ pc = 56 ∨ pc = 57 ∨ pc = 58
+      ∨ pc = 59 ∨ pc = 60 := by omega
+  -- The input guard, loop head and working half; then the comparison and two possible output guards.
   rotate_left 12
   by_cases hc : block * l.threads + index < n
   rotate_left 15
   by_cases hc : 0 < half l phase
   rotate_left 6
-  by_cases hc : index < half l q
-  rotate_left 19
+  by_cases hc : index < half l (phase - 1)
+  rotate_left 15
+  by_cases pick : p 3 = true
+  rotate_left 5
   by_cases hc : index = 0
-  all_goals simp [Goes, sumU32Code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
+  rotate_left 5
+  by_cases hc : index = 0
+  all_goals cases hj : l.kernel.join
+  all_goals try simp [counted, Here, HereCounted, HerePlain, Launch.tidPc, Launch.basePc, hj, Join32.extra,
+    Join32.outputPred] at hhere hinp hout htid hbase hlen
+  all_goals try obtain ⟨q, rfl, hq, hr, hhere⟩ := hhere
+  all_goals try obtain ⟨q, rfl, hq, hr⟩ := hhere
+  all_goals try simp only [Nat.add_sub_cancel] at hc
+  all_goals simp [Goes, Reduction32.code, Join32.instructions, Join32.outputPred, Join32.extra, Select32.executes,
+    step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
+    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, hwords, *]
   all_goals try simp [moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, hwords, *]
+    Join32.outputPred, Join32.extra, Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset,
+    Launch.extra, hwords, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
     | exact ⟨index, rfl, hi, rfl, Or.inl rfl⟩
     | exact ⟨index + half l q, by rw [BitVec.ofNat_add], half_add_lt l q index hhere.1, rfl, Or.inr (by omega)⟩
-    | (simp [level, hhere.1]; done)
+    | (simp [level, Launch.algebra, Reduction32.algebra, Join32.combine, *]; done)
     | (simp [level, Launch.seed, hwords, *]; done)
     | have := half_add_lt l q index hhere.1
       rw [Nat.mod_eq_of_lt (by omega : index + half l q < 2 ^ 32), BitVec.ofNat_add]
@@ -525,8 +606,8 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
       omega
     | omega
     | simpa only [UInt32.ofNat_add, UInt32.ofNat_mul] using hcompare
-    | simp [level, Launch.seed, hwords, Nat.not_lt.mpr hhere.2]
-    | (simp only [level, Launch.seed, hwords]; rw [if_neg (Nat.not_lt.mpr hhere.2)])
+    | simp [level, Launch.seed, Launch.algebra, Reduction32.algebra, hwords, counted, Nat.not_lt.mpr hhere.2]
+    | (simp only [level, Launch.seed, hwords]; rw [if_neg (Nat.not_lt.mpr hhere.2)]; rfl)
 
 theorem goes (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (b i phase : Nat)
     (hb : b < l.blocks) (hi : i < l.threads) (t : Thread) (h : Local l m b i phase t)
@@ -538,7 +619,7 @@ theorem goes (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (b i phase : Nat
 /-! ## The launch -/
 
 def total (l : Launch) (m : Nat → UInt32) (b : Nat) : UInt32 :=
-  sum l.threads fun i => l.seed m (b * l.threads + i)
+  l.algebra.fold l.threads fun i => l.seed m (b * l.threads + i)
 
 /-- The accesses that the kernel makes. -/
 def Allowed (l : Launch) (e : CtaAccessEvent) : Prop :=
@@ -567,9 +648,9 @@ structure Inv (l : Launch) (m : Nat → UInt32) (c : World) : Prop where
   trace : ∀ e ∈ c.trace, Allowed l e
 
 theorem inv_start (l : Launch) (m : Nat → UInt32) : Inv l m (World.start m) := by
-  cases h : l.length <;>
+  cases h : l.length <;> cases hj : l.kernel.join <;>
     constructor <;> simp [World.start, wrote, local_iff, Here, HerePlain, HereCounted,
-      Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, h]
+      Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, Join32.extra, h, hj]
 
 /-- The cells past the half stay what they are in a round. -/
 theorem Inv.past {l : Launch} {m : Nat → UInt32} {c : World} (inv : Inv l m c) (b j q : Nat) (hb : b < l.blocks)
@@ -829,7 +910,8 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
   · intro b' i hb' hi hw
     by_cases h : b' = b
     · subst b'
-      cases hl : l.length <;> simp [wrote, Launch.waitPc, Launch.offset, hl, (hwait i hi).1] at hw
+      cases hl : l.length <;> cases hj : l.kernel.join <;>
+        simp [wrote, Launch.waitPc, Launch.offset, Launch.extra, Join32.extra, hl, hj, (hwait i hi).1] at hw
     · simp only [h, if_false] at hw ⊢
       exact inv.written b' i hb' hi hw
   · intro b' i q hb' hi hq hw
@@ -846,7 +928,8 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
     exact inv.others a fun b' hb' h1 => h b' hb' ((hlast b').mpr h1)
   · intro i hi
     obtain ⟨h1, h2, -⟩ := hwait i hi
-    cases hl : l.length <;> simp [rank, Launch.waitPc, Launch.offset, hl, h1, h2, (all i hi).1] <;> omega
+    cases hl : l.length <;> cases hj : l.kernel.join <;>
+      simp [rank, Launch.waitPc, Launch.offset, Launch.extra, Join32.extra, hl, hj, h1, h2, (all i hi).1] <;> omega
 
 /-! ## The number of steps -/
 
@@ -967,8 +1050,9 @@ theorem can_step (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (c : World) 
     -- A thread returns only when no half is left, and one that waits has a half before it.
     have good := inv.thread b i' hb hi'
     have := good.here
-    cases hl : l.length <;>
-      simp [Here, HereCounted, HerePlain, Launch.exitPc, Launch.offset, hl, good.done hdone] at this <;> omega
+    cases hl : l.length <;> cases hj : l.kernel.join <;>
+      simp [Here, HereCounted, HerePlain, Launch.exitPc, Launch.offset, Launch.extra, Join32.extra, hl, hj,
+        good.done hdone] at this <;> omega
 
 theorem no_race (l : Launch) (fits : l.Ready) (x y : CtaAccessEvent) (hx : Allowed l x) (hy : Allowed l y) :
     ctaConflicts x y = false := by
@@ -1067,6 +1151,8 @@ theorem block_sums (l : Launch) (m : Nat → UInt32) (fits : l.Fits) (k : Nat) (
   refine ⟨turn, progress, bound, races, fun done => ?_⟩
   obtain ⟨outputs, others⟩ := post done
   refine ⟨fun b hb => (outputs b hb).trans ?_, others⟩
+  change Reduction32.sum.algebra.fold l.threads (fun i => plain.seed m (b * l.threads + i)) = _
+  rw [fold_sum]
   apply sum_congr
   intro i hi
   have hx := index_lt l b i hb hi
@@ -1084,37 +1170,42 @@ end PTXModel.EmittedGroup.BlockSums
 
 namespace PTXModel.EmittedGroup
 
-open BlockSums (Launch sum sum_append sum_congr total)
+open BlockSums (Launch sum fold_sum total)
+
+/-- The ABI arguments, geometry, code and allowed memory of a counted launch. -/
+def Reduction32.launch (op : Reduction32) (inp out : BitVec 64) (blocks threads length : Nat) : Launch :=
+  { inp, out, blocks, threads, length := some length, kernel := op }
 
 /-- The ABI arguments, geometry, code and allowed memory for a launch of the emitted `sum_u32`. -/
 def sumU32Launch (inp out : BitVec 64) (blocks threads length : Nat) : Launch :=
-  { inp, out, blocks, threads, length := some length }
+  Reduction32.sum.launch inp out blocks threads length
 
 def LaunchDone (l : Launch) (c : World) : Prop :=
   ∀ b i, b < l.blocks → i < l.threads → (c.threads b i).done = true
 
-private theorem sum_pad (n k : Nat) (h : n ≤ k) (f : Nat → UInt32) :
-    sum k (fun i => if i < n then f i else 0) = sum n f := by
+private theorem fold_pad (op : ReductionAlgebra UInt32) (n k : Nat) (h : n ≤ k) (f : Nat → UInt32) :
+    op.fold k (fun i => if i < n then f i else op.identity) = op.fold n f := by
   induction k with
   | zero =>
     have hn : n = 0 := by omega
-    simp [hn, sum]
+    simp [hn]
   | succ k ih =>
     by_cases hn : n = k + 1
     · subst n
-      exact sum_congr _ _ _ fun i hi => if_pos hi
-    · rw [sum, if_neg (show ¬ k < n by omega), UInt32.add_zero]
+      exact op.fold_congr _ _ _ fun i hi => if_pos hi
+    · rw [ReductionAlgebra.fold, if_neg (show ¬ k < n by omega), op.rightIdentity]
       exact ih (by omega)
 
-private theorem total_eq_slice (inp out : BitVec 64) (blocks threads length : Nat) (m : Nat → UInt32) (b : Nat) :
-    total (sumU32Launch inp out blocks threads length) m b =
-      sum (min threads (length - b * threads)) (fun i => m (inp.toNat + (b * threads + i) * 4)) := by
+private theorem total_eq_slice (op : Reduction32) (inp out : BitVec 64) (blocks threads length : Nat)
+    (m : Nat → UInt32) (b : Nat) :
+    total (op.launch inp out blocks threads length) m b =
+      op.algebra.fold (min threads (length - b * threads)) (fun i => m (inp.toNat + (b * threads + i) * 4)) := by
   let take := min threads (length - b * threads)
   have ht : take ≤ threads := Nat.min_le_left _ _
-  change sum threads (fun i => if b * threads + i < length then m (inp.toNat + (b * threads + i) * 4) else 0) =
-    sum take _
-  rw [← sum_pad take threads ht]
-  refine sum_congr _ _ _ fun i hi => ?_
+  change op.algebra.fold threads (fun i => if b * threads + i < length then
+    m (inp.toNat + (b * threads + i) * 4) else op.algebra.identity) = op.algebra.fold take _
+  rw [← fold_pad op.algebra take threads ht]
+  refine op.algebra.fold_congr _ _ _ fun i hi => ?_
   have h : b * threads + i < length ↔ i < take := by
     dsimp [take]
     omega
@@ -1143,7 +1234,7 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
   obtain ⟨turn, progress, bound, races, post⟩ := BlockSums.reduction l m ready' k rfl n c steps
   have frame : ∀ a, (∀ b, b < blocks → a ≠ out.toNat + b * 4) → c.memory a = m a :=
     fun a h => inv.others a (fun b hb _ => h b hb)
-  refine ⟨turn, progress, by simpa [l, sumU32Launch, Launch.offset] using bound, races, frame, ?_, ?_⟩
+  refine ⟨turn, progress, by simpa [l, sumU32Launch, Reduction32.launch, Launch.offset] using bound, races, frame, ?_, ?_⟩
   · intro i hi
     apply frame
     intro b hb
@@ -1152,15 +1243,16 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
   · intro done b hb
     have zero : 0 < l.threads := Nat.two_pow_pos k
     have terminal := (inv.thread b 0 hb zero).done (done b 0 hb zero)
-    exact ⟨(inv.stored b hb terminal).2, ((post done).1 b hb).trans (total_eq_slice _ _ _ _ _ _ _)⟩
+    refine ⟨(inv.stored b hb terminal).2, ((post done).1 b hb).trans ?_⟩
+    simpa only [fold_sum] using total_eq_slice Reduction32.sum inp out blocks (2 ^ k) length m b
 
 /-- A schedule prefix of the emitted `sum_u32` can always be extended to a completed execution. -/
-theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
-    (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
+theorem Reduction32.finishes (op : Reduction32) (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
+    (l : Launch) (layout : l = op.launch inp out blocks (2 ^ k) length)
     (ready : l.Ready) (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
     ∃ more final, l.runGrid.Steps more c final ∧ LaunchDone l final := by
   subst l
-  let l := sumU32Launch inp out blocks (2 ^ k) length
+  let l := op.launch inp out blocks (2 ^ k) length
   have ready' : l.Ready := ready
   have extend (fuel : Nat) : ∀ n c, l.runGrid.Steps n (World.start m) c → BlockSums.left l c ≤ fuel →
       ∃ more final, l.runGrid.Steps more c final ∧ LaunchDone l final := by
@@ -1185,6 +1277,12 @@ theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat 
       obtain ⟨more, final, extended, completed⟩ := ih (n + 1) next (.more path step) (by omega)
       exact ⟨1 + more, final, Grid.Steps.append (.more (.none c) step) extended, completed⟩
   exact extend _ n c steps (Nat.le_refl _)
+
+theorem sum_u32_finishes (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
+    (l : Launch) (layout : l = sumU32Launch inp out blocks (2 ^ k) length)
+    (ready : l.Ready) (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
+    ∃ more final, l.runGrid.Steps more c final ∧ LaunchDone l final :=
+  Reduction32.sum.finishes inp out blocks k length m l layout ready n c steps
 
 /-! ## Repeated launches -/
 
@@ -1215,88 +1313,90 @@ private theorem blocks_shrink {threads n : Nat} (wide : 1 < threads) (again : re
 /-- A pass receives the length and the input cells and gives back the output cells. The host launches
 even for an empty input, stops on a single output, and otherwise supplies all of a pass's outputs
 as the next input. Cells outside the given length are ignored. -/
-def sumU32Host (threads : Nat) (wide : 1 < threads) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
+def reductionHost (threads : Nat) (wide : 1 < threads) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
     (n : Nat) (values : Nat → UInt32) : UInt32 :=
   let blocks := reductionBlocks threads n
   let next := pass n values
-  if h : blocks = 1 then next 0 else sumU32Host threads wide pass blocks next
+  if h : blocks = 1 then next 0 else reductionHost threads wide pass blocks next
 termination_by n
 decreasing_by exact blocks_shrink wide h
 
 /-- A pass is realized by a completed execution of the emitted kernel for these input cells. -/
-def SumU32Pass (inp out : BitVec 64) (threads : Nat) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
+def Reduction32.Pass (op : Reduction32) (inp out : BitVec 64) (threads : Nat)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32)
     (n : Nat) (values : Nat → UInt32) : Prop :=
-  let l := sumU32Launch inp out (reductionBlocks threads n) threads n
+  let l := op.launch inp out (reductionBlocks threads n) threads n
   l.Ready ∧ ∃ m c steps, (∀ i, i < n → m (inp.toNat + i * 4) = values i) ∧
     l.runGrid.Steps steps (World.start m) c ∧ LaunchDone l c ∧
     ∀ b, b < l.blocks → pass n values b = c.memory (out.toNat + b * 4)
 
-private theorem sum_blocks (threads blocks : Nat) (f : Nat → UInt32) :
-    sum blocks (fun b => sum threads (fun i => f (b * threads + i))) = sum (blocks * threads) f := by
+private theorem fold_blocks (op : ReductionAlgebra UInt32) (threads blocks : Nat) (f : Nat → UInt32) :
+    op.fold blocks (fun b => op.fold threads (fun i => f (b * threads + i))) = op.fold (blocks * threads) f := by
   induction blocks with
-  | zero => simp [sum]
+  | zero => simp [ReductionAlgebra.fold]
   | succ b ih =>
-    rw [Nat.succ_mul, sum_append (b * threads) threads f, sum, ih]
-    apply congrArg (fun tail => sum (b * threads) f + tail)
-    exact sum_congr _ _ _ fun i _ => by rw [Nat.add_comm i (b * threads)]
+    rw [Nat.succ_mul, op.fold_append (b * threads) threads f, ReductionAlgebra.fold, ih]
+    apply congrArg (op.combine (op.fold (b * threads) f))
+    exact op.fold_congr _ _ _ fun i _ => by rw [Nat.add_comm i (b * threads)]
 
-private theorem sum_pass (inp out : BitVec 64) (k n : Nat) (pass : Nat → (Nat → UInt32) → Nat → UInt32)
-    (values : Nat → UInt32) (run : SumU32Pass inp out (2 ^ k) pass n values) :
-    sum (reductionBlocks (2 ^ k) n) (pass n values) = sum n values := by
+private theorem fold_pass (op : Reduction32) (inp out : BitVec 64) (k n : Nat)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
+    (run : op.Pass inp out (2 ^ k) pass n values) :
+    op.algebra.fold (reductionBlocks (2 ^ k) n) (pass n values) = op.algebra.fold n values := by
   let threads := 2 ^ k
   let blocks := reductionBlocks threads n
-  let l := sumU32Launch inp out blocks threads n
+  let l := op.launch inp out blocks threads n
+  let padded (i : Nat) := if i < n then values i else op.algebra.identity
   have covers : n ≤ blocks * threads := blocks_cover (Nat.two_pow_pos k) n
   obtain ⟨ready, m, c, steps, input, path, done, result⟩ := run
   have outputs := (BlockSums.reduction l m ready k rfl steps c path).2.2.2.2 done
   calc
-    sum blocks (pass n values) =
-        sum blocks (fun b => sum threads (fun i => if b * threads + i < n then values (b * threads + i) else 0)) := by
-      refine sum_congr _ _ _ fun b hb => (result b hb).trans ((outputs.1 b hb).trans ?_)
-      refine sum_congr _ _ _ fun i _ => ?_
-      change (if b * threads + i < n then m (inp.toNat + (b * threads + i) * 4) else 0) = _
+    op.algebra.fold blocks (pass n values) =
+        op.algebra.fold blocks (fun b => op.algebra.fold threads (fun i => padded (b * threads + i))) := by
+      refine op.algebra.fold_congr _ _ _ fun b hb => (result b hb).trans ((outputs.1 b hb).trans ?_)
+      refine op.algebra.fold_congr _ _ _ fun i _ => ?_
+      change (if b * threads + i < n then m (inp.toNat + (b * threads + i) * 4) else op.algebra.identity) = _
       by_cases h : b * threads + i < n
-      · simp [h, input _ h]
-      · simp [h]
-    _ = sum (blocks * threads) (fun i => if i < n then values i else 0) :=
-      sum_blocks threads blocks (fun i => if i < n then values i else 0)
-    _ = sum n values := sum_pad _ _ covers _
+      · simp [padded, h, input _ h]
+      · simp [padded, h]
+    _ = op.algebra.fold (blocks * threads) padded := fold_blocks op.algebra threads blocks padded
+    _ = op.algebra.fold n values := fold_pad op.algebra _ _ covers _
 
-/-- Any choices of completed schedules for the passes give the same wrapped sum. -/
-theorem sum_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+/-- Any choices of completed schedules for the passes give the same fold. -/
+theorem Reduction32.host (op : Reduction32) (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
     (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
-    (runs : ∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) :
-    sumU32Host (2 ^ k) wide pass length values = sum length values := by
-  have correct (n : Nat) : n ≤ length → ∀ v, sumU32Host (2 ^ k) wide pass n v = sum n v := by
+    (runs : ∀ n, n ≤ length → ∀ v, op.Pass inp out (2 ^ k) pass n v) :
+    reductionHost (2 ^ k) wide pass length values = op.algebra.fold length values := by
+  have correct (n : Nat) : n ≤ length → ∀ v, reductionHost (2 ^ k) wide pass n v = op.algebra.fold n v := by
     induction n using Nat.strongRecOn
     rename_i n ih
     intro hn v
-    have pass_sum := sum_pass inp out k n pass v (runs n hn v)
-    rw [sumU32Host]
+    have pass_fold := fold_pass op inp out k n pass v (runs n hn v)
+    rw [reductionHost]
     split
     next one =>
-      simpa [one, sum] using pass_sum
+      simpa [one, ReductionAlgebra.fold, op.algebra.leftIdentity] using pass_fold
     next again =>
       have smaller := blocks_shrink wide again
       rw [ih _ smaller (by omega) (pass n v)]
-      exact pass_sum
+      exact pass_fold
   exact correct length (Nat.le_refl _) values
 
 /-- Suitable buffers at each length suffice to realize the host by completed emitted launches. -/
-theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
-    (ready : ∀ n, n ≤ length → (sumU32Launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n).Ready) :
-    ∃ pass, (∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) ∧
-      ∀ values, sumU32Host (2 ^ k) wide pass length values = sum length values := by
+theorem Reduction32.host_exists (op : Reduction32) (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (ready : ∀ n, n ≤ length → (op.launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n).Ready) :
+    ∃ pass, (∀ n, n ≤ length → ∀ v, op.Pass inp out (2 ^ k) pass n v) ∧
+      ∀ values, reductionHost (2 ^ k) wide pass length values = op.algebra.fold length values := by
   let initial (v : Nat → UInt32) : Nat → UInt32 := fun a => v ((a - inp.toNat) / 4)
   have reaches (n : Nat) (hn : n ≤ length) (v : Nat → UInt32) :
-      let l := sumU32Launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n
+      let l := op.launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n
       ∃ c steps, l.runGrid.Steps steps (World.start (initial v)) c ∧ LaunchDone l c := by
     obtain ⟨steps, c, path, done⟩ :=
-      sum_u32_finishes inp out _ k n (initial v) _ rfl (ready n hn) 0 _ (.none _)
+      op.finishes inp out _ k n (initial v) _ rfl (ready n hn) 0 _ (.none _)
     exact ⟨c, steps, path, done⟩
   let pass (n : Nat) (v : Nat → UInt32) (b : Nat) : UInt32 :=
-    if h : n ≤ length then (Classical.choose (reaches n h v)).memory (out.toNat + b * 4) else 0
-  have runs (n : Nat) (h : n ≤ length) (v : Nat → UInt32) : SumU32Pass inp out (2 ^ k) pass n v := by
+    if h : n ≤ length then (Classical.choose (reaches n h v)).memory (out.toNat + b * 4) else op.algebra.identity
+  have runs (n : Nat) (h : n ≤ length) (v : Nat → UInt32) : op.Pass inp out (2 ^ k) pass n v := by
     obtain ⟨steps, path, done⟩ := Classical.choose_spec (reaches n h v)
     refine ⟨ready n h, initial v, Classical.choose (reaches n h v), steps, ?_, path, done, ?_⟩
     · intro i _
@@ -1304,12 +1404,30 @@ theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2
       simp [initial, cell]
     · intro b _
       simp [pass, h]
-  exact ⟨pass, runs, fun v => sum_u32_host inp out k length wide pass v runs⟩
+  exact ⟨pass, runs, fun v => op.host inp out k length wide pass v runs⟩
+
+def sumU32Host := reductionHost
+
+def SumU32Pass := Reduction32.sum.Pass
+
+/-- Any choices of completed schedules for the passes give the same wrapped sum. -/
+theorem sum_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
+    (runs : ∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) :
+    sumU32Host (2 ^ k) wide pass length values = sum length values := by
+  simpa only [sumU32Host, fold_sum] using Reduction32.sum.host inp out k length wide pass values runs
+
+/-- Suitable buffers at each length suffice to realize the host by completed emitted launches. -/
+theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (ready : ∀ n, n ≤ length → (sumU32Launch inp out (reductionBlocks (2 ^ k) n) (2 ^ k) n).Ready) :
+    ∃ pass, (∀ n, n ≤ length → ∀ v, SumU32Pass inp out (2 ^ k) pass n v) ∧
+      ∀ values, sumU32Host (2 ^ k) wide pass length values = sum length values := by
+  simpa only [SumU32Pass, sumU32Host, fold_sum] using Reduction32.sum.host_exists inp out k length wide ready
 
 private theorem example_ready (n : Nat) (hn : n ≤ 5) :
     (sumU32Launch 4096 65536 (reductionBlocks 4 n) 4 n).Ready := by
   have hb : reductionBlocks 4 n ≤ 2 := by unfold reductionBlocks; omega
-  constructor <;> simp [sumU32Launch, Launch.inputWords] <;> omega
+  constructor <;> simp [sumU32Launch, Reduction32.launch, Launch.inputWords] <;> omega
 
 private def fiveValues : Nat → UInt32
   | 0 => 0xFFFFFFFF
