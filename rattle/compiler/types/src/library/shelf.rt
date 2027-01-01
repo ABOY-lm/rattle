@@ -29,6 +29,8 @@ use encoding::Keys;
 use memo::{Memo, Suits};
 use std::marker::Model;
 
+/// The items of one library, either made here or packed in a file. Those of a file are decoded one by
+/// one, when they are first used, and then kept.
 #[derive(Drop)]
 pub struct Shelf {
     /// It is empty if there is a file.
@@ -67,6 +69,7 @@ struct Place {
 }
 
 impl Place {
+    /// The place at `position` in `file`. It doesn't check that the file has an item there.
     #[inline]
     fn of(file: &Packed, position: usize) -> Self
         ensures { IsPlace file.now position result }
@@ -87,6 +90,8 @@ impl Suits<Place> for Item {
 
 const CHUNK: usize = 16;
 
+/// The cells of `CHUNK` items in a row. They are made together when one of them is first used, so a
+/// shelf starts with few memos. The cells of the last chunk may go past the file's end.
 #[derive(Drop)]
 struct Chunk {
     cells: Vec<Cell>,
@@ -100,6 +105,7 @@ impl Suits<Place> for Chunk {
     };
 }
 
+/// All the items of a file, decoded, as [`Shelf::all`] keeps them.
 #[derive(Drop)]
 struct Unpacked {
     items: List<Item>,
@@ -112,6 +118,7 @@ impl Suits<Option<Packed>> for Unpacked {
 }
 
 impl Shelf {
+    /// A shelf of items that need no decoding. It has no file, so `packed_len` and the like give `None`.
     pub(super) fn made(items: List<Item>) -> Self {
         let file = None;
         let all = Memo::new(&file);
@@ -124,6 +131,8 @@ impl Shelf {
         }
     }
 
+    /// A shelf of the items in `file`, none of which this decodes. It is `None` if the file
+    /// names a stand-in that it doesn't have, or has no stand-in for some row.
     pub(super) fn packed(file: Packed) -> Option<Self> {
         let count = whole_rows::<Item>(&file)?;
         let chunks = memos(&file, 0, CHUNK, count / CHUNK + 1);
@@ -138,6 +147,8 @@ impl Shelf {
         })
     }
 
+    /// The items that take no decoding: all of them if they were made here, or else the few that the file
+    /// keeps whole. Those have an order of their own, so an index into them isn't an item's position.
     pub(super) fn unpacked(&self) -> &[Item] {
         match &self.file {
             Some(file) => file.kept(),
@@ -145,6 +156,7 @@ impl Shelf {
         }
     }
 
+    /// How many items the file has, or `None` if the items were made here.
     pub(crate) fn packed_len(&self) -> Option<usize> {
         Some(self.file.as_ref()?.len())
     }
@@ -155,6 +167,8 @@ impl Shelf {
         Some(self.file.as_ref()?.position_of(id))
     }
 
+    /// The ids of the file's items, with the index to search them by. This copies none of them. It is
+    /// `None` if the items were made here.
     pub(crate) fn stored_ids(&self) -> Option<Keys>
         ensures { IfSome result (λ it. AreIdsOf self.now it.keys) }
     {
@@ -164,6 +178,8 @@ impl Shelf {
         }
     }
 
+    /// The same ids as a slice, which the first call copies out of the file. It is `None` if the items
+    /// were made here.
     pub(crate) fn packed_ids(&self) -> Option<&[ItemId]>
         ensures { IfSome result (λ it. AreIdsOf self.now it.now) }
     {
