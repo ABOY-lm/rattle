@@ -181,6 +181,7 @@ pub(crate) fn has_sorts(items: &Items, sorts: &[Need]) -> bool
     true
 }
 
+/// Adds what the types in `table` name, each with the number of its children.
 fn add_table(sorts: &mut Vec<Need>, table: &Table, seen: &mut ItemIndex)
     ensures { AddsTable sorts.old sorts.new table.now }
 {
@@ -190,6 +191,9 @@ fn add_table(sorts: &mut Vec<Need>, table: &Table, seen: &mut ItemIndex)
     }
 }
 
+/// Adds the item that `head` names, if any. The item may have no more parameters than the head has
+/// `children`. A bound has no argument for one or two of its trait's parameters, so those are allowed
+/// on top. For a witness by a rule of the language, any number will do.
 #[inline]
 fn add_head(sorts: &mut Vec<Need>, head: Head, children: usize, seen: &mut ItemIndex)
     ensures { AddsHead sorts.old sorts.new head children }
@@ -210,6 +214,8 @@ fn add_head(sorts: &mut Vec<Need>, head: Head, children: usize, seen: &mut ItemI
     }
 }
 
+/// Adds the trait or the impl that a function is a member of. Nothing is added for any other item. The
+/// impl may have no more parameters than the function, which has all of the impl's.
 fn add_owner(sorts: &mut Vec<Need>, item: &Item, seen: &mut ItemIndex)
     ensures { AddsOwner sorts.old sorts.new item.now }
 {
@@ -236,6 +242,8 @@ fn add_sort(sorts: &mut Vec<Need>, need: Need, seen: &mut ItemIndex)
     }
 }
 
+/// Whether the need at `position` covers this one: the same id and sort, and no more parameters
+/// allowed. `position` is only a hint: a wrong one gives `false`, and the need is at worst listed twice.
 #[inline]
 fn is_listed(sorts: &[Need], position: Option<usize>, need: Need) -> bool
     ensures { IsTrue result → AddsSort sorts.now sorts.now need }
