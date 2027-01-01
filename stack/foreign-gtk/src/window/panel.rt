@@ -70,6 +70,15 @@ pub fn show(window: u64, panel: &Panel<'_>, answer: Answer) -> Result<(), NotSho
     Ok(())
 }
 
+/// The names that have this ending, in any case, as GTK's list and the desktop's portal match them.
+fn pattern(extension: &str) -> String {
+    let any_case = |letter: char| match letter.is_ascii_alphabetic() {
+        true => format!("[{}{}]", letter.to_ascii_lowercase(), letter.to_ascii_uppercase()),
+        false => letter.to_string(),
+    };
+    format!("*.{}", extension.chars().map(any_case).collect::<String>())
+}
+
 /// Configures a native chooser without showing it while the page is being answered.
 fn make(run: &Running, parent: Ptr, panel: &Panel<'_>) -> Dialog {
     let api = run.api;
@@ -105,7 +114,7 @@ fn make(run: &Running, parent: Ptr, panel: &Panel<'_>) -> Dialog {
             let filter = (api.filter_new)();
             for extension in panel.extensions {
                 if !extension.contains(['*', '?']) {
-                    if let Ok(pattern) = CString::new(format!("*.{extension}")) {
+                    if let Ok(pattern) = CString::new(pattern(extension)) {
                         (api.filter_pattern)(filter, pattern.as_ptr());
                     }
                 }
@@ -280,6 +289,8 @@ pub(super) mod test_support {
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(answers, [true; 4]);
         assert_eq!(refusals, [false; 6]);
+        assert_eq!(pattern("txt"), "*.[tT][xX][tT]");
+        assert_eq!(pattern("tar.B2"), "*.[tT][aA][rR].[bB]2");
     }
 
     /// Checks that a retired chooser cannot deliver responses during or after its destruction.
