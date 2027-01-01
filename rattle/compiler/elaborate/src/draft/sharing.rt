@@ -388,8 +388,8 @@ impl Sharing {
     }
 
     /// Writes one shared tail, once at the end of its scope: clears its block, releases its
-    /// chain, then jumps to its target (or the detour) when it has one, and returns the kept
-    /// variable otherwise. Does nothing when the draft has no such tail.
+    /// chain up to the next shared tail, then jumps to its target (or the detour) when it has
+    /// one, and returns the kept variable otherwise. Does nothing when the draft has no such tail.
     fn write_shared(&mut self, out: &mut Rewrite<'_>, span: Span, id: TailId)
         ensures { out.new ≡ out.old }
     {
