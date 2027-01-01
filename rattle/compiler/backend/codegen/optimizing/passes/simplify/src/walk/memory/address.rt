@@ -503,8 +503,9 @@ fn ordered(addr: Addr) -> Addr
     addr
 }
 
-/// Runs `fold_once::<R>` up to `MAX_STEPS` times, retrying on `swapped` when a step stops, then
-/// canonicalizes an unscaled pair with `ordered`. Unlike `folded`, does not call `rescaled`.
+/// Loops up to `MAX_STEPS` iterations; each calls `fold_once::<R>` and retries once on `swapped`
+/// if the first call returns `Step::Done`. Then canonicalizes an unscaled pair with `ordered`.
+/// Unlike `folded`, does not call `rescaled`.
 #[inline(always)]
 fn fold<R: Regroups>(w: &mut Walk, addr: Addr) -> Addr
     requires { WalkOk w.old × AddrLive (out_of w.old) addr }
