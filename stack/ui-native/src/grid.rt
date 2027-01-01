@@ -574,16 +574,11 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         }
     }
     for track in tracks.iter_mut() { track.limit = Some(track.limit.unwrap_or(track.base)); }
-    // Tracks grow up to their limits.
+    // Tracks grow up to their limits. Without a height they all reach them, in Chrome also past `max-height`.
     if let Some(size) = room.size {
         spread(tracks, size - total(tracks, gap), false);
     } else {
-        let before = tracks.to_vec();
         for track in tracks.iter_mut() { track.base = track.limit.unwrap_or(track.base); }
-        if total(tracks, gap) > room.bounds[1] {
-            tracks.copy_from_slice(&before);
-            spread(tracks, room.bounds[1] - total(tracks, gap), false);
-        }
     }
     if tracks.iter().all(|track: &Sizing| track.flex.is_none()) { return Ok(()); }
     let gaps = gap * (tracks.len() as i64 - 1);

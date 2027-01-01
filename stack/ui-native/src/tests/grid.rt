@@ -108,6 +108,13 @@ fn rows_with_shares_follow_the_content_and_the_limits_of_the_height() {
 }
 
 #[test]
+fn automatic_rows_grow_past_the_largest_height() {
+    check("grid-template-rows:minmax(8px, auto) 5px;max-height:10px", &["height:22px", ""],
+          &[[0, 0, 100, 22], [0, 22, 100, 5]]);
+    assert_eq!(height("grid-template-rows:minmax(8px, auto) 5px;max-height:10px", &["height:22px", ""]), 10 * 64);
+}
+
+#[test]
 fn items_go_to_their_lines_and_the_others_fill_the_free_cells() {
     let grid = "grid-template-columns:repeat(3, 20px);grid-auto-rows:10px";
     check(grid, &["grid-area:1 / 2", "", "grid-column:span 2", "grid-column:-2 / -1", "grid-row:1"],
