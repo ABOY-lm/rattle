@@ -634,7 +634,8 @@ fn check_should_panic(attribute: Attribute<'_>) -> Outcome<()> {
     }
 }
 
-/// Reports whether the attributes include `#[non_exhaustive]`.
+/// Reports whether an attribute named `#[non_exhaustive]` is present.
+/// It checks only the name, not the attribute's shape.
 pub(crate) fn is_non_exhaustive(attributes: Attributes<'_>) -> bool {
     find(attributes, "non_exhaustive").is_some()
 }
