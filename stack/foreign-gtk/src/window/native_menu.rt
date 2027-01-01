@@ -23,13 +23,43 @@ pub(super) struct Menus {
 /// Owns a GTK menu root and indexes its enabled items by program ID.
 struct Native {
     root: Object,
-    items: Vec<(u64, Ptr)>,
+    items: Items,
+    deactivate: c_ulong,
 }
 
 impl Drop for Native {
     fn drop(&mut self) {
-        // SAFETY: we own a reference even if GTK has already removed this widget from its parent.
-        unsafe { (self.root.api.destroy)(self.root.ptr) };
+        // Keep each item alive and disconnect its actions before destroying the menu tree.
+        self.items.signals.clear();
+        let Object { ptr, api } = self.root;
+        // SAFETY: the root and any deactivate handler are live while we own this reference.
+        unsafe {
+            if self.deactivate != 0 {
+                (api.disconnect)(ptr, self.deactivate);
+            }
+            (api.destroy)(ptr);
+        }
+    }
+}
+
+/// Looks up enabled app commands and owns the signal connections for all enabled items.
+#[derive(Default)]
+struct Items {
+    by_number: Vec<(u64, Ptr)>,
+    signals: Vec<ItemSignal>,
+}
+
+/// Keeps an item alive until its activation is disconnected.
+struct ItemSignal {
+    item: Object,
+    handler: c_ulong,
+}
+
+impl Drop for ItemSignal {
+    fn drop(&mut self) {
+        let Object { ptr, api } = self.item;
+        // SAFETY: the reference in item keeps the signal valid through disconnection.
+        unsafe { (api.disconnect)(ptr, self.handler) };
     }
 }
 
@@ -104,7 +134,7 @@ pub(super) fn add_bar(run: &Running, shown: Shown) {
     // SAFETY: GTK is initialized. The new bar is floating. Sink one reference for Native,
     // and let the live GtkBox retain its own reference when packing the bar.
     let ptr = unsafe { (api.ref_sink)((api.menu_bar)()) };
-    let mut bar = Native { root: Object { ptr, api }, items: Vec::new() };
+    let mut bar = Native { root: Object { ptr, api }, items: Items::default(), deactivate: 0 };
     for menu in model.iter() {
         let title = CString::new(menu.title.as_str()).unwrap_or_default();
         // SAFETY: the label is copied. Both menu widgets below have floating references sunk by GTK.
@@ -141,11 +171,18 @@ pub(super) fn popup(run: &Running, shown: Shown, entries: &Menu) {
     let prior = run.menus.borrow_mut().popup.take();
     drop(prior);
     let api = run.api;
-    let mut items = Vec::new();
+    let mut items = Items::default();
     // SAFETY: make returns a floating menu. Take ownership until the popup deactivates.
     let ptr = unsafe { (api.ref_sink)(make(api, shown, entries, &mut items)) };
+    // SAFETY: the signal is attached to the live, owned popup root.
+    let deactivate = unsafe {
+        (api.connect)(ptr, c"deactivate".as_ptr(),
+            transmute::<unsafe extern "C" fn(Ptr, Ptr), Callback>(deactivated), null_mut(), None, 0)
+    };
     let mut state = run.menus.borrow_mut();
-    state.popup = Some(Popup { window: shown.number, menu: Native { root: Object { ptr, api }, items }, closed: false });
+    state.popup = Some(Popup {
+        window: shown.number, menu: Native { root: Object { ptr, api }, items, deactivate }, closed: false,
+    });
     let event = state.input.as_ref().filter(|input| input.window == shown.number).map(|input| {
         // SAFETY: input owns a valid GdkEvent. Keep a private copy across popup dispatch.
         Input { window: input.window, event: unsafe { (api.event_copy)(input.event) }, api }
@@ -153,8 +190,6 @@ pub(super) fn popup(run: &Running, shown: Shown, entries: &Menu) {
     drop(state);
     // SAFETY: the menu is live. The copied GdkEvent, if present, belongs to the requesting view.
     unsafe {
-        (api.connect)(ptr, c"deactivate".as_ptr(),
-            transmute::<unsafe extern "C" fn(Ptr, Ptr), Callback>(deactivated), null_mut(), None, 0);
         if let Some(input) = event.as_ref().filter(|input| !(api.event_window)(input.event).is_null()) {
             (api.menu_popup)(ptr, input.event);
         } else {
@@ -165,6 +200,9 @@ pub(super) fn popup(run: &Running, shown: Shown, entries: &Menu) {
             if !window.is_null() && (api.translate)(shown.view, shown.window, 0, 0, &mut rect.x, &mut rect.y) != 0 {
                 const NORTH_WEST: c_int = 1; // GDK_GRAVITY_NORTH_WEST.
                 (api.menu_popup_at_rect)(ptr, window, &rect, NORTH_WEST, NORTH_WEST, null_mut());
+            } else {
+                let unused = run.menus.borrow_mut().popup.take();
+                drop(unused);
             }
         }
     }
@@ -196,7 +234,7 @@ pub(super) fn choose(run: &Running, window: u64, number: u64) {
         let state = run.menus.borrow();
         state.bars.iter().find(|(owner, _)| *owner == window)
             .or_else(|| state.bars.first())
-            .and_then(|(_, bar)| bar.items.iter().find(|(item, _)| *item == number).map(|(_, ptr)| *ptr))
+            .and_then(|(_, bar)| bar.items.by_number.iter().find(|(item, _)| *item == number).map(|(_, ptr)| *ptr))
     };
     if let Some(item) = item {
         // SAFETY: the native bar retains this enabled GtkMenuItem. No state borrow spans activation.
@@ -207,7 +245,7 @@ pub(super) fn choose(run: &Running, window: u64, number: u64) {
 /// Builds a floating menu, with child references owned by its GTK shell.
 ///
 /// SAFETY: called on the GTK thread while shown and its accelerator group are live.
-unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Vec<(u64, Ptr)>) -> Ptr {
+unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Items) -> Ptr {
     // SAFETY: GTK is initialized. Shells sink appended items, and menu items sink their submenus.
     unsafe {
         let shell = (api.menu_new)();
@@ -221,16 +259,16 @@ unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Vec<(u64, Ptr)>
                     holder
                 }
                 Entry::Item(item) => {
-                    let child = action_item(api, shown, &item.label, Command::Item(item.number), item.checked, item.enabled, &item.key, item.held);
+                    let child = action_item(api, shown, &item.label, Command::Item(item.number), item.checked, item.enabled, &item.key, item.held, items);
                     if item.enabled {
-                        items.push((item.number, child));
+                        items.by_number.push((item.number, child));
                     }
                     child
                 }
                 Entry::System { label, action, key } => {
                     let command = system(action);
                     let held = Held { control: true, shift: *key == "Z", ..Held::default() };
-                    action_item(api, shown, label, command.unwrap_or(Command::Item(0)), false, command.is_some(), key, held)
+                    action_item(api, shown, label, command.unwrap_or(Command::Item(0)), false, command.is_some(), key, held, items)
                 }
             };
             (api.menu_append)(shell, child);
@@ -241,7 +279,7 @@ unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Vec<(u64, Ptr)>
 }
 
 /// Creates a GTK item and wires its command and any accelerator into activation.
-unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, checked: bool, enabled: bool, key: &str, held: Held) -> Ptr {
+unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, checked: bool, enabled: bool, key: &str, held: Held, items: &mut Items) -> Ptr {
     let label = CString::new(label).unwrap_or_default();
     // SAFETY: GTK copies the label. The item is floating, its group is live, and the activation
     // record is exclusive to this signal closure until GTK calls free_action.
@@ -259,6 +297,8 @@ unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, ch
             let handler = (api.connect)(item, c"activate".as_ptr(),
                 transmute::<unsafe extern "C" fn(Ptr, Ptr), Callback>(activated), data.cast(), Some(free_action), 0);
             (*data).handler.set(handler);
+            let ptr = (api.ref_sink)(item);
+            items.signals.push(ItemSignal { item: Object { ptr, api }, handler });
             if let Some(key) = key.chars().next() {
                 let key = keyval(api, key);
                 (api.accelerator)(item, c"activate".as_ptr(), shown.accelerators, key, mask(held), 1);
@@ -369,4 +409,67 @@ unsafe extern "C" fn input(view: Ptr, event: Ptr, _: Ptr) -> c_int {
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{shown, test_run, Idle};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static DISCONNECTED: RefCell<Vec<(usize, c_ulong)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Records each disconnection against its original menu widget.
+    unsafe extern "C" fn disconnect(widget: Ptr, handler: c_ulong) {
+        DISCONNECTED.with_borrow_mut(|calls| calls.push((widget as usize, handler)));
+    }
+
+    /// Returns a stand-in for an owned menu root.
+    unsafe extern "C" fn menu() -> Ptr { 42usize as Ptr }
+
+    /// Returns the same menu widget as an owned reference.
+    unsafe extern "C" fn sink(widget: Ptr) -> Ptr { widget }
+
+    /// Records an item or menu destroy request.
+    unsafe extern "C" fn destroy(widget: Ptr) { unsafe { disconnect(widget, 0) } }
+
+    /// Reserves a handler ID that native teardown must disconnect.
+    unsafe extern "C" fn connect(_: Ptr, _: *const std::ffi::c_char, _: Callback, _: Ptr,
+        _: Option<unsafe extern "C" fn(Ptr, Ptr)>, _: c_int) -> c_ulong { 7 }
+
+    /// Checks that menus disconnect both popup and item handlers before destroying the root.
+    #[test]
+    fn a_retired_menu_disconnects_before_destroy() {
+        let mut api = Api::stub();
+        api.disconnect = disconnect;
+        api.destroy = destroy;
+        let api = Box::leak(Box::new(api));
+        let item = ItemSignal { item: Object { ptr: 10usize as Ptr, api }, handler: 3 };
+        DISCONNECTED.with_borrow_mut(Vec::clear);
+        drop(Native {
+            root: Object { ptr: 42usize as Ptr, api },
+            items: Items { by_number: Vec::new(), signals: vec![item] },
+            deactivate: 7,
+        });
+        DISCONNECTED.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(10, 3), (42, 7), (42, 0)]));
+    }
+
+    /// Checks that an unrealized owner does not keep an orphaned popup or its handler.
+    #[test]
+    fn a_popup_without_an_anchor_is_released() {
+        let mut api = Api::stub();
+        api.menu_new = menu;
+        api.ref_sink = sink;
+        api.connect = connect;
+        api.disconnect = disconnect;
+        api.destroy = destroy;
+        let owner = shown(1, 3);
+        let run = test_run(api, vec![owner], Idle::default());
+        DISCONNECTED.with_borrow_mut(Vec::clear);
+        popup(&run, owner, &Menu { title: "test".to_owned(), entries: Vec::new() });
+        assert!(run.menus.borrow().popup.is_none());
+        DISCONNECTED.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(42, 7), (42, 0)]));
+    }
 }

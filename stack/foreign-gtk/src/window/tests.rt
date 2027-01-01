@@ -81,7 +81,7 @@ unsafe extern "C" fn record_move(window: Ptr, x: c_int, y: c_int) {
 
 /// A program that records window events and supplies no actions.
 #[derive(Default)]
-struct Idle {
+pub(super) struct Idle {
     events: Rc<RefCell<Vec<(u64, Happened)>>>,
 }
 
@@ -101,19 +101,19 @@ impl Program for Idle {
 }
 
 /// Makes a window record whose GTK handle is used only for comparisons.
-fn shown(number: u64, handle: usize) -> Shown {
+pub(super) fn shown(number: u64, handle: usize) -> Shown {
     Shown {
-        number, window: handle as Ptr, view: null_mut(), visible: true, loaded: false, size: None, position: None,
+        number, window: handle as Ptr, view: null_mut(), layout: null_mut(), accelerators: null_mut(), visible: true, loaded: false, size: None, position: None,
     }
 }
 
 /// Creates the adapter with stand-ins for GTK and the desktop program.
-fn test_run(api: Api, windows: Vec<Shown>, program: Idle) -> Running {
+pub(super) fn test_run(api: Api, windows: Vec<Shown>, program: Idle) -> Running {
     let api: &'static Api = Box::leak(Box::new(api));
     Running {
         api, context: Object { api, ptr: null_mut() }, main_loop: MainLoop::new(api), url: CString::new("fixture:").unwrap(),
         follow: |_, _| Follow::Refuse, program: RefCell::new(Box::new(program)), windows: RefCell::new(windows),
-        panels: RefCell::default(), x11: false, stopping: Cell::new(false), panic: Cell::new(None),
+        panels: RefCell::default(), menus: RefCell::default(), x11: false, stopping: Cell::new(false), panic: Cell::new(None),
     }
 }
 
