@@ -3009,7 +3009,7 @@ CONTROLS = [
      "a_check_that_hangs_fails_alone_within_its_time_and_is_started_once"),
     ("metrics", "metrics/src/instrument.rt",
      "me.record(&call.request.method, &pattern,", "me.record(&call.request.method, if pattern.is_empty() { \"\" } else { &call.request.path },",
-     "requests_are_counted_and_timed_by_method_route_pattern_and_status"),
+     ("requests_are_counted_and_timed_by_method_route_pattern_and_status", "wrap_counts_times_and_handles_edge_case_route_patterns")),
     ("client", "client/src/url.rt",
      "if authority.contains('@') {", "if false {",
      "urls_that_are_not_http_or_https_are_refused"),
@@ -6522,13 +6522,16 @@ CONTROLS = [
       "cron_seconds_are_opt_in_and_use_the_same_field_rules")),
     ("jobs", "jobs/src/queue.rt",
      "waiting.job.backoff.saturating_mul(1 << doublings)", "waiting.job.backoff.saturating_mul(1 + doublings)",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "?an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/queue.rt",
      "if runs < waiting.job.tries {", "if runs <= waiting.job.tries {",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/queue.rt",
      "left.sort_by_key(|w| (w.ready, w.order));", "left.sort_by_key(|w| std::cmp::Reverse(w.order));",
-     "a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully"),
+     ("a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully",
+      "an_async_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully")),
     ("jobs", "jobs/src/schedule.rt",
      "entry.next = entry.cron.next_after(now, &self.zone);", "entry.next = entry.cron.next_after(entry.next.unwrap_or(now), &self.zone);",
      ("a_scheduler_hands_each_due_task_to_the_queue_once",
@@ -21078,7 +21081,7 @@ CONTROLS = [
     ('rpc', 'rpc/src/format.rt', 'use std::collections::BTreeSet;', 'use std::collections::HashSet as BTreeSet;', 'keys_from_the_wire_are_kept_in_no_set_with_a_fixed_hash'),
     ('ui-live', 'ui-live/src/session.rt', 'Some(_) => return Opened::Moved,', 'Some(_) => {}', 'connections_that_race_for_one_session_never_get_an_empty_one'),
     ('ui-live', 'ui-live/src/session.rt', 'if matches!(event, Event::Custom { .. }) {', 'if false {', 'an_event_that_the_client_never_sends_does_not_run'),
-    ('ui-live', 'ui-live/src/session.rt', '        let Ok(result) = catch_unwind(', '        let _map = lock(&self.sessions);\n        let Ok(result) = catch_unwind(', 'a_handler_that_waits_holds_up_only_its_own_visitor'),
+    ('ui-live', 'ui-live/src/session.rt', '|| session.runtime.event_at(&path, event))', '|| { let _map = lock(&self.sessions); session.runtime.event_at(&path, event) })', 'a_handler_that_waits_holds_up_only_its_own_visitor'),
     ('ui-live', 'ui-live/src/session.rt', '        let session = Session { runtime: Runtime::new((self.start)()), seq: 0 };', '        let map = lock(&self.sessions);\n        let session = Session { runtime: Runtime::new((self.start)()), seq: 0 };\n        drop(map);', 'an_app_that_starts_slowly_holds_up_only_its_own_session'),
     ('ui-live', 'ui-live/src/session.rt', '        drop(sessions);\n        // Each on its own', '        // Each on its own', 'a_state_may_ask_for_the_sessions_while_it_is_dropped'),
     ('object-store', 'object-store/src/sigv4.rt', 'canonical_headers.push_str(&one_space(&sorted[i].value));\n        i += 1;', 'canonical_headers.push_str(&sorted[i].value);\n        i += 1;', 'a_run_of_spaces_counts_as_one_and_a_header_given_twice_is_signed_once'),
@@ -22123,7 +22126,7 @@ def as_named(control, failed):
 
 class Waiting:
     """The tests that say nothing with Rattle yet, by crate: those of the crates that rattle.sh lists as not building,
-    those that it lists as failing, and those under cfg(panic = "unwind"), which Rattle leaves out of a build."""
+    those that it lists as failing, and those under cfg(all(panic = "unwind", panic = "abort")), which are in no build."""
 
     def __init__(self, stack=STACK):
         self.stack, self.found = stack, {}
@@ -22141,13 +22144,14 @@ class Waiting:
         return re.findall(r'^  "([^|"]+)\|', rows[1], re.M)
 
     def left_out(self, folder):
-        """The functions of FOLDER under cfg(panic = "unwind"), and the tests of its modules under it."""
+        """The functions of FOLDER under cfg(all(panic = "unwind", panic = "abort")) or a mark for abort alone, and the tests of its modules
+        under it."""
         names = set()
         for path in sorted(glob.glob(os.path.join(self.stack, folder, "src", "**", "*.r[st]"), recursive=True)):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
             for kind, name in re.findall(
-                    r'^ *#\[cfg\((?!not)[^\n]*panic = "unwind"[^\n]*\n(?: *(?:#\[|//)[^\n]*\n)* *(?:pub )?(fn|mod) (\w+)', text, re.M):
+                    r'^ *#\[cfg\((?:(?!not)[^\n]*panic = "(?:unwind|abort)"|not\(panic = "unwind")[^\n]*\n(?: *(?:#\[|//)[^\n]*\n)* *(?:pub )?(fn|mod) (\w+)', text, re.M):
                 if kind == "fn":
                     names.add(name)
                     continue
@@ -22318,7 +22322,7 @@ HARNESS = os.path.join("rattle", "bazel", "harness")
 def package_of(setting):
     """The absolute path of the package of the Rattle compiler that SETTING names, or None when it is none."""
     package = os.path.abspath(setting)
-    there = os.access(os.path.join(package, "rattle"), os.X_OK) and os.path.isfile(os.path.join(package, "std", "std.rti"))
+    there = os.access(os.path.join(package, "rattle"), os.X_OK) and os.path.isfile(os.path.join(package, "std-unwind", "std.rti"))
     return package if there else None
 
 
