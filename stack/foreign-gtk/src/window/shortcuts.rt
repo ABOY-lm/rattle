@@ -109,9 +109,10 @@ struct Presses {
 
 impl Presses {
     /// Queues a press for the shortcut that has this chord now. A key that is held down repeats: X11 sends a release
-    /// before each repeat, both with the same time. Repeats only count for the shortcut that was pressed.
+    /// before each repeat, both with the same time. Repeats only count for the shortcut that was pressed. Another key,
+    /// such as Caps Lock, changes nothing about that.
     fn press(&mut self, key: u8, time: u32, shortcut: Option<(u64, u64)>) {
-        if self.released != Some((key, time)) { self.pressed = shortcut; }
+        if shortcut.is_some() && self.released != Some((key, time)) { self.pressed = shortcut; }
         if self.pressed == shortcut { self.waiting.extend(shortcut); }
     }
 
@@ -122,8 +123,9 @@ impl Presses {
     }
 
     /// Takes the number of the next press. The ones after it wait, since the program may release their shortcut.
-    fn take(&mut self) -> Option<u64> {
-        (!self.waiting.is_empty()).then(|| self.waiting.remove(0).1)
+    /// A program that is ending hears of none.
+    fn take(&mut self, ending: bool) -> Option<u64> {
+        (!ending && !self.waiting.is_empty()).then(|| self.waiting.remove(0).1)
     }
 }
 
@@ -369,7 +371,7 @@ pub(super) fn dispatch(run: &Running) {
         let mut shortcuts = run.shortcuts.borrow_mut();
         let Some(current) = shortcuts.as_mut() else { return };
         current.collect_pressed();
-        current.presses.take()
+        current.presses.take(run.stopping.get())
     };
     let Some(number) = next else { return };
     callback(run, (), || run.program.borrow_mut().pressed(number));
@@ -408,9 +410,10 @@ pub(crate) mod test_support {
         let mut presses = Presses { waiting: vec![(1, 3), (1, 4), (2, 5), (1, 3), (2, 6)], ..Presses::default() };
         presses.forget(&|_, number| number == 3);
         assert_eq!(presses.waiting, [(1, 4), (2, 5), (2, 6)]);
-        assert_eq!(presses.take(), Some(4));
+        assert_eq!(presses.take(true), None);
+        assert_eq!(presses.take(false), Some(4));
         presses.forget(&|window, _| window == 2);
-        assert_eq!(presses.take(), None);
+        assert_eq!(presses.take(false), None);
     }
 
     /// Checks that a key that is held down repeats for the shortcut it was pressed for and for no other.
@@ -421,6 +424,12 @@ pub(crate) mod test_support {
         presses.released = Some((75, 20));
         presses.press(75, 20, Some((1, 3)));
         assert_eq!(presses.waiting, [(1, 3), (1, 3)]);
+        // Caps Lock goes down and up meanwhile.
+        presses.press(66, 21, None);
+        presses.released = Some((66, 22));
+        presses.released = Some((75, 23));
+        presses.press(75, 23, Some((1, 3)));
+        assert_eq!(presses.waiting, [(1, 3); 3]);
 
         // The shortcut is released and another one gets the chord, with the key still down.
         presses.forget(&|_, number| number == 3);

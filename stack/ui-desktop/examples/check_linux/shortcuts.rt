@@ -107,6 +107,7 @@ pub(crate) fn check_queue() {
     const RETAINED: u64 = 2;
     const REPLACEMENT: u64 = 3;
     const LAST: u64 = 4;
+    const ENDS: u64 = 5;
     // Shortcuts are the program's: any window may end one, also a window that isn't open.
     const ELSEWHERE: u64 = 9;
 
@@ -145,6 +146,11 @@ pub(crate) fn check_queue() {
             self.received.push(number);
             println!("shortcut {number} delivered");
             std::io::stdout().flush().unwrap();
+            if number == ENDS {
+                // The driver presses it once more, and no program hears of a press after it asked to stop.
+                driver("press once more", "pressed");
+                foreign_gtk::quit();
+            }
         }
         fn next(&mut self) -> Option<(u64, Act)> {
             let mut window = 1;
@@ -173,12 +179,12 @@ pub(crate) fn check_queue() {
                     Act::LetGo(REPLACEMENT)
                 }
                 7 => grab(LAST, '\u{f70c}'),
-                8 => {
+                8 => grab(ENDS, '\u{f70d}'),
+                9 => {
                     println!("shortcut reassigned");
                     std::io::stdout().flush().unwrap();
                     Act::Title("X11 shortcut reassigned".to_owned())
                 }
-                9 if self.received == [RETAINED, LAST] => Act::Close,
                 _ => return None,
             };
             self.step += 1;
