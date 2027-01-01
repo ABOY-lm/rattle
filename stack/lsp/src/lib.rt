@@ -12,7 +12,8 @@
 //! the workspace in which each unsaved file has the editor's text, and `report`
 //! reads what it printed. Hover, go to definition and completion come from
 //! `source` and `lookup`, which go by names and scopes. For a method call,
-//! `rattle analysis` can narrow the first two to one declaration. `uses`
+//! `rattle analysis` can narrow the first two to one declaration. The same
+//! check supplies scalar types for inlay hints on local bindings. `uses`
 //! uses the same information for references and refuses uncertain renames;
 //! `symbols` lists what a file declares.
 //!
