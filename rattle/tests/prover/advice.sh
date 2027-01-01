@@ -131,7 +131,16 @@ for ty in Range RangeInclusive; do
   proved "$range total_if {
       $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
     } { *a == *b }"
+  proved "$range total_if {
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ false)
+    } { *a == *b }"
 done
+
+# Exhaustion is compared after the endpoints, so it cannot excuse either call.
+told "$(range_eq RangeInclusive) total_if {
+    a.now.is_exhausted ≡ false →
+      $starts × (T-PartialEq.eq a.now.start b.now.start ≡ true → $ends)
+  } { *a == *b }" 'goal eq-ends'
 
 # A single endpoint still needs the comparison in the caller's order.
 for ty in RangeFrom RangeTo RangeToInclusive; do
