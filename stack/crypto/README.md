@@ -702,10 +702,12 @@ planted bug in `stack/controls.py`.
 Another implementation, on request (not part of the normal run). With the
 `openssl` command line (3.x) and the test program that `test.sh` builds. That program runs one test, by
 the number that `log/crypto.list` gives it, also one that is ignored otherwise. This function of the shell
-finds the number, and the commands of this page use it (`STACK_OUT` is an absolute path):
+finds the number and takes 50, with which the program ends when the test passed, for success. The commands of this
+page use it (`STACK_OUT` is an absolute path):
 
     asked() {
-      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)"
+      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)" ||
+        [ $? -eq 50 ]
     }
 
     python3 stack/crypto/outside.py 3000 7 > cases.txt

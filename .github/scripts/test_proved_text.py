@@ -108,6 +108,11 @@ class ProvedTextTests(unittest.TestCase):
         proved = "pub trait T {\n    fn f(&self) -> u8\n        ensures |r| {\n            r == 1\n        };\n}\n"
         self.assertEqual(P.without_clauses(proved), ["pub trait T {", "    fn f(&self) -> u8;", "}"])
 
+    def test_a_variable_with_the_name_of_a_clause_is_kept(self):
+        for name in ("requires", "ensures", "total_if", "panics_only_if"):
+            lines = ["pub fn f() -> u32 {", f"    let mut {name} = 1;", f"    {name} += 1;", f"    {name}", "}"]
+            self.assertEqual(P.without_clauses("\n".join(lines)), lines)
+
     def test_a_changed_line_is_named(self):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))
 

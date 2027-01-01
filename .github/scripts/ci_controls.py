@@ -753,10 +753,13 @@ CONTROLS = [
      "test_proved_text", ("test_a_changed_line_is_named", "test_a_shipped_file_of_rattle_is_read_too",
                           "test_the_shipped_function_may_be_private_to_its_crate")),
     # A clause or a model, which only a proof reads, counts as shipped text.
-    ("scripts/proved_text.py", '"requires ", "ensures ", "total_if ", "panics_only_if "', '"requires ", "ensures "',
+    ("scripts/proved_text.py", "(?:requires|ensures|total_if|panics_only_if) ", "(?:requires|ensures) ",
      "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
                           "test_a_missing_line_fails", "test_a_changed_line_is_named",
                           "test_a_shipped_file_of_rattle_is_read_too")),
+    # A line that changes a variable with the name of a clause is passed over like a contract.
+    ("scripts/proved_text.py", "(?:\\|[^|]*\\| )?\\{", "",
+     "test_proved_text", "test_a_variable_with_the_name_of_a_clause_is_kept"),
     ("scripts/proved_text.py", "MODEL.match(text)", "False",
      "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate")),
     # A line inside a text of the program is passed over like a contract.

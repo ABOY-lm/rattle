@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BEGIN = re.compile(r"// BEGIN (\S+\.rt)\b.*")
 LABEL = re.compile(r"'[a-z_]+: (?=(?:for|while|loop)\b)")
 ONLY_PROVED = ("#[total]", "#[never_panics]")
-CLAUSES = ("requires ", "ensures ", "total_if ", "panics_only_if ")
+# With its brace: each of these words may also name a variable, and a line that changes one runs.
+CLAUSE = re.compile(r"(?:requires|ensures|total_if|panics_only_if) (?:\w+ )?(?:\|[^|]*\| )?\{")
 # What a contract sees of a type. Nothing that runs is in it.
 MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
@@ -55,7 +56,7 @@ def without_clauses(rt):
             while out and out[-1].lstrip().startswith("///"):
                 out.pop()
             depth, after_ghost = braces, True
-        elif text.startswith(CLAUSES):
+        elif CLAUSE.match(text):
             depth = braces
             after_clause = depth == 0
             if text.endswith("};"):  # the last clause of a trait's method
