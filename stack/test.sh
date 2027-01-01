@@ -34,6 +34,7 @@ CRATES=(
   "pdf:pdf:"
   "toml:toml:"
   "protobuf:protobuf:"
+  "bson:bson:"
   "xml:xml:"
   "regex:regex:"
   "ui-web:ui_web:ui,ui_state,json"
