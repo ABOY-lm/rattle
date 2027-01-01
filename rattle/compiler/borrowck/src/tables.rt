@@ -491,6 +491,7 @@ impl Tables {
         self.arguments.since(start)
     }
 
+    /// The evidence `id`: what a witness or a bound showed.
     #[inline]
     pub fn evidence(&self, id: EvidenceId) -> Evidence
         requires { HasEvidence self.now id }
@@ -502,6 +503,7 @@ impl Tables {
         self.evidence.get(id)
     }
 
+    /// Stores evidence, and gives the id by which arguments name it.
     #[inline]
     pub fn push_evidence(&mut self, row: Evidence) -> EvidenceId
         requires valid { IsEvidence self.old row }
@@ -513,11 +515,13 @@ impl Tables {
         self.evidence.push(row)
     }
 
+    /// The id that the next evidence will get. What is stored from now on has this id or a later one.
     #[inline]
     pub fn next_evidence(&self) -> EvidenceId {
         self.evidence.next_id()
     }
 
+    /// A bound that an opened `for<..>` implies: the first origin outlives the second.
     #[inline]
     pub fn opened(&self, id: OpenedId) -> (OriginId, OriginId)
         requires { HasOpened self.now id }
@@ -526,6 +530,7 @@ impl Tables {
         self.opened.get(id)
     }
 
+    /// Adds a bound that an opened `for<..>` implies: `row.0` outlives `row.1`.
     #[inline]
     pub fn push_opened(&mut self, row: (OriginId, OriginId)) -> OpenedId
         requires { HasOrigin self.old row.0 × HasOrigin self.old row.1 }
@@ -535,6 +540,7 @@ impl Tables {
         self.opened.push(row)
     }
 
+    /// The id that the next bound of an opened `for<..>` will get.
     #[inline]
     pub fn next_opened(&self) -> OpenedId
         ensures { result ≡ self.now.opened }
@@ -542,6 +548,7 @@ impl Tables {
         self.opened.next_id()
     }
 
+    /// The bounds of opened `for<..>`s from `start` to the last.
     #[inline]
     pub fn opened_since(&self, start: OpenedId) -> IdRange<key::Opened>
         requires { start ≤ self.now.opened }
@@ -550,6 +557,8 @@ impl Tables {
         self.opened.since(start)
     }
 
+    /// The position at `id` as it is stored. A shape that shares rows with its last part may read them in other
+    /// roles.
     #[inline]
     pub fn position(&self, id: PositionId) -> Position
         requires { HasPosition self.now id }
@@ -568,6 +577,7 @@ impl Tables {
         self.positions.get(whole.at(whole.len() - 1 - offset))
     }
 
+    /// Appends a position and gives its id. A shape's positions are pushed from its last to its first.
     #[inline]
     pub fn push_position(&mut self, row: Position) -> PositionId
         requires { IsPosition self.old row }
@@ -578,6 +588,7 @@ impl Tables {
         self.positions.push(row)
     }
 
+    /// The id that the next position will get, where those of a shape that is about to be built start.
     #[inline]
     pub fn next_position(&self) -> PositionId
         ensures { result ≡ self.now.positions }
