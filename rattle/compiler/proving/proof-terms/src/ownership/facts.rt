@@ -473,7 +473,7 @@ impl<'a> Builder<'a> {
     }
 
     /// As `says_as`, for a value inside another. It is `Nothing` if no part has a fact, or if it has more than
-    /// `max_type_size` parts. Those get their facts when they are bound.
+    /// `max_type_size` parts. Values over that limit get no facts here, even when bound; smaller parts inside them can still get facts when bound.
     fn part_says(&mut self, ty: &Type<'a>, mut counted: Counted) -> (Says<'a>, Counted) {
         let mut size = self.size_of_value(ty, counted);
         if size.is_none() && counted == Counted::Shown {
@@ -548,7 +548,7 @@ impl<'a> Builder<'a> {
         self.facts_in(Part::new(ty, value, String::from(name), Vec::new()))
     }
 
-    /// Collects the facts for `whole` and the parts inside it. Parts too large to show are skipped here and get their facts when they are bound.
+    /// Collects the facts for `whole` and the parts inside it. Values over `max_type_size` parts get no facts here, even when bound; smaller parts inside them can still get facts when bound.
     fn facts_in(&mut self, whole: Part<'a>) -> Vec<Fact<'a>> {
         let (mut fold, mut visit) = (Fold::new(), Visit::Enter(whole));
         loop {
