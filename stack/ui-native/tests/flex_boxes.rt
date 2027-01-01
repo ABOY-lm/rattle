@@ -92,6 +92,10 @@ fn sample(case: usize) -> Element {
                 "flex:none; width:1px; height:1px", vec![])).collect();
             node("main", "root", "display:flex; width:40.28125px; justify-content:space-between", children)
         }
+        103 => node("main", "root", "display:flex; width:100px; justify-content:stretch", vec![
+            node("div", "a", "width:20px; height:10px", vec![]),
+            node("div", "b", "width:30px; height:10px", vec![]),
+        ]),
         _ => {
             let width = 60 + (case * 37) % 121;
             let gap = case % 8;

@@ -36,8 +36,8 @@ impl Align {
             "start" | "flex-start" => Some(Self::Start),
             "end" | "flex-end" => Some(Self::End),
             "center" => Some(Self::Center),
-            "normal" => Some(if justify { Self::Start } else { Self::Stretch }),
-            "stretch" if !justify => Some(Self::Stretch),
+            // Flexible lengths already fill the line, so nothing stretches along it.
+            "normal" | "stretch" => Some(if justify { Self::Start } else { Self::Stretch }),
             "space-between" if justify => Some(Self::Between),
             "space-around" if justify => Some(Self::Around),
             "space-evenly" if justify => Some(Self::Evenly),
