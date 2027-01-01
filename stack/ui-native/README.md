@@ -132,7 +132,7 @@ Author styles override the defaults, including ordinary `hidden`.
 nonnegative margins and `auto`, and uniform `border-width` and `border-style`
 or a uniform width-and-style `border` shorthand. Adjacent block margins
 collapse to the larger value. Layout diagnoses collapse at a parent edge
-or through an adjoining empty box, and margins on flex items.
+or through an adjoining empty box.
 
 A visible list marker gives `list-marker`. Use `list-style: none` to lay out
 the list item without a marker. Empty `span` and `label` with zero insets
@@ -155,8 +155,17 @@ distributes rounded 1/64 px shares and freezes items that hit their bounds.
 The available-size and freezing rules follow the
 [flexible-length algorithm](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths).
 
+Flex items accept nonnegative margins in pixels, `em`, `rem` and percentages
+and accept `auto`. All four percentage margins use the container's content
+width. Fixed margins count toward the outer size and reduce the space
+available for stretch. Flex item margins never collapse. Auto margins
+absorb positive space before alignment, use zero on overflow and prevent
+stretch in the cross axis. A fractional share of a layout unit for an auto
+margin is diagnosed at the item. Intrinsic sizing still requires a known
+basis for descendant margins.
+
 The line is limited to 256 visible items. Wrapping, reverse directions,
-`order`, margins and unresolved intrinsic sizes are diagnosed. When a
+`order`, negative margins and unresolved intrinsic sizes are diagnosed. When a
 subunit factor sum limits free space, the limit must be a whole layout unit.
 A nonempty nested flex container with definite dimensions can participate when its automatic
 minimum is available or it has an explicit main-axis minimum such as
