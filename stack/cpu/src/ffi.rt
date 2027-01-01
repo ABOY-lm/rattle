@@ -25,6 +25,7 @@ pub(super) const SRC: c_int = 1;
 pub(super) const WEIGHTS: c_int = 33;
 pub(super) const DST: c_int = 17;
 
+/// A memory object and the role it has in a primitive, as `dnnl_exec_arg_t`.
 #[repr(C)]
 pub(super) struct ExecArg {
     pub(super) arg: c_int,
@@ -54,30 +55,37 @@ pub(super) type Destroy = unsafe extern "C" fn(Handle) -> Status;
 
 #[cfg_attr(not(target_env = ""), link(name = "dl"))]
 unsafe extern "C" {
+    /// Loads a library, or adds a reference if it is loaded. Gives null if that fails.
     fn dlopen(name: *const c_char, flags: c_int) -> Handle;
+    /// The address of an exported name, or null.
     fn dlsym(library: Handle, name: *const c_char) -> Handle;
+    /// Gives one reference back. The code may be unloaded with the last one.
     fn dlclose(library: Handle) -> c_int;
 }
 
 const RTLD_NOW: c_int = 2;
 const SONAME: &str = "libdnnl.so.3";
 
+/// Opens a library with all its symbols bound at once.
 fn open_named(name: &CStr) -> Handle {
     // SAFETY: CStr provides the required terminating zero.
     unsafe { dlopen(name.as_ptr(), RTLD_NOW) }
 }
 
+/// Looks up an export. The library must be open.
 unsafe fn find(library: Handle, name: &str) -> Handle {
     let terminated = format!("{name}\0");
     // SAFETY: the caller holds a live library reference and the name ends in zero.
     unsafe { dlsym(library, terminated.as_ptr().cast()) }
 }
 
+/// Gives back the reference that `open_named` took. No address from `find` may be used after it.
 unsafe fn close(library: Handle) {
     // SAFETY: the caller owns the loader reference.
     unsafe { dlclose(library) };
 }
 
+/// An open library. The addresses that come from it are good for as long as it lives.
 pub(super) struct Library {
     handle: Handle,
     find: unsafe fn(Handle, &str) -> Handle,
@@ -85,6 +93,7 @@ pub(super) struct Library {
 }
 
 impl Library {
+    /// Opens the system's oneDNN.
     pub(super) fn open() -> Result<Self, Error> {
         // SAFETY: the three functions use one kind of loader reference.
         unsafe { Self::open_with(open_named, find, close) }
@@ -101,6 +110,7 @@ impl Library {
         Ok(Self { handle, find, close })
     }
 
+    /// The address of an export, or an error that names it.
     fn symbol(&self, name: &'static str) -> Result<Handle, Error> {
         // SAFETY: this library still owns the loader reference.
         let address = unsafe { (self.find)(self.handle, name) };
@@ -127,10 +137,12 @@ macro_rules! bind {
 }
 
 impl Library {
+    /// The function that tells which instruction sets oneDNN may use.
     pub(super) fn effective_cpu_isa(&self) -> Result<EffectiveCpuIsa, Error> {
         Ok(bind!(self, "dnnl_get_effective_cpu_isa", EffectiveCpuIsa))
     }
 
+    /// The function that multiplies two matrices of 32-bit floats.
     pub(super) fn sgemm(&self) -> Result<Sgemm, Error> {
         Ok(bind!(self, "dnnl_sgemm", Sgemm))
     }
@@ -138,11 +150,13 @@ impl Library {
 
 macro_rules! convolution_api {
     ($($field:ident: $signature:ty = $name:literal;)*) => {
+        /// Every function that a convolution needs, all found before the first one is called.
         pub(super) struct ConvolutionApi {
             $(pub(super) $field: $signature,)*
         }
 
         impl ConvolutionApi {
+            /// Finds all of them, or says which one is missing.
             pub(super) fn load(library: &Library) -> Result<Self, Error> {
                 Ok(Self { $($field: bind!(library, $name, $signature),)* })
             }

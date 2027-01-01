@@ -1,5 +1,7 @@
 # cpu
 
+Matrix products and convolutions on the processor with oneDNN, which is opened when it is needed and never linked.
+
 Run packed FP32 convolution and matrix multiplication on Linux x86-64
 through oneDNN. Each operation opens the system's `libdnnl.so.3` on
 demand. Install a trusted copy of that library where the system loader

@@ -16,6 +16,7 @@ pub fn effective_cpu_isa() -> Result<CpuIsa, Error> {
     effective_cpu_isa_with(Library::open)
 }
 
+/// `effective_cpu_isa` with a library that the tests can replace.
 pub(super) fn effective_cpu_isa_with(open: fn() -> Result<Library, Error>) -> Result<CpuIsa, Error> {
     let library = open()?;
     let effective = library.effective_cpu_isa()?;
@@ -41,6 +42,7 @@ pub(super) fn check_buffer(
     Ok(bytes)
 }
 
+/// Turns oneDNN's status into an error that names the function.
 fn status(function: &'static str, code: Status) -> Result<(), Error> {
     if code == ffi::SUCCESS { Ok(()) } else { Err(Error::Status { function, code }) }
 }
@@ -50,6 +52,7 @@ pub fn sgemm(shape: &GemmShape, a: &[f32], b: &[f32], output: &mut [f32]) -> Res
     sgemm_with(Library::open, shape, a, b, output)
 }
 
+/// `sgemm` with a library that the tests can replace.
 pub(super) fn sgemm_with(
     open: fn() -> Result<Library, Error>, shape: &GemmShape, a: &[f32], b: &[f32], output: &mut [f32],
 ) -> Result<(), Error> {
@@ -72,6 +75,7 @@ pub(super) fn sgemm_with(
     status("dnnl_sgemm", code)
 }
 
+/// A oneDNN object of ours and the function that destroys it.
 struct Object {
     handle: Handle,
     destroy: Destroy,
@@ -88,6 +92,7 @@ struct Convolution {
 }
 
 impl Convolution {
+    /// Creates an object and keeps it until `release`.
     fn own(
         &mut self, name: &'static str, release: &'static str, destroy: Destroy,
         create: impl FnOnce(*mut Handle) -> Status,
@@ -101,6 +106,7 @@ impl Convolution {
         Ok(handle)
     }
 
+    /// Destroys all objects, the newest first, and gives the first failure.
     fn release(&mut self) -> Result<(), Error> {
         let mut first = Ok(());
         while let Some(object) = self.objects.pop() {
@@ -131,6 +137,7 @@ impl Convolution {
         Ok(handle)
     }
 
+    /// Wraps a buffer as a memory object. The buffer has to outlive this convolution.
     fn memory(
         &mut self, api: &ConvolutionApi, descriptor: Handle, engine: Handle, data: Handle,
     ) -> Result<Handle, Error> {
@@ -155,6 +162,7 @@ pub fn convolve(
     convolve_with(Library::open, shape, input, weights, output)
 }
 
+/// `convolve` with a library that the tests can replace.
 pub(super) fn convolve_with(
     open: fn() -> Result<Library, Error>, shape: &Conv2dShape, input: &[f32], weights: &[f32], output: &mut [f32],
 ) -> Result<(), Error> {

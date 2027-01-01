@@ -56,6 +56,7 @@ impl std::fmt::Display for CpuIsa {
     }
 }
 
+/// Why an operation was not carried out. The output is unchanged unless oneDNN itself reported the failure of `sgemm`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     UnsupportedPlatform,
@@ -100,14 +101,17 @@ mod unsupported {
     use super::{CpuIsa, Error};
     use gpu_core::{Conv2dShape, GemmShape};
 
+    /// Refuses, since oneDNN is only used on Linux x86-64.
     pub fn effective_cpu_isa() -> Result<CpuIsa, Error> {
         Err(Error::UnsupportedPlatform)
     }
 
+    /// Refuses, since oneDNN is only used on Linux x86-64.
     pub fn sgemm(_shape: &GemmShape, _a: &[f32], _b: &[f32], _output: &mut [f32]) -> Result<(), Error> {
         Err(Error::UnsupportedPlatform)
     }
 
+    /// Refuses, since oneDNN is only used on Linux x86-64.
     pub fn convolve(
         _shape: &Conv2dShape, _input: &[f32], _weights: &[f32], _output: &mut [f32],
     ) -> Result<(), Error> {
