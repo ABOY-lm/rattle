@@ -431,6 +431,31 @@ touched the page) or `Unsupported`. A computer with no motor may well say
 [The share example](examples/share.rt) does both; `test_share.py` tries each
 answer in Chrome or Chromium.
 
+## Notches and the on-screen keyboard
+
+```rust
+use ui_web::safe_area::{self, CLEAR, Covered};
+
+let screen = Node::new("main")?.attr("style", CLEAR)?;
+safe_area::watch("covered")?;
+```
+
+`watch` lets the page reach the screen's edges (`viewport-fit=cover`, unless
+the page chose for itself) and measures what covers them. It sets `--ui-top`,
+`--ui-right`, `--ui-bottom`, `--ui-left` and `--ui-keyboard` on the page's
+root, in pixels, for `CLEAR` and for your own CSS, and keeps them right as the
+phone turns and the keyboard comes and goes. `CLEAR` is the padding of an
+element that fills the screen, such as a column with a bar at its end: the
+bar then stays above the keyboard. `Covered::read` gives the same five sizes
+to the app. The keyboard's is measured from the screen's edge, so keep clear
+of the larger of `bottom` and `keyboard`, not of the sum.
+
+A browser tells of its keyboard only by showing less of the page. One that
+shrinks the page itself needs nothing more, and `keyboard` stays 0.
+[The safe area example](examples/safe_area.rt) has such a bar. Where it is was
+checked in Chrome when this was written, by a test that is not in this
+repository; the tests here check what the app reads.
+
 ## Heavy work in a browser worker
 
 A handler that computes for a second holds up typing, scrolling and
