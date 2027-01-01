@@ -43,8 +43,8 @@ fn stream() -> io::Result<()> {
 fn listener() -> io::Result<()> {
     let original = TcpListener::bind("127.0.0.1:0")?;
     let address = original.local_addr()?;
-    original.set_nonblocking(true)?;
     let copy = original.try_clone()?;
+    original.set_nonblocking(true)?;
     assert_eq!(copy.accept().err().unwrap().kind(), ErrorKind::WouldBlock);
     copy.set_nonblocking(false)?;
 
