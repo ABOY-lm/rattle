@@ -37,6 +37,7 @@ private def render : Instr → Option String
   | .ldParamF32 d k => some s!"ldParamF32 {d} {k}"
   | .mulF32 d a b => some s!"mulF32 {d} {a} {b}"
   | .bra target => some s!"bra {target}"
+  | _ => none
 
 private def renderCode (instructions : List Instr) : Option String := do
   let items ← instructions.mapM render

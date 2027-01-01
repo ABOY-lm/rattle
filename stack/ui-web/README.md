@@ -43,7 +43,9 @@ submitted values locally. Reset restores the initial signal values.
 An unchanged signal can refuse an edit even when there are no patches.
 The host reconciles the live field with its rendered default, skips
 matching values to keep the caret, and lets the IME finish composing
-before replacing a draft. Ordinary inputs keep their existing behavior.
+before replacing a draft. A refused radio edit restores the group's
+choice over the whole form, or the whole tree for a radio in no form.
+Ordinary inputs keep their existing behavior.
 The code field of [`ui-primitives`](../ui-primitives/README.md) carries the
 mark too, since it refuses characters.
 
@@ -113,7 +115,7 @@ python3 -B stack/ui-web/test_rich_text.py
 ```
 
 The [native tests](src/tests.rs) check both frame shapes, dispatch and teardown.
-The last command also needs Chrome or Chromium. Set `CHROME` to its executable
+The last two commands also need Chrome or Chromium. Set `CHROME` to its executable
 if needed. The [browser tests](tests.js) run the compiled counter, check its DOM
 writes and exercise all six patch kinds, including focus across keyed moves. An SVG
 chart built from a frame must match the same chart parsed from the server's
@@ -211,13 +213,31 @@ composition is in. When that happens, the editor drops the composition text
 and requests a fresh paint at the end of composition. Edits to other blocks
 leave it alone, also when they add blocks below it. If an edit adds a block
 equal to that one beside it, the text goes into the first of the two.
-Composition testing used Chrome through DevTools, with Firefox, Safari and
-physical Android still unverified.
+
+The mounted fixture checks editing, selection, clipboard, drop, app integration,
+and Undo during composition. Chrome uses DevTools for input and composition.
+Firefox uses WebDriver for keyboard and pointer input, and WebKitGTK uses X11
+input. Firefox and WebKitGTK use synthetic composition and drop events and
+the X11 clipboard. The mounted fixtures need the Rattle Wasm browser target.
+Safari and physical Android are still unverified.
+
+Firefox and WebKitGTK need a Linux X11 display with a window manager and
+`xclip`. Firefox also needs `geckodriver`. Set `FIREFOX` or `GECKODRIVER` if
+either executable is outside its default location. WebKitGTK needs
+`xdotool` and the [`foreign-gtk`](../foreign-gtk/README.md) runtime.
+Use `--browser` to supply a Firefox executable or a built `rich_text_window`.
+
+```sh
+python3 -B stack/ui-web/test_rich_text.py
+python3 -B stack/ui-web/test_rich_text.py firefox
+python3 -B stack/ui-web/test_rich_text.py webkit
+```
 
 The native-model probe drives the same page adapter in Chrome and applies
-patches from a Linux Rattle program. It checks typing, Undo, trusted HTML
-paste, and DevTools composition, including an edit after the commit. It
-uses the Linux Rattle compiler and runs without the Wasm browser target.
+patches from a Linux Rattle program. It checks typing, Undo, hostile and
+trusted HTML paste, and DevTools composition, including an edit after the
+commit. It uses the Linux Rattle compiler and runs without the Wasm browser
+target.
 
 ```sh
 python3 -B stack/ui-web/test_rich_text.py native
