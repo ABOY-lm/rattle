@@ -24,7 +24,9 @@ words:
   - {"word": "assets", "meaning": "Static files an app serves"}
   - {"word": "auth", "meaning": "Authentication"}
   - {"word": "aws", "meaning": "Amazon Web Services"}
+  - {"word": "azure", "meaning": "Microsoft Azure, a cloud"}
   - {"word": "bindgen", "meaning": "Rust declarations from a C header, as Rust's bindgen makes"}
+  - {"word": "blob", "meaning": "A blob in Azure Blob Storage, a named piece of data"}
   - {"word": "cargo", "meaning": "Rust's package tool; ours is run through it"}
   - {"word": "cbindgen", "meaning": "A C header from a crate's exports, as Rust's cbindgen makes"}
   - {"word": "charts", "meaning": "Charts: numbers drawn as lines, bars or slices"}
@@ -78,6 +80,7 @@ words:
   - {"word": "orm", "meaning": "Object-relational mapper: rows of a database as structs, the word Rust's sea-orm uses"}
   - {"word": "openid", "meaning": "OpenID Connect, the standard for signing in through another provider"}
   - {"word": "playground", "meaning": "A page to try the language on, as the Rust Playground"}
+  - {"word": "port", "meaning": "Porting components from another language or library into Rattle"}
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
   - {"word": "proofs", "meaning": "Proofs"}

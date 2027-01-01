@@ -208,7 +208,7 @@ class ForkTable(unittest.TestCase):
         block = readme[readme.index(ft.START):readme.index(ft.END)]
         # The table itself stands on the front page, as text; links alone are not a table, and a picture cannot be
         # searched or translated.
-        self.assertIn("<!-- table:forks -->\n\n| Fork | Its own work |\n|---|---|\n| 1. **[openrattleorg/rattle]", block)
+        self.assertIn("<!-- table:forks -->\n\n| # | Fork | Its&nbsp;own&nbsp;commits | People | Stars |\n|--:|---|---|--:|--:|\n| 1 | **[openrattleorg/rattle]", block)
         self.assertNotRegex(block, r"<img|\.svg")
         self.assertNotIn("card.svg", readme)
         self.assertNotIn("render_md", (ft.ROOT / ".github/scripts/fork_table.py").read_text(encoding="utf-8"))

@@ -76,7 +76,7 @@ READS = {
     "test_land_queue": ("tools/maintainer/land-queue.py",),
     "test_landing_guard": ("GC.yaml", "tools/maintainer/"),
     "test_landing_lanes": ("antt/devloop.sh",),
-    "test_landing_proofs": ("GC.yaml", "rattle/"),
+    "test_landing_proofs": ("GC.yaml", "rattle/", "x86-model/"),
     "test_language_reference": ("*",),
     "test_library_consts": ("rattle/",),
     "test_live_stats": ("AGENTS.md", "site/", "tools/"),
@@ -127,6 +127,7 @@ READS = {
     "test_week_list": ("tools/maintainer/week-list.py",),
     "test_windows_programs": ("rattle/tests/windows/programs/",),
     "test_windows_twins": ("rattle/",),
+    "test_workflow_steps": ("stack/", "tools/"),
 }
 
 # Loaded by each watched Python as sitecustomize: it writes down what the process reads of the repository.
