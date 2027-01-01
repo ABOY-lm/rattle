@@ -530,9 +530,9 @@ fn at_impl_generics(parser: &Parser<'_>) -> bool
                 && !parser.third_is(Bang)))
 }
 
-/// Parses an `impl` item, including inherent and trait implementations, negative and
-/// `?Trait` impls, and `const` impls. The body's items are parsed into the shared pending
-/// queue and the header is closed after them.
+/// Parses an `impl` item, including inherent and trait implementations and negative or
+/// `?Trait` impls. The body's items are parsed into the shared pending queue and the
+/// header is closed after them.
 fn impl_item<'src>(parser: &mut Parser<'src>, tasks: &mut Pending<ItemTask<'src>>)
     ensures plans { Opens impl_item 4 parser.old tasks.old parser.new tasks.new }
     ensures order { KeepsNested parser.old tasks.old parser.new tasks.new }
@@ -604,7 +604,8 @@ fn type_alias(parser: &mut Parser<'_>)
     parser.close(start, Form::TypeAlias);
 }
 
-/// Parses a `const NAME: Type = expr;` item, closing a `Const` node.
+/// Parses a `const NAME: Type [= expr];` item, closing a `Const` node. The initializer is
+/// optional, as in a trait's associated constant declaration.
 fn const_item(parser: &mut Parser<'_>)
     ensures { Parses const_item parser.old parser.new }
 {
@@ -614,7 +615,7 @@ fn const_item(parser: &mut Parser<'_>)
     parser.close(start, Form::Const);
 }
 
-/// Parses a `static [mut] NAME: Type = expr;` item, closing a `Static` node.
+/// Parses a `static [mut] NAME: Type [= expr];` item, closing a `Static` node.
 fn static_item(parser: &mut Parser<'_>)
     ensures { Parses static_item parser.old parser.new }
 {
@@ -625,7 +626,7 @@ fn static_item(parser: &mut Parser<'_>)
     parser.close(start, Form::Static);
 }
 
-/// Parses the shared `name: Type = init;` tail of `const` and `static` items. The name may
+/// Parses the shared `name: Type [= init];` tail of `const` and `static` items. The name may
 /// be `_` for an unnamed constant.
 fn typed_value(parser: &mut Parser<'_>)
     ensures { Parses typed_value parser.old parser.new }
