@@ -482,17 +482,37 @@ fn content_minima_can_pass_fixed_limits_and_content_maxima_can_shrink() {
 
 #[test]
 fn spanning_content_minima_grow_for_a_textless_block() {
-    let root = node("main", "display:grid;grid-template-columns:min-content max-content;column-gap:4px", vec![
-        node("div", "grid-column:span 2;height:1px", vec![node("div", "width:100px", vec![])]),
-        node("div", "grid-column:2;height:1px", vec![]),
-    ]);
-    let boxes = layout(&page(&root)).unwrap();
-    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 1));
-    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(52, 1, 48, 1));
+    // A track without an item of its own has no limit yet, and takes all. Two that have one share what is missing.
+    for (first, expected) in [(1, rect(52, 1, 48, 1)), (2, rect(100, 1, 0, 1))] {
+        let root = node("main", "display:grid;grid-template-columns:min-content max-content;column-gap:4px", vec![
+            node("div", "grid-column:span 2;height:1px", vec![node("div", "width:100px", vec![])]),
+            node("div", "grid-area:2 / 2;height:1px", vec![]), node("div", &format!("grid-area:2 / {first}"), vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 1));
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), expected);
+    }
 
     check("width:60px;grid-template-columns:minmax(min-content, 0.1fr) minmax(max-content, 0.3fr)",
           &["grid-column:span 2;width:100px;height:1px", "grid-column:2;height:1px"],
           &[[0, 0, 100, 1], [25, 1, 75, 1]]);
+}
+
+#[test]
+fn a_second_pass_over_shares_adds_to_the_sizes_they_had() {
+    // The first share has 30px from an item of its own. Without a minimum the other 160px go out as 1 to 3. With one of
+    // 40px the second share has 30px too, and the other 140px go out.
+    for (least, content, last) in [("0", 190, rect(70, 1, 120, 1)), ("40px", 200, rect(65, 1, 135, 1))] {
+        let root = node("main", "display:grid;grid-template-columns:minmax(min-content, 1fr) minmax(max-content, 3fr)", vec![
+            node("div", &format!("grid-column:span 2;height:1px;min-width:{least}"), vec![
+                node("div", &format!("width:{content}px"), vec![]),
+            ]),
+            node("div", "grid-area:2 / 1;height:1px;min-width:30px", vec![]),
+            node("div", "grid-area:2 / 2;height:1px", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), last, "{least}");
+    }
 }
 
 #[test]

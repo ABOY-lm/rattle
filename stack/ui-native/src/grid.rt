@@ -981,14 +981,12 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
                 let missing = needs - total(&tracks[covered.clone()], gap);
                 widen(tracks, covered, missing, kind.0, content, &mut more);
             }
-            for (track, more) in tracks.iter_mut().zip(more) {
-                track.base += more;
+            // In Chrome the sizes from before count again after the first pass, and the second one adds to them.
+            for (track, (more, &held)) in tracks.iter_mut().zip(more.iter().zip(&held)) {
+                track.base = (track.base + *more).max(held);
             }
         }
-        for (track, held) in tracks.iter_mut().zip(held) {
-            track.base = track.base.max(held);
-            track.limit = track.limit.map(|limit: i64| limit.max(track.base));
-        }
+        for track in tracks.iter_mut() { track.limit = track.limit.map(|limit: i64| limit.max(track.base)); }
         if !kind.0 {
             let mut more = vec![0; tracks.len()];
             for &at in &wide[next..end] {

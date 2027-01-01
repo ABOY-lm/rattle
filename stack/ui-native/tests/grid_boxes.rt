@@ -78,6 +78,12 @@ pub(super) fn content(case: usize) {
             ("grid-column:span 2;height:1px", "width:48px"),
             ("grid-column:2;height:1px", ""),
         ]),
+        // Does the minimum pass count beside the 30px that the first share has, before the content pass adds to both?
+        7 => ("width:60px;grid-template-columns:minmax(min-content, 1fr) minmax(auto, 3fr) minmax(max-content, 1fr)", &[
+            ("grid-column:span 3;height:1px;min-width:40px", "width:100px"),
+            ("grid-column:1;height:1px;min-width:30px", ""), ("grid-column:2;height:1px;min-width:10px", ""),
+            ("grid-column:3;height:1px", ""),
+        ]),
         _ => panic!("no such grid content case"),
     };
     let items = items.iter().enumerate().map(|(index, &(item, inner)): (usize, &(&str, &str))| {
