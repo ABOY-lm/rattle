@@ -240,6 +240,15 @@ fn percentages_of_an_item_refer_to_its_cells() {
 }
 
 #[test]
+fn a_grid_without_tracks_has_nothing_to_align() {
+    for align in ["center", "space-between", "space-around", "space-evenly", "stretch"] {
+        let css = format!("height:30px;justify-content:{align};align-content:{align}");
+        assert_eq!(height(&css, &[]), 30 * 64);
+        assert_eq!(height(&css, &["display:none"]), 30 * 64);
+    }
+}
+
+#[test]
 fn what_a_grid_cannot_do_is_refused_by_name() {
     for (property, value) in [
         ("grid-template-columns", "side 10px"), ("grid-template-columns", "repeat(auto-fill, 10px)"),
