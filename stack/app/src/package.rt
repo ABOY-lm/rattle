@@ -110,7 +110,7 @@ fn config_with_id(text: &str, android: bool) -> Result<Config, String> {
         microphone: given("microphone"),
     };
     if !android && !valid_app_name(&config.name) {
-        return Err(format!("name: {:?} can't be an app's name: no \"/\", \":\" or control character, no dot or space at either end, at most {MAX_NAME} characters", config.name));
+        return Err(format!("name: {:?} can't be an app's name: no \"/\", \":\" or control character, no \"..\" beside a \"\\\", no dot or space at either end, at most {MAX_NAME} characters", config.name));
     }
     // The Android builder is the one owner for Android metadata rules.
     if !android && !valid_id(&config.id) {
@@ -155,6 +155,9 @@ pub fn valid_app_name(name: &str) -> bool {
         && !edge(name.chars().next_back())
         && name.chars().count() <= MAX_NAME
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | ':'))
+        // Windows also ends a folder's name at a `\`. Elsewhere it is a letter of the name, so it may stay,
+        // as long as Windows would go nowhere by it: no part may be empty, or only dots and spaces.
+        && (!name.contains('\\') || name.split('\\').all(|part| !part.trim_matches(['.', ' ']).is_empty()))
 }
 
 /// `com.example.shop`: what macOS allows in a bundle identifier.

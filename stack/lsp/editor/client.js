@@ -40,12 +40,15 @@ class Client {
     }
 
     // The result, or null if the server refuses or ends.
-    ask(method, params) {
+    ask(method, params, token) {
         const id = ++this.last;
-        return new Promise((answer) => {
+        const reply = new Promise((answer) => {
             this.waiting.set(id, answer);
             this.send({id, method, params});
         });
+        if (!token) return reply;
+        const listener = token.onCancellationRequested(() => this.tell("$/cancelRequest", {id}));
+        return reply.finally(() => listener.dispose());
     }
 
     // The result, or null if the server ends; rejects with the server's message if it refuses.
@@ -60,6 +63,12 @@ class Client {
 
     tell(method, params) {
         this.send({method, params});
+    }
+
+    // Ends the program at once, without the farewell, and with no report.
+    abort() {
+        this.onEnd = null;
+        this.child.kill();
     }
 
     async stop() {
@@ -100,6 +109,7 @@ class Client {
     message({id, method, params, result, error}) {
         if (method !== undefined) {
             this.onNotice(method, params);
+            if (method === "workspace/inlayHint/refresh" && id != null) this.send({id, result: null});
         } else {
             const done = this.waiting.get(id), fail = this.failures.get(id);
             this.waiting.delete(id);

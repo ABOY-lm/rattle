@@ -36,11 +36,12 @@ An app's folder has its pages at the top (`index.html` and any other
   files and `dist/` are not watched.
 - `bundle` writes `assets/` under hashed names, its style sheets and scripts
   minified (`assets --minify-css --minify-js`), then each page with its
-  `src` and `href` to `assets/...` pointed at the hashed files, and an import
-  map before its first script so a module's own imports find them too. A
-  page that names a missing asset stops the bundle before any page is
-  written. The bundle expects the site at the root of its host, as the
-  import map names `/assets/`.
+  `src`, `href`, `srcset`, `imagesrcset`, `poster` and `url(...)` in a `style`
+  to `assets/...` pointed at the hashed files, and an import map before its
+  first script so a module's own imports find them too. `.`, `..` and `%XX`
+  in such a name are followed, as a browser does. A page that names a missing
+  asset stops the bundle before any page is written. The bundle expects the
+  site at the root of its host, as the import map names `/assets/`.
 - `completions bash|zsh|fish` prints a script (issue #1161) that completes the
   commands, their options, folders and the shells' names. For bash, add
   `eval "$(app completions bash)"` to `~/.bashrc`. For zsh, add
@@ -195,6 +196,18 @@ not compile it. Rattle does not yet compile programs for the browser (#779).
 For example, with `app.json` beside the project:
 
 `app package target/shop.wasm --apk`
+
+Rattle cannot yet start a process (#779), so an app built with Rattle cannot
+invoke this wrapper. For now, run the builder directly from the repository
+root:
+
+```sh
+python3 -B stack/ui-web/android/build.py dist \
+  --program target/shop.wasm \
+  --app-name Shop \
+  --app-id com.example.shop \
+  --version 1.0.0
+```
 
 The Android application ID must have lowercase package-name parts separated by
 dots; each part starts with a letter and contains lowercase letters, numbers or
