@@ -3,11 +3,11 @@
 //! Snapshot and offscreen input for a GTK window backed by memory.
 
 use super::{Active, App, Error, MAX_SIDE, Object, Program, Running, active, resume_panic, start};
-use super::gtk::{self, Api, Ptr};
+use super::gtk::{Api, Ptr};
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::ptr::null_mut;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 mod input;
@@ -57,7 +57,7 @@ impl Offscreen {
         let (run, guard) = start(app, program, true)?;
         // Opening can synchronously send Resized and stop the run before the first wait.
         resume_panic(&run);
-        let window = run.windows.borrow().first().map_or(0, |shown| shown.number);
+        let window = initial_window(&run)?;
         Ok(Self {
             _active: guard, run, window, size: (width.ceil() as usize, height.ceil() as usize), down: None, focused: false,
         })
@@ -94,7 +94,7 @@ impl Offscreen {
         let shown = self.run.shown(number).ok_or(Error::NoPicture)?;
         let api = self.run.api;
         let result = Rc::new(Cell::new(None));
-        let request = Box::into_raw(Box::new(Capture { size: self.size, result: result.clone() }));
+        let request = Box::into_raw(Box::new(Capture { api, size: self.size, result: Rc::downgrade(&result) }));
         // SAFETY: the cancellable constructor gives us a full GObject reference. GTK is on the main thread.
         let cancel = Cancel(Object { ptr: unsafe { (api.cancel_new)() }, api });
         // SAFETY: shown owns a live view. WebKit calls captured once with this owned request. A zero region
@@ -145,6 +145,11 @@ impl Offscreen {
     }
 }
 
+/// Finds the initial offscreen view even if other windows have since been opened.
+fn initial_window(run: &Running) -> Result<u64, Error> {
+    run.first_view.get().filter(|number| run.shown(*number).is_some()).ok_or(Error::NoPicture)
+}
+
 /// Cancels an unfinished WebKit snapshot when the waiting code leaves.
 struct Cancel(Object);
 
@@ -168,18 +173,24 @@ fn result_is_ready(result: &ResultCell) -> bool {
 
 /// Carries the output dimensions and result slot into WebKit's completion callback.
 struct Capture {
+    api: &'static Api,
     size: (usize, usize),
-    result: Rc<ResultCell>,
+    result: Weak<ResultCell>,
 }
 
 /// WebKit calls this to take ownership of the request and deliver the snapshot result.
 unsafe extern "C" fn captured(view: Ptr, result: Ptr, user: Ptr) {
     // SAFETY: WebKit returns the Box entrusted to this completion once, with a borrowed view and result.
     let request = unsafe { Box::from_raw(user.cast::<Capture>()) };
-    let Some(api) = gtk::loaded() else { return };
+    let api = request.api;
     // SAFETY: the finish call takes this result and gives a full Cairo surface reference or NULL.
     let surface = unsafe { (api.snapshot_finish)(view, result, null_mut()) };
-    request.result.set(Some(if surface.is_null() { None } else { pixels(api, surface, request.size) }));
+    if let Some(result) = request.result.upgrade() {
+        result.set(Some(if surface.is_null() { None } else { pixels(api, surface, request.size) }));
+    } else if !surface.is_null() {
+        // SAFETY: the caller left; release the returned Cairo reference without drawing it.
+        unsafe { (api.surface_destroy)(surface) };
+    }
 }
 
 /// Copies the Cairo snapshot into straight RGBA pixels and releases the native surfaces.
@@ -211,4 +222,49 @@ fn pixels(api: &Api, source: Ptr, (width, height): (usize, usize)) -> Option<Pic
         [unpremultiply(red), unpremultiply(green), unpremultiply(blue), alpha]
     }).collect();
     Some(Picture { width, height, rgba })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{shown, test_run, Idle};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Supplies a completed surface after the caller has dropped its result slot.
+    unsafe extern "C" fn finish(_: Ptr, _: Ptr, _: *mut Ptr) -> Ptr { 42usize as Ptr }
+
+    /// Records the surface passed back to Cairo.
+    unsafe extern "C" fn destroy(surface: Ptr) {
+        FREED.with_borrow_mut(|freed| freed.push(surface as usize));
+    }
+
+    /// A late snapshot result is released without allocating another surface.
+    #[test]
+    fn an_abandoned_snapshot_releases_its_surface() {
+        let mut api = Api::stub();
+        api.snapshot_finish = finish;
+        api.surface_destroy = destroy;
+        let api = Box::leak(Box::new(api));
+        let request = Box::into_raw(Box::new(Capture { api, size: (1, 1), result: Weak::new() }));
+        FREED.with_borrow_mut(Vec::clear);
+        // SAFETY: the stand-in API supplies the only native argument and takes the owned request once.
+        unsafe { captured(null_mut(), null_mut(), request.cast()) };
+        FREED.with_borrow(|freed| assert_eq!(freed.as_slice(), &[42]));
+    }
+
+    /// The host keeps the first view even if it has other windows to choose from.
+    #[test]
+    fn an_offscreen_host_does_not_take_over_a_replacement() {
+        let first = shown(1, 10);
+        let second = shown(2, 20);
+        let run = test_run(Api::stub(), vec![first, second], Idle::default());
+        run.first_view.set(Some(first.number));
+        assert_eq!(initial_window(&run), Ok(first.number));
+        run.windows.borrow_mut().remove(0);
+        assert_eq!(initial_window(&run), Err(Error::NoPicture));
+    }
 }

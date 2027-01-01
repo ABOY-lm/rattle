@@ -46,6 +46,7 @@ struct Running {
     x11: bool,
     offscreen: bool,
     picture: Cell<Option<u64>>,
+    first_view: Cell<Option<u64>>,
     stopping: Cell<bool>,
     panic: Cell<Option<Panic>>,
 }
@@ -186,7 +187,7 @@ fn start(app: &App<'_>, program: Box<dyn Program>, offscreen: bool) -> Result<(R
     }
     let run = Rc::new(Running {
         api, context, main_loop: MainLoop::new(api), url, follow: app.follow, program: RefCell::new(program),
-        windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: !offscreen && is_x11(api), offscreen, picture: Cell::new(None),
+        windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: !offscreen && is_x11(api), offscreen, picture: Cell::new(None), first_view: Cell::new(None),
         stopping: Cell::new(false), panic: Cell::new(None),
     });
     ACTIVE.set(Some(run.clone()));
@@ -340,6 +341,9 @@ impl Running {
             }
             if let Act::Open(config) = action {
                 if self.shown(number).is_none() {
+                    if self.offscreen && self.first_view.get().is_none() {
+                        self.first_view.set(Some(number));
+                    }
                     self.open(number, &config);
                 }
                 continue;
