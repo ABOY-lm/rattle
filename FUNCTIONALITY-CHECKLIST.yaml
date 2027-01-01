@@ -4361,7 +4361,9 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1432
-    reason: "No client yet."
+    reason: "stack/postgres runs a transaction again when the server aborts it, and its README says how to reach Spanner through PGAdapter, Google's PostgreSQL proxy. Tested with a made-up server only: a run against the real proxy is missing."
+    done_steps: [queries with values beside the SQL, transactions that run again when the server aborts them, the settings of the proxy written down]
+    open_steps: [a run against PGAdapter and Spanner]
   - id: infra-aurora-dsql
     area: cloud
     feature: "AWS: Aurora DSQL database"

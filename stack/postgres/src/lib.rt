@@ -35,7 +35,8 @@
 //! server error the connection is read up to `ReadyForQuery` and is usable
 //! again, and after any other failure (a broken read, a timeout, a protocol
 //! error) it is marked unusable and every later call says `Error::Unusable`; a
-//! transaction guard that is dropped rolls back; the connect deadline also
+//! transaction guard that is dropped rolls back; `run_transaction` runs a
+//! transaction again only when the server says that it met another one; the connect deadline also
 //! covers looking up the host; COPY in text format runs in and out with its
 //! limits, its middle errors read to `ReadyForQuery`, and a `CopyFail` abort
 //! that leaves the connection usable; a wait for a notification that runs out
@@ -83,6 +84,7 @@ pub mod migrate;
 pub mod notify;
 pub mod param;
 pub mod pool;
+pub mod retry;
 pub mod reuse;
 pub mod roots;
 pub mod row;
@@ -1106,6 +1108,53 @@ impl Connection {
         }
         self.query(begin, &[])?;
         Ok(Transaction { conn: self, done: false })
+    }
+
+    /// Runs `work` in a transaction and commits it. When the server ends the
+    /// transaction because it met another one (`Error::is_conflict`), in
+    /// `work` or at the commit, everything runs again from `BEGIN` on this
+    /// connection after a short pause, `attempts` times in all.
+    ///
+    /// `work` must give back the error of a statement that failed, and may run
+    /// several times: what it does outside the database happens each time.
+    /// Any other error rolls back and is returned. So is a connection that
+    /// breaks during `COMMIT`: nobody can know then whether the server kept
+    /// the transaction, and running it again could do it twice.
+    pub fn run_transaction<T>(
+        &mut self,
+        attempts: u32,
+        mut work: impl FnMut(&mut Transaction<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if attempts == 0 {
+            return Err(Error::BadRequest("a transaction needs at least one attempt"));
+        }
+        let mut attempt = 1;
+        loop {
+            let error = match self.attempt_transaction(&mut work) {
+                Ok(value) => return Ok(value),
+                Err(e) => e,
+            };
+            // A rollback that failed has left the session in the old transaction, or broken.
+            let clean = !self.unusable && self.tx == TxStatus::Idle;
+            if attempt >= attempts || !error.is_conflict() || !clean {
+                return Err(error);
+            }
+            std::thread::sleep(retry::pause(attempt, self.options.nonce));
+            attempt += 1;
+        }
+    }
+
+    fn attempt_transaction<T>(&mut self, work: &mut impl FnMut(&mut Transaction<'_>) -> Result<T, Error>) -> Result<T, Error> {
+        let mut tx = self.transaction()?;
+        // An error leaves the guard to roll back.
+        let value = work(&mut tx)?;
+        let committed = tx.commit();
+        // PostgreSQL is out of the transaction after a failed `COMMIT`. A
+        // server that is not gets the `ROLLBACK` it waits for.
+        if committed.is_err() && !self.unusable && self.tx != TxStatus::Idle {
+            let _ = self.query("ROLLBACK", &[]);
+        }
+        committed.map(|()| value)
     }
 
     /// Ends the session with `Terminate` and closes the socket.

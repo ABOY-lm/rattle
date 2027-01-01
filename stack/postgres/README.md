@@ -32,6 +32,7 @@ db.close()?;
 | `transaction` | `BEGIN`, and a guard that `ROLLBACK`s when dropped. `commit` says `RolledBack` when the transaction had failed and the server rolled it back instead. One inside another is refused |
 | `Options::max_statements` | Off at 0, the default. Above 0, a connection keeps that many statements prepared on the server, so the SQL of a repeated call is parsed once. See [Statements kept between calls](#statements-kept-between-calls) |
 | `Options::cancel_timeout` | Off at 0, the default. Above 0, a statement that is still running at its deadline is cancelled on the server. See [Cancelling at the deadline](#cancelling-at-the-deadline) |
+| `run_transaction` | Runs a function in a transaction and commits, and runs it again when the server ended the transaction because it met another one. See [below](#transactions-that-run-again) |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
 | `Config::token` | A function that makes a [sign-in token](#sign-in-tokens), in place of a password |
 | `copy_from_stdin`, `copy_to_stdout` | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` in text format (chapter 55 of the protocol docs; see [COPY](#copy)) |
@@ -282,7 +283,32 @@ for der in tls::pem::certificates(&std::fs::read_to_string("global-bundle.pem")?
 
 - **Cloud SQL.** By default each instance has a CA of its own, and its certificate has a DNS name only with Private Service Connect. This client always checks the name, so it can't reach the other instances in that mode. Choose the shared CA (`GOOGLE_MANAGED_CAS_CA`) or your own (`CUSTOMER_MANAGED_CAS_CA`): their certificates carry the instance's DNS name. Connect to that name, or keep the address in `Config::host` and put the name in `Tls::server_name`. For the shared CA the roots come from `gcloud sql ssl server-certs list --format="value(ca_cert.cert)" --instance=NAME`. A service account's user name is its e-mail address without `.gserviceaccount.com`.
 - **Through a tunnel**, such as a bastion of Oracle Cloud: connect to `127.0.0.1` and put the database's full name in `Tls::server_name`.
-- **Aurora DSQL** isn't all of PostgreSQL. A transaction that meets another one fails, at `commit` at the latest, with SQLSTATE `40001`: run it again from the start. A transaction changes at most 3,000 rows. It holds one statement that changes the schema, or statements that change rows, not both, so `postgres::migrate` and [`migrate`](../migrate/README.md) don't work there. The server ends a connection after an hour, which the pool's `max_lifetime` of 30 minutes stays under.
+- **Aurora DSQL** isn't all of PostgreSQL. A transaction that meets another one fails, at `commit` at the latest, with SQLSTATE `40001`: use [`run_transaction`](#transactions-that-run-again). A transaction changes at most 3,000 rows. It holds one statement that changes the schema, or statements that change rows, not both, so `postgres::migrate` and [`migrate`](../migrate/README.md) don't work there. The server ends a connection after an hour, which the pool's `max_lifetime` of 30 minutes stays under.
+
+### Google Cloud Spanner
+
+Spanner speaks its own protocol. For a database with the PostgreSQL dialect Google has [PGAdapter](https://github.com/GoogleCloudPlatform/pgadapter), a proxy that takes PostgreSQL connections and passes them on to Spanner. This client works through that proxy; it has no Spanner protocol of its own. What follows is from the proxy's documents, read on 23 December 2026. **Nobody has run this client against PGAdapter or Spanner yet**: the tests use a made-up server that gives a transaction the answers those documents name.
+
+Run the proxy beside your app, on the same machine or in the same pod:
+
+```sh
+java -jar pgadapter.jar -p PROJECT -i INSTANCE -d DATABASE
+```
+
+```rust
+let config = Config::new("127.0.0.1", 5432, "app").database("DATABASE");
+let mut db = Connection::connect(&config, &Options::default())?;
+let left = db.run_transaction(5, |tx| {
+    let rows = tx.query("SELECT balance FROM accounts WHERE id = $1", &[&1])?;
+    let balance = rows.get(0).ok_or(Error::BadValue("no such account"))?.get_i64(0)?.unwrap_or(0);
+    tx.execute("UPDATE accounts SET balance = $1 WHERE id = $2", &[&(balance - 50), &1])?;
+    Ok(balance - 50)
+})?;
+```
+
+- The proxy signs in to Google Cloud, with the credentials of the machine or a file named with `-c`. By default it asks its own clients for nothing and speaks plain text, so whoever reaches its port has its rights: keep the port on the loopback address. With `-a` it asks for a password in clear text, which this client refuses.
+- Spanner aborts read-write transactions as part of normal work. The proxy runs one again by itself where it can. When what the transaction had read has changed since, it says `40001`, and `run_transaction` runs yours again.
+- A statement that changes the schema can't run inside a transaction, so `postgres::migrate` and [`migrate`](../migrate/README.md) don't work there.
 
 ## Base64 for SCRAM
 
@@ -328,6 +354,15 @@ db.query("SELECT name FROM users WHERE id = $1", &[&2])?;   // Describe (stateme
 - **A pool** hands a connection on with its statements: they belong to the session. So the pool resets such a connection with the statements that `DISCARD ALL` stands for, without `DEALLOCATE ALL` and `DISCARD PLANS`, all in one write. A statement that a caller prepared with `PREPARE` stays as well. A new connection starts with none.
 - **Behind a pooler in transaction or statement mode** (PgBouncer's `pool_mode`), a name belongs to whichever server connection the call happened to use. **Leave this off there.** With it on: a name can only meet a statement with the same SQL text (see Names), each miss outside a transaction costs a second sending, each miss inside one fails the transaction, and the statements pile up on the server's connections, because a `Close` reaches whichever connection is next. A pooler that tracks prepared statements itself (PgBouncer's `max_prepared_statements`) was not tried with this client, and nothing here says that the second sending works through one.
 - **What it costs when on:** a call can fail that would not fail with this off. Inside a transaction: once, after `DEALLOCATE`/`DISCARD` in the same session or a change of a table by anyone, and the transaction has failed with it. Outside one: once, when the error comes at `Bind` (see Parameter types). A cancel or a timeout while the server describes a kept statement costs that statement its place, and the next call parses it again. And the server plans a named statement differently: after some runs it may settle on one plan for all values (`plan_cache_mode` in the PostgreSQL docs), which for unevenly spread data can be slower than a plan for each call.
+
+## Transactions that run again
+
+A database may end a transaction because it met another one: SQLSTATE `40001` (at the isolation levels `REPEATABLE READ` and `SERIALIZABLE`, and always possible with Aurora DSQL and Spanner) or `40P01` (a deadlock). Nothing of it was kept, and the answer is to run it again from the start. `run_transaction(attempts, work)` does that:
+
+- It sends `BEGIN`, calls `work`, and sends `COMMIT`. If a statement that `work` gives back the error of, or the `COMMIT`, fails with one of those two codes, it rolls back, waits, and starts over on the same connection, `attempts` times in all. Then it returns the server's error.
+- The wait is up to 10 ms after the first attempt and doubles up to 1 s. Half of it is random, so that two transactions don't keep meeting.
+- Any other error rolls back and is returned at once. So is a connection that breaks or runs out of time during `COMMIT`: the server may have kept the transaction, and running it again could do it twice.
+- `work` may run several times. Keep out of it what must happen once, such as sending an e-mail, and read again inside it whatever it decides on.
 
 ## After an error
 

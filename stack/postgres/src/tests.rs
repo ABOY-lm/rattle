@@ -2532,3 +2532,7 @@ mod kept;
 // ---- cancelling a statement at its deadline: a server that takes a second connection ----
 
 mod cancel;
+
+// ---- transactions that run again ----
+
+mod retry_tests;
