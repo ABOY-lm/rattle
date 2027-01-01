@@ -1732,6 +1732,9 @@ CONTROLS = [
     # A job that is cancelled leaves its scripts running.
     ("../rattle/tests/checks/run.py", "for group in list(RUNNING):", "for group in []:",
      "test_crate_checks", "test_a_run_that_is_stopped_ends_its_scripts_too"),
+    # A test that only Bazel can run is left out, and no lane is asked for it.
+    ("../rattle/tests/checks/run.py", "if linked is not None and test.label not in linked:", "if False:",
+     "test_crate_checks", "test_what_no_lane_runs_fails_the_run"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),
