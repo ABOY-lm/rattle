@@ -43,6 +43,7 @@ struct Check;
 struct State {
     mode: Mode,
     observer: bool,
+    replacement: bool,
 }
 
 /// Builds the test window and installs the case's media request handler.
@@ -59,9 +60,17 @@ fn config(mode: Mode) -> Config {
             Mode::Refuse => assert!(request.refuse()),
             Mode::NoAnswer => drop(request),
             Mode::NoHandler => unreachable!(),
-            Mode::Timeout | Mode::Close | Mode::Quit => {
+            Mode::Timeout => {
                 PENDING.with_borrow_mut(|pending| *pending = Some(request));
                 window.set_title("Linux media pending");
+            }
+            Mode::Close => {
+                PENDING.with_borrow_mut(|pending| *pending = Some(request));
+                window.close();
+            }
+            Mode::Quit => {
+                PENDING.with_borrow_mut(|pending| *pending = Some(request));
+                quit();
             }
         }
     })
@@ -86,14 +95,14 @@ impl App for Check {
             "ready" if state.observer => {
                 window.set_title("Linux media observer");
                 open::<Check>(&config(Mode::Close).position(470.0, 100.0), || State {
-                    mode: Mode::Close, observer: false,
+                    mode: Mode::Close, observer: false, replacement: false,
                 }).unwrap();
             }
             "ready" => {
                 let access = if state.mode == Mode::NoHandler { Access::Unsupported } else { Access::NotAsked };
                 assert_eq!(native::access(Permission::Camera), access);
                 assert_eq!(native::access(Permission::Microphone), access);
-                window.set_title("Linux media ready");
+                window.set_title(if state.replacement { "Linux media replacement ready" } else { "Linux media ready" });
             }
             "allowed" | "refused" => {
                 assert_eq!(name == "allowed", state.mode.allowed());
@@ -113,18 +122,14 @@ impl App for Check {
                 println!("media {name}");
                 quit();
             }
-            "close" if state.mode == Mode::Quit => {
-                quit();
-                ended_request();
-                println!("media quit with request pending");
-            }
-            "close" => window.close(),
             "closed" => {
                 assert!(matches!(WindowEvent::read(&event), Some(WindowEvent::Closed { .. })));
                 ended_request();
                 assert_eq!(native::access(Permission::Camera), Access::Unsupported);
                 println!("media closed with request pending");
-                quit();
+                open::<Check>(&config(Mode::Camera).position(470.0, 100.0), || State {
+                    mode: Mode::Camera, observer: false, replacement: true,
+                }).unwrap();
             }
             "unexpected" => {
                 if let Event::Custom { detail, .. } = event { panic!("unexpected media result: {detail}"); }
@@ -141,7 +146,7 @@ impl App for Check {
             ("data-microphone", if microphone { "yes" } else { "no" }),
             ("data-no-handler", if state.mode == Mode::NoHandler { "yes" } else { "no" }),
             ("data-on-ready", "ready"), ("data-on-allowed", "allowed"), ("data-on-refused", "refused"),
-            ("data-on-unexpected", "unexpected"), ("data-on-close", "close"), ("data-on-window-closed", "closed"),
+            ("data-on-unexpected", "unexpected"), ("data-on-window-closed", "closed"),
         ], vec![])
     }
 }
@@ -151,7 +156,6 @@ const HEAD: &str = r#"
   const report = (name, detail = {}) => globalThis.__app(name, detail, false);
   addEventListener('DOMContentLoaded', () => report('ready'), {once: true});
   addEventListener('keydown', async event => {
-    if (event.key === 'q') { report('close'); return; }
     if (event.key !== 'g') return;
     const settings = document.querySelector('main').dataset;
     const video = settings.camera === 'yes', audio = settings.microphone === 'yes';
@@ -192,6 +196,10 @@ pub(crate) fn run(mode: &str, library: &str) {
     };
     let observer = mode == Mode::Close;
     let config = if observer { Config::new("Linux media observer loading").head(HEAD) } else { config(mode) };
-    ui_desktop::run::<Check>(&config, move || State { mode, observer }).unwrap();
+    ui_desktop::run::<Check>(&config, move || State { mode, observer, replacement: false }).unwrap();
+    if mode == Mode::Quit {
+        ended_request();
+        println!("media quit with request pending");
+    }
     println!("media run returned");
 }

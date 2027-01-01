@@ -770,12 +770,18 @@ def media_capture(work, env, cases=("camera", "microphone", "both", "refuse", "n
                 owner = x11_window("Linux media ready")
                 activate_window(owner)
                 xdo("key", "g")
-                if case in ("close", "quit", "timeout"):
+                if case == "timeout":
                     assert x11_window("Linux media pending") == owner
-                if case in ("close", "quit"):
-                    xdo("key", "q")
-                    verdict = "closed with request pending" if case == "close" else "quit with request pending"
                 expected = [] if case == "no-handler" else [f"asked camera={camera} microphone={microphone}"]
+                if case == "close":
+                    replacement = x11_window("Linux media replacement ready")
+                    assert replacement != owner
+                    activate_window(replacement)
+                    xdo("key", "g")
+                    expected.extend(["media closed with request pending", "asked camera=true microphone=false"])
+                    verdict = "allowed"
+                elif case == "quit":
+                    verdict = "quit with request pending"
                 expected.extend([f"media {verdict}", "media run returned"])
                 # The expiry case waits for the backend's 30-second permission deadline.
                 finished(process, expected, timeout=TIMEOUT + 10 if case == "timeout" else TIMEOUT)
