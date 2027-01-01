@@ -324,7 +324,7 @@ impl<'a> Subtree<'a> {
         self.node().token == kind
     }
 
-    /// Whether the node is a number, a quoted string, or `true` or `false`.
+    /// Whether the node is a number, a quoted string or character, or `true` or `false`.
     #[inline]
     fn is_literal(self) -> bool
         requires { IsPlaced self }
