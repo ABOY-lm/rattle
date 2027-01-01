@@ -449,7 +449,7 @@ impl<'a> Search<'a> {
             && !self.definitions.macros.contains_key(&id)
     }
 
-    /// Adds names owned by `parent` to `found`, including public bindings from its later runs.
+    /// Shows names owned by `parent` through `found`, including public bindings from its later runs.
     fn visit_own_names(&self, parent: ItemId, found: &mut Found) {
         let mut shared = Vec::new();
         self.definitions.names().push_shared(parent, &mut shared);
@@ -562,7 +562,7 @@ fn is_in_std(given: &[Interface], id: ItemId) -> bool {
     }
 }
 
-/// Adds every public binding in `bindings` to `found`.
+/// Shows each public binding in `bindings` through `found`.
 fn show_public(bindings: &[Binding], found: &mut Found) {
     for binding in bindings {
         if binding.visibility == Visibility::Public {
@@ -585,7 +585,7 @@ fn show_crate_paths(names: &Names, known: &KnownMacro, found: &mut Found) {
     }
 }
 
-/// Looks up `name` under `root` in importable namespaces and adds any public binding to `found`.
+/// Looks up `name` under `root` in importable namespaces and shows any public binding through `found`.
 fn show_name(names: &Names, root: ItemId, name: &str, found: &mut Found) {
     for namespace in IMPORTABLE {
         if let Ok(Some((target, Visibility::Public))) = names.member(root, name, namespace) {
