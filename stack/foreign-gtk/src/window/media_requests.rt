@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::ffi::{CStr, c_int, c_uint, c_ulong};
 use std::mem::{take, transmute};
 use std::ptr::null_mut;
+use std::time::{Duration, Instant};
 
 const ANSWER_SECONDS: c_uint = 30;
 
@@ -59,6 +60,7 @@ struct Pending {
     number: usize,
     devices: Devices,
     timeout: c_uint,
+    deadline: Instant,
     answered: bool,
 }
 
@@ -123,22 +125,24 @@ pub(super) fn access(run: &Running, window: u64, camera: bool) -> Option<Access>
     Some(if camera { state.camera } else { state.microphone })
 }
 
-/// Takes one request from the queue, saves the answer and completes it in WebKit.
+/// Takes one request from the queue, saves the answer and completes it in WebKit. An answer after the deadline is a
+/// refusal, whether or not GTK found the time to run the expiry callback, and counts as too late.
 fn resolve(run: &Running, number: usize, allow: bool, timed_out: bool) -> bool {
-    let mut pending = {
+    let (mut pending, in_time) = {
         let mut requests = run.media_requests.borrow_mut();
         let Some(at) = requests.pending.iter().position(|pending| pending.number == number) else { return false };
         let pending = requests.pending.swap_remove(at);
+        let in_time = Instant::now() < pending.deadline;
         if let Some(state) = requests.windows.iter_mut().find(|state| state.window == pending.window) {
-            let answer = if allow { Access::Allowed } else { Access::Refused };
+            let answer = if allow && in_time { Access::Allowed } else { Access::Refused };
             if pending.devices.camera { state.camera = answer; }
             if pending.devices.microphone { state.microphone = answer; }
         }
-        pending
+        (pending, in_time)
     };
     if timed_out { pending.timeout = 0; }
-    pending.finish(allow);
-    true
+    pending.finish(allow && in_time);
+    in_time
 }
 
 /// Applies the app's answer if the matching request is still pending.
@@ -202,7 +206,8 @@ unsafe extern "C" fn requested(view: Ptr, request: Ptr, _: Ptr) -> c_int {
     let pending = unsafe {
         let object = Object { ptr: (api.object_ref)(request), api };
         let timeout = (api.seconds_add)(0, ANSWER_SECONDS, expired, number as Ptr, None);
-        Pending { object, window, number, devices, timeout, answered: false }
+        let deadline = Instant::now() + Duration::from_secs(ANSWER_SECONDS.into());
+        Pending { object, window, number, devices, timeout, deadline, answered: false }
     };
     if pending.timeout == 0 { return 1; }
     run.media_requests.borrow_mut().pending.push(pending);
@@ -250,6 +255,11 @@ pub(super) mod test_support {
         CALLS.with_borrow_mut(|calls| calls.push((request as usize, 0)));
     }
 
+    /// Records a native refusal.
+    unsafe extern "C" fn refusal(request: Ptr) {
+        CALLS.with_borrow_mut(|calls| calls.push((request as usize, 2)));
+    }
+
     /// Records disconnection of a WebKit view's signal handler.
     unsafe extern "C" fn disconnect(view: Ptr, handler: c_ulong) {
         CALLS.with_borrow_mut(|calls| calls.push((view as usize, handler)));
@@ -288,10 +298,44 @@ pub(super) mod test_support {
         api.unref = unref;
         let pending = Pending {
             object: Object { ptr: 42usize as Ptr, api: Box::leak(Box::new(api)) },
-            window: 1, number: 2, devices: Devices { camera: true, microphone: false }, timeout: 7, answered: false,
+            window: 1, number: 2, devices: Devices { camera: true, microphone: false }, timeout: 7,
+            deadline: Instant::now() + Duration::from_secs(60), answered: false,
         };
         CALLS.with_borrow_mut(Vec::clear);
         pending.finish(true);
         CALLS.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(0, 7), (42, 0), (42, 1)]));
+    }
+
+    /// An answer counts until the deadline. After it the request is refused, also when its timer has yet to run.
+    pub(crate) fn check_late_answer() {
+        let mut api = Api::stub();
+        api.source_remove = remove;
+        api.disconnect = disconnect;
+        api.permission_allow = decision;
+        api.permission_deny = refusal;
+        api.unref = unref;
+        let run = test_run(api, vec![shown(1, 3)], Idle::default());
+        let now = Instant::now();
+        for (deadline, in_time) in [(now + Duration::from_secs(60), true), (now, false)] {
+            let signals = Signals { view: Object { ptr: 41usize as Ptr, api: run.api }, request: 7, load: 8 };
+            let mut requests = run.media_requests.borrow_mut();
+            requests.windows.push(PermissionState {
+                window: 1, _signals: signals, camera: Access::NotAsked, microphone: Access::NotAsked,
+            });
+            requests.pending.push(Pending {
+                object: Object { ptr: 42usize as Ptr, api: run.api },
+                window: 1, number: 2, devices: Devices { camera: true, microphone: false }, timeout: 7, deadline,
+                answered: false,
+            });
+            drop(requests);
+            CALLS.with_borrow_mut(Vec::clear);
+            assert_eq!(answer(&run, 2, true), in_time);
+            assert!(!answer(&run, 2, true), "a request takes one answer");
+            assert_eq!(access(&run, 1, true), Some(if in_time { Access::Allowed } else { Access::Refused }));
+            assert_eq!(access(&run, 1, false), Some(Access::NotAsked));
+            let given = if in_time { 0 } else { 2 };
+            CALLS.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(0, 7), (42, given), (42, 1)]));
+            cancel(&run, 1, true);
+        }
     }
 }

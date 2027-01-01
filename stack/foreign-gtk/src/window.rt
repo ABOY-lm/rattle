@@ -367,7 +367,7 @@ impl Running {
             let next = self.program.borrow_mut().next();
             let Some((number, action)) = next else { break };
             if let Act::Hold(hotkey) = &action {
-                let result = if self.x11 && self.shown(number).is_some() {
+                let result = if self.x11 {
                     shortcuts::hold(self, number, hotkey)
                 } else {
                     Err(hotkey::Refusal::Failed)
@@ -395,11 +395,11 @@ impl Running {
                 continue;
             }
             if let Act::LetGo(hotkey) = action {
-                shortcuts::let_go(self, number, Some(hotkey));
+                shortcuts::let_go(self, hotkey);
                 continue;
             }
             if let Act::Press(hotkey) = action {
-                shortcuts::press(self, number, hotkey);
+                shortcuts::press(self, hotkey);
                 continue;
             }
             let Some(shown) = self.shown(number) else { continue };
@@ -617,7 +617,7 @@ unsafe extern "C" fn closed(window: Ptr, _: Ptr) {
         if let Some(number) = run.number_for_window(window) {
             run.windows.borrow_mut().retain(|shown| shown.window != window);
             media_requests::cancel(&run, number, true);
-            shortcuts::let_go(&run, number, None);
+            shortcuts::closed(&run, number);
             panel::dismiss(number);
             native_menu::closed(&run, number);
             if !run.stopping.get() {
