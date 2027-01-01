@@ -29,3 +29,5 @@ files:
   - {"path": "antt/crates/antt-elab/src/tests/entry.rs", "change": "edited", "why": "A later binder named like the module does not hide that the operator's name is lent."}
   - {"path": "antt/crates/antt-elab/src/tests/ide.rs", "change": "edited", "why": "An analysis that refused the spelling of a library's root file names that file once it is renamed."}
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "The cases of its own ask for the dearer steps in the table of words too, in place of a block that repeated them."}
+  - {"path": "antt/crates/antt-elab/src/session/texts.rs", "change": "edited", "why": "A file that is asked for in other capitals than the disk has is refused"}
+  - {"path": "antt/docs/elaborator/codes/NoModule.md", "change": "edited", "why": "The new finding about such a file"}
