@@ -113,7 +113,8 @@ pub(super) fn test_run(api: Api, windows: Vec<Shown>, program: Idle) -> Running 
     Running {
         api, context: Object { api, ptr: null_mut() }, main_loop: MainLoop::new(api), url: CString::new("fixture:").unwrap(),
         follow: |_, _| Follow::Refuse, program: RefCell::new(Box::new(program)), windows: RefCell::new(windows),
-        panels: RefCell::default(), menus: RefCell::default(), x11: false, offscreen: false, picture: Cell::new(None), first_view: Cell::new(None), shortcuts: RefCell::new(None), stopping: Cell::new(false), panic: Cell::new(None),
+        panels: RefCell::default(), menus: RefCell::default(), x11: false, offscreen: false, picture: Cell::new(None), first_view: Cell::new(None), shortcuts: RefCell::new(None),
+        media_requests: RefCell::default(), capture_origin: false, stopping: Cell::new(false), panic: Cell::new(None),
     }
 }
 

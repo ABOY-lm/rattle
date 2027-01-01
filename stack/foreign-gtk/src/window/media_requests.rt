@@ -9,7 +9,7 @@ use super::gtk::{Api, Callback, Ptr};
 use super::media::{Access, Devices};
 use super::{Object, Running, active, callback, wake};
 use std::cell::Cell;
-use std::ffi::{CStr, c_int, c_uint};
+use std::ffi::{CStr, c_int, c_uint, c_ulong};
 use std::mem::{take, transmute};
 use std::ptr::null_mut;
 
@@ -27,11 +27,29 @@ pub(super) struct Requests {
 }
 
 /// Keeps separate camera and microphone answers for a window's current document.
-#[derive(Default)]
 struct PermissionState {
     window: u64,
+    _signals: Signals,
     camera: Access,
     microphone: Access,
+}
+
+/// Keeps the signal handlers live across reloads and disconnects them when the window closes.
+struct Signals {
+    view: Object,
+    request: c_ulong,
+    load: c_ulong,
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
+        let Object { ptr, api } = self.view;
+        // SAFETY: the reference keeps the view live until both of its handlers are disconnected.
+        unsafe {
+            (api.disconnect)(ptr, self.request);
+            (api.disconnect)(ptr, self.load);
+        }
+    }
 }
 
 /// Owns a WebKit request and its expiry source until the app answers or the document ends.
@@ -45,8 +63,18 @@ struct Pending {
 }
 
 impl Pending {
+    /// Removes the expiry source before calling into WebKit.
+    fn disarm(&mut self) {
+        let timeout = take(&mut self.timeout);
+        if timeout != 0 {
+            // SAFETY: this is an installed source. The expiry callback clears the ID before this call.
+            unsafe { (self.object.api.source_remove)(timeout) };
+        }
+    }
+
     /// Completes the native request with the app's decision before releasing the reference.
     fn finish(mut self, allow: bool) {
+        self.disarm();
         self.answered = true;
         // SAFETY: this object holds one still undecided WebKitPermissionRequest reference.
         unsafe {
@@ -59,12 +87,10 @@ impl Pending {
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        // SAFETY: this object holds the request until after these calls. Its source is live unless it is
-        // the currently dispatching timeout, which clears the ID and removes itself on return.
-        unsafe {
-            let api = self.object.api;
-            if self.timeout != 0 { (api.source_remove)(self.timeout); }
-            if !self.answered { (api.permission_deny)(self.object.ptr); }
+        self.disarm();
+        // SAFETY: this object holds the still undecided request until after this call.
+        if !self.answered {
+            unsafe { (self.object.api.permission_deny)(self.object.ptr) };
         }
     }
 }
@@ -77,11 +103,15 @@ pub(super) fn connect(run: &Running, window: u64, view: Ptr, visible: bool) {
     unsafe {
         (api.media_stream)((api.view_settings)(view), enabled as c_int);
         if enabled {
-            run.media_requests.borrow_mut().windows.push(PermissionState { window, ..PermissionState::default() });
-            (api.connect)(view, c"permission-request".as_ptr(),
+            let object = Object { api, ptr: (api.object_ref)(view) };
+            let request = (api.connect)(view, c"permission-request".as_ptr(),
                 transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(requested), null_mut(), None, 0);
-            (api.connect)(view, c"load-changed".as_ptr(),
+            let load = (api.connect)(view, c"load-changed".as_ptr(),
                 transmute::<unsafe extern "C" fn(Ptr, c_int, Ptr), Callback>(load_changed), null_mut(), None, 0);
+            let signals = Signals { view: object, request, load };
+            run.media_requests.borrow_mut().windows.push(PermissionState {
+                window, _signals: signals, camera: Access::NotAsked, microphone: Access::NotAsked,
+            });
         }
     }
 }
@@ -119,18 +149,25 @@ pub(super) fn answer(run: &Running, number: usize, allow: bool) -> bool {
 /// Ends requests for the old document and resets or removes its saved answers.
 pub(super) fn cancel(run: &Running, window: u64, closed: bool) {
     let mut cancelled = Vec::new();
-    {
+    let closed_state = {
         let mut requests = run.media_requests.borrow_mut();
-        if closed {
-            requests.windows.retain(|state| state.window != window);
-        } else if let Some(state) = requests.windows.iter_mut().find(|state| state.window == window) {
-            *state = PermissionState { window, ..PermissionState::default() };
-        }
+        let at = requests.windows.iter().position(|state| state.window == window);
+        let closed_state = if closed {
+            at.map(|at| requests.windows.swap_remove(at))
+        } else {
+            if let Some(at) = at {
+                requests.windows[at].camera = Access::NotAsked;
+                requests.windows[at].microphone = Access::NotAsked;
+            }
+            None
+        };
         for pending in take(&mut requests.pending) {
             if pending.window == window { cancelled.push(pending); }
             else { requests.pending.push(pending); }
         }
-    }
+        closed_state
+    };
+    drop(closed_state);
     drop(cancelled);
 }
 
@@ -189,5 +226,74 @@ unsafe extern "C" fn load_changed(view: Ptr, kind: c_int, _: Ptr) {
         if let Some(window) = run.number_for_view(view) {
             callback(&run, (), || cancel(&run, window, false));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{shown, test_run, Idle};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static CALLS: RefCell<Vec<(usize, c_ulong)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Records which timer was removed.
+    unsafe extern "C" fn remove(timeout: c_uint) -> c_int {
+        CALLS.with_borrow_mut(|calls| calls.push((0, c_ulong::from(timeout))));
+        1
+    }
+
+    /// Records a native permission decision.
+    unsafe extern "C" fn decision(request: Ptr) {
+        CALLS.with_borrow_mut(|calls| calls.push((request as usize, 0)));
+    }
+
+    /// Records disconnection of a WebKit view's signal handler.
+    unsafe extern "C" fn disconnect(view: Ptr, handler: c_ulong) {
+        CALLS.with_borrow_mut(|calls| calls.push((view as usize, handler)));
+    }
+
+    /// Records release of the native object after its signals or request are finished.
+    unsafe extern "C" fn unref(object: Ptr) {
+        CALLS.with_borrow_mut(|calls| calls.push((object as usize, 1)));
+    }
+
+    /// Keeps both signals during reload, then disconnects them before releasing the closing view.
+    #[test]
+    fn media_reload_keeps_signals_and_close_disconnects_them() {
+        let mut api = Api::stub();
+        api.disconnect = disconnect;
+        api.unref = unref;
+        let run = test_run(api, vec![shown(1, 3)], Idle::default());
+        let signals = Signals { view: Object { ptr: 42usize as Ptr, api: run.api }, request: 7, load: 8 };
+        run.media_requests.borrow_mut().windows.push(PermissionState {
+            window: 1, _signals: signals, camera: Access::Allowed, microphone: Access::Refused,
+        });
+        CALLS.with_borrow_mut(Vec::clear);
+        cancel(&run, 1, false);
+        assert_eq!(access(&run, 1, true), Some(Access::NotAsked));
+        assert_eq!(access(&run, 1, false), Some(Access::NotAsked));
+        CALLS.with_borrow(|calls| assert!(calls.is_empty()));
+        cancel(&run, 1, true);
+        assert_eq!(access(&run, 1, true), None);
+        CALLS.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(42, 7), (42, 8), (42, 1)]));
+    }
+
+    /// Answers cancel the timer before WebKit gets a decision.
+    #[test]
+    fn a_media_answer_disarms_expiry_before_calling_webkit() {
+        let mut api = Api::stub();
+        api.source_remove = remove;
+        api.permission_allow = decision;
+        api.unref = unref;
+        let pending = Pending {
+            object: Object { ptr: 42usize as Ptr, api: Box::leak(Box::new(api)) },
+            window: 1, number: 2, devices: Devices { camera: true, microphone: false }, timeout: 7, answered: false,
+        };
+        CALLS.with_borrow_mut(Vec::clear);
+        pending.finish(true);
+        CALLS.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(0, 7), (42, 0), (42, 1)]));
     }
 }
