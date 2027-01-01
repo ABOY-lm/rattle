@@ -135,7 +135,7 @@ class ProvedTextTests(unittest.TestCase):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))
 
     def test_a_text_over_several_lines_is_refused_in_both_files(self):
-        for text in ('"a\n{};\nb"', 'r"a\n{};\nb"', 'r#"a "\n{};\nb"#'):
+        for text in ('"a\n{};\nb"', 'r"a\n{};\nb"', 'r#"a "\n{};\nb"#', 'r#"a "\n{};\nb" "#', 'br##"a "# "\n{};\nb" "##'):
             shipped = SHIPPED.replace("pub const LAST", f"const T: &str = {text.format('pub(crate) fn g()')}\npub const LAST")
             self.assertIn("a.rs:", self.wrong(shipped)[0], text)
             self.assertIn("a text goes on in the next line", self.wrong(shipped)[0], text)
@@ -143,7 +143,7 @@ class ProvedTextTests(unittest.TestCase):
         self.assertIn("x/src/a.rt:", self.wrong(SHIPPED)[0])
         self.assertIn("a text goes on", self.wrong(SHIPPED)[0])
         # Each of these is closed on its line.
-        for line in ('let a = "//\\"";', "let a = b'\"';", "let a = '\\''; // \"", "fn f<'a>(a: &'a str) { \"b\" }", 'f(); /* a " quote */'):
+        for line in ('let a = "//\\"";', "let a = b'\"';", "let a = '\\''; // \"", "fn f<'a>(a: &'a str) { \"b\" }", 'f(); /* a " quote */', 'let a = r#"a " b"#;', 'let a = r"\\";'):
             self.assertIsNone(P.open_text([line]), line)
 
     def test_a_missing_line_fails(self):

@@ -769,17 +769,20 @@ CONTROLS = [
      "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
                           "test_a_brace_in_a_comment_or_a_text_is_no_brace", "test_code_after_a_model_on_its_line_is_kept")),
     # A line inside a text of the program is passed over like a contract.
-    ("scripts/proved_text.py", """if '"' in CLOSED.sub("", line)""", "if False",
+    ("scripts/proved_text.py", """if '"' in bare(line)""", "if False",
      "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
     # A function of one crate only, whose proved text is public, counts as changed.
     ("scripts/proved_text.py", "KEYED.fullmatch(text)", "KEYED.match(text)",
      "test_proved_text", "test_what_follows_an_attribute_on_its_line_is_kept"),
     ("scripts/proved_text.py", "if rest and (", "if False and (",
      "test_proved_text", "test_code_after_a_model_on_its_line_is_kept"),
-    ("scripts/proved_text.py", 'code = CLOSED.sub("", line)', "code = line",
+    ("scripts/proved_text.py", 'code = bare(line)', "code = line",
      "test_proved_text", "test_a_brace_in_a_comment_or_a_text_is_no_brace"),
     ("scripts/proved_text.py", " and out and not out[-1].endswith(NO_SIGNATURE)", "",
      "test_proved_text", "test_a_value_named_like_a_clause_is_kept"),
+    # A raw text with a pair of quotation marks on its first line counts as closed there.
+    ("scripts/proved_text.py", '\'"\' if found[2] is not None else ""', '""',
+     "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
     ("scripts/proved_text.py", r"|/\*.*?\*/", "",
      "test_proved_text", ("test_a_text_over_several_lines_is_refused_in_both_files", "test_a_brace_in_a_comment_or_a_text_is_no_brace")),
     ("scripts/proved_text.py", ' and declared(a) != b', "",

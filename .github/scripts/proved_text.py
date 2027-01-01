@@ -25,8 +25,9 @@ DROPPED = ("#![", "ghost {", "use ")
 KEYED = re.compile(r"#\[keyed_by\([^()\]]*\)\]")
 # The proved crate must export an item that the shipped one keeps to itself.
 OWN = re.compile(r"(\s*)pub\(crate\) (?=(?:const |unsafe )*(?:fn|struct|trait|type|const) )")
-# What may hold a quotation mark or a brace that is no code: a whole text, a character, a comment.
-CLOSED = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^\\'])'|//.*|/\*.*?\*/""")
+# What may hold a quotation mark or a brace that is no code: a raw text (or the rest of the line, if it does not end there),
+# a whole text, a character, a comment.
+CLOSED = re.compile(r"""\b[bc]?r(#*)"(?:.*?"\1|(.*))|"(?:\\.|[^"\\])*"|'(?:\\.|[^\\'])'|//.*|/\*.*?\*/""")
 # A clause follows a signature. After one of these the same words begin a statement or a value.
 NO_SIGNATURE = (";", "{", "}", "(")
 # Fewer marks than this means that the search is broken, or that proved code lost its mark.
@@ -37,9 +38,14 @@ def is_header(line):
     return not line.strip() or line.startswith(DROPPED) or (line.startswith("//") and not line.startswith("///"))
 
 
+def bare(line):
+    """The line without its texts, characters and comments. A raw text that goes on in the next line leaves its mark."""
+    return CLOSED.sub(lambda found: '"' if found[2] is not None else "", line)
+
+
 def left_after(line, depth):
     """How deep the braces are after the line that began at depth, and the code after the brace that closes them all."""
-    code = CLOSED.sub("", line)
+    code = bare(line)
     for at, sign in enumerate(code):
         depth += (sign == "{") - (sign == "}")
         if sign == "}" and depth == 0:
@@ -107,7 +113,7 @@ def declared(line):
 
 def open_text(lines):
     """The number of the first line, from 0, that leaves a text open, or None."""
-    return next((at for at, line in enumerate(lines) if '"' in CLOSED.sub("", line)), None)
+    return next((at for at, line in enumerate(lines) if '"' in bare(line)), None)
 
 
 def compare(path, name, first, here):
