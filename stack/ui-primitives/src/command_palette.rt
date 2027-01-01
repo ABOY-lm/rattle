@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #![dialect(Rust)]
 
-//! A modal search for commands. The search box keeps keyboard focus and
-//! announces the active option and the number of matches. The caller runs
-//! a chosen command, not the palette.
+//! A modal search for commands. The input names the active option, and
+//! a polite status region holds the match count. The caller runs a
+//! chosen command, not the palette.
 //!
 //! See the [ARIA combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/).
 
@@ -61,7 +61,8 @@ pub struct CommandPalette {
 const SEARCH_CHILD: usize = 2;
 
 impl CommandPalette {
-    /// A closed palette. Use a distinct `id` to name this dialog and its parts.
+    /// A closed palette. Use a nonempty `id` without ASCII whitespace;
+    /// it and the IDs derived from it must be unique on the page.
     pub fn new(id: &str, groups: &[Group<'_>]) -> CommandPalette {
         let mut commands = Vec::new();
         let mut ends = Vec::new();
@@ -122,8 +123,8 @@ impl CommandPalette {
         }
     }
 
-    /// A key on the open page. Only the search field takes list keys;
-    /// Space and text movement keys are left to the focused control.
+    /// A key on the open page. List keys on the dialog return focus to
+    /// the search field; Enter chooses only from the search field.
     pub fn key(&mut self, page: &Element, at: &Path, focus: Option<&Path>, key: Key) -> Reply {
         if !self.is_open() {
             return Reply::default();
@@ -135,6 +136,14 @@ impl CommandPalette {
                 command: None,
             },
             Key::Escape => Reply { handled: true, focus: self.close(), command: None },
+            Key::Up | Key::Down | Key::Enter if focus == Some(at) => {
+                // A click on a heading, disabled option or blank area can focus the dialog itself.
+                // Recover the input without running a command on Enter from that focus.
+                if key != Key::Enter {
+                    self.search.key(key);
+                }
+                Reply { handled: true, focus: Some(search_path(at)), command: None }
+            }
             Key::Up | Key::Down | Key::Enter if focus == Some(&search_path(at)) => {
                 let chosen = self.search.key(key).chose;
                 let mut reply = self.chosen(chosen);

@@ -27,7 +27,7 @@ fn count(number: usize) -> String {
 }
 
 fn words() -> Words<'static> {
-    Words { title: "Command palette", search: "Find a command", placeholder: "Type to search", close: "Close", matches: &count }
+    Words { title: "Command palette", search: "Find a command", placeholder: "Saisir une commande", close: "Fermer", matches: &count }
 }
 
 fn page(palette: &CommandPalette) -> Element {
@@ -70,6 +70,10 @@ fn the_dialog_starts_on_search_traps_tab_and_restores_its_opener() {
     let dialog = &with_role(&shown, Role::Dialog)[0];
     assert_eq!((dialog.path.as_slice(), dialog.name.as_str()), (&DIALOG[..], "Command palette"));
     assert_eq!(attr(&shown, &dialog.path, "aria-modal").as_deref(), Some("true"));
+    assert_eq!(attr(&shown, &SEARCH.to_vec(), "placeholder").as_deref(), Some("Saisir une commande"));
+    let buttons = with_role(&shown, Role::Button);
+    let close = buttons.iter().find(|button| button.path.as_slice() == CLOSE).unwrap();
+    assert_eq!(close.name, "Fermer");
     assert_eq!(focus_order(&shown), vec![OPENER.to_vec(), SEARCH.to_vec(), CLOSE.to_vec(), vec![2]]);
 
     let tab = key(&mut palette, &SEARCH, Key::Tab);
@@ -116,6 +120,29 @@ fn typing_filters_groups_and_arrows_skip_disabled_matches_then_enter_runs() {
 }
 
 #[test]
+fn list_keys_on_the_dialog_return_focus_to_search() {
+    let mut palette = files();
+    open(&mut palette);
+    palette.type_text("open");
+    let search = Reply { handled: true, focus: Some(SEARCH.to_vec()), command: None };
+    let active = |palette: &CommandPalette| {
+        with_role(&page(palette), Role::Option).into_iter()
+            .find(|option| option.states.selected == Some(true))
+            .map(|option| option.name)
+    };
+
+    // Focus can fall on the dialog itself after a click outside its controls.
+    assert_eq!(key(&mut palette, &DIALOG, Key::Enter), search, "do not run the active command");
+    assert!(palette.is_open());
+    assert_eq!(active(&palette).as_deref(), Some("Open file"));
+
+    assert_eq!(key(&mut palette, &DIALOG, Key::Down), search);
+    assert_eq!(active(&palette).as_deref(), Some("Open preview"));
+    assert_eq!(key(&mut palette, &DIALOG, Key::Up), search);
+    assert_eq!(active(&palette).as_deref(), Some("Open file"));
+}
+
+#[test]
 fn the_view_names_the_box_links_groups_and_announces_the_count() {
     let mut palette = files();
     open(&mut palette);
@@ -125,7 +152,9 @@ fn the_view_names_the_box_links_groups_and_announces_the_count() {
     assert_eq!(attr(&all, &combo.path, "aria-autocomplete").as_deref(), Some("list"));
     let list = &with_role(&all, Role::ListBox)[0];
     assert_eq!(list.name, "Find a command");
-    assert_eq!(attr(&all, &combo.path, "aria-controls"), attr(&all, &list.path, "id"));
+    let list_id = attr(&all, &list.path, "id").expect("the list has an ID");
+    assert!(!list_id.is_empty());
+    assert_eq!(attr(&all, &combo.path, "aria-controls").as_deref(), Some(list_id.as_str()));
     assert_eq!(list.children.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Files", "View"]);
     assert!(list.children.iter().all(|g| g.role == Role::Group));
     assert_result_count(&all, "5 results");

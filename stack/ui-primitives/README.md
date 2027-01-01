@@ -24,7 +24,7 @@ Each component is a plain state value, with a `key` method for the keyboard on t
 | [`src/select.rt`](src/select.rt) | A combobox over a listbox: opens on the choice, Up/Down, typeahead, Enter chooses, Escape cancels |
 | [`src/listbox.rt`](src/listbox.rt) | A multi-select list box: Up/Down and typeahead move focus, Space and Shift+arrows toggle choices, Control+A selects all enabled options |
 | [`src/combobox.rt`](src/combobox.rt) | A text box that filters a list: matches any part of a label, arrows go round the matches, Enter chooses, Escape or leaving puts the choice back |
-| [`src/command_palette.rt`](src/command_palette.rt) | A modal search for commands: named groups, an announced match count, arrows move and Enter runs, Escape returns focus |
+| [`src/command_palette.rt`](src/command_palette.rt) | A modal search for commands: named groups, a live match count, arrows move and Enter runs, Escape returns focus |
 | [`src/number_field.rt`](src/number_field.rt) | A whole number typed or stepped by arrows and buttons: kept within its limits, half-typed text left alone until the user is done |
 | [`src/search_field.rt`](src/search_field.rt) | A search box with a clear button that appears once there is text: Escape clears it, and clearing returns focus to the box |
 | [`src/tags_input.rt`](src/tags_input.rt) | A field for tags: Enter or a comma adds one, empty and repeated ones are refused with a message, and Backspace selects the last tag before removing it |
@@ -197,8 +197,12 @@ each edit to `type_text`, and pass unmodified keys (and Shift+Tab) to
 `key`. Leave composition keys to the input method and pass modified
 text editing keys to the renderer. Prevent the native action when
 `Reply::handled` is true. Put DOM focus where `Reply::focus` says after
-rendering and keep the active option in view; arrows leave DOM focus in
-the input, using `aria-activedescendant` for the option.
+rendering and keep the active option in view; the input uses
+`aria-activedescendant` for that option. If a click on a non-focusable
+part leaves focus on the dialog, Up and Down return it to the input and
+move the active option; Enter only returns focus. The count is in a
+polite live region; a screen reader may not announce the initial count
+when the dialog first appears.
 
 Pass clicks on options to `click` with the original command index from
 `data-command`; tie the close button's activation to `close`. Render
