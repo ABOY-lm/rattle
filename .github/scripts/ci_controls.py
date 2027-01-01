@@ -1731,11 +1731,14 @@ CONTROLS = [
      "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
                                 "test_the_whole_change_of_a_forks_commit_is_looked_at")),
     # A change of code is taken for one of comments, so nobody can start its proof.
-    ("scripts/prove_crates.py", 'changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), tree)', "changed = []",
+    ("scripts/prove_crates.py", 'changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), landing_proofs.tree_of(merged))', "changed = []",
      "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
                                 "test_the_whole_change_of_a_forks_commit_is_looked_at")),
     # What main got since the branch left it counts as a change of the branch.
     ("scripts/prove_crates.py", "merged = said.stdout.strip()", "merged = commit",
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
+    # Main stopped proving a crate, and a branch that the landing asks for its proof gets no run.
+    ("scripts/prove_crates.py", "tree = landing_proofs.tree_of(commit)", "tree = landing_proofs.tree_of(merged)",
      "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
     # A fork's commit comes without those before it, so nobody can tell what it changes, and its proof starts.
     ("scripts/prove_crates.py", 'git("fetch", "-q", "--filter=blob:none", "origin", commit)',

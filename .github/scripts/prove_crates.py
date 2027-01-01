@@ -82,8 +82,9 @@ def leaves_proofs_alone(commit):
     files = landing_proofs.differ("origin/main", merged) if said.returncode == 0 else None
     if not files:
         return False
-    tree = landing_proofs.tree_of(merged)
-    changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), tree)
+    changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), landing_proofs.tree_of(merged))
+    # Which crates have a theorem is read from the commit itself, as the landing reads it.
+    tree = landing_proofs.tree_of(commit)
     return not any(tree.owner(path) or tree.shared(path) for path in changed)
 
 

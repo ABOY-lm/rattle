@@ -162,7 +162,11 @@ class Plan(unittest.TestCase):
         for at in (both, words):
             self.assertIn("nothing has to be proved", str(asked(at)))
         git("checkout", "-q", "code")
-        self.assertEqual(asked(commit({"src/lib.rt": "fn main() { go() }\n"})), 1)
+        changed = commit({"src/lib.rt": "fn main() { go() }\n"})
+        self.assertEqual(asked(changed), 1)
+        # Main stops proving the crate. The landing goes by the branch, so it still wants the proof.
+        commit({"BUILD.bazel": 'rattle_library(name = "cli", proved = False)\n'})
+        self.assertEqual(asked(changed), 1)
 
     def test_a_run_that_no_landing_counts_says_so(self):
         for started_from, said in (("origin/main", ""), ("HEAD~0", ""), ("theirs", "start it with --ref main")):
