@@ -31,6 +31,7 @@ CRATES=(
   "json:json:"
   "csv:csv:"
   "toml:toml:"
+  "protobuf:protobuf:"
   "regex:regex:"
   "ui-web:ui_web:ui,ui_state,json"
   "ui-desktop:ui_desktop:foreign,foreign_gtk,ui,ui_state,json,ui_web,compress"
@@ -50,7 +51,7 @@ CRATES=(
   "client:client:http,ws,server,tls,x509,crypto"
   "load:load:http,server,client"
   "middleware:middleware:http,server,compress,no_panic"
-  "object-store:object_store:http,crypto,tls,x509,server,https,client"
+  "object-store:object_store:json,datetime,http,crypto,tls,x509,server,https,client"
   "log:log:http,json,server,datetime"
   "telemetry:telemetry:json,client,log,metrics,datetime,http,server,no_panic"
   "files:files:http,server,datetime,no_panic"
@@ -64,6 +65,7 @@ CRATES=(
   "azure-blob:azure_blob:crypto,datetime,client"
   "google:google:json,client,google_storage,no_panic"
   "postgres:postgres:crypto,tls,x509"
+  "db-token:db_token:datetime,object_store,postgres"
   "redis:redis:crypto,tls,x509"
   "mail:mail:crypto,tls,x509"
   "number:number:"
@@ -91,6 +93,7 @@ CRATES=(
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
   "stablehlo:stablehlo:"
   "vulkan:vulkan:"
+  "linux:linux:"
   "port:port:no_panic"
 )
 

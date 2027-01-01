@@ -297,7 +297,7 @@ The function is stated as if its header wrote the real type. So a clause or a ca
 - **`result-Trait`** in an `ensures` is the members of the real impl, for each trait of the first `impl Trait`. It is refused if several have that name, supertraits included.
 - **A closure in the real type** is stated with the headers, and has only its written clauses. Those can't name its function's ghost parameters, and its function pointers have the default contract.
 - **No proof:** a trait's method that returns a generic `async fn`'s future at a type that borrows for the call; and a real type that takes another's associated type, if its lifetime comes only through a binding on an adapter or a closure, as `Map`'s `Item` does.
-- **AnTT refuses two forms of `impl Future`.** One is a generic `async fn`'s future, if that has a bound whose trait has an `async` method. The other is an `async` block that captures the future of an `async fn` or of another block. For both, make that future inside a block, as in `async move { inner(f).await }`.
+- **AnTT refuses an `impl Future`** that is an `async` block which captures the future of an `async fn` or of another block. Make that future inside the block, as in `async move { inner(f).await }`.
 
 ## A method that returns `impl Trait` or is `async`
 
@@ -380,6 +380,8 @@ A trait takes those of the types in its methods' headers in the same way, and th
 ## Derived comparisons and hashes
 
 A derived `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` gets its ghost members, its laws and its method's proof from its fields' impls. core's `specs/Derive/Shapes.antt` says what a comparison returns.
+
+The `==` of an `Option`, a `Result`, a `Poll` or a `ControlFlow` ends if the payloads that it compares do. So comparing with `None` asks nothing of the payload's `==`. It may still panic wherever a payload's `==` may.
 
 A type with an `impl Model` has its fields read back from the model. By default a struct's model is taken for its one field, for a record with its fields' names, or for a tuple if they have none. A `PhantomData` doesn't count. For any other model, and for an enum, `specs/Lib.antt` has an `abbrev pub NAME-fields`, such as `m-Id-fields` for `m::Id`; see `tests/prover/derives/models`. If either reads the fields wrongly, the derived methods are left with goals. A model that forgets a field can't work, since a comparison's result has to depend only on the two models.
 

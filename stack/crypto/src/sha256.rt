@@ -141,6 +141,7 @@ pub struct Sha256 {
 }
 
 impl Sha256 {
+    /// A hasher that has read nothing yet.
     #[total]
     pub fn new() -> Self
         ensures { specs.Holds result.state result.buf result.len [] }

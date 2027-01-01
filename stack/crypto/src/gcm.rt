@@ -77,6 +77,7 @@ impl<C: BlockCipher> Gcm<C> {
         Gcm { aes: self.aes.duplicate(), h: self.h }
     }
 
+    /// Derives the hash key: the cipher of a block of zeros.
     pub(crate) fn new(aes: C) -> Gcm<C> {
         let h = aes.encrypt_block(&[0u8; 16]);
         Gcm { aes, h }
@@ -112,6 +113,7 @@ impl<C: BlockCipher> Gcm<C> {
         tag
     }
 
+    /// Refuses what is longer than SP 800-38D allows.
     fn check_lengths(aad: &[u8], text: u64) -> Result<(), Error> {
         if text > MAX_PLAINTEXT || aad.len() as u64 > MAX_AAD {
             return Err(Error::TooLong);
