@@ -30,6 +30,7 @@ CRATES=(
   "ws:ws:http,compress"
   "json:json:"
   "csv:csv:"
+  "pdf:pdf:"
   "toml:toml:"
   "regex:regex:"
   "ui-web:ui_web:ui,ui_state,json"

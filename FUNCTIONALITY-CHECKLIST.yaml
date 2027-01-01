@@ -5043,6 +5043,10 @@ rows:
     area: library
     feature: "Writing PDF files"
     rust: "printpdf, krilla"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 2335
-    reason: "No crate yet."
+    evidence: [stack/pdf/src/lib.rt, stack/pdf/README.md]
+    test_file: stack/pdf/src/tests.rt
+    test_name: the_same_pages_and_marks_write_the_same_bytes
+    achieved_at: 2027-01-01
