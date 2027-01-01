@@ -4,3 +4,4 @@
 files:
   - {"path": "rattle/compiler/borrowck/src/closures.rt", "change": "edited", "why": "Add doc comments to closures.rt (#8053)"}
   - {"path": "rattle/compiler/borrowck/src/facts.rt", "change": "edited", "why": "Add doc comments to facts.rt (#8054, #8675)"}
+  - {"path": "rattle/compiler/borrowck/src/ids.rt", "change": "edited", "why": "Add doc comments to ids.rt (#8060)"}
