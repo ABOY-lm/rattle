@@ -984,7 +984,7 @@ check_tied() {
     edit $source '<T: Latest>(latest: &T' '(latest: &(dyn Latest + Sync)'
     fails tied 'hiding a cell in a dyn that is `Sync`' Sync
 
-    local client=arena/tests/local boxed='Box::new_in(number, &*inner)'
+    local client=arena/tests/local boxed='Box::new_in(number, &*arena)'
 
     edit $client/src/main.rt "$boxed" "thread::join(|| $boxed, || ()).0"
     fails $client 'allocating from another thread' Send
