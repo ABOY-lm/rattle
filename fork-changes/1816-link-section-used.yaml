@@ -6,7 +6,6 @@ files:
   - {"path": "rattle/compiler/driver/src/evaluate.rt", "change": "edited", "why": "Carry link_section and used on static evaluation targets (#1816)"}
   - {"path": "rattle/compiler/driver/src/passes/statics.rt", "change": "edited", "why": "Initialize link_section and used on static targets (#1816)"}
   - {"path": "rattle/compiler/driver/src/passes/locations.rt", "change": "edited", "why": "Update static construction for link_section/used fields (#1816)"}
-  - {"path": "rattle/compiler/backend/codegen/src/define.rt", "change": "edited", "why": "Preserve static link_section on emitted definitions (#1816)"}
   - {"path": "rattle/compiler/backend/object/src/item.rt", "change": "edited", "why": "Carry an optional link section on object definitions (#1816)"}
   - {"path": "rattle/compiler/backend/codegen/tests/src/errors.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}
   - {"path": "rattle/compiler/backend/codegen/baseline/tests/programs/src/check.rt", "change": "edited", "why": "Update static test fixture for link_section/used fields (#1816)"}

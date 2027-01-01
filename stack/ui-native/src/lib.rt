@@ -303,6 +303,7 @@ fn unsupported_markup(root: &Element) -> Option<(Path, &str)> {
 /// Holds a visible node's computed style, children and intrinsic sizes.
 struct Prepared<'a> {
     style: Style<'a>,
+    flex_item: bool,
     children: Vec<(usize, usize)>,
     intrinsic: [Option<i64>; 2],
 }
@@ -331,10 +332,11 @@ impl<'a> Walk<'a> {
         };
         let visit = Visit { node, first: parent.map_or(true, |p| p.2), last: parent.map_or(true, |p| p.3) };
         let inherited = parent.map(|p| tree[p.0].style);
-        let style = Style::read(visit, path, inherited, cascade, inherited.is_some_and(|style| style.is_flex()), refused)?;
+        let flex_item = inherited.is_some_and(|style| style.is_flex());
+        let style = Style::read(visit, path, inherited, cascade, flex_item, refused)?;
         let index = tree.len();
         if let Some((parent, slot, _, _)) = parent { tree[parent].children.push((slot, index)); }
-        tree.push(Prepared { style, children: Vec::new(), intrinsic: [Some(0); 2] });
+        tree.push(Prepared { style, flex_item, children: Vec::new(), intrinsic: [Some(0); 2] });
         let first = node.children().iter().position(|child| matches!(child, Element::Node(_))).unwrap_or(0);
         let last = node.children().iter().rposition(|child| matches!(child, Element::Node(_))).unwrap_or(0);
         cascade.ancestors.push(visit);
@@ -369,12 +371,11 @@ fn collect<'a>(page: &Page<'a>, refused: &mut Refused) -> Vec<Prepared<'a>> {
 }
 
 impl Prepared<'_> {
-    /// Measures the outer size contributed to an intrinsic box.
+    /// Measures the border-box size contributed to an intrinsic box.
     fn contribution(&self, axis: usize) -> Option<i64> {
         use style::Length;
         let style = self.style;
         if style.is_empty_inline() { return Some(0); }
-        if style.has_margins() { return None; }
         let declared = [style.width, style.height][axis];
         let preferred = match declared {
             Some(Length::Pixels(px)) => px.units() as i64,
@@ -390,6 +391,12 @@ impl Prepared<'_> {
         let [min, max] = style.flex.intrinsic_bounds(axis)?;
         Some(preferred.clamp(min, max) + inset)
     }
+
+    /// Measures the margins of a child that contributes to an intrinsic size.
+    fn contribution_margins(&self, sides: [usize; 2], parent_is_item: bool) -> Option<[i64; 2]> {
+        if !parent_is_item && self.style.has_margins() { return None; }
+        self.style.intrinsic_margins(sides)
+    }
 }
 
 /// Measures textless intrinsic sizes from leaves to root.
@@ -401,10 +408,21 @@ fn measure(tree: &mut [Prepared<'_>]) {
             // its own styles before its parent's line can use its intrinsic size.
             size = [None; 2];
         } else {
+            let parent_is_item = tree[index].flex_item;
+            let mut trailing = 0i64;
             for &(_, child) in &tree[index].children {
-                size[0] = size[0].zip(tree[child].contribution(0)).map(|(a, b)| a.max(b));
-                size[1] = size[1].zip(tree[child].contribution(1)).map(|(a, b)| a + b);
+                let child = &tree[child];
+                let width = child.contribution(0).zip(child.contribution_margins([3, 1], parent_is_item))
+                    .map(|(width, [left, right])| left + width + right);
+                size[0] = size[0].zip(width).map(|(a, b)| a.max(b));
+                let height = child.contribution(1).zip(child.contribution_margins([0, 2], parent_is_item));
+                size[1] = size[1].zip(height).map(|(stack, (height, [before, after]))| {
+                    let stack = stack + trailing.max(before) + height;
+                    trailing = after;
+                    stack
+                });
             }
+            size[1] = size[1].map(|height| height + trailing);
         }
         tree[index].intrinsic = size;
     }
