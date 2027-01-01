@@ -20,8 +20,10 @@ The element limit covers entries in nested arrays, tags and record batches.
 
 Use `records::encode_batch` to make bytes for Produce.
 Fetch returns decoded batches in each partition. The decoder verifies the
-CRC-32C before reading records, skips control batches and discards a final
-partial batch. Use `RecordBatch::offset` and `RecordBatch::timestamp` to turn
+CRC-32C before reading records and discards a final partial batch. A control
+batch, which a broker writes at the end of a transaction, comes without entries.
+`RecordBatch::next_offset` says where to fetch next, also after such a batch.
+A batch can begin before the offset you asked for: skip those records. Use `RecordBatch::offset` and `RecordBatch::timestamp` to turn
 each record's deltas into absolute values. Fetch issues full read-uncommitted
 requests, and ListOffsets looks up the earliest, latest or a given timestamp.
 For Produce requests with zero acknowledgments, the broker sends no response.

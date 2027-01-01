@@ -46,12 +46,19 @@ pub struct RecordBatch {
     pub max_timestamp: i64,
     pub timestamp_type: TimestampType,
     pub has_delete_horizon: bool,
+    /// Written by the broker itself, such as the end of a transaction. Its entries aren't data, so `records` is empty.
+    pub control: bool,
     /// Retained even when compaction drops the last record.
     pub last_offset_delta: i32,
     pub records: Vec<Record>,
 }
 
 impl RecordBatch {
+    /// The offset to fetch after this batch. A batch without records moves it forward too.
+    pub fn next_offset(&self) -> Result<i64, Error> {
+        self.base_offset.checked_add(i64::from(self.last_offset_delta) + 1).ok_or(Error::RecordOffset)
+    }
+
     /// Compute a record's absolute offset and check the batch range.
     pub fn offset(&self, record: &Record) -> Result<i64, Error> {
         if record.offset_delta < 0 || record.offset_delta > self.last_offset_delta {
@@ -80,6 +87,9 @@ pub fn encode_batch(batch: &RecordBatch) -> Result<Vec<u8>, Error> {
     }
     if batch.has_delete_horizon {
         attributes |= ATTR_DELETE_HORIZON;
+    }
+    if batch.control {
+        attributes |= ATTR_CONTROL;
     }
     payload.i16(attributes);
     payload.i32(batch.last_offset_delta);
@@ -143,7 +153,7 @@ fn write_nullable(out: &mut Writer, data: Option<&[u8]>) -> Result<(), Error> {
 }
 
 /// Read complete batches in order. A final partial batch is consumed and omitted.
-/// Control batches are checked for magic and CRC and omitted.
+/// A control batch is returned without its entries, since a reader has to fetch past it.
 pub fn decode_batches(bytes: &[u8], elements: usize) -> Result<Vec<RecordBatch>, Error> {
     let mut reader = Reader::new(bytes, elements);
     read_batches(&mut reader)
@@ -163,19 +173,16 @@ pub(crate) fn read_batches(reader: &mut Reader<'_>) -> Result<Vec<RecordBatch>, 
         }
         reader.count(1, BATCH_HEADER)?;
         let bytes = reader.take(length)?;
-        let batch = reader.within(bytes, |batch_reader: &mut Reader<'_>| {
+        batches.push(reader.within(bytes, |batch_reader: &mut Reader<'_>| {
             read_batch(batch_reader, base_offset)
-        })?;
-        if let Some(batch) = batch {
-            batches.push(batch);
-        }
+        })?);
     }
     reader.take(reader.remaining())?;
     Ok(batches)
 }
 
 /// Verify the batch prefix and CRC before opening the payload.
-fn read_batch(reader: &mut Reader<'_>, base_offset: i64) -> Result<Option<RecordBatch>, Error> {
+fn read_batch(reader: &mut Reader<'_>, base_offset: i64) -> Result<RecordBatch, Error> {
     let partition_leader_epoch = reader.i32()?;
     let magic = reader.i8()?;
     if magic != 2 {
@@ -191,22 +198,17 @@ fn read_batch(reader: &mut Reader<'_>, base_offset: i64) -> Result<Option<Record
     })
 }
 
-/// Read the uncompressed data records or skip the control payload.
+/// Read the batch fields and the uncompressed data records, and skip what a control batch holds.
 fn read_batch_payload(
     reader: &mut Reader<'_>,
     base_offset: i64,
     partition_leader_epoch: i32,
-) -> Result<Option<RecordBatch>, Error> {
+) -> Result<RecordBatch, Error> {
     let attributes = reader.i16()?;
     let codec = (attributes & 7) as u8;
     if codec != 0 {
         return Err(Error::Compression(codec));
     }
-    if attributes & ATTR_CONTROL != 0 {
-        reader.take(reader.remaining())?;
-        return Ok(None);
-    }
-
     let mut batch = RecordBatch {
         base_offset,
         partition_leader_epoch,
@@ -219,8 +221,17 @@ fn read_batch_payload(
             TimestampType::LogAppendTime
         },
         has_delete_horizon: attributes & ATTR_DELETE_HORIZON != 0,
+        control: attributes & ATTR_CONTROL != 0,
         records: Vec::new(),
     };
+    if batch.last_offset_delta < 0 {
+        return Err(Error::RecordOffset);
+    }
+    batch.next_offset()?;
+    if batch.control {
+        reader.take(reader.remaining())?;
+        return Ok(batch);
+    }
     reader.take(14)?; // Producer id, epoch and base sequence.
     let count = nonnegative(reader.i32()?)?;
     reader.count(count, 7)?;
@@ -232,7 +243,7 @@ fn read_batch_payload(
         batch.timestamp(&record)?;
         batch.records.push(record);
     }
-    Ok(Some(batch))
+    Ok(batch)
 }
 
 /// Convert a signed length or count to a nonnegative size.

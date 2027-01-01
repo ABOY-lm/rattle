@@ -535,7 +535,7 @@ fn tags_skip_unknown_ids_and_check_sizes() {
 fn batch() -> RecordBatch {
     RecordBatch {
         base_offset: 7, partition_leader_epoch: 2, base_timestamp: 100, max_timestamp: 104,
-        timestamp_type: TimestampType::CreateTime, has_delete_horizon: false, last_offset_delta: 3,
+        timestamp_type: TimestampType::CreateTime, has_delete_horizon: false, control: false, last_offset_delta: 3,
         records: vec![Record {
             offset_delta: 2, timestamp_delta: -4, key: Some(vec![b'k']), value: None,
             headers: vec![RecordHeader { key: "h".to_owned(), value: Some(vec![]) }],
@@ -608,13 +608,18 @@ fn fix_crc(bytes: &mut [u8]) {
 }
 
 #[test]
-fn control_batches_are_consumed_but_omitted() {
+fn control_batches_keep_their_place_without_entries() {
     let mut control = BATCH.to_vec();
     control[22] = 0x20;
     fix_crc(&mut control);
-    assert_eq!(decode_batches(&control, 3), Ok(vec![]));
+    let marker = RecordBatch { control: true, records: vec![], ..batch() };
+    assert_eq!(decode_batches(&control, 1), Ok(vec![marker.clone()]));
+    // Offsets 7 to 10 belong to the batch, so a reader that got only this goes on at 11.
+    assert_eq!(marker.next_offset(), Ok(11));
     control.extend_from_slice(BATCH);
-    assert_eq!(decode_batches(&control, 4), Ok(vec![batch()]));
+    assert_eq!(decode_batches(&control, 4), Ok(vec![marker, batch()]));
+    let last = RecordBatch { base_offset: i64::MAX - 3, ..batch() };
+    assert_eq!(last.next_offset(), Err(Error::RecordOffset));
 }
 
 #[test]
