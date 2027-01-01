@@ -2,7 +2,7 @@
 
 A blocking PostgreSQL client for the Rattle back end, on `std::net`. It connects, signs in with SCRAM-SHA-256, runs statements through the extended query protocol, copies data in and out in text format, listens on channels and delivers their notifications (`LISTEN`/`NOTIFY`), and ends the session in order. Every decision lives in pure modules with no I/O (`message`, `frontend`, `scram`, `binding`, `login`, `exchange`, `copy`, `row`, `param`, `value`, `reuse`, `upgrade`, `notify`, `statements`), so they can be proved; what remains in `lib.rt` is a small amount of trusted I/O (the socket, the deadlines, the system's random bytes on Unix). Issue: [#282](https://github.com/openrattleorg/rattle/issues/282).
 
-**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent.
+**TLS is on only when you ask for it** (`Config::tls`, below). Without it everything, the password proof included, crosses the network readable, so use that on a private network, never across the internet. A server that asks for a clear-text or an MD5 password is refused with an error that says why, and the password is never sent. The one thing sent as it is is a short-lived [sign-in token](#sign-in-tokens) of a managed database, inside TLS.
 
 ```rust
 use postgres::{Config, Connection, Options};
@@ -33,6 +33,7 @@ db.close()?;
 | `Options::max_statements` | Off at 0, the default. Above 0, a connection keeps that many statements prepared on the server, so the SQL of a repeated call is parsed once. See [Statements kept between calls](#statements-kept-between-calls) |
 | `Options::cancel_timeout` | Off at 0, the default. Above 0, a statement that is still running at its deadline is cancelled on the server. See [Cancelling at the deadline](#cancelling-at-the-deadline) |
 | `Config::tls`, `Tls` | TLS 1.3 with the certificate checked. See "TLS" below |
+| `Config::token` | A function that makes a [sign-in token](#sign-in-tokens), in place of a password |
 | `copy_from_stdin`, `copy_to_stdout` | `COPY ... FROM STDIN` and `COPY ... TO STDOUT` in text format (chapter 55 of the protocol docs; see [COPY](#copy)) |
 | `CopyIn` | The guard of a `COPY FROM STDIN`: `write` sends `CopyData`, `finish` sends `CopyDone` and gives the count from the `COPY n` tag, `fail` aborts with `CopyFail`. Dropping it without either aborts it too |
 | `CopyOut` | The data of a `COPY TO STDOUT` and its command tag; `rows_affected` reads the count |
@@ -243,6 +244,46 @@ What binding doesn't do: it doesn't help when the server's own private key is st
 - **Behind a proxy that ends TLS itself** and opens its own TLS connection to PostgreSQL, the certificates differ and the sign-in fails, as it should: the proxy is in the middle. (One that goes on without TLS is the first case above: the sign-in works unless binding is required.) There is no setting to turn binding off (libpq has `channel_binding=disable`).
 - **Without TLS** there is nothing to bind to: the client sends `n,,` and does not take an offer of `SCRAM-SHA-256-PLUS`. (libpq ends the sign-in when it sees that offer without TLS.)
 
+### Sign-in tokens
+
+Managed databases also take a short-lived token in place of a password, and ask for it in clear text. `Config::token` takes the function that makes one:
+
+```rust
+let config = Config::new(host, 5432, "app").tls(roots).token(move || fresh_token().map_err(|_| "no token"));
+```
+
+- A token needs TLS, and can't be bound to a certificate. `connect` refuses one without `Config::tls`, with `Tls::require_channel_binding` or next to a password, before it connects.
+- It is made after the certificate has been checked and only when the server asks for clear text. A server that asks for SCRAM or MD5 doesn't get it.
+- Every new connection asks for a new one, those of a `Pool` too, so a token that has run out is never used again. The function runs on the thread that connects: the connect deadline can't stop it, but the time it takes counts.
+- A password is still never sent in clear text, inside TLS either.
+
+[`db-token`](../db-token/README.md) makes the tokens of AWS.
+
+## Managed databases
+
+What each cloud's documents say about reaching its PostgreSQL with `Config::tls`, read on 23 December 2026. **Nobody has run this client against any of them with an account yet.** If you do, please say in [#1422](https://github.com/openrattleorg/rattle/issues/1422) which version it was and what happened. The client speaks TLS 1.3 only, so a server that stops at TLS 1.2 can't be reached.
+
+The roots are PEM or DER files. `Roots::add_der` takes DER, and `tls::pem::certificates` reads every certificate of a PEM file:
+
+```rust
+let mut roots = Roots::new();
+for der in tls::pem::certificates(&std::fs::read_to_string("global-bundle.pem")?)? {
+    roots.add_der(&der)?;
+}
+```
+
+| Database | Roots to trust | Host and sign-in |
+|---|---|---|
+| Amazon RDS and Aurora | [The bundle of all regions](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem), or `REGION/REGION-bundle.pem` beside it. GovCloud has its own | The endpoint's name, port 5432. A password, or a token of `db-token` |
+| Aurora DSQL | [Amazon Root CA 1](https://www.amazontrust.com/repository/AmazonRootCA1.pem) | The cluster's endpoint, port 5432, database `postgres`, a token of `db-token` |
+| Azure Database for PostgreSQL | [DigiCert Global Root G2](https://cacerts.digicert.com/DigiCertGlobalRootG2.crt) and [Microsoft RSA Root CA 2017](https://www.microsoft.com/pkiops/certs/Microsoft%20RSA%20Root%20Certificate%20Authority%202017.crt), both | The server's full name. A password, or an Entra access token for `https://ossrdbms-aad.database.windows.net` through `Config::token` |
+| Google Cloud SQL | The instance's own server CA: `gcloud sql ssl server-ca-certs list --format="value(cert)" --instance=NAME` | Needs a DNS name in the certificate, see below. A password, or an OAuth access token through `Config::token` |
+| OCI Database with PostgreSQL | The CA certificate under "Connection details" of the database system | The full name shown there, port 5432, a password |
+
+- **Cloud SQL.** By default each instance has a CA of its own, and its certificate has a DNS name only with Private Service Connect. This client always checks the name, so it can't reach the other instances in that mode. Choose the shared CA (`GOOGLE_MANAGED_CAS_CA`) or your own (`CUSTOMER_MANAGED_CAS_CA`): their certificates carry the instance's DNS name. Connect to that name, or keep the address in `Config::host` and put the name in `Tls::server_name`. For the shared CA the roots come from `gcloud sql ssl server-certs list --format="value(ca_cert.cert)" --instance=NAME`. A service account's user name is its e-mail address without `.gserviceaccount.com`.
+- **Through a tunnel**, such as a bastion of Oracle Cloud: connect to `127.0.0.1` and put the database's full name in `Tls::server_name`.
+- **Aurora DSQL** isn't all of PostgreSQL. A transaction that meets another one fails, at `commit` at the latest, with SQLSTATE `40001`: run it again from the start. A transaction changes at most 3,000 rows. It holds one statement that changes the schema, or statements that change rows, not both, so `postgres::migrate` and [`migrate`](../migrate/README.md) don't work there. The server ends a connection after an hour, which the pool's `max_lifetime` of 30 minutes stays under.
+
 ## Base64 for SCRAM
 
 The public `postgres::base64::{encode,decode}` API is exposed by `pub mod base64` in `src/lib.rt` for the Base64 used by SCRAM-SHA-256:
@@ -326,4 +367,4 @@ Turning channel binding off (see above), a client certificate (`sslcert`, `sslke
 stack/test.sh postgres
 ```
 
-The tests run a scripted fake server over loopback for the order of messages and for servers that misbehave. They also use the example of RFC 7677. The pool's tests use a fake server that takes many connections. For TLS (`src/tests/secure.rt`) the fake server speaks `SSLRequest` and then TLS with `tls::ServerConnection`, with certificates that the tests build and sign themselves: a good chain, a wrong name, an unknown root, no roots, a forged signature, an expired certificate, `N`, bytes after the `S`, direct negotiation with and without the ALPN name, a cut without `close_notify` and a silent server; and for channel binding a certificate that matches, another valid certificate in the middle, a server that doesn't offer it, an offer that was taken out, and both refusals of `require_channel_binding`. Real runs against an official `postgres` image, with and without `ssl=on`, are done by hand for now (see the PR): `a_pool_against_a_real_server_shares_few_sessions_and_drops_bad_ones` is `#[ignore]`d and runs with `PGHOST` (and `PGPORT`) set, a role `alice` with the password `pencil` and a database `shop`, as `postgres-tests --ignored`. `kept::statements_kept_on_a_real_server_run_once_and_follow_the_table` needs the same; it counts with a sequence that each call ran once, also after `DEALLOCATE ALL`, `DISCARD ALL` and `ALTER TABLE`. `cancel::a_real_server_stops_the_statement_and_never_the_next_one` needs the same, and runs over TLS when `PGSSLROOTCERT` is set. `a_real_server_takes_the_bound_password` needs the same with `ssl=on`, and `PGSSLROOTCERT`, the root certificate in DER; `PGHOST` has to be a name or an address in the server's certificate.
+The tests run a scripted fake server over loopback for the order of messages and for servers that misbehave. They also use the example of RFC 7677. The pool's tests use a fake server that takes many connections. For TLS (`src/tests/secure.rt`) the fake server speaks `SSLRequest` and then TLS with `tls::ServerConnection`, with certificates that the tests build and sign themselves: a good chain, a wrong name, an unknown root, no roots, a forged signature, an expired certificate, `N`, bytes after the `S`, direct negotiation with and without the ALPN name, a cut without `close_notify`, a silent server, and a server that asks for a sign-in token; and for channel binding a certificate that matches, another valid certificate in the middle, a server that doesn't offer it, an offer that was taken out, and both refusals of `require_channel_binding`. Real runs against an official `postgres` image, with and without `ssl=on`, are done by hand for now (see the PR): `a_pool_against_a_real_server_shares_few_sessions_and_drops_bad_ones` is `#[ignore]`d and runs with `PGHOST` (and `PGPORT`) set, a role `alice` with the password `pencil` and a database `shop`, as `postgres-tests --ignored`. `kept::statements_kept_on_a_real_server_run_once_and_follow_the_table` needs the same; it counts with a sequence that each call ran once, also after `DEALLOCATE ALL`, `DISCARD ALL` and `ALTER TABLE`. `cancel::a_real_server_stops_the_statement_and_never_the_next_one` needs the same, and runs over TLS when `PGSSLROOTCERT` is set. `a_real_server_takes_the_bound_password` needs the same with `ssl=on`, and `PGSSLROOTCERT`, the root certificate in DER; `PGHOST` has to be a name or an address in the server's certificate.

@@ -57,7 +57,7 @@ crate against them with an account; if you do, please say in
 
 | Module | What it owns |
 |---|---|
-| `sigv4` | AWS Signature Version 4: `sign` (header signing) and `presign` (presigned URLs). Pure: the date is given by the caller, never read from the clock. The `Debug` of `Credentials` hides the secret key. |
+| `sigv4` | AWS Signature Version 4: `sign` (header signing) `presign` (presigned URLs) and `presign_payload` (the same with another payload hash, for the sign-in tokens of databases). Pure: the date is given by the caller, never read from the clock. The `Debug` of `Credentials` hides the secret key. |
 | `encode` | Percent-encoding of object keys (each `/`-separated segment encoded on its own) and query parameters (sorted by encoded key then value), as SigV4 requires. |
 | `error` | `Error` and `ServerError`: errors carry the HTTP status and the XML `Code` element (such as `NoSuchKey` or `AccessDenied`). |
 | `store` | `Store`: GET, PUT, HEAD, DELETE of an object. Path-style addressing (`https://endpoint/bucket/key`), over TLS unless it was made with `plain_http`. An empty key, a control character or a `.` or `..` segment is refused before anything is sent. Size limits on keys and bodies. |

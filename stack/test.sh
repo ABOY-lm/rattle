@@ -64,6 +64,7 @@ CRATES=(
   "azure-blob:azure_blob:crypto,datetime,client"
   "google:google:json,client,google_storage,no_panic"
   "postgres:postgres:crypto,tls,x509"
+  "db-token:db_token:datetime,object_store,postgres"
   "redis:redis:crypto,tls,x509"
   "mail:mail:crypto,tls,x509"
   "number:number:"
