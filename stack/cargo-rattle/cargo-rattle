@@ -848,7 +848,7 @@ def _entry_problem(name, version):
             and _NAME_OK.fullmatch(name) and _VERS.fullmatch(version)):
         return None
     return ("a name has only lowercase letters and digits, starting with a letter, and a "
-            "version three numbers, as in 1.2.3, not %r %r" % (name, version))
+            "version three numbers, as in 1.2.3, not %s %s" % (q(name), q(version)))
 
 
 def _load_dependency(name, entry, base, archives, problems):
