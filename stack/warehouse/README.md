@@ -43,7 +43,7 @@ On Google Cloud, `Tokens::of_this_machine()` takes the token of the account that
 | A cut answer is an error | The pages have to have as many rows together as the answer says: otherwise `Incomplete`. A page that names itself as the next one is `Unreadable` |
 | A cell has the type of its column | A cell that does not fit is `Unreadable`, never a guess |
 | Cost has a limit if you set one | `at_most_bytes` lets the service refuse a statement that would read more |
-| Memory has a limit | One page is in memory at a time, at most `Options::max_body` bytes. Ask for fewer rows with `page`, or raise the limit |
+| Memory has a limit | One page is in memory at a time. The service's answer with it has at most `Options::max_body` bytes; the values read from it take more. Ask for fewer rows with `page`, or raise the limit |
 
 A parameter is a single value or a list. It is not null: write `IS NULL` in the SQL. The name of a table cannot be a parameter in this language.
 
@@ -127,7 +127,7 @@ The user signs in with an RSA key of 2048 to 4096 bits. Its public half is set o
 |---|---|
 | A value never becomes a part of the SQL | `Statement::new` takes text of the program itself, and each value goes beside it with its type, in the order of the `?`. In a load only the names of the table and its columns stand in the SQL, in quotes and after a check, with `NULL` |
 | A cut answer is an error | The parts have to have as many rows together as the answer says, and each as many as was said for it: otherwise `Incomplete` |
-| A value is exact or an error | A whole number beyond `i64`, or a time with digits below a microsecond, is `Inexact`: write `TO_VARCHAR(id)` for that column. A time that does not say whether it is in seconds or nanoseconds is `Unreadable` |
+| A value is exact or an error | A whole number beyond `i64`, or a timestamp with digits below a microsecond, is `Inexact`: write `TO_VARCHAR(id)` for that column. A time that does not say whether it is in seconds or nanoseconds is `Unreadable` |
 | A statement that fails is an error | `Failed` has the service's name for the statement, to look for in its query history. The reason itself is left out, since it may hold a value |
 | A time means the same for every user | Each statement runs in UTC, whatever the account is set to |
 
@@ -139,7 +139,7 @@ A load sends one `INSERT` for up to 100 rows and 1 000 000 bytes: this crate's o
 |---|---|
 | A statement fails | It is sent again in halves, until each bad row is alone. That row is in `refused` with the service's code, such as `100038`, or `failed` without one |
 | A row cannot be sent | It is in `refused`, with one of `badColumnName`, `repeatedColumn`, `noColumns`, `unknownType`, `outOfRange`, `tooLarge`, or `idNotKept` for a row with an `id`, which this service has no use for |
-| None of the several rows of a statement is taken, or the service says that the table, a column or a right is missing | `Stopped` with `Failed` after that statement. Its rows are in `refused` |
+| None of the rows of a statement with several is taken (one row alone is only in `refused`), or the service says that the table, a column or a right is missing | `Stopped` with `Failed` after that statement. Its rows are in `refused` |
 | A request fails, or the time of `wait` is over | `Stopped`: the rows before `next` are settled, and `in_doubt` rows from there may be in the table or not |
 
 This counts on a failed `INSERT` leaving none of its rows behind. For many rows, put a file into a stage and send a `COPY INTO` statement with `query`.

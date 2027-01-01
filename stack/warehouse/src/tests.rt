@@ -549,8 +549,9 @@ fn rows_that_a_bad_one_stopped_are_sent_again() {
     let rows = people_to_load(4);
     let fake = Fake::new(vec![first(), taken("")]);
     assert_eq!(fake.warehouse().load("shop", "people", &rows), Ok(Loaded { inserted: 3, refused: vec![refused(1, "", "invalid")] }));
-    let sent: Vec<usize> = fake.requests().iter().map(|request| request.body.matches(r#""json""#).count()).collect();
-    assert_eq!(sent, [4, 3]);
+    let sent = ids(&fake.requests());
+    assert_eq!(sent[0].len(), 4);
+    assert_eq!(sent[1..], [[&sent[0][0], &sent[0][2], &sent[0][3]].map(String::clone).to_vec()]);
 
     // If nothing is said to be bad, they would only be stopped again.
     let fake = Fake::new(vec![taken(&stopped(1))]);

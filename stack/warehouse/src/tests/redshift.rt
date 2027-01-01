@@ -150,7 +150,9 @@ fn pages_that_do_not_add_up_are_an_error() {
     let fake = ended(vec![named("a"), named("b"), named("a")]);
     let redshift = of(&fake);
     let mut answer = redshift.query(&people()).unwrap();
-    while answer.next_page().is_ok_and(|rows| rows.is_some_and(|rows| rows.is_empty())) {}
+    // The first page was read for the columns, and it has no rows to give.
+    assert_eq!(answer.next_page(), Ok(Some(vec![])));
+    assert_eq!(answer.next_page(), Err(Error::Unreadable));
     assert_eq!(fake.requests().len(), 5);
 }
 
