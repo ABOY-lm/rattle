@@ -20,6 +20,7 @@ Open Rattle's libraries for building apps in Rattle: front end, back end and clo
 | [`json`](json/README.md) | JSON values, strict decode and encode, JSON Schema validation (a 2020-12 subset) | | [#69](https://github.com/openrattleorg/rattle/issues/69) |
 | [`csv`](csv/README.md) | CSV (RFC 4180) reading and writing in plain Rust, pure with no I/O: a reader over bytes that may arrive in any split, quoted fields with commas, quotes and line breaks, CRLF and LF, a configurable delimiter, an optional header row with lookup by name, limits on the field size, the fields per record and the records, and a writer whose formula guard neutralises spreadsheet formula injection | | |
 | [`toml`](toml/README.md) | TOML 1.0 reader for configuration files: tables, arrays of tables, inline tables, arrays, all four string forms, integers in four bases with underscores, floats with inf and nan, booleans, and offset and local date-times kept as their text after validation | | |
+| [`protobuf`](protobuf/README.md) | Protocol Buffers (proto3) binary messages with typed fields and bounded decoding, without I/O | | [#2327](https://github.com/openrattleorg/rattle/issues/2327) |
 | [`regex`](regex/README.md) | Regular expressions with a search in linear time for every pattern: alternatives, repetitions, classes, anchors, flags, and captures by number or name. No classes of single scripts | | [#2326](https://github.com/openrattleorg/rattle/issues/2326) |
 | [`ui-terminal`](ui-terminal/README.md) | Terminal renderer for `ui-state` apps: layout, form controls, keyboard and mouse | `ui`, `ui-state` | [#885](https://github.com/openrattleorg/rattle/issues/885) |
 | [`ui-web`](ui-web/README.md) | Browser renderer for WebAssembly apps, with a counter and a size check | `ui`, `ui-state`, `json` | [#259](https://github.com/openrattleorg/rattle/issues/259) |
@@ -109,7 +110,7 @@ A stack crate that uses no other stack crate can be a package of [the package in
 | `Rattle.json` | The manifest that [`crates.bzl`](../rattle/bazel/crates.bzl) reads: `name`, `version` and `crates` (the one crate, at `path` `.`, with `deps` `["std"]`) |
 | `rattle.toml` | What the index records but no manifest holds: `license`, `description` and `repository` under `[package]`. Only `cargo rattle` reads it |
 
-`json`, `datetime`, `compress` and `http2` have them. From a scratch folder (the archive is written to the folder you run in):
+`json`, `protobuf`, `datetime`, `compress` and `http2` have them. From a scratch folder (the archive is written to the folder you run in):
 
 ```sh
 cargo-rattle pack /path/to/stack/json                    # json-0.1.0.zip and its sha256
