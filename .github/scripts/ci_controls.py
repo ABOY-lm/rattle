@@ -379,7 +379,11 @@ CONTROLS = [
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls",
                           "test_a_control_adds_its_crate_and_a_crate_row_adds_its_dependents",
-                          "test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on")),
+                          "test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on",
+                          "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it")),
+    # A file outside stack/ that a crate embeds changes, and the crate's tests stay out.
+    ("scripts/stack_scope.py", "            changed.add(EXTERNAL_INPUTS[f])\n", "",
+     "test_stack_scope", "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it"),
     # A new control is not seen as a change, so the pull request that brings it never runs it.
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
