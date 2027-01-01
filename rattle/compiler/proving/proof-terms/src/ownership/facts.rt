@@ -548,7 +548,7 @@ impl<'a> Builder<'a> {
         self.facts_in(Part::new(ty, value, String::from(name), Vec::new()))
     }
 
-    /// Collects the facts for `whole` and for every part inside it, walking down to the parts that carry facts.
+    /// Collects the facts for `whole` and the parts inside it. Parts too large to show are skipped here and get their facts when they are bound.
     fn facts_in(&mut self, whole: Part<'a>) -> Vec<Fact<'a>> {
         let (mut fold, mut visit) = (Fold::new(), Visit::Enter(whole));
         loop {
@@ -661,7 +661,7 @@ impl<'a> Builder<'a> {
         ]
     }
 
-    /// The immediate parts inside `part` that should be visited for this `says`.
+    /// The immediate parts inside `part` to visit for this `says`: a reference's referent (`now` for shared, `old` otherwise), an array or slice item, stated-type arguments, or variant/struct fields. Other cases return no parts.
     fn inner_parts(&mut self, part: &Part<'a>, says: &Says<'a>) -> Vec<Part<'a>> {
         match says {
             Says::Behind(access, it) => {
