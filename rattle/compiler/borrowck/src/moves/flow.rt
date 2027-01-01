@@ -251,6 +251,7 @@ impl Moves {
         self.next_arm(context, nest, choice, switch);
     }
 
+    /// Starts the next arm from the state before the statement, or `otherwise` after the last arm.
     fn next_arm(&mut self, context: &Context<'_>, nest: &mut Nest, choice: Choice, switch: Switch)
         requires ready { IsIn (body_of context.now) self.old nest.old }
         requires choice { Fits choice (slot_count self.old.layout) }
@@ -275,6 +276,7 @@ impl Moves {
             .enter(arms[switch.next].body(), Frame::Arm(choice, rest));
     }
 
+    /// Starts `body` from the state before the statement. The choice ends when it does.
     fn last_arm(&mut self, context: &Context<'_>, nest: &mut Nest, choice: Choice, body: Body)
         requires ready { IsIn (body_of context.now) self.old nest.old }
         requires choice { Fits choice (slot_count self.old.layout) }
@@ -285,6 +287,8 @@ impl Moves {
         nest.bodies.enter(body, Frame::LastArm(choice));
     }
 
+    /// Joins the last body's state to those of the others, and goes on from that. The walk is unreachable if no
+    /// path got to the end.
     fn end_choice(&mut self, choice: Choice)
         requires { Fits choice (length self.old.state) }
         ensures { Keeps self.old self.new }
@@ -298,6 +302,7 @@ impl Moves {
 
     // Blocks and loops
 
+    /// Enters a block, whose exits are joined in a new entry of `targets`.
     pub(super) fn block(&mut self, context: &Context<'_>, nest: &mut Nest, body: Body)
         requires ready { IsIn (body_of context.now) self.old nest.old }
         requires given { CanWalk (body_of context.now) (length nest.old.targets + 1) body }
@@ -308,6 +313,7 @@ impl Moves {
         nest.bodies.enter(body, Frame::Block);
     }
 
+    /// Goes on after a block, with the states of its exits joined to that of its end.
     fn end_block(&mut self, context: &Context<'_>, nest: &mut Nest)
         requires { HasEnded (body_of context.now) self.old nest.old Waiting_Frame_.Block }
         ensures { IsIn (body_of context.now) self.new nest.new }
@@ -341,6 +347,8 @@ impl Moves {
         self.turn(context, nest, head, point, body);
     }
 
+    /// Enters a loop's body for one turn, with `head`, the state at the loop's head, as the target of its exits of
+    /// depth 0. `end_turn` runs when the body ends.
     fn turn(&self, context: &Context<'_>, nest: &mut Nest, head: Join, point: Point, body: Body)
         requires ready { IsIn (body_of context.now) self.now nest.old }
         requires head { length head.state ≡ slot_count self.now.layout }
@@ -351,6 +359,8 @@ impl Moves {
         nest.bodies.enter(body, Frame::Loop(point, body));
     }
 
+    /// Joins the end of a loop's body into its head. If the head has grown, the body is walked again, and if not,
+    /// this path ends.
     fn end_turn(&mut self, context: &Context<'_>, nest: &mut Nest, point: Point, body: Body)
         requires {
             HasEnded (body_of context.now) self.old nest.old (Waiting_Frame_.Loop point body)
@@ -370,6 +380,8 @@ impl Moves {
         self.turn(context, nest, head, point, body);
     }
 
+    /// Jumps from `from` out to the target at `depth`: checks what goes out of scope, adds the state to the target,
+    /// and makes this path unreachable.
     pub(super) fn exit(
         &mut self,
         function: Ranged<'_>,
@@ -388,6 +400,7 @@ impl Moves {
         self.is_reachable = false;
     }
 
+    /// Adds the current state to the target at `depth`, if this path is reachable. The walk's own state stays.
     pub(super) fn reach_target(&mut self, targets: &mut Vec<Join>, depth: u32)
         requires { depth < length targets.old }
         ensures keeps { Keeps self.old self.new }
@@ -401,6 +414,8 @@ impl Moves {
 
     // Awaits
 
+    /// An `await`: what it doesn't keep ends here. If it can be canceled, `on_cancel` is walked first, from this
+    /// state. `wake` then does the rest.
     pub(super) fn suspend(
         &mut self,
         context: &Context<'_>,
