@@ -49,6 +49,7 @@ const NO_SIGNAL: u32 = 0x4000;
 
 const EPERM: i32 = 1;
 const EINTR: i32 = 4;
+const EBUSY: i32 = 16;
 const ENOSYS: i32 = 38;
 const ETIME: i32 = 62;
 
@@ -333,9 +334,33 @@ impl Ring {
         }
     }
 
-    /// Hands the queued requests to Linux and waits for none of them. `wait` does this too.
+    /// Does what `enter` does, but leaves the requests queued if Linux takes none before its answers are taken, as
+    /// older systems do when their answers find the second queue full.
+    fn enter_unless_busy(&mut self, answers: u32) -> io::Result<()> {
+        match self.enter(answers) {
+            Err(error) if error.raw_os_error() == Some(EBUSY) => Ok(()),
+            entered => entered,
+        }
+    }
+
+    /// Hands the queued requests to Linux and waits for none of them. `wait` does this too. After an error some may
+    /// still be queued; take the answers that are there and try again.
     pub fn submit(&mut self) -> io::Result<()> {
-        if self.queued == 0 { Ok(()) } else { self.enter(0) }
+        // Linux stops behind a request that it can't read.
+        while self.queued > 0 {
+            let before = self.queued;
+            self.enter(0)?;
+            if self.queued == before {
+                return Err(io::Error::from(ErrorKind::WouldBlock));
+            }
+        }
+        Ok(())
+    }
+
+    /// Queues a request that Linux doesn't know.
+    #[cfg(test)]
+    pub(crate) fn nonsense(&mut self) -> Ticket {
+        self.request(255, Target::Nothing, 0, Vec::new()).expect("there is room")
     }
 
     /// An answer that is there already, if there is one.
@@ -398,12 +423,12 @@ impl Ring {
         }
         loop {
             if self.queued > 0 {
-                self.enter(0)?;
+                self.enter_unless_busy(0)?;
             }
             if let Some(done) = self.take() {
                 return Ok(done);
             }
-            self.enter(1)?;
+            self.enter_unless_busy(1)?;
         }
     }
 
@@ -427,8 +452,8 @@ impl Ring {
         self.queued = 0;
         let names: Vec<u64> = self.open.iter().flatten().map(|request| request.ticket).collect();
         for name in names {
-            if self.queued == self.size {
-                self.enter(0)?;
+            while self.queued == self.size {
+                self.enter_unless_busy(0)?;
                 // The answers so far make room for the next ones.
                 while self.take().is_some() {}
             }

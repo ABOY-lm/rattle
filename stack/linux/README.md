@@ -65,12 +65,15 @@ let bytes = ring.receive(&stream, vec![0; 4096]).expect("there is room");
 let late = ring.timer(std::time::Duration::from_secs(10)).expect("there is room");
 if ring.wait()?.ticket == late {
     ring.cancel(bytes)?;
+    // This hands the cancelling to Linux and gives the buffer back, with what may have come in the meantime.
+    let given_up = ring.wait()?;
 }
 ```
 
 Two requests on the same connection or file can be carried out in any order. So wait for the answer before sending more.
 
 Many containers forbid `io_uring`. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
+This crate's own tests fail there, since they couldn't check the ring.
 
 ## Not here yet
 
