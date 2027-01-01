@@ -3647,17 +3647,23 @@ fn an_analysis_notes_the_spelling_of_the_folders_above_its_file() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src/NAT")).unwrap();
     std::fs::write(dir.join("antt-project.json"), r#"{"name": "p"}"#).unwrap();
-    std::fs::write(dir.join("src/Lib.antt"), "mod Nat.One\n").unwrap();
+    std::fs::write(dir.join("src/Lib.antt"), "mod Nat\n").unwrap();
+    std::fs::write(dir.join("src/NAT/Lib.antt"), "mod One\n").unwrap();
     let src = "abbrev x : Type 1\nx = Type 0\n";
     std::fs::write(dir.join("src/NAT/One.antt"), src).unwrap();
     let path = dir.join("src/Nat/One.antt");
     if path.exists() {
-        let mut a = antt_terms::with_large_stack(move |stack| {
-            crate::ide::analyze_path(&path, src, stack, None)
-        });
+        let analyzed = || {
+            let p = path.clone();
+            antt_terms::with_large_stack(move |stack| {
+                crate::ide::analyze_path(&p, src, stack, None)
+            })
+        };
+        let mut a = analyzed();
+        let said = format!("{:?}", a.diagnostics());
         assert!(
-            !a.diagnostics().is_empty(),
-            "the folder has another spelling"
+            said.contains("is spelled with other capitals on disk"),
+            "the folder has another spelling: {said}"
         );
         assert_eq!(a.changed_files(), Vec::new(), "nothing has changed yet");
         std::fs::rename(dir.join("src/NAT"), dir.join("src/Nat")).unwrap();
@@ -3666,6 +3672,8 @@ fn an_analysis_notes_the_spelling_of_the_folders_above_its_file() {
             Vec::new(),
             "it has the right spelling now"
         );
+        let again = analyzed();
+        assert!(again.diagnostics().is_empty(), "{:?}", again.diagnostics());
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
