@@ -1,0 +1,12 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "rattle/compiler/proving/descriptions/src/clauses.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/descriptions/src/contents.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads; limit derived Poll equality to matching Ready payloads (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/proof-terms/src/callees/bounds/defaults.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/statements/src/functions/contents.rt", "change": "edited", "why": "Limit derived Option equality to the payloads compared; limit derived Result equality to matching payloads; preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/statements/src/lib.rt", "change": "edited", "why": "Preserve missing-bound advice for derived payload equality (issue 452 of the author's repository)"}
+  - {"path": "rattle/tests/prover/advice.sh", "change": "edited", "why": "Reject either missing Result equality premise (issue 452 of the author's repository)"}
+  - {"path": "rattle/compiler/proving/statements/README.md", "change": "edited", "why": "Say when the equality of a derived Option, Result, Poll or ControlFlow ends (issue 452 of the author's repository)"}
