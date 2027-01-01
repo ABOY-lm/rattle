@@ -39,6 +39,7 @@ fn characters_and_classes() {
         ("[\\]\\\\]+", "a]\\", Some("]\\")),
         ("[a^]+", "b^a", Some("^a")),
         ("[c-ea-dz]+", "yabcdezf", Some("abcdez")),
+        ("[a-ec]+", "xabcdez", Some("abcde")),
         ("[à-ý]+", "aéèz", Some("éè")),
         ("日本+", "x日本本", Some("日本本")),
         ("\\.\\*\\x41\\x{1F600}\\u{e9}", ".*A😀é", Some(".*A😀é")),
@@ -49,7 +50,11 @@ fn characters_and_classes() {
 
 #[test]
 fn the_last_character_belongs_to_a_negated_class() {
-    check(&[("[^a]", "\u{10ffff}", Some("\u{10ffff}")), ("[^\\x00-\\x{10ffff}]", "a", None)]);
+    check(&[
+        ("[^a]", "\u{10ffff}", Some("\u{10ffff}")),
+        ("[^\\x00-\\x{10fffe}]", "a\u{10ffff}", Some("\u{10ffff}")),
+        ("[^\\x00-\\x{10ffff}]", "a", None),
+    ]);
 }
 
 #[test]
