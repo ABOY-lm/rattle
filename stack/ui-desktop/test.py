@@ -504,6 +504,21 @@ def script_alert(work, env):
     print("app quit while a WebKit script alert covered the page")
 
 
+def accept(title):
+    # GTK completes a typed name as it goes, and the first Return may only end that. Press it again until the app has
+    # its answer. Each answer gives the window another title than the one before.
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        xdo("key", "Return")
+        for _ in range(20):
+            time.sleep(0.05)
+            found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^" + re.escape(title) + "$"],
+                                   capture_output=True, text=True, timeout=TIMEOUT)
+            if found.returncode == 0:
+                return
+    raise AssertionError(f"Return gave no window titled {title!r}")
+
+
 def native_panels(work, env):
     dialogs(work, env)
     with openbox(), linux_app([work / "check_linux", "--panels"], env) as process:
@@ -515,8 +530,7 @@ def native_panels(work, env):
             xdo("windowactivate", "--sync", chooser)
             xdo("key", "Escape")
             assert x11_window(f"Canceled {title}") == owner
-        # GTK's own chooser takes each of these names. Only the second is a file that the program asked for. Each answer
-        # gives the window another title than the one before.
+        # GTK's own chooser takes each of these names. Only the second is a file that the program asked for.
         for name in ("note.txt", "note.png"):
             (work / name).touch()
         for name, title in (("missing.txt", "Canceled Open review file"), ("note.txt", "Linux panels opened"),
@@ -525,8 +539,8 @@ def native_panels(work, env):
             x11_click(owner, 60, 22)
             chooser = x11_window("Open review file")
             xdo("windowactivate", "--sync", chooser)
-            xdo("type", "--delay", "20", str(work / name))
-            xdo("key", "Return")
+            xdo("type", "--delay", "40", str(work / name))
+            accept(title)
             assert x11_window(title) == owner
         x11_click(owner, 60, 57)
         chooser = x11_window("Save review file")
