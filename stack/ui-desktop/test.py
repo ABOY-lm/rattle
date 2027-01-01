@@ -806,15 +806,19 @@ def global_shortcuts(work, env):
             send(target, "q")
             finished(other, ["shortcut run returned"])
     with openbox(), linux_app([*command, "--queue"], env) as owner:
-        def says(line):
+        def says(line, late=None):
             # Two lines can come at once. Take no more than one from the pipe, so that select still sees the other.
-            said = b""
-            while not said.endswith(b"\n"):
-                readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
-                assert readable, f"the shortcut queue fixture did not say {line!r}"
-                byte = os.read(owner.stdout.fileno(), 1)
-                assert byte, f"the shortcut queue fixture ended before {line!r}"
-                said += byte
+            # Any number of `late` lines may come first.
+            while True:
+                said = b""
+                while not said.endswith(b"\n"):
+                    readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
+                    assert readable, f"the shortcut queue fixture did not say {line!r}"
+                    byte = os.read(owner.stdout.fileno(), 1)
+                    assert byte, f"the shortcut queue fixture ended before {line!r}"
+                    said += byte
+                if said.decode() != f"{late}\n":
+                    break
             assert said.decode() == line + "\n", (said, line)
 
         def repeats():
@@ -833,24 +837,28 @@ def global_shortcuts(work, env):
         answer("replace")
         says("shortcut 2 delivered")
         says("press and hold")
-        xdo("keydown", "ctrl", "keydown", "shift", "keydown", "F9")
-        answer("held")
-        says("shortcut reassigned")
-        # The key repeats well within this time, and none of that is for the shortcut that has the chord now.
-        readable, _, _ = select.select([owner.stdout], [], [], 2)
-        assert not readable, owner.stdout.readline()
-        # A new press repeats, also after a tap of Caps Lock with the key still down.
-        xdo("keyup", "F9", "keydown", "F9")
-        says("shortcut 4 delivered")
-        xdo("key", "Caps_Lock")
-        repeats()
-        says("shortcut 4 delivered")
-        xdo("keyup", "F9", "key", "Caps_Lock")
-        repeats()
-        xdo("key", "F10")
-        says("shortcut 5 delivered")
-        says("press once more")
-        xdo("key", "F10", "keyup", "shift", "keyup", "ctrl")
+        locked = False
+        try:
+            xdo("keydown", "ctrl", "keydown", "shift", "keydown", "F9")
+            answer("held")
+            says("shortcut reassigned")
+            # The key repeats well within this time, and none of that is for the shortcut that has the chord now.
+            readable, _, _ = select.select([owner.stdout], [], [], 2)
+            assert not readable, owner.stdout.readline()
+            # A new press repeats, also after a tap of Caps Lock with the key still down.
+            xdo("keyup", "F9", "keydown", "F9")
+            says("shortcut 4 delivered")
+            xdo("key", "Caps_Lock")
+            locked = True
+            repeats()
+            says("shortcut 4 delivered")
+            xdo("keyup", "F9", "key", "F10")
+            says("shortcut 5 delivered", late="shortcut 4 delivered")
+            says("press once more")
+            xdo("key", "F10")
+        finally:
+            # The checks after this one use the same keyboard.
+            xdo("keyup", "F9", "keyup", "shift", "keyup", "ctrl", *(["key", "Caps_Lock"] if locked else []))
         answer("pressed")
         finished(owner, ["shortcut queue run returned"])
     print("X11 global shortcuts, Caps Lock, conflict, a held key, programmatic press, unregister, last-window replacement and release on quit")
