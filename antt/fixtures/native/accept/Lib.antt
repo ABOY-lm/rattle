@@ -27,6 +27,7 @@ mod AProofOfArithmeticRuns
 mod ASealedOperationComputesAtNumerals
 mod AStepIsNotHandedToWhatAFiredFrameMade
 mod AStuckCallWaitsForItsArguments
+mod ATacticNamesOnlyTheFactsItUsed
 mod AnImplicitUnderASuccessor
 mod AnOperationOnAPathsPointAtBothEnds
 mod AnOperationShortOfAnArgumentStaysAsItIs
