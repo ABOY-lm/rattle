@@ -456,9 +456,9 @@ impl Interface {
         &self.indexed.library
     }
 
-    /// The needs of this interface's library, if they were computed in memory.
+    /// The needs of this interface's library, when they were computed.
     ///
-    /// This is `None` for an interface read from a file or built without names.
+    /// This is `None` when needs were not computed, such as for an interface read from a file or built without names before rebuilding.
     pub(crate) fn needs(&self) -> Option<&Needs> {
         self.indexed.needs.as_ref()
     }
@@ -476,6 +476,8 @@ impl Interface {
     }
 
     /// Whether this interface includes items from the crate named `krate`.
+    ///
+    /// This is `false` for an interface built without names, which keeps no crate list.
     pub(crate) fn has_items_of(&self, krate: &str) -> bool {
         has_name(&self.indexed.crates, krate)
     }
@@ -503,7 +505,9 @@ impl Interface {
 
 type List<T> = IdVec<(), T>;
 
-/// Returns the file checksum of the interface for `krate` in `interfaces`, or `None` if no such interface is present.
+/// Returns the file checksum of the interface for `krate` in `interfaces`.
+///
+/// Returns `None` if no matching interface is present or the matching interface has no file checksum.
 fn checksum_among(interfaces: &[Interface], krate: &str) -> Option<u64> {
     for interface in interfaces {
         if interface.krate() == krate {
