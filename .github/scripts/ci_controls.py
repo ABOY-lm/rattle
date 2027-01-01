@@ -544,6 +544,11 @@ CONTROLS = [
     # Every step that lacks its tool counts as left out by choice.
     (CHECK, "left_out=bool(long)", "left_out=True",
      "test_check.Report", "test_only_the_long_tests_are_left_out_by_choice"),
+    # A script that names its shell in a less common way is passed over.
+    (CHECK, "(?:-S[ \\t]*)?)(bash|sh)", ")(bash|sh)",
+     "test_check.ShellSyntax", "test_every_way_to_name_the_shell_counts"),
+    (CHECK, "(?:(?:/usr|/usr/local)?/bin/|", "(?:/bin/|",
+     "test_check.ShellSyntax", "test_every_way_to_name_the_shell_counts"),
     # The runner that checks a branch gets another actionlint than the repo job, unchecked.
     ("workflows/check-branch.yml", "          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8\n", "",
      "test_check_branch", "test_the_runner_has_the_tools_that_the_repo_checks_need"),
