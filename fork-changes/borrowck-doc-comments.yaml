@@ -13,3 +13,4 @@ files:
   - {"path": "rattle/compiler/borrowck/src/regions.rt", "change": "edited", "why": "Add doc comments to regions.rt (#8067, #8678)"}
   - {"path": "rattle/compiler/borrowck/src/regions/compounds.rt", "change": "edited", "why": "Add doc comments to regions/compounds.rt (#8068)"}
   - {"path": "rattle/compiler/borrowck/src/regions/shapes.rt", "change": "edited", "why": "Add doc comments to regions/shapes.rt (#8069)"}
+  - {"path": "rattle/compiler/borrowck/src/regions/shapes/finding.rt", "change": "edited", "why": "Add doc comments to regions/shapes/finding.rt (#8070)"}
