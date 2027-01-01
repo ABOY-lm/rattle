@@ -405,6 +405,9 @@ impl<'a> Known<'a> {
         types::real_count(self.local) > 0
     }
 
+    /// Whether the item is an async function.
+    ///
+    /// Returns `false` if the item is missing or is not a function.
     pub fn is_async(self, id: ItemId) -> bool {
         match self.items.find(id) {
             Some(item) => matches!(item.kind(), ItemKind::Function(it) if it.is_async()),
