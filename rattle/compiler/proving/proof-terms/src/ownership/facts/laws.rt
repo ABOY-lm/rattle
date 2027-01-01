@@ -608,8 +608,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Walks the remaining fields in `fields.left`, returning a `Call` to
-    /// describe the next field that needs it, or `Done` with the combined
-    /// validity facts and ownership law when the whole type is described.
+    /// describe the next field or stated type argument that needs it, or
+    /// `Done` with the combined validity facts and ownership law when the
+    /// whole type is described.
     fn next_field(&mut self, mut fields: LaterFields<'a>) -> Next<'a> {
         while let Some(ty) = fields.left.pop() {
             let (x, ways) = (self.exprs, fields.whole.ways_into(fields.left.len()));
