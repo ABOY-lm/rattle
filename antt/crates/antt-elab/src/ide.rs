@@ -3088,15 +3088,20 @@ impl Analysis for SurfaceAnalysis {
                 .map(|g| format!("⊢ {}", crate::report::goal_type_text_behind(g, 2)))
                 .collect::<Vec<_>>()
                 .join("\n");
+            let shown = self.within_the_limit(Printed {
+                text: declared,
+                names: Vec::new(),
+                cut: None,
+            });
             return Some(Hover {
                 span: (*span).into(),
-                declared,
+                declared: shown.text,
                 instantiated: None,
                 context: None,
                 doc: None,
                 declared_names: Vec::new(),
                 instantiated_names: Vec::new(),
-                declared_cut: None,
+                declared_cut: shown.cut,
                 instantiated_cut: None,
             });
         }
