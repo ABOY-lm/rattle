@@ -183,8 +183,8 @@ impl Gestures {
         }
     }
 
-    /// Report one long press when the first contact stays within the movement
-    /// limit long enough, then mark the gesture spent.
+    /// If the gesture is unspent and the first contact stays within the
+    /// movement limit long enough, report a long press and mark it spent.
     fn long_press(&mut self, now: f64) -> Option<Event<'static>> {
         let finger = self.fingers[0]?;
         // A wake at exactly `next_deadline` can come out a rounding error short.
