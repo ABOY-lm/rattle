@@ -25,14 +25,26 @@ DROPPED = ("#![", "ghost {", "use ")
 KEYED = re.compile(r"#\[keyed_by\([^()\]]*\)\]")
 # The proved crate must export an item that the shipped one keeps to itself.
 OWN = re.compile(r"(\s*)pub\(crate\) (?=(?:const |unsafe )*(?:fn|struct|trait|type|const) )")
-# What may hold a quotation mark without opening a text: a whole text, a character, a comment.
-CLOSED = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^\\'])'|//.*""")
+# What may hold a quotation mark or a brace that is no code: a whole text, a character, a comment.
+CLOSED = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^\\'])'|//.*|/\*.*?\*/""")
+# A clause follows a signature. After one of these the same words begin a statement or a value.
+NO_SIGNATURE = (";", "{", "}", "(")
 # Fewer marks than this means that the search is broken, or that proved code lost its mark.
 FEWEST = 10
 
 
 def is_header(line):
     return not line.strip() or line.startswith(DROPPED) or (line.startswith("//") and not line.startswith("///"))
+
+
+def left_after(line, depth):
+    """How deep the braces are after the line that began at depth, and the code after the brace that closes them all."""
+    code = CLOSED.sub("", line)
+    for at, sign in enumerate(code):
+        depth += (sign == "{") - (sign == "}")
+        if sign == "}" and depth == 0:
+            return left_after(code[at + 1:], 0)[0], code[at + 1:].strip().strip(";,")
+    return depth, ""
 
 
 def without_clauses(rt):
@@ -43,23 +55,27 @@ def without_clauses(rt):
         text = line.strip()
         if header or text in ONLY_PROVED or KEYED.fullmatch(text):
             continue
-        braces = line.count("{") - line.count("}")
+        deeper, rest = left_after(line, depth)
         if after_ghost and depth == 0 and not text:
             after_ghost = False  # the blank line after ghost members goes with them
             continue
-        if depth > 0:
-            depth += braces
+        # What is passed over goes line by line. Code that follows it on its last line runs: the whole line stays, and differs.
+        if rest and (depth > 0 or text.startswith("ghost ") or MODEL.match(text)):
+            out.append(line)
+            depth = deeper
+        elif depth > 0:
+            depth = deeper
             after_clause = depth == 0 and not after_ghost
             if after_clause and text == "};":  # the last clause of a trait's method
                 out[-1] += ";"
         elif text.startswith("ghost "):
-            depth, after_ghost = braces, True
+            depth, after_ghost = deeper, True
         elif MODEL.match(text):
             while out and out[-1].lstrip().startswith("///"):
                 out.pop()
-            depth, after_ghost = braces, True
-        elif CLAUSE.match(text):
-            depth = braces
+            depth, after_ghost = deeper, True
+        elif CLAUSE.match(text) and not rest and out and not out[-1].endswith(NO_SIGNATURE):
+            depth = deeper
             after_clause = depth == 0
             if text.endswith("};"):  # the last clause of a trait's method
                 out[-1] += ";"

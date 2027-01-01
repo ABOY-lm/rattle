@@ -110,12 +110,26 @@ class ProvedTextTests(unittest.TestCase):
 
     def test_a_variable_with_the_name_of_a_clause_is_kept(self):
         for name in ("requires", "ensures", "total_if", "panics_only_if"):
-            lines = ["pub fn f() -> u32 {", f"    let mut {name} = 1;", f"    {name} += 1;", f"    {name}", "}"]
+            lines = ["pub fn f() -> u32 {", f"    let mut {name} = 1;", f"    {name} += 1;", "    1 +", f"        {name} * 2", "}"]
             self.assertEqual(P.without_clauses("\n".join(lines)), lines)
 
     def test_what_follows_an_attribute_on_its_line_is_kept(self):
         line = "#[keyed_by(Shown)] pub struct Kept { of: S }"
         self.assertEqual(P.without_clauses("#[keyed_by(Shown)]\n" + line), [line])
+
+    def test_code_after_a_model_on_its_line_is_kept(self):
+        line = "impl Model for S { ghost Value = { Nat }; } pub fn f() -> u32 { 1 }"
+        self.assertEqual(P.without_clauses(line), [line])
+        self.assertEqual(P.without_clauses("impl Model for S {\n    ghost Value = { Nat };\n} pub fn f() {}"), ["} pub fn f() {}"])
+
+    def test_a_brace_in_a_comment_or_a_text_is_no_brace(self):
+        for odd in ("// {", "/* { */", 'ghost a: { "{" };', "ghost a: { '{' };"):
+            self.assertEqual(P.without_clauses(f"impl Model for S {{ {odd}\n}}\npub fn f() {{}}"), ["pub fn f() {}"], odd)
+
+    def test_a_value_named_like_a_clause_is_kept(self):
+        for before in ("    let y = 1;", "    if a {", "    }", "    take("):
+            lines = ["pub fn f() -> u32 {", before, "    total_if { value: { x += 1; x } }", "}"]
+            self.assertEqual(P.without_clauses("\n".join(lines)), lines)
 
     def test_a_changed_line_is_named(self):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))
@@ -129,7 +143,7 @@ class ProvedTextTests(unittest.TestCase):
         self.assertIn("x/src/a.rt:", self.wrong(SHIPPED)[0])
         self.assertIn("a text goes on", self.wrong(SHIPPED)[0])
         # Each of these is closed on its line.
-        for line in ('let a = "//\\"";', "let a = b'\"';", "let a = '\\''; // \"", "fn f<'a>(a: &'a str) { \"b\" }"):
+        for line in ('let a = "//\\"";', "let a = b'\"';", "let a = '\\''; // \"", "fn f<'a>(a: &'a str) { \"b\" }", 'f(); /* a " quote */'):
             self.assertIsNone(P.open_text([line]), line)
 
     def test_a_missing_line_fails(self):

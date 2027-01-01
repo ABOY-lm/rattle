@@ -765,7 +765,7 @@ CONTROLS = [
     # A line that changes a variable with the name of a clause is passed over like a contract.
     ("scripts/proved_text.py", "(?:\\|[^|]*\\| )?\\{", "",
      "test_proved_text", "test_a_variable_with_the_name_of_a_clause_is_kept"),
-    ("scripts/proved_text.py", "MODEL.match(text)", "False",
+    ("scripts/proved_text.py", "elif MODEL.match(text)", "elif False",
      "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate")),
     # A line inside a text of the program is passed over like a contract.
     ("scripts/proved_text.py", """if '"' in CLOSED.sub("", line)""", "if False",
@@ -773,6 +773,14 @@ CONTROLS = [
     # A function of one crate only, whose proved text is public, counts as changed.
     ("scripts/proved_text.py", "KEYED.fullmatch(text)", "KEYED.match(text)",
      "test_proved_text", "test_what_follows_an_attribute_on_its_line_is_kept"),
+    ("scripts/proved_text.py", "if rest and (", "if False and (",
+     "test_proved_text", "test_code_after_a_model_on_its_line_is_kept"),
+    ("scripts/proved_text.py", 'code = CLOSED.sub("", line)', "code = line",
+     "test_proved_text", "test_a_brace_in_a_comment_or_a_text_is_no_brace"),
+    ("scripts/proved_text.py", " and out and not out[-1].endswith(NO_SIGNATURE)", "",
+     "test_proved_text", "test_a_value_named_like_a_clause_is_kept"),
+    ("scripts/proved_text.py", r"|/\*.*?\*/", "",
+     "test_proved_text", ("test_a_text_over_several_lines_is_refused_in_both_files", "test_a_brace_in_a_comment_or_a_text_is_no_brace")),
     ("scripts/proved_text.py", ' and declared(a) != b', "",
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
     # The words of a declaration are passed over in the middle of a line too, such as in a text of the program.
