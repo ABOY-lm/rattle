@@ -124,7 +124,7 @@ checks each signature:
 - keys (1024 bytes) and bodies (10 MiB) have size limits;
 - secrets never appear in `Debug` output or in any error;
 - the keys of a role are asked for over plain http only on this machine and at
-  the addresses of ECS and EKS, by one thread at a time (`src/tests/role.rs`).
+  the addresses of ECS and EKS, by one thread at a time (`src/tests/role.rt`).
 
 ## Status
 

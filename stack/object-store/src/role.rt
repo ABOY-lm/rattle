@@ -11,7 +11,7 @@
 //! `AWS_CONTAINER_AUTHORIZATION_TOKEN`. See "Container credential provider" in the AWS SDKs and Tools Reference Guide.
 //! Never absorbs: other places for keys (a file in the home directory, the metadata service of an EC2 machine).
 //!
-//! The properties it keeps, tested in `tests/role.rs`: over plain http only this machine and the addresses of ECS and
+//! The properties it keeps, tested in `tests/role.rt`: over plain http only this machine and the addresses of ECS and
 //! EKS are asked; clones of the credentials share one set of keys, and one thread at a time asks for the next; keys that
 //! still work are used on when the next ones don't come; and no key, token or text of an answer is printed.
 
@@ -253,8 +253,11 @@ impl Role {
                 held.keys = Some((keys.clone(), end));
                 Ok(keys)
             }
-            (Err(_), Some(old)) => Ok(old),
-            (Err(error), None) => Err(error),
+            (Err(error), old) => {
+                // The question took a while, and the old keys may have ended meanwhile.
+                let works = |(_, end): &(Credentials, u64)| now().is_ok_and(|now| *end > now);
+                old.filter(|_| held.keys.as_ref().is_some_and(works)).ok_or(error)
+            }
         }
     }
 

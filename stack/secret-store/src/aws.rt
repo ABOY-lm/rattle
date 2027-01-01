@@ -66,7 +66,8 @@ impl Store {
         Ok(Store { config, place: Place::on_this_machine(address)? })
     }
 
-    /// Sets how long one read may take, connecting included.
+    /// Sets how long one read may take, connecting included. Keys of a container's role that run out are replaced
+    /// before that, which can take 5 seconds more.
     pub fn timeout(mut self, timeout: Duration) -> Store {
         self.place.options.timeout = timeout;
         self
