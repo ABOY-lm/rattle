@@ -27,7 +27,7 @@ fn main() {
     let total = views.len();
     for (mode, classes) in [
         ("block", "block p-1 md:p-2 bg-blue focus:bg-red"),
-        ("flex", "flex p-1 md:p-2 bg-blue focus:bg-red"),
+        ("flex", "flex gap-2 items-start p-1 md:p-2 bg-blue focus:bg-red"),
     ] {
         let mut accepted = 0;
         for (name, view, expected) in &views {
