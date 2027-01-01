@@ -393,7 +393,7 @@ pub(super) fn const_or_mut(parser: &mut Parser<'_>)
     }
 }
 
-/// Parses a reference type `@'a mut T` or `@const T`: the `@`, an optional
+/// Parses a reference type `&'a mut T` or `&const T`: the `&`, an optional
 /// lifetime, access, then the referent type.
 fn reference_type(parser: &mut Parser<'_>)
     requires { IsAtSign parser.old }
