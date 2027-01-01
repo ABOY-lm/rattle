@@ -8,15 +8,15 @@ use PTXEmitted.ElementwiseSecond as Second
 from PTXEmitted.ElementwiseState.Expr use input, sum
 from PTXEmitted.ElementwiseStep use Abi
 from PTXEmitted.ElementwiseVectorAdd use vector-abi
-from PTXEmitted.Emitted use Instr
-from PTXEmitted.Emitted.Instr use addF32, braUnless, cvtU64U32, movSpecial, ret, setpLt32, stF32
+from PTXEmitted.Emitted use Floats, Instr
+from PTXEmitted.Emitted.Instr use addF32, braUnless, cvtU64U32, ldF32, movSpecial, ret, setpLt32, stF32
 from PTXEmitted.Emitted.Special use ctaid
 use PTXEmitted.EmittedVectorAdd as Vector
 from PTXEmitted.EmittedVectorAdd use emitted-code
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, ltb
 from native.List use drop, set, take
-from std.Bool use Bool, cond, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.List.Memᴰ use head
 from std.Option use Option, bind, none, pbind, some
@@ -25,6 +25,7 @@ from std.Path use refl, ◌≡◌
 abbrev second-abi : Abi
 second-abi = record {
   pointer = λ slot. ltb slot 3;
+  float = λ _. false;
   length-slot = 3;
   private-bytes = Second.values-bytes;
 }
@@ -88,12 +89,28 @@ pub store-before-guard :
 unfolding bind pbind
 store-before-guard = refl
 
-pub input-is-output : check vector-abi (set emitted-code 43 (stF32 12 2)) ≡ none
+-- The store goes to the first input. Both reads come before it.
+abbrev in-place-result : Certificate
+in-place-result = record {
+  inputs = [ 0, 1 ];
+  output = record { pc = 43; slot = 0; expr = sum (input 0) (input 1) };
+  active-turns = 45;
+  inactive-turns = 23;
+}
+
+pub input-is-output :
+    check vector-abi (set emitted-code 43 (stF32 12 2)) ≡ some in-place-result
 unfolding bind pbind
 input-is-output = refl
 
+-- One more read of the array after the store.
+pub read-after-store :
+    check vector-abi (take 44 (set emitted-code 21 (braUnless 0 45)) ++ [ ldF32 0 12, ret ]) ≡ none
+unfolding bind pbind
+read-after-store = refl
+
 pub vector-add-again-schedules :
-    {F : Type 0} (l : FamilyLaunch.Launch F) (add : F → F → F) (valid : ℕ → Bool)
+    {F : Type 0} (l : FamilyLaunch.Launch F) (floats : Floats F) (valid : ℕ → Bool)
     (order : List Vector.Point)
     → FamilyLaunch.InGrid order l
     → l.blocks * l.threads ≤ 4294967296
@@ -102,14 +119,17 @@ pub vector-add-again-schedules :
     → Family.Mapped l second-abi second-result valid
     → Family.NoWrap l second-abi second-result
     → Family.Separate l second-abi second-result
-    → Family.Scheduled l second-abi second-result add Second.emitted-code valid order
-vector-add-again-schedules l add =
-    Family.schedules-no-wrap l second-abi second-result add Second.emitted-code
+    → Family.Scheduled l second-abi second-result floats Second.emitted-code valid order
+vector-add-again-schedules l floats =
+    Family.schedules-no-wrap l second-abi second-result floats Second.emitted-code
       vector-add-again-accepted
 
 abbrev repeat : ℕ → List Vector.Point → List Vector.Point
 repeat zero points = []
 repeat (suc n) points = points ++ repeat n points
+
+abbrev numbers : Floats ℕ
+numbers = record { add = ◌+◌; mul = ◌*◌; param = λ _. 0 }
 
 abbrev same-input : FamilyLaunch.Launch ℕ
 same-input = record {
@@ -127,7 +147,7 @@ observed (some final) = some (final.mem 8, final.mem 12, final.mem 16)
 -- Both outputs start as 7. So each thread has to store its sum.
 pub paused-thread-shared-input :
     observed (
-      FamilyLaunch.run ◌+◌ Second.emitted-code second-abi same-input
+      FamilyLaunch.run numbers Second.emitted-code second-abi same-input
         (λ _. true)
         ((0, 0) ∷ (repeat 22 [ (0, 1) ] ++ repeat 21 [ (0, 0) ]))
         (Vector.start same-input.memory))
@@ -141,4 +161,4 @@ pub overlapping-cells : (FamilyLaunch.cell overlaps 2 0 ≡ 4) × (FamilyLaunch.
 overlapping-cells = (refl, refl)
 
 pub overlap-breaks-separation : Family.Separate overlaps second-abi second-result → ⊥
-overlap-breaks-separation separate = separate 0 (head refl) 0 1 omega omega refl
+overlap-breaks-separation separate = separate 0 (head refl) 0 1 omega omega omega refl

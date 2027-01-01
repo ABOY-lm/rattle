@@ -3,7 +3,9 @@
 module
 
 import PTXModel.EmittedVectorAdd
+import PTXModel.EmittedSaxpy
 meta import PTXModel.EmittedVectorAdd
+meta import PTXModel.EmittedSaxpy
 
 namespace PTXModel.Emitted.VectorAdd
 
@@ -32,6 +34,9 @@ private def render : Instr → Option String
   | .addF32 d a b => some s!"addF32 {d} {a} {b}"
   | .stF32 a s => some s!"stF32 {a} {s}"
   | .ret => some "ret"
+  | .ldParamF32 d k => some s!"ldParamF32 {d} {k}"
+  | .mulF32 d a b => some s!"mulF32 {d} {a} {b}"
+  | .bra target => some s!"bra {target}"
   | _ => none
 
 private def renderCode (instructions : List Instr) : Option String := do
@@ -72,5 +77,14 @@ private def againCode : Option String :=
 #guard match valuesSize againPtxSource "vector_add_again" with
   | some bytes => (againAnTTSource.splitOn "\n").any (·.trimAscii.toString == s!"values-bytes = {bytes}")
   | none => false
+
+private def saxpyPtxSource : String := include_str "../emitted/saxpy.ptx"
+private def saxpyAnTTSource : String := include_str "../antt/emitted/src/EmittedSaxpy.antt"
+
+#guard read saxpyPtxSource "saxpy" = some Saxpy.code
+#guard (renderCode Saxpy.code).isSome
+#guard (renderCode Saxpy.code).map tokens == anttCode saxpyAnTTSource
+#guard parameterTypes saxpyPtxSource "saxpy" = ["f32", "u64", "u64", "u32"]
+#guard (saxpyAnTTSource.splitOn "\n").any (·.trimAscii.toString == s!"values-bytes = {Saxpy.valuesBytes}")
 
 end PTXModel.Emitted.VectorAdd

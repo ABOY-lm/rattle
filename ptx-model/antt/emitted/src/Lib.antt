@@ -10,6 +10,8 @@ pub mod ElementwiseSchedule
 pub mod ElementwiseSecond
 pub mod ElementwiseExamples
 pub mod ElementwiseVectorAdd
+pub mod EmittedSaxpy
+pub mod ElementwiseSaxpy
 pub mod EmittedVectorAdd
 pub mod EmittedVectorAddStatement
 pub mod EmittedVectorAddExamples
