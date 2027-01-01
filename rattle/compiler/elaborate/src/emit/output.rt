@@ -251,7 +251,8 @@ impl Output {
     }
 
     /// Writes `callee` into the body's tables and returns the id to name it in a statement. The
-    /// callee itself must already have been written.
+    /// handles that `callee` names, such as its types, variables and places, must already have
+    /// been written.
     #[inline(always)]
     pub fn callee(&mut self, callee: Callee) -> CalleeId
         requires { WroteCallee self.old callee }
@@ -260,8 +261,9 @@ impl Output {
         self.writer.callee(callee)
     }
 
-    /// Appends a statement with no body inside it at `site`. The statement must already have
-    /// been written, and it may only aim at targets that are already open.
+    /// Appends a statement with no body inside it at `site`. The handles that the statement
+    /// names, such as its types, variables and places, must already have been written, and it
+    /// may only aim at targets that are already open.
     #[inline(always)]
     pub fn push(&mut self, site: Site, statement: Statement)
         requires {
@@ -304,8 +306,8 @@ impl Output {
         self.writer.begin_switch(site, place, keys);
     }
 
-    /// Begins the next arm of the open switch or branch, matching non-empty `keys`, without
-    /// closing the switch or branch.
+    /// Begins the next arm of the open switch, matching non-empty `keys`, without closing the
+    /// switch. Use `begin_otherwise` for a branch's second arm.
     #[inline(always)]
     pub fn begin_arm(&mut self, keys: &[u64])
         requires { CanBeginArm self.old.opened × (0 < length keys.now) }
