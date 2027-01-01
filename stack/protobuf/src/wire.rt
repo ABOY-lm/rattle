@@ -7,6 +7,7 @@ use crate::{Error, ErrorKind, Limits};
 
 pub const MAX_FIELD: u32 = 0x1fff_ffff;
 
+/// A tag's field number, wire type and byte offset.
 #[derive(Clone, Copy)]
 pub struct Tag {
     pub number: u32,
@@ -14,16 +15,19 @@ pub struct Tag {
     pub offset: usize,
 }
 
+/// The limits shared by readers of one message.
 pub struct Budget {
     depth: usize,
     remaining: usize,
 }
 
 impl Budget {
+    /// Start with the full element budget.
     pub fn new(limits: &Limits) -> Self {
         Self { depth: limits.depth, remaining: limits.elements }
     }
 
+    /// Spend one element before reading a value.
     pub fn item(&mut self, offset: usize) -> Result<(), Error> {
         if self.remaining == 0 {
             return Err(Error { offset, kind: ErrorKind::ElementLimit });
@@ -32,6 +36,7 @@ impl Budget {
         Ok(())
     }
 
+    /// Check that there is room for another level of nesting.
     fn enter(&self, depth: usize, offset: usize) -> Result<(), Error> {
         if depth >= self.depth {
             return Err(Error { offset, kind: ErrorKind::DepthLimit });
@@ -40,6 +45,7 @@ impl Budget {
     }
 }
 
+/// A bounded view into a message or field payload.
 pub struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -48,18 +54,22 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// Start reading the root message at offset zero.
     pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, at: 0, base: 0, depth: 0 }
     }
 
+    /// Whether this view has reached its end.
     pub fn done(&self) -> bool {
         self.at == self.bytes.len()
     }
 
+    /// The position of the next byte in the root input.
     pub fn offset(&self) -> usize {
         self.base + self.at
     }
 
+    /// Take exactly this many bytes or report the first missing byte.
     pub fn take(&mut self, count: usize) -> Result<&'a [u8], Error> {
         if count > self.bytes.len() - self.at {
             return Err(Error { offset: self.base + self.bytes.len(), kind: ErrorKind::Truncated });
@@ -69,6 +79,7 @@ impl<'a> Reader<'a> {
         Ok(&self.bytes[start..self.at])
     }
 
+    /// Read an unsigned value in at most ten bytes.
     pub fn varint(&mut self) -> Result<u64, Error> {
         let mut value = 0u64;
         for i in 0..9 {
@@ -85,6 +96,7 @@ impl<'a> Reader<'a> {
         Ok(value | (u64::from(last) << 63))
     }
 
+    /// Read a tag and check the number and wire type.
     pub fn tag(&mut self) -> Result<Tag, Error> {
         let offset = self.offset();
         let key = self.varint()?;
@@ -109,11 +121,13 @@ impl<'a> Reader<'a> {
         self.take(len as usize)
     }
 
+    /// Open a length-delimited view without increasing depth.
     pub fn packed(&mut self) -> Result<Self, Error> {
         let bytes = self.delimited()?;
         Ok(Self { bytes, at: 0, base: self.offset() - bytes.len(), depth: self.depth })
     }
 
+    /// Open a nested message after checking its depth.
     pub fn child(&mut self, budget: &Budget, offset: usize) -> Result<Self, Error> {
         budget.enter(self.depth, offset)?;
         let mut child = self.packed()?;
@@ -121,6 +135,7 @@ impl<'a> Reader<'a> {
         Ok(child)
     }
 
+    /// Discard an unknown field, including a balanced group.
     pub fn skip(&mut self, tag: Tag, budget: &Budget) -> Result<(), Error> {
         match tag.wire {
             3 => self.skip_group(tag, budget),
@@ -129,6 +144,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Discard the payload of an unknown field other than a group.
     fn skip_value(&mut self, wire: u8) -> Result<(), Error> {
         match wire {
             0 => { self.varint()?; }
@@ -140,6 +156,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Read through a group using the numbers of its open groups.
     fn skip_group(&mut self, first: Tag, budget: &Budget) -> Result<(), Error> {
         budget.enter(self.depth, first.offset)?;
         let mut open = vec![first.number];
@@ -162,6 +179,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Append an unsigned varint.
 pub fn varint(mut value: u64, out: &mut Vec<u8>) {
     while value >= 0x80 {
         out.push((value as u8 & 0x7f) | 0x80);
@@ -170,10 +188,12 @@ pub fn varint(mut value: u64, out: &mut Vec<u8>) {
     out.push(value as u8);
 }
 
+/// Append a field number and wire type as a single varint.
 pub fn tag(number: u32, wire: u8, out: &mut Vec<u8>) {
     varint((u64::from(number) << 3) | u64::from(wire), out);
 }
 
+/// Append a length and its payload.
 pub fn delimited(bytes: &[u8], out: &mut Vec<u8>) {
     varint(bytes.len() as u64, out);
     out.extend_from_slice(bytes);
