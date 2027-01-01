@@ -417,6 +417,7 @@ impl Places {
 
     /// The child of `parent` reached by `step`, if the draft has given that part a place of its
     /// own. Uses the children index when one has been built, and a scan of the children otherwise.
+    /// For a parent whose parts have been moved away, the result may belong to another parent.
     #[inline(always)]
     pub fn find(&self, parent: Place, step: Step) -> Option<Place>
         requires { Holds self.now parent }
