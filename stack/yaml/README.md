@@ -30,6 +30,13 @@ themselves. It refuses duplicate keys, excessive nesting and a document whose
 emitted UTF-8, including escapes and the final LF, would exceed the reader's
 size limit. Formatting and comments are not stored in `Value`.
 
+This crate gives Rattle programs typed YAML values and a writer they can call
+at runtime without Python. Repository checks still use
+[`check_project_yaml.py`](../../docs/templates/project-yaml/check_project_yaml.py)
+to read root YAML and project templates.
+[`mistakes.py`](../../.github/scripts/mistakes.py) still reads the two maps
+in `MISTAKES.yaml` and sorts and merges their formatted entries.
+
 ```sh
 stack/test.sh yaml
 python3 -B stack/controls.py yaml
