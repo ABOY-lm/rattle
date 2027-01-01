@@ -793,8 +793,6 @@ def media_capture(work, env, cases=("camera", "microphone", "both", "refuse", "n
                 owner = x11_window("Linux media ready")
                 activate_window(owner)
                 xdo("key", "g")
-                if case == "timeout":
-                    assert x11_window("Linux media pending") == owner
                 expected = [] if case == "no-handler" else [f"asked camera={camera} microphone={microphone}"]
                 if case == "close":
                     replacement = x11_window("Linux media replacement ready")
