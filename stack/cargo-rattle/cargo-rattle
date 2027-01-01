@@ -3897,7 +3897,7 @@ def cmd_test(args):
 # "Documentation tests"). Each example is built as a program of its own that depends on
 # the library, with `rattle build --unproved`, and run. Nothing in it is proved (that is
 # `rattle_test`'s job, through Bazel), and the compiler is a folder named by $RATTLE_COMPILER
-# or `--compiler`, as `stack/rattle.sh` takes it: `rattle` and `std/`.
+# or `--compiler`: `rattle` and `std/`.
 
 _DOC_LIBRARIES = ("core", "os", "access", "heap", "global", "alloc", "std")  # the standard library
 _DOC_BUILD_SECONDS = 600

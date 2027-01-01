@@ -87,4 +87,4 @@ stack/test.sh metrics
 
 Tests: each claim of the crate doc has one, plus eight threads counting and a scrape in the middle of updates, and the whole thing over a real loopback socket through `server`.
 
-A metric call and the two endpoints never panic: a program built with Rattle aborts on a panic, so a panic in `observe`, which runs on every request, would end the whole server. `no_part_of_the_metrics_code_can_panic_by_construction` scans `src/` with [`no-panic`](../no-panic/README.md); the places that stay carry their reason.
+A metric call and the two endpoints never panic: by default a program built with Rattle aborts on a panic, so a panic in `observe`, which runs on every request, would end the whole server. `no_part_of_the_metrics_code_can_panic_by_construction` scans `src/` with [`no-panic`](../no-panic/README.md); the places that stay carry their reason.
