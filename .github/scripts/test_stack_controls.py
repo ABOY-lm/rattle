@@ -95,11 +95,16 @@ class BesideTheCrates(unittest.TestCase):
         return stack
 
     def test_a_crate_may_keep_its_planted_bugs_beside_its_code(self):
-        spec = importlib.util.spec_from_file_location("stack_controls", self.with_list("# A comment.\n" + self.ROW) / "controls.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        self.assertEqual(module.CONTROLS[-1], ("sum", "sum/src/lib.rt", "one", "two", ("adds", "?adds_twice")))
-        self.assertEqual(module.CONTROLS[:-1], load_controls().CONTROLS)
+        def controls(text):
+            spec = importlib.util.spec_from_file_location("stack_controls", self.with_list(text) / "controls.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.CONTROLS
+
+        # (not the checkout's own rows, which have those of its crates too)
+        alone = controls("")
+        self.assertEqual(controls("# A comment.\n" + self.ROW),
+                         alone + [("sum", "sum/src/lib.rt", "one", "two", ("adds", "?adds_twice"))])
 
     def test_a_list_beside_a_crate_holds_rows_of_that_crate_as_plain_text(self):
         beside = load_controls().beside_the_crates

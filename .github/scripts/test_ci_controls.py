@@ -161,7 +161,11 @@ class OfTheStack(unittest.TestCase):
         self.assertEqual(self.slips(row, beside=""), [])
         self.assertEqual(self.slips(row, beside=row.replace('"adds"', '"gone"')),
                          ["stack/sum has no test gone, which a planted bug of sum/src/lib.rt names"])
-        self.assertIn("stack/sum/controls.txt has a row of tls", self.slips(row, beside=row.replace('"sum"', '"tls"', 1)))
+        # (the same rows that controls.py refuses when it loads)
+        for wrong in (row.replace('"sum"', '"tls"', 1), "[" + row[1:-1] + "]", row.replace('"one", ', ""), '"sum"'):
+            slips = self.slips(row, beside=wrong)
+            self.assertEqual(len(slips), 1, slips)
+            self.assertIn("stack/sum/controls.txt has a row that is not one of this crate", slips[0])
         with self.assertRaises(ValueError):
             self.slips(row, beside='("sum", "sum/src/lib.rt", "one", "two", print("adds"))')
 

@@ -2129,8 +2129,10 @@ def stack_slips(root=ROOT):
     rows = subjects.some("ci-controls", "planted bugs of the stack", stack_rows((stack / "controls.py").read_text("utf-8")))
     for path in sorted(stack.glob("*/controls.txt")):  # (what a crate keeps beside its code; controls.py reads it alike)
         own = ast.literal_eval(f"[\n{path.read_text('utf-8')}\n]")
-        slips += [f"stack/{path.parent.name}/controls.txt has a row of {row[0]}" for row in own if row[0] != path.parent.name]
-        rows = rows + own
+        fits = [isinstance(row, tuple) and len(row) == 5 and row[0] == path.parent.name for row in own]
+        slips += [f"stack/{path.parent.name}/controls.txt has a row that is not one of this crate: {str(row)[:100]}"
+                  for row, fit in zip(own, fits) if not fit]
+        rows = rows + [row for row, fit in zip(own, fits) if fit]
     for crate, path, old, _, named in rows:
         if path not in texts:
             texts[path] = (stack / path).read_text("utf-8") if (stack / path).is_file() else ""
