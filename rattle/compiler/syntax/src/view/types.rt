@@ -477,8 +477,8 @@ impl<'a> Type<'a> {
 }
 
 /// One bound as it is written: a lifetime name, a trait, or a `use<...>`
-/// precise-capturing bound. Bounds sit on generic parameters and on `dyn` and
-/// `impl` types.
+/// precise-capturing bound. Bounds follow a generic parameter, a trait's name or an
+/// associated type, and stand in `where` clauses and in `dyn` and `impl` types.
 #[derive(Clone, Copy)]
 pub enum Bound<'a> {
     Lifetime(Ident<'a>),
