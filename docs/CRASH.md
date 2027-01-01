@@ -2,7 +2,7 @@
 
 A Rattle contract speaks of the system calls that a program makes. It doesn't say what stays on the disk if the power fails. `rattle/logic/linux/disk` is a model of that, for files and folders on Linux. This page says what the model assumes, what is proved in it, and what is only tested.
 
-No contract, verdict or theorem of the compiler uses the model. The programs in it are transcripts: their calls were written out by hand from the Rust in `stack/`. So these are proofs about the transcripts, and not about the Rust source.
+The contract of one program uses the model: [`replace/crash_safe`](../rattle/tests/programs/replace/crash_safe), so what it claims is about its own system calls (P12 and P13). The programs of `stack/` in the model are transcripts: their calls were written out by hand from the Rust. So those are proofs about the transcripts, and not about the Rust source. No theorem of the compiler itself rests on the model.
 
 ## The model
 
@@ -51,6 +51,10 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P9 | `compact` is old or new, and new once it has returned. | `compact_is_old_or_new` in `programs/src/Log.antt` | A1 to A7 |
 | P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one, and doesn't refuse the file, if no torn body has the checksum of the record (`Detects`, below). That does not hold for most records of more than a few dozen bytes, so for a real record this is a chance of about 2^-32 per way of tearing, and not a proof. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
 | P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
+| P12 | `replace/crash_safe`, a program: after a crash between any two of its calls, the file has its old bytes or all of the new ones, also if a `write` took only some of them. | `main`'s `always io`, by `power_safe` in its `proofs/Crash.antt` | A1 to A5, A7 |
+| P13 | Once that program has ended with status 0, the file has the new bytes after any later crash. | `main`'s `ensures io`, by `durable` in its `proofs/Crash.antt` | A1 to A7 |
+
+P12 and P13 are claims of a verdict, so they hold of the calls that the program makes, and no transcript stands between. They rest on two things that no call shows. What the paths mean is the hypothesis `IfPlaced` of both clauses: that `new` and `out` are two different names in one folder, that `.` is this folder, and that no folder is named `new` (`Places` in its `specs/Lib.antt`). A link in the place of one of them breaks it. And as in P1, the old file and its name are on the disk already, and `new` isn't the same file (`Holds`). The clauses say nothing after a call whose effect the model doesn't know, such as a `write` or an `fsync` that failed. `proofs/Checks.antt` shows that the model knows each call of a run that ends well, that P12 is false of the same calls without the `fsync` of the file, and P13 without that of the folder.
 
 P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
 
