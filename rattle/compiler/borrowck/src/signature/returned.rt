@@ -619,6 +619,7 @@ impl Limits {
         !refused.any(|it| chosen.contains(&it.0) && chosen.contains(&it.1))
     }
 
+    /// Whether the signature says that the origin `longer` outlives this lifetime.
     fn outlives(&self, longer: u32, lifetime: Lifetime) -> bool {
         let mut known = self.known.iter();
         known.any(|it| it.0 == longer && lifetime_of(OriginId::new(it.1)) == lifetime)

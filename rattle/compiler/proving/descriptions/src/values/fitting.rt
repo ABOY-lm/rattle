@@ -22,6 +22,7 @@ pub struct Wanted<'a> {
     witness: Unfitted<'a>,
 }
 
+/// A witness whose own arguments aren't fitted yet.
 #[derive(Drop)]
 enum Unfitted<'a> {
     /// This part of its owner, whose impl the arguments are for. The part has a bound of its own.
@@ -61,6 +62,7 @@ impl<'a> Wanted<'a> {
         })
     }
 
+    /// Adds the value of the bound's next argument.
     pub(super) fn with_argument(mut self, value: Value<'a>) -> Wanted<'a> {
         self.gathered.arguments.values.push(value);
         self
@@ -218,6 +220,7 @@ impl<'a> Values<'a> {
         }
     }
 
+    /// Fits the next argument that is a witness. Without one left, the whole is fitted.
     fn next_witness(&mut self, mut fitting: Fitting<'a>) -> Result<Step<'a>, Error> {
         let parameters = fitting.item.parameters();
         while let Some(argument) = fitting.at.values.get(fitting.next) {
@@ -261,6 +264,7 @@ impl<'a> Values<'a> {
         self.next_witness(fitting)
     }
 
+    /// Sets the arguments that the value of a fixed part decides, and goes on with the next one.
     pub(super) fn after_fixed_part(
         &mut self,
         mut matching: Matching<'a>,

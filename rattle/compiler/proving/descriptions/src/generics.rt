@@ -638,6 +638,7 @@ impl<'a> Generics<'a> {
     }
 }
 
+/// Whether a law says that this closure can always be called. A later route to the same closure needs none of its own.
 fn needs_call_law<'a>(
     values: &Values<'a>,
     witness: &Value<'a>,

@@ -84,6 +84,7 @@ pub fn members_of(it: TraitImplRef<'_>, summaries: &Summaries) -> Result<Term, E
     members_for_pick(it, summaries, false)
 }
 
+/// The members of this impl, and that they are large, over the impl's generics as a pick binds them.
 fn members_for_pick(
     it: TraitImplRef<'_>,
     summaries: &Summaries,

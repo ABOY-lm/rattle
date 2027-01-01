@@ -42,6 +42,7 @@ pub(super) struct Nesting {
 }
 
 impl Nesting {
+    /// For a bound that the item itself writes, outside all others.
     fn outermost(provisos: usize, may_use_impls: bool) -> Self {
         Nesting {
             depth: 0,
@@ -517,6 +518,7 @@ impl<'a> Generics<'a> {
         }
     }
 
+    /// The earlier witness whose members this one shares, if there is one. Otherwise, later ones may share this one's.
     fn share_members(&mut self, opened: &Opened<'a>) -> Result<Option<Value<'a>>, Error>
         ensures { Grows self.old self.new }
     {
