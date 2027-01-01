@@ -69,6 +69,17 @@ impl std::fmt::Display for Stopped {
 
 impl std::error::Error for Stopped {}
 
+impl Loaded {
+    /// Ends a load whose rows before `next` are settled.
+    pub(crate) fn stop(&mut self, next: usize, in_doubt: usize, error: Error) -> Stopped {
+        let mut loaded = std::mem::take(self);
+        // Those from here on are looked at again when the caller goes on.
+        loaded.refused.retain(|refused| refused.row < next);
+        loaded.refused.sort_by_key(|refused| refused.row);
+        Stopped { loaded, next, in_doubt, error }
+    }
+}
+
 /// The rows of one request.
 struct Batch {
     body: String,
@@ -145,11 +156,7 @@ impl Warehouse {
                 let next = batch.rows.first().copied().unwrap_or(0);
                 let end = batch.rows.last().map_or(next, |last| last + 1);
                 let unknown = matches!(error, Error::Connection(_) | Error::Unreadable | Error::Service(500.., _));
-                let mut loaded = std::mem::take(loaded);
-                // Those from here on are looked at again when the caller goes on.
-                loaded.refused.retain(|refused| refused.row < next);
-                loaded.refused.sort_by_key(|refused| refused.row);
-                Err(Stopped { loaded, next, in_doubt: if unknown { end - next } else { 0 }, error })
+                Err(loaded.stop(next, if unknown { end - next } else { 0 }, error))
             }
         }
     }

@@ -92,7 +92,7 @@ pub enum Value {
     Date(String),
     /// `23:59:59.999999`.
     Time(String),
-    /// `2026-12-31T23:59:59`, of no time zone.
+    /// `2026-12-31T23:59:59`, of no time zone. Redshift writes a space for the `T`.
     DateTime(String),
     /// JSON as text.
     Json(String),
@@ -126,7 +126,7 @@ impl Value {
     }
 
     /// The text that the service reads as this value, if it is a single one that the warehouse can hold.
-    fn text(&self) -> Option<String> {
+    pub(crate) fn text(&self) -> Option<String> {
         Some(match self {
             Value::Null | Value::Array(..) | Value::Record(_) => return None,
             Value::Bool(yes) => yes.to_string(),

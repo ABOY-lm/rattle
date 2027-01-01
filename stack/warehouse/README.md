@@ -1,8 +1,8 @@
 # warehouse
 
-A data warehouse from a server: load rows in batches, and page through a query's answer. The first warehouse is BigQuery, over its REST API, with the access tokens of [`google-storage`](../google-storage/README.md). Tracking: [#1430](https://github.com/openrattleorg/rattle/issues/1430).
+A data warehouse from a server: load rows in batches, and page through a query's answer. Two are there: BigQuery over its REST API, with the access tokens of [`google-storage`](../google-storage/README.md), and Amazon Redshift over its Data API, with the signed calls of [`aws`](../aws/README.md). Tracking: [#1430](https://github.com/openrattleorg/rattle/issues/1430).
 
-**No real warehouse was used.** It has only run against a server in its tests, whose answers were written by hand after the service's documentation. They are not recordings of the real service.
+**No real warehouse was used.** It has only run against a server in its tests, whose answers were written by hand after the documentation of the services. They are not recordings of the real ones.
 
 | Module | What | Notes |
 |---|---|---|
@@ -10,6 +10,9 @@ A data warehouse from a server: load rows in batches, and page through a query's
 | `query` | `Query`, `Answer` | `Warehouse::query` waits for the end of a statement, `Answer::next_page` reads its rows |
 | `load` | `Row`, `Loaded`, `Refused`, `Stopped` | `Warehouse::load` sends rows and names the bad ones |
 | `value` | `Value`, `Type`, `Column` | What a cell and a parameter hold |
+| `redshift` | `Redshift`, `Place`, `Statement`, `Answer` | The same for one database of Redshift: [see below](#amazon-redshift) |
+
+## BigQuery
 
 ```rust
 let scope = "https://www.googleapis.com/auth/bigquery";
@@ -31,7 +34,7 @@ while let Some(rows) = answer.next_page()? {
 
 On Google Cloud, `Tokens::of_this_machine()` takes the token of the account that the server runs as. That account needs the right to this scope.
 
-## Queries
+### Queries
 
 | Rule | How |
 |---|---|
@@ -47,7 +50,7 @@ A parameter is a single value or a list. It is not null: write `IS NULL` in the 
 
 `StillRunning` means that the time of `wait` was over. The statement runs on in the warehouse, and is billed.
 
-## Loads
+### Loads
 
 Rows go in requests of at most 500 rows and 5 000 000 bytes: this crate's own choice, to change with `in_batches_of`. The service is asked to take the good rows of a request and to name the bad ones.
 
@@ -61,13 +64,50 @@ The service's sentence about a bad row is left out, since it may hold the value.
 
 Nothing is sent again but a request whose token was refused, which the service did not act on. To go on after `Stopped`, load the rows from `next` on. A row with an `id` that arrives twice within about a minute is mostly kept once. The service does not promise it, so rows that must not be there twice need a check of your own.
 
+## Amazon Redshift
+
+```rust
+let shop = Redshift::new(Place::Workgroup("shop"), "dev", "eu-central-1", Keys::from_env()?, roots)?;
+
+let row = Row { id: None, columns: vec![("id".into(), Value::Int(17)), ("city".into(), Value::Text(city))] };
+let loaded = shop.load("public", "orders", &[row])?;
+
+let statement = Statement::new("SELECT id FROM orders WHERE city = :city").with("city", Value::Text(city));
+let mut answer = shop.query(&statement)?;
+while let Some(rows) = answer.next_page()? {
+    // each row has a `Value` for each of `answer.columns()`
+}
+```
+
+`Place::Cluster` names a cluster instead. The user of the database comes from the keys, from `as_user` (clusters only) or from a secret of AWS Secrets Manager with `with_secret`. The keys stay the ones that were given: for temporary ones, make a new `Redshift` before they end.
+
+| Rule | How |
+|---|---|
+| A value never becomes a part of the SQL | `Statement::new` takes text of the program itself, and values go beside it. In a load only the names of the table and its columns stand in the SQL, in quotes and after a check, with `NULL` and `''`, which this service does not take as parameters |
+| A cut answer is an error | The pages have to have as many rows together as the service says: otherwise `Incomplete` |
+| A number is exact or an error | The service sends whole numbers as JSON numbers, which are read here as `f64` and may lose their last digits from 2^53 on. Such a cell is `Inexact`: write `CAST(id AS VARCHAR)` for that column |
+| A statement that fails is an error | `Failed` has the service's name for the statement, which keeps the reason for 24 hours. The reason itself is left out, since it may hold a value |
+
+The service takes each parameter as text and makes of it what its place in the SQL asks for. Null, empty text, bytes, JSON and lists cannot go that way, and are refused here before anything is sent. For bytes, send their hexadecimal digits as text and write `TO_VARBYTE(:name, 'hex')`; for JSON, `JSON_PARSE(:name)`. Dates and times arrive as the text that the service writes.
+
+A load sends one `INSERT` for each row, up to 40 in one transaction, which is the most that the service takes, and at most 200 000 bytes of them.
+
+| What happened | What you get |
+|---|---|
+| One row fails | Its whole transaction is undone. The row is in `refused` with the reason `failed`, and the others are sent again without it |
+| A row cannot be sent | It is in `refused`, with one of `badColumnName`, `repeatedColumn`, `noColumns`, `unknownType`, `emptyValue`, `outOfRange`, `tooLarge`, or `idNotKept` for a row with an `id`, which this service has no use for |
+| Each of the several rows of a transaction fails | `Stopped` with `Failed` after that transaction: the table or a right may be missing. The rows are in `refused` |
+| A request fails, or the time of `wait` is over | `Stopped`: the rows before `next` are settled, and `in_doubt` rows from there may be in the table or not |
+
+The service does not say why in one word, so a row that failed for another reason than its values, such as a lock, is named as well. Each bad row costs one more transaction, and single `INSERT`s are slow in this warehouse. For many rows, put a file into S3 and send a `COPY` statement with `query`.
+
 ## What it does not do
 
-- **Other warehouses**: Redshift and Snowflake are open in the issue.
-- **Files as a source** (load jobs), and the newer streaming interface with exactly one copy of each row.
+- **Other warehouses**: Snowflake is open in the issue.
+- **Files as a source** (load jobs of BigQuery), and its newer streaming interface with exactly one copy of each row.
 - **Records as parameters**, and tables made or changed other than by a statement.
 - **Stopping a statement** that still runs.
 
 ## Tests
 
-`stack/test.sh warehouse`. A scripted server on this machine records what it was sent. Tests cover an answer of several pages, a load with one bad row, batches cut to the byte, pages that do not add up, cells of a wrong type, hostile names, loads that stop, refused tokens, and a secret sent back in an error. Bugs are planted by `stack/controls.py warehouse`.
+`stack/test.sh warehouse`. A scripted server on this machine records what it was sent. Tests cover an answer of several pages, a load with one bad row, batches cut to the byte, pages that do not add up, cells of a wrong type, hostile names, a transaction without its bad row, loads that stop, refused tokens, and a secret sent back in an error. Bugs are planted by `stack/controls.py warehouse`.

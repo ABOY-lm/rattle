@@ -3,12 +3,13 @@
 
 #![dialect(Rust)]
 
-//! A data warehouse from a server: load rows in batches, and page through a query's answer. The first is BigQuery.
+//! A data warehouse from a server: load rows in batches, and page through a query's answer. BigQuery and Amazon Redshift.
 //!
 //! `client` sends the requests with a short-lived access token, `query` runs a statement and reads its answer page by
-//! page, `load` sends rows and says which were refused, and `value` is what a cell or a parameter holds.
+//! page, `load` sends rows and says which were refused, and `value` is what a cell or a parameter holds. These are for
+//! BigQuery, and `redshift` does the same for Amazon Redshift.
 //!
-//! What it keeps, tested in `tests.rs`:
+//! What it keeps, tested in `tests.rt`:
 //!
 //! - a value never becomes a part of the SQL: it goes beside it, with a name and a type;
 //! - an answer that ends early, repeats a page or has more rows than it says is an error, not a short answer;
@@ -19,6 +20,7 @@
 pub mod client;
 pub mod load;
 pub mod query;
+pub mod redshift;
 pub mod value;
 
 pub use crate::client::Warehouse;
@@ -46,6 +48,12 @@ pub enum Error {
     /// Any other refusal: its status, and the reason in one word if there is one, such as `invalidQuery`. For 429 and
     /// from 500 on, the same request may work after a while.
     Service(u16, String),
+    /// The statement ran and failed, or was stopped, and changed nothing. This is the service's name for it, under which
+    /// it keeps the reason for a day: that may hold values, and is left out here.
+    Failed(String),
+    /// A whole number of 2^53 or more, which arrived as a JSON number: read as one, it may have lost its last digits.
+    /// Have it sent as text: `CAST(id AS VARCHAR)`.
+    Inexact,
     /// The query was still running when its time was over. It runs on in the warehouse.
     StillRunning,
     /// The pages do not add up to the number of rows that the answer has.
@@ -65,6 +73,8 @@ impl fmt::Display for Error {
             Error::Forbidden => f.write_str("the account may not do this"),
             Error::NotFound => f.write_str("no such project, dataset, table or job"),
             Error::Service(status, reason) => write!(f, "the service answered {status} {reason}"),
+            Error::Failed(id) => write!(f, "the statement {id} failed"),
+            Error::Inexact => f.write_str("a whole number is too large to arrive with all of its digits"),
             Error::StillRunning => f.write_str("the query was still running when its time was over"),
             Error::Incomplete => f.write_str("the pages do not have as many rows as the answer"),
             Error::Connection(error) => write!(f, "no answer: {error:?}"),

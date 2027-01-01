@@ -4342,9 +4342,9 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1430
-    reason: "stack/warehouse loads rows into BigQuery and pages through a query's answer, tested against answers written after its documentation; it has never run against a real warehouse."
+    reason: "stack/warehouse loads rows into BigQuery and Amazon Redshift and pages through a query's answer, tested against answers written after their documentation; it has never run against a real warehouse."
     done_steps: [a load in batches that names its bad rows, an answer of several pages, values beside the SQL]
-    open_steps: [a run against BigQuery]
+    open_steps: [a run against BigQuery, a run against Redshift, Snowflake]
   - id: infra-ai-models
     area: cloud
     feature: "AI models hosted by a cloud, called from a server"

@@ -17,6 +17,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+mod redshift;
+
 const SECRET: &str = "ya29.a-secret_token/1";
 
 /// A request that the server got.
@@ -24,6 +26,8 @@ struct Request {
     /// Its first line.
     line: String,
     token: String,
+    /// What a service of AWS is asked for.
+    action: String,
     body: String,
 }
 
@@ -62,7 +66,7 @@ impl Fake {
                 stream.read_exact(&mut body).unwrap();
                 stream.write_all(answer.as_bytes()).unwrap();
                 let line = head.lines().next().unwrap().to_string();
-                Some(Request { line, token: field("authorization"), body: String::from_utf8(body).unwrap() })
+                Some(Request { line, token: field("authorization"), action: field("x-amz-target"), body: String::from_utf8(body).unwrap() })
             }).collect()
         });
         Fake { address, thread }
@@ -666,6 +670,7 @@ fn no_part_of_the_code_can_panic_by_construction() {
         ("lib.rs", include_str!("lib.rs")),
         ("load.rs", include_str!("load.rs")),
         ("query.rs", include_str!("query.rs")),
+        ("redshift.rs", include_str!("redshift.rs")),
         ("value.rs", include_str!("value.rs")),
     ] {
         let found = no_panic::sites(source);
