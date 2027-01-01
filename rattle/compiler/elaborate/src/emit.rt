@@ -634,9 +634,10 @@ impl Emitter {
         }
     }
 
-    /// Where `variable` is stored. `Home::InFrame` when it spans an `await` and needs memory or
-    /// cannot be copied across it, `Home::OnStack` when it needs memory, and `Home::InLocal`
-    /// otherwise, when it has no address.
+    /// Where `variable` is stored. `Home::InFrame` when its scope contains an `await` and it either
+    /// needs memory or `can_not_be_copied` (it may have no value at an `await`, or would cost too much
+    /// to copy there), `Home::OnStack` when it otherwise needs memory, and `Home::InLocal` otherwise,
+    /// when it has no address.
     #[inline(always)]
     fn home(&self, cx: &mut Context<'_>, variable: Place, spans_await: bool) -> Home
         requires variable { Has self.now.draft variable }
