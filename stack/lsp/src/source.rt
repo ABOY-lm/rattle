@@ -64,6 +64,8 @@ pub struct Impl {
     pub head: Range<usize>,
     pub whole: Range<usize>,
     pub is_of_trait: bool,
+    /// The token of its first brace.
+    pub open: usize,
 }
 
 #[derive(Debug)]
@@ -330,6 +332,11 @@ impl Source {
             at = self.pairs[before];
         }
         None
+    }
+
+    /// The token after this one, or after its group if it opens one.
+    pub fn after(&self, token: usize) -> usize {
+        self.pairs.get(token).map_or(token, |&pair| pair.max(token)) + 1
     }
 
     pub fn word(&self, token: usize) -> Option<&str> {
@@ -750,6 +757,7 @@ impl<'a> Reader<'a> {
             head: self.start(start)..self.end(open - 1),
             whole: self.start(first)..self.end(close),
             is_of_trait,
+            open,
         });
         let of = of.and_then(|i| self.word(i));
         if let Some(of) = of {
@@ -864,6 +872,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Whether the `|` at a token starts a closure, by what stands before it.
     fn starts_closure(&self, at: usize) -> bool {
         let Some(before) = at.checked_sub(1) else {
             return false;
