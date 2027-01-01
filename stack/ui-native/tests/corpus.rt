@@ -7,10 +7,11 @@ use ui::{element::{Element, Node}, utility};
 use ui_native::{Page, Px, Sheet, layout};
 use ui_primitives::{
     avatar::Avatar, badge::Badge, breadcrumb::Breadcrumb, loading::{Skeleton, Spinner},
-    pagination::Pagination, progress::Progress, separator::{Orientation, Separator}, tabs::Tabs,
+    pagination::{Pagination, Words}, progress::Progress, separator::{Orientation, Separator}, tabs::Tabs,
 };
 
 fn main() {
+    let words = Words { previous: "Previous", next: "Next", page: &|page| format!("Page {page}") };
     let views = [
         ("spinner", Spinner::new().view("Loading"), true),
         ("skeleton", Skeleton::new(3).view("Loading"), true),
@@ -20,7 +21,7 @@ fn main() {
         ("badge", Badge::new(7).view(), false),
         ("avatar", Avatar::new("/photo.png", "Alex").view(), false),
         ("breadcrumb", Breadcrumb::new(&[("Home", Some("/")), ("Account", None)]).view("Location"), false),
-        ("pagination", Pagination::new(9, 4).view("Pages"), false),
+        ("pagination", Pagination::new(9, 4).view("Pages", &words), false),
         ("tabs", Tabs::new("account", &[("Profile", false)]).view("Account", vec![Element::text("Profile")]), false),
     ];
     let total = views.len();

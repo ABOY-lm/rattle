@@ -104,6 +104,24 @@ fn a_pointer_to_a_function_may_be_null() {
 }
 
 #[test]
+fn a_block_is_an_address() {
+    // As in Apple's glob.h: the block in the struct used to take `find` with it.
+    let header = "typedef struct { int (^on_block)(const char *, int); const int *(^last)(void); } found;
+int find(const char *, found *);
+int find_with(const char *, int (^by)(const char *, ...), found *);
+typedef void (^handler)(int token);
+const char *watch(handler, void (^const *all)(void));";
+    let written = module(header);
+    assert!(written.left_out.is_empty(), "{:?}", written.left_out);
+    has(header, "pub on_block: *mut c_void,");
+    has(header, "pub last: *mut c_void,");
+    has(header, "pub fn find(arg1: *const c_char, arg2: *mut found) -> c_int;");
+    has(header, "pub fn find_with(arg1: *const c_char, by: *mut c_void, arg3: *mut found) -> c_int;");
+    has(header, "pub type handler = *mut c_void;");
+    has(header, "pub fn watch(arg1: handler, all: *const *mut c_void) -> *const c_char;");
+}
+
+#[test]
 fn what_rattle_cannot_say_is_left_out_with_its_reason() {
     left_out("int print(const char *format, ...);", "print", "variadic");
     left_out("int all(const char *format, __builtin_va_list more);", "all", "`va_list`");
