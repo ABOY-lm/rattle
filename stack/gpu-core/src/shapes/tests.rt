@@ -25,6 +25,25 @@ const POINTWISE: ConvCase = ConvCase {
     input: [1, 1, 1, 1], filter: [1, 1, 1, 1], pad: [0, 0], stride: [1, 1], dilation: [1, 1],
 };
 
+/// Checks the packed FP32 dimensions, including zero outer sizes and the grid axis limit.
+#[test]
+fn matmul_shape_counts_packed_f32_elements() {
+    for (rows, columns) in [(2, 4), (4, 2), (0, 0), (0, 4), (2, 0)] {
+        let shape = MatmulShape::new(rows, columns).unwrap();
+        for (matrix, dims) in [
+            (shape.left(), [rows, 3]), (shape.right(), [3, columns]), (shape.output(), [rows, columns]),
+        ] {
+            assert_eq!(matrix.dimensions(), dims);
+            assert_eq!(matrix.leading_dimension(), dims[1]);
+            assert_eq!(matrix.elements(), dims[0] * dims[1]);
+            assert_eq!(matrix.byte_len::<f32>().unwrap(), 4 * dims[0] * dims[1]);
+        }
+    }
+    let value = i32::MAX as usize + 1;
+    assert_eq!(MatmulShape::new(value, 0), Err(ShapeError::OutOfRange { field: "rows", value }));
+    assert_eq!(MatmulShape::new(0, value), Err(ShapeError::OutOfRange { field: "columns", value }));
+}
+
 // Enumerate only origins where the last filter tap fits. This does not use the checked output shape.
 fn starts(input: usize, filter: usize, pad: usize, stride: usize, dilation: usize) -> Vec<usize> {
     let end = input + pad + pad;
