@@ -49,6 +49,15 @@ macro_rules! api {
             $(pub(super) $name: unsafe extern "C" fn($($arg),*) -> $out,)*
         }
 
+        #[cfg(test)]
+        impl Api {
+            /// Supplies inert GTK callbacks so tests can replace only the calls they record.
+            pub(super) fn stub() -> Self {
+                $(unsafe extern "C" fn $name($(_: $arg),*) -> $out { Default::default() })*
+                Self { $($name,)* }
+            }
+        }
+
         fn load(handle: Ptr) -> Option<Api> {
             $(
                 // SAFETY: handle is open and each name and signature agree with its C declaration.

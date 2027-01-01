@@ -412,6 +412,7 @@ def windows(work, env, primary_origin=None):
         assert x11_window("Linux child ready 3") == child
         x11_click(child, 70, 127)
         eventually(lambda: xdo("getactivewindow") == parent, "the parent did not regain focus")
+        assert x11_window("Linux child blurred") == child
         x11_click(parent, 70, 57)
         assert x11_window("Linux parent waiting for worker") == parent
         process.stdin.write("finish\n")
