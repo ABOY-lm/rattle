@@ -63,6 +63,13 @@ enforcement:
   a-proof-was-judged-by-an-old-main:
   - test:.github/scripts/test_trusted_base.py::test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now
   - gate:.github/scripts/ci_controls.py
+  a-recorder-that-held-the-programs-signals-back:
+  - test:.github/scripts/test_crate_checks.py::test_a_script_that_names_what_no_rule_makes_fails_the_run
+  - test:.github/scripts/test_crate_checks.py::test_a_script_that_hangs_ends_with_all_that_it_started
+  - test:.github/scripts/test_crate_checks.py::test_a_run_that_is_stopped_ends_its_scripts_too
+  - test:.github/scripts/test_crate_checks.py::test_what_a_script_leaves_running_ends_with_it
+  - test:.github/scripts/test_crate_checks.py::test_a_package_that_another_thread_reads_is_waited_for
+  - gate:rattle/tools/tracer/tests/relay/trace_test.sh
   a-refusal-tested-with-a-broken-frame:
   - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
   a-release-refused-after-its-approval:
@@ -694,6 +701,10 @@ lessons:
     cause: 'trusted-base read the base commit from the pull request, where GitHub keeps main as it was at the last push. A proof run counts only if its scripts are an ancestor of that commit, so a proof started from a newer main never counted, and the check stayed red however often it ran again (26 Dec 2026, #1890)'
     prevention: A check that judges by the base branch asks for the branch as it is now, never for the commit that the pull request remembers
     guards: [.github/scripts/test_trusted_base.py, its planted bug in ci_controls.py]
+  a-recorder-that-held-the-programs-signals-back:
+    cause: 'The recorder of system calls (anthropics/rattle#390) made each call of the program inside its own signal handler, with the state that Linux gives a handler. So every signal was blocked during the call, and a new alternate stack was undone when the handler returned. Its test recorded one program that uses neither, and the scripts that test the tools could be left out for a misspelled file.'
+    prevention: 'What Linux restores when a handler returns is changed in the context that it restores from, and a call is made under the mask of the program. The test records a program that waits and is ended by a signal, one whose call fails, and one that sets an alternate stack and needs it. A script test that names a file which no rule makes fails, and a script that hangs is ended with all that it started, also when the run itself is stopped. For each way in which a program makes a process or a thread, what the new one has of its maker is listed and restored, namely its action for the signal, its alternate stack, its mask, its registers and its flags. A call whose answer depends on where the stack stands is made with the program''s own stack pointer.'
+    guards: ['rattle/tools/tracer/tests/relay/trace_test.sh, run by rattle/tests/checks/run.py in bootstrap.yml', '.github/scripts/test_crate_checks.py']
   a-refusal-tested-with-a-broken-frame:
     cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
     prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
