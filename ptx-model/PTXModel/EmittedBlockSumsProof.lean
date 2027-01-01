@@ -1424,6 +1424,14 @@ theorem sum_u32_host_exists (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2
       ∀ values, sumU32Host (2 ^ k) wide pass length values = sum length values := by
   simpa only [SumU32Pass, sumU32Host, fold_sum] using Reduction32.sum.host_exists inp out k length wide ready
 
+/-- Repeated launches of `least_u32` give the unsigned minimum, or `0xFFFFFFFF` for length zero. -/
+theorem least_u32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)
+    (pass : Nat → (Nat → UInt32) → Nat → UInt32) (values : Nat → UInt32)
+    (runs : ∀ n, n ≤ length → ∀ v, leastU32.Pass inp out (2 ^ k) pass n v) :
+    (reductionHost (2 ^ k) wide pass length values).toBitVec =
+      leastU32.algebra.onBits.fold length (fun i => (values i).toBitVec) := by
+  rw [leastU32.algebra.fold_onBits, leastU32.host inp out k length wide pass values runs]
+
 private theorem example_ready (n : Nat) (hn : n ≤ 5) :
     (sumU32Launch 4096 65536 (reductionBlocks 4 n) 4 n).Ready := by
   have hb : reductionBlocks 4 n ≤ 2 := by unfold reductionBlocks; omega
@@ -1454,5 +1462,6 @@ example : ∃ pass, SumU32Pass 4096 65536 4 pass 0 (fun _ => 7) ∧
 #print axioms sum_u32_finishes
 #print axioms sum_u32_host
 #print axioms sum_u32_host_exists
+#print axioms least_u32_host
 
 end PTXModel.EmittedGroup

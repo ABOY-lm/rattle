@@ -135,6 +135,50 @@ def Reduction32.matchesEntry (op : Reduction32) (entry : String) : Bool :=
 
 #guard Reduction32.sum.matchesEntry "sum_u32"
 
+/-- Choosing the lesser of two injective integer keys gives an associative and commutative join. -/
+private def selectionReduction (s : Select32) (padding : Nat) (key : UInt32 → Int)
+    (same : ∀ a b, key a = key b → a = b)
+    (prefers : ∀ a b, s.prefersRight a b = decide (key b < key a))
+    (upper : ∀ a, key a ≤ key (UInt32.ofNat padding)) : Reduction32 where
+  padding := padding
+  join := .select s
+  assoc a b c := by
+    by_cases hab : key b < key a <;> by_cases hbc : key c < key b <;>
+      simp only [Join32.combine, prefers, decide_eq_true_eq, hab, hbc, if_true, if_false] <;>
+      (repeat' split) <;> first | rfl | omega | (apply same; omega)
+  comm a b := by
+    simp only [Join32.combine, prefers, decide_eq_true_eq]
+    (repeat' split) <;> first | rfl | omega | (apply same; omega)
+  rightIdentity a := by
+    have h := upper a
+    have no : ¬ key (UInt32.ofNat padding) < key a := by omega
+    simp [Join32.combine, prefers, no]
+
+private def unsignedKey (a : UInt32) : Int := a.toNat
+
+private theorem unsignedKey_inj (a b : UInt32) (h : unsignedKey a = unsignedKey b) : a = b := by
+  apply UInt32.toNat_inj.mp
+  unfold unsignedKey at h
+  omega
+
+private theorem unsignedKey_lt (a b : UInt32) : a < b ↔ unsignedKey a < unsignedKey b := by
+  rw [UInt32.lt_iff_toNat_lt]
+  unfold unsignedKey
+  omega
+
+/-- Unsigned minimum, padded with the greatest `u32`. -/
+def leastU32 : Reduction32 :=
+  selectionReduction ⟨fun a b => decide (b < a), .setp .lt 3 12 (.reg 10), fun _ _ => rfl⟩
+    0xFFFFFFFF unsignedKey unsignedKey_inj
+    (fun a b => by simp only [unsignedKey_lt b a]) (fun a => by
+      have bound : a.toNat < 2 ^ 32 := a.toBitVec.toFin.isLt
+      have top : unsignedKey (UInt32.ofNat 0xFFFFFFFF) = 4294967295 := by decide
+      rw [top]
+      unfold unsignedKey
+      omega)
+
+#guard leastU32.matchesEntry "least_u32"
+
 /-- The tests and the repeated-launch theorem use the same launch dimensions, even for an empty input. -/
 def reductionBlocks (threads length : Nat) : Nat :=
   max 1 ((length + threads - 1) / threads)
