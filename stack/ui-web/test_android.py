@@ -715,6 +715,12 @@ def self_test(build):
         "--serial", "emulator-5680"])
     assert physical_args.adb.endswith("platform-tools/adb.exe")
     assert physical_args.serial == "emulator-5680"
+    sdk_root = Path("android-sdk")
+    assert resolve_adb_path(sdk_root, None,
+                            lambda directory, name: str(directory / name)) == (
+                                sdk_root / "platform-tools" / "adb")
+    assert resolve_adb_path(sdk_root, "/custom/adb.exe",
+                            lambda *_: "unused") == Path("/custom/adb.exe")
     physical_args = parse_args([
         "--serial", "127.0.0.1:39303", "--pairing-address", "127.0.0.1:40431"])
     assert physical_args.pairing_address == "127.0.0.1:40431"
@@ -909,6 +915,13 @@ def parse_args(argv):
     return args
 
 
+def resolve_adb_path(sdk, override, sdk_tool):
+    """Return a Path for either the configured ADB or the SDK lookup result."""
+    if override:
+        return Path(override)
+    return Path(sdk_tool(sdk / "platform-tools", "adb"))
+
+
 def main(argv):
     args = parse_args(argv)
     build = load_build()
@@ -916,7 +929,7 @@ def main(argv):
         self_test(build)
         return
     sdk = build.sdk_root()
-    adb = Path(args.adb) if args.adb else build.sdk_tool(sdk / "platform-tools", "adb")
+    adb = resolve_adb_path(sdk, args.adb, build.sdk_tool)
     if not adb.is_file():
         raise SystemExit(f"missing Android Debug Bridge executable: {adb}")
     physical_serial = None
