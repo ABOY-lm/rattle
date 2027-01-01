@@ -156,7 +156,10 @@ CONTROLS = [
     ("linux", "linux/src/ring.rt",
      "if number < 0 { Err(io::Error::from_raw_os_error(-number)) }",
      "if number < -9 { Err(io::Error::from_raw_os_error(-number)) }",
-     "an_error_of_linux_comes_with_the_answer_and_the_buffer"),
+     # Linux 5.6 answers EINTR, which is 4, where later ones say ECANCELED.
+     ("an_error_of_linux_comes_with_the_answer_and_the_buffer",
+      "?a_timer_ends_a_wait_and_the_request_can_be_cancelled",
+      "?cancelling_what_has_its_answer_changes_nothing")),
     ("linux", "linux/src/ring.rt",
      "            self.queue_cancel(name);",
      "self.open[name as u32 as usize] = None; self.free.push(name as u32 as usize);",
