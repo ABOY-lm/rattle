@@ -15,6 +15,7 @@ A message is bytes here. [`protobuf`](../protobuf/README.md) turns values into t
 
 ```rust
 use grpc::{Call, Metadata, Method};
+use std::time::Duration;
 
 let method = Method::new("shop.v1.Orders", "Get").unwrap();
 let call = Call { method, timeout: Some(Duration::from_secs(5)), metadata: Metadata::new() };

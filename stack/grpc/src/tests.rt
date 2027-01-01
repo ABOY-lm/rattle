@@ -189,6 +189,12 @@ fn metadata_that_arrives_leaves_out_what_is_not_the_applications() {
     assert_eq!(got.unwrap(), metadata(&[("x", b"1"), ("x", b"2")]));
 }
 
+#[test]
+fn a_printed_call_hides_who_makes_it() {
+    let shown = format!("{:?}", metadata(&[("authorization", b"Bearer secret"), ("x", b"1"), ("k-bin", b"raw")]));
+    assert_eq!(shown, "{\"authorization\": \"(hidden)\", \"x\": \"1\", \"k-bin\": \"raw\"}");
+}
+
 fn call(timeout: Option<Duration>, metadata: Metadata) -> Call {
     Call { method: Method::new("shop.v1.Orders", "Get").unwrap(), timeout, metadata }
 }
@@ -297,6 +303,9 @@ fn an_answer_without_a_proper_end_gets_a_status_all_the_same() {
     assert_eq!(ends(new().response(&fields(&[(":status", "503"), ("content-type", "text/html")]), false)), Code::Unavailable);
     assert_eq!(ends(new().response(&fields(&[(":status", "503"), ("grpc-status", "5")]), true)), Code::NotFound);
     assert_eq!(ends(new().response(&fields(&[(":status", "200"), ("content-type", "text/html")]), false)), Code::Unknown);
+    let page = [(":status", "200"), ("content-type", "text/html"), ("grpc-status", "0")];
+    assert_eq!(ends(new().response(&fields(&page), true)), Code::Unknown);
+    assert_eq!(ends(new().response(&fields(&[(":status", "103")]), true)), Code::Unknown);
     assert_eq!(ends(new().response(&answer_head(&Metadata::new()), true)), Code::Unknown);
     assert_eq!(ends(begun().data(b"", true)), Code::Unknown);
     assert_eq!(ends(begun().trailers(&[])), Code::Unknown);

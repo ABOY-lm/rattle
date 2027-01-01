@@ -10,9 +10,21 @@ use crate::{Code, Status};
 /// Names and values that go with a call or its answer, in order. A name may come more than once.
 ///
 /// A value whose name ends in `-bin` is any bytes, and travels as Base64. Every other value is printable ASCII.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     entries: Vec<(String, Vec<u8>)>,
+}
+
+/// Every pair but the value of `authorization`, so that a password or a token doesn't end up in a log.
+impl fmt::Debug for Metadata {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut map = f.debug_map();
+        for (name, value) in &self.entries {
+            let shown = if name == "authorization" { "(hidden)".into() } else { String::from_utf8_lossy(value) };
+            map.entry(name, &shown);
+        }
+        map.finish()
+    }
 }
 
 /// Why `Metadata::insert` refused a pair.

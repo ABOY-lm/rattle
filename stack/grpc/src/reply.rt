@@ -57,8 +57,14 @@ impl Reply {
     /// A head came. One with a 1xx status says nothing yet.
     pub fn response(&mut self, fields: &[Header], end_stream: bool) -> Vec<Event> {
         let status = field(fields, b":status").unwrap_or(b"");
-        if self.done || self.head || status.first() == Some(&b'1') {
+        if self.done || self.head {
             return Vec::new();
+        }
+        if status.first() == Some(&b'1') && !end_stream {
+            return Vec::new();
+        }
+        if status == b"200" && !is_grpc(fields) {
+            return self.end(Status::new(Code::Unknown, "the answer isn't gRPC: its content-type is another one"));
         }
         // An answer that is a head alone carries its trailers there.
         if end_stream && field(fields, b"grpc-status").is_some() {
@@ -67,9 +73,6 @@ impl Reply {
         if status != b"200" {
             let number = std::str::from_utf8(status).ok().and_then(|text: &str| text.parse().ok()).unwrap_or(0);
             return self.end(Status::from_http(number));
-        }
-        if !is_grpc(fields) {
-            return self.end(Status::new(Code::Unknown, "the answer isn't gRPC: its content-type is another one"));
         }
         if end_stream {
             return self.end(no_status());
