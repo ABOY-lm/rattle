@@ -376,7 +376,7 @@ impl Exprs {
         self.lambda(self.common("i"), body)
     }
 
-    /// Applies the path `equation` to the bound index `i`, giving its point at `i`; use inside a body passed to `along`.
+    /// Applies the path `equation` to the bound index `i`, giving its point at `i`; use inside a body passed to `along` with no other common `i` binding in between.
     pub(crate) fn on<'a>(&'a self, equation: Expr<'a>) -> Expr<'a> {
         self.apply(equation, &[self.the("i")])
     }
