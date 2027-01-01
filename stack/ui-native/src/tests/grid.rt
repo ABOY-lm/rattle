@@ -284,6 +284,10 @@ fn an_empty_nested_grid_with_tracks_needs_a_size() {
         let boxes = layout(&page(&root)).unwrap();
         assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 30), "{css}");
     }
+    // One size isn't enough for areas, whichever it is.
+    for size in ["width:100px", "height:30px"] {
+        assert!(layout(&page(&outer(&format!("grid-template-areas:'side' 'page';{size}")))).is_err(), "{size}");
+    }
     let root = outer("");
     let boxes = layout(&page(&root)).unwrap();
     assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 0));
