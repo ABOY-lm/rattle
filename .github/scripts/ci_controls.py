@@ -1421,13 +1421,20 @@ CONTROLS = [
     ("../tools/maintainer/ci_ok.py", 'if now == "passed" and old:', "if False:",
      "test_land_pr", ("test_an_old_red_run_beside_a_green_one_judges_again",
                       "test_a_run_that_never_starts_is_started_again",
+                      "test_an_older_run_that_github_lost_holds_nothing",
                       "test_a_rerun_that_github_refused_is_asked_for_again")),
     # An old red run whose second start GitHub refused is never asked for again.
     ("../tools/maintainer/ci_ok.py", "                refused += 1\n", '                judged.add(old[0]["check_suite"]["id"])\n',
      "test_land_pr", "test_a_rerun_that_github_refused_is_asked_for_again"),
     # A run that GitHub failed to start is waited for until the landing's time is over.
-    ("../tools/maintainer/ci_ok.py", "if started and tries < 2 and", "if False and",
+    ("../tools/maintainer/ci_ok.py", "elif lost and tries < 2:", "elif False:",
      "test_land_pr", "test_a_run_that_never_starts_is_started_again"),
+    # An older run that GitHub lost holds a landing for six hours.
+    ("../tools/maintainer/ci_ok.py", "if lost and green and", "if False and",
+     "test_land_pr", "test_an_older_run_that_github_lost_holds_nothing"),
+    # The newest run is taken for green while an older one is still red.
+    ("../tools/maintainer/ci_ok.py", "green and not old_red(runs, check) and", "green and",
+     "test_land_pr", ("test_an_older_run_that_github_lost_holds_nothing", "test_a_run_that_never_starts_is_started_again")),
     # A run that the landing started itself is asked about once a minute again, though it ends in half of one.
     ("../tools/maintainer/ci_ok.py", "return SOON if started is not None " "and waited < SOON_FOR else EVERY", "return EVERY",
      "test_land_pr", "test_a_run_that_the_landing_started_is_asked_about_sooner"),
@@ -1681,14 +1688,35 @@ CONTROLS = [
     ("workflows/bootstrap.yml", '      - "antt/**"\n', "",
      "test_compiler_key.Workflows", "test_a_push_starts_the_build_for_exactly_the_sources"),
     # A unit test of a crate that fails leaves the job green.
-    ("../rattle/tests/checks/run.py", "    if run.returncode:\n", "    if run.returncode > 1:\n",
+    ("../rattle/tests/checks/run.py", "    if run.returncode:\n        raise Failure(\"", "    if run.returncode > 1:\n        raise Failure(\"",
      "test_crate_checks", "test_a_failed_function_is_named_and_fails_the_run"),
+    # A script that fails leaves the job green.
+    ("../rattle/tests/checks/run.py", '    if run.returncode:\n        raise Failure(f"the script', '    if run.returncode > 3:\n        raise Failure(f"the script',
+     "test_crate_checks", "test_a_script_that_fails_fails_the_run"),
+    # A misspelled file in a test's arguments is a test that is left out, and nobody sees it.
+    ("../rattle/tests/checks/run.py", "if not graph.is_named(label):", "if False:",
+     "test_crate_checks", "test_a_script_that_names_what_no_rule_makes_fails_the_run"),
+    # A script that hangs leaves its programs running.
+    ("../rattle/tests/checks/run.py", "output open.\n            os.killpg(run.pid, signal.SIGKILL)", "output open.\n            run.kill()",
+     "test_crate_checks", "test_a_script_that_hangs_ends_with_all_that_it_started"),
+    # What a script starts and leaves behind goes on until the job ends, beside the tests after it.
+    ("../rattle/tests/checks/run.py", "(ProcessLookupError):\n                os.killpg(run.pid, signal.SIGKILL)", "(ProcessLookupError):\n                pass",
+     "test_crate_checks", "test_what_a_script_leaves_running_ends_with_it"),
+    # A thread that needs a package which another one still reads finds no crate there, and leaves its test out.
+    ("../rattle/tests/checks/graph.py", "        with self.reads:\n", "        if True:\n",
+     "test_crate_checks", "test_a_package_that_another_thread_reads_is_waited_for"),
+    # A job that is cancelled leaves its scripts running.
+    ("../rattle/tests/checks/run.py", "for group in list(RUNNING):", "for group in []:",
+     "test_crate_checks", "test_a_run_that_is_stopped_ends_its_scripts_too"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),
     # Without the computed sources, the tests of 30 crates of the compiler are left out and nobody sees it.
     ("../rattle/tests/checks/builder.py", 'raise Failure(f"its source', 'raise Unsupported(f"its source',
      "test_crate_checks", "test_a_computed_source_that_is_not_there_fails_the_run"),
+    # A program is built from its source's full path, which its panics print and no expected text has.
+    ("../rattle/tests/checks/builder.py", "        if root.is_relative_to(self.graph.rattle):", "        if False:",
+     "test_crate_checks", "test_a_script_gets_its_programs_and_files_and_a_folder_of_its_own"),
     # The programs are built with whatever compiler is in the cache, and fail for want of a newer one.
     ("workflows/rattle-programs.yml", "          fail-on-cache-miss: true\n", "          restore-keys: compiler-Linux-\n",
      "test_compiler_key.Workflows", "test_the_programs_run_only_with_the_compiler_of_these_sources"),
@@ -1726,6 +1754,24 @@ CONTROLS = [
     # Whatever stops Bazel before the crate's own proof is called a failed proof.
     ("scripts/prove_crates.py", "if status == 3 or re.search(", "if status in (1, 3) or re.search(",
      "test_prove_crates.Prove", "test_a_proof_that_was_not_tried_is_not_called_failed"),
+    # Runs that no landing asks for hold the machines that others wait for.
+    ("scripts/prove_crates.py", "if leaves_proofs_alone(commit):", "if False:",
+     "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
+                                "test_the_whole_change_of_a_forks_commit_is_looked_at")),
+    # A change of code is taken for one of comments, so nobody can start its proof.
+    ("scripts/prove_crates.py", 'changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), landing_proofs.tree_of(merged))', "changed = []",
+     "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
+                                "test_the_whole_change_of_a_forks_commit_is_looked_at")),
+    # What main got since the branch left it counts as a change of the branch.
+    ("scripts/prove_crates.py", "merged = said.stdout.strip()", "merged = commit",
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
+    # Main stopped proving a crate, and a branch that the landing asks for its proof gets no run.
+    ("scripts/prove_crates.py", "tree = landing_proofs.tree_of(commit)", "tree = landing_proofs.tree_of(merged)",
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
+    # A fork's commit comes without those before it, so nobody can tell what it changes, and its proof starts.
+    ("scripts/prove_crates.py", 'git("fetch", "-q", "--filter=blob:none", "origin", commit)',
+     'git("fetch", "-q", "--depth=1", "--filter=blob:none", "origin", commit)',
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
