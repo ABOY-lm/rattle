@@ -510,8 +510,9 @@ impl<'a, W: Drop> Walk<'a, W> {
 
     /// Returns where to stop walking when this call cannot be handled by a defaults law.
     ///
-    /// It gives `None` once a law has already been applied on this walk. Otherwise it records
-    /// the callee's function and whether the stop is at the root call.
+    /// It gives `None` once this walk has recorded a law, so a later missing bound does not hide it.
+    /// A defaults law used only for a derived payload comparison does not set that record. Otherwise
+    /// it records the callee's function and whether the stop is at the root call.
     fn stop_at(&self, called: &Called<'a>) -> Option<Stop<'a>> {
         (!self.has_law).then_some(Stop {
             function: called.function,
@@ -540,21 +541,19 @@ impl<'a> Cause<'a> {
 }
 
 impl Called<'_> {
-    /// Reports whether this generic method call is missing its own generic arguments.
-    ///
-    /// Returns `true` only for a generic method whose supplied arguments are fewer than its
-    /// generic parameters.
+    /// Reports whether this callee declares its own generic parameters but the call supplies fewer
+    /// arguments than its generic parameters.
     pub(super) fn lacks_own_arguments(&self) -> bool {
         self.is_generic_method()
             && self.arguments.len() < self.function.item().generics().parameters().len()
     }
 
-    /// Reports whether this generic method call supplies its own generic arguments.
+    /// Reports whether this callee declares its own generic parameters and the call supplies them all.
     pub(super) fn has_own_arguments(&self) -> bool {
         self.is_generic_method() && !self.lacks_own_arguments()
     }
 
-    /// Reports whether the callee is a generic method.
+    /// Reports whether the callee declares generic parameters beyond those it inherits.
     fn is_generic_method(&self) -> bool {
         statements::is_generic_method(self.function.declared)
     }
@@ -572,9 +571,9 @@ impl<'a> Ending<'a> {
         }
     }
 
-    /// Turns a panic proof into the final proof term for this ending.
+    /// Turns an ending proof into the final proof term for this ending.
     ///
-    /// It applies the stored lemma and law when present, lifts a raised cause through the law,
+    /// It applies the stored lemma and law when present, lifts a raised proof through the law,
     /// then wraps the result in lambdas for the ending's argument binders.
     fn of(&self, x: &'a Exprs, mut proof: Expr<'a>) -> Expr<'a> {
         if let Some(lemma) = self.lemma {
