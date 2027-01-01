@@ -302,12 +302,26 @@ def x11_click(wid, x, y, bar):
     xdo("mousemove", "--window", wid, x, y + bar, "click", 1)
 
 
+def has_window_manager():
+    """Whether a window manager runs on this screen. The root names its window, which is gone when it has ended."""
+    def names(*where):
+        found = subprocess.run(["xprop", *where, "_NET_SUPPORTING_WM_CHECK"], capture_output=True, text=True, timeout=TIMEOUT)
+        return found.stdout.rpartition("# ")[2].strip() if found.returncode == 0 and "window id # " in found.stdout else None
+    window = names("-root")
+    return window is not None and names("-id", window) == window
+
+
+STARTED_OPENBOX = False
+
+
 @contextmanager
-def openbox(ours=[]):
-    # Only one of ours may be replaced: it can hold the screen for a moment after it ended. Another window manager stays,
-    # and Openbox then ends with a message.
-    replace = ["--replace"] if ours else []
-    ours.append(True)
+def openbox():
+    global STARTED_OPENBOX
+    # Only one of ours may be replaced: it can hold the screen for a moment after it ended.
+    if not STARTED_OPENBOX:
+        assert not has_window_manager(), "this screen has a window manager already; run the test in xvfb-run"
+    replace = ["--replace"] if STARTED_OPENBOX else []
+    STARTED_OPENBOX = True
     with subprocess.Popen(["openbox", *replace], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                           text=True) as manager:
         try:
