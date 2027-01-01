@@ -1728,10 +1728,19 @@ CONTROLS = [
      "test_prove_crates.Prove", "test_a_proof_that_was_not_tried_is_not_called_failed"),
     # Runs that no landing asks for hold the machines that others wait for.
     ("scripts/prove_crates.py", "if leaves_proofs_alone(commit):", "if False:",
-     "test_prove_crates.Plan", "test_a_commit_that_only_adds_comments_gets_no_machine"),
+     "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
+                                "test_the_whole_change_of_a_forks_commit_is_looked_at")),
     # A change of code is taken for one of comments, so nobody can start its proof.
-    ("scripts/prove_crates.py", "changed = landing_proofs.with_code(files, landing_proofs.tree_of(base), tree)", "changed = []",
-     "test_prove_crates.Plan", "test_a_commit_that_only_adds_comments_gets_no_machine"),
+    ("scripts/prove_crates.py", 'changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), tree)', "changed = []",
+     "test_prove_crates.Plan", ("test_a_commit_that_only_adds_comments_gets_no_machine",
+                                "test_the_whole_change_of_a_forks_commit_is_looked_at")),
+    # What main got since the branch left it counts as a change of the branch.
+    ("scripts/prove_crates.py", "merged = said.stdout.strip()", "merged = commit",
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
+    # A fork's commit comes without those before it, so nobody can tell what it changes, and its proof starts.
+    ("scripts/prove_crates.py", 'git("fetch", "-q", "--filter=blob:none", "origin", commit)',
+     'git("fetch", "-q", "--depth=1", "--filter=blob:none", "origin", commit)',
+     "test_prove_crates.Plan", "test_the_whole_change_of_a_forks_commit_is_looked_at"),
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),

@@ -72,13 +72,18 @@ def git(*args):
 
 
 def leaves_proofs_alone(commit):
-    """Whether a commit differs from main, and in nothing that a proof reads. Comments are nothing to a proof."""
-    base = git("merge-base", "origin/main", commit).stdout.strip()
-    files = landing_proofs.differ(base, commit) if base else None
+    """Whether merging a commit changes main, and nothing that a proof reads. Comments are nothing to a proof.
+
+    It looks at the merge, as the landing does: two branches can have more than one last common commit, and the changes
+    since one of those are not all that the merge brings. A commit that can't be merged is not refused.
+    """
+    said = git("merge-tree", "--write-tree", "--no-messages", "origin/main", commit)
+    merged = said.stdout.strip()
+    files = landing_proofs.differ("origin/main", merged) if said.returncode == 0 else None
     if not files:
         return False
-    tree = landing_proofs.tree_of(commit)
-    changed = landing_proofs.with_code(files, landing_proofs.tree_of(base), tree)
+    tree = landing_proofs.tree_of(merged)
+    changed = landing_proofs.with_code(files, landing_proofs.tree_of("origin/main"), tree)
     return not any(tree.owner(path) or tree.shared(path) for path in changed)
 
 
@@ -86,8 +91,9 @@ def plan(commit, crates, ref):
     """The machines as the workflow's matrix."""
     groups = machines(crates)
     if git("cat-file", "-e", f"{full_id(commit)}^{{commit}}").returncode:
-        # A commit of a fork's pull request is on no branch here, but GitHub gives it by its id.
-        if git("fetch", "-q", "--depth=1", "--filter=blob:none", "origin", commit).returncode:
+        # A commit of a fork's pull request is on no branch here, but GitHub gives it by its id. It comes with those
+        # before it, without which nobody can tell what it changes.
+        if git("fetch", "-q", "--filter=blob:none", "origin", commit).returncode:
             raise ValueError(f"this repository has no commit {commit}")
     # What a run on main caches, runs on every branch read. So main runs only code of people who may push here.
     if ref == MAIN and not git("branch", "-r", "--contains", commit).stdout.strip():
