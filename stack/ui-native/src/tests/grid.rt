@@ -1,0 +1,244 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use super::*;
+
+/// Builds a grid with a box for each style in `children`.
+fn grid(css: &str, children: &[&str]) -> Element {
+    node("main", &format!("display:grid;{css}"), children.iter().map(|css| node("div", css, vec![])).collect())
+}
+
+/// Lays out a grid of 100px and compares the border boxes of its children, each as left, top, width and height.
+fn check(css: &str, children: &[&str], expected: &[[i32; 4]]) {
+    let root = grid(css, children);
+    let boxes = layout(&page(&root)).unwrap_or_else(|error| panic!("{css}: {error:?}"));
+    for (at, &[x, y, width, height]) in expected.iter().enumerate() {
+        assert_eq!(boxes.border_box(boxes.find(&[at]).unwrap()), rect(x, y, width, height), "{css}: item {at}");
+    }
+}
+
+/// Gets the height of a grid of 100px.
+fn height(css: &str, children: &[&str]) -> i32 {
+    let root = grid(css, children);
+    let boxes = layout(&page(&root)).unwrap_or_else(|error| panic!("{css}: {error:?}"));
+    boxes.border_box(boxes.find(&[]).unwrap()).height.units()
+}
+
+/// Gets the name of the first thing that is refused in a grid.
+fn refused(css: &str, child: &str) -> (Kind, String, String) {
+    let root = grid(css, &[child]);
+    let error = layout(&page(&root)).expect_err(css);
+    let first = &error.diagnostics()[0];
+    (first.kind, first.name.to_string(), first.value.to_string())
+}
+
+#[test]
+fn shares_divide_what_lengths_and_gaps_leave() {
+    check("grid-template-columns:10px 1fr 2fr;grid-template-rows:10px;gap:3px 15px", &["", "", "", "height:7px"],
+          &[[0, 0, 10, 10], [25, 0, 20, 10], [60, 0, 40, 10], [0, 13, 10, 7]]);
+    check("grid-template-columns:repeat(2, minmax(10px, 1fr) 20px)", &["height:1px", "", "", ""],
+          &[[0, 0, 30, 1], [30, 0, 20, 1], [50, 0, 30, 1], [80, 0, 20, 1]]);
+    // Less than one share in all leaves space free.
+    check("grid-template-columns:0.25fr 0.25fr", &["height:1px", ""], &[[0, 0, 25, 1], [25, 0, 25, 1]]);
+    check("grid-template-columns:25% 1fr", &["height:1px", ""], &[[0, 0, 25, 1], [25, 0, 75, 1]]);
+}
+
+#[test]
+fn a_share_is_never_less_than_its_content_unless_the_minimum_is_zero() {
+    check("grid-template-columns:1fr 1fr", &["width:80px;height:1px", ""], &[[0, 0, 80, 1], [80, 0, 20, 1]]);
+    check("grid-template-columns:minmax(0, 1fr) 1fr", &["width:80px;height:1px", ""], &[[0, 0, 80, 1], [50, 0, 50, 1]]);
+    check("grid-template-columns:minmax(40px, 1fr) 4fr", &["height:1px", ""], &[[0, 0, 40, 1], [40, 0, 60, 1]]);
+}
+
+#[test]
+fn a_remainder_goes_to_the_later_shares() {
+    let root = node("main", "display:grid;grid-template-columns:1fr 1fr 1fr", vec![
+        node("div", "height:1px", vec![]), node("div", "", vec![]), node("div", "", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    let edges: Vec<(i32, i32)> = (0..3).map(|at| {
+        let found = boxes.border_box(boxes.find(&[at]).unwrap());
+        (found.x.units(), found.width.units())
+    }).collect();
+    assert_eq!(edges, [(0, 2133), (2133, 2133), (4266, 2134)]);
+}
+
+#[test]
+fn automatic_tracks_fit_their_content_and_stretch() {
+    let items = ["width:10px;height:5px", "width:30px;height:8px", "width:10px;height:4px"];
+    check("grid-template-columns:auto auto", &items, &[[0, 0, 10, 5], [40, 0, 30, 8], [0, 8, 10, 4]]);
+    check("grid-template-columns:auto auto;justify-content:start", &items,
+          &[[0, 0, 10, 5], [10, 0, 30, 8], [0, 8, 10, 4]]);
+    // Only the upper limit decides who stretches, and a fixed one isn't passed.
+    check("grid-template-columns:minmax(0, auto) minmax(auto, 15px)", &["width:10px;height:1px", "width:5px"],
+          &[[0, 0, 10, 1], [85, 0, 5, 1]]);
+    check("grid-template-columns:auto 20px;height:30px", &["", "width:5px"], &[[0, 0, 80, 30], [80, 0, 5, 30]]);
+    assert_eq!(height("grid-template-columns:auto auto;row-gap:3px", &items), 15 * 64);
+}
+
+#[test]
+fn the_track_with_the_least_to_gain_is_filled_first() {
+    check("width:40px;grid-template-columns:minmax(0, auto) minmax(0, auto)", &["width:50px;height:1px", "width:10px"],
+          &[[0, 0, 50, 1], [30, 0, 10, 1]]);
+}
+
+#[test]
+fn content_widens_neither_a_limited_track_nor_several_with_shares() {
+    for (css, item, width) in [
+        ("minmax(auto, 15px) auto", "height:1px", 15), ("1fr 1fr", "grid-column:span 2;height:1px", 100),
+    ] {
+        let root = node("main", &format!("display:grid;grid-template-columns:{css};justify-content:start"), vec![
+            node("div", item, vec![node("div", "width:120px", vec![])]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, width, 1), "{css}");
+    }
+}
+
+#[test]
+fn rows_with_shares_follow_the_content_and_the_limits_of_the_height() {
+    let items = ["height:10px", "height:10px"];
+    check("grid-template-rows:1fr 2fr", &items, &[[0, 0, 100, 10], [0, 10, 100, 10]]);
+    assert_eq!(height("grid-template-rows:1fr 2fr", &items), 30 * 64);
+    check("grid-template-rows:1fr 2fr;min-height:60px", &["", ""], &[[0, 0, 100, 20], [0, 20, 100, 40]]);
+    assert_eq!(height("grid-template-rows:1fr 2fr;max-height:24px", &items), 24 * 64);
+    check("grid-template-rows:1fr 2fr;max-height:24px", &["min-height:10px", ""], &[[0, 0, 100, 10], [0, 10, 100, 14]]);
+}
+
+#[test]
+fn items_go_to_their_lines_and_the_others_fill_the_free_cells() {
+    let grid = "grid-template-columns:repeat(3, 20px);grid-auto-rows:10px";
+    check(grid, &["grid-area:1 / 2", "", "grid-column:span 2", "grid-column:-2 / -1", "grid-row:1"],
+          &[[20, 0, 20, 10], [40, 0, 20, 10], [0, 10, 40, 10], [40, 10, 20, 10], [0, 0, 20, 10]]);
+    // Ends in the wrong order change places, and two equal ones cover one track.
+    check(grid, &["grid-column:3 / 1", "grid-column:2 / 2", "grid-column:span 2 / 4"],
+          &[[0, 0, 40, 10], [20, 10, 20, 10], [20, 20, 40, 10]]);
+    // `order` comes before the document.
+    check(grid, &["order:1", ""], &[[20, 0, 20, 10], [0, 0, 20, 10]]);
+}
+
+#[test]
+fn only_a_dense_flow_goes_back_to_a_gap() {
+    let items = ["grid-column:span 2", "grid-column:span 2", ""];
+    check("grid-template-columns:repeat(3, 20px);grid-auto-rows:10px", &items,
+          &[[0, 0, 40, 10], [0, 10, 40, 10], [40, 10, 20, 10]]);
+    check("grid-template-columns:repeat(3, 20px);grid-auto-rows:10px;grid-auto-flow:dense", &items,
+          &[[0, 0, 40, 10], [0, 10, 40, 10], [40, 0, 20, 10]]);
+    // The next one never goes back in its row either.
+    let items = ["", "grid-column:3", "grid-column:2"];
+    check("grid-template-columns:repeat(3, 20px);grid-auto-rows:10px", &items,
+          &[[0, 0, 20, 10], [40, 0, 20, 10], [20, 10, 20, 10]]);
+    check("grid-template-columns:repeat(3, 20px);grid-auto-rows:10px;grid-auto-flow:dense", &items,
+          &[[0, 0, 20, 10], [40, 0, 20, 10], [20, 0, 20, 10]]);
+    // The same for items that name their row only.
+    let items = ["grid-area:1 / 2", "grid-row:1 / span 1;grid-column:span 2", "grid-row:1"];
+    check("grid-template-columns:20px;grid-auto-columns:10px;grid-auto-rows:10px", &items,
+          &[[20, 0, 10, 10], [30, 0, 20, 10], [50, 0, 10, 10]]);
+    check("grid-template-columns:20px;grid-auto-columns:10px;grid-auto-rows:10px;grid-auto-flow:row dense", &items,
+          &[[20, 0, 10, 10], [30, 0, 20, 10], [0, 0, 20, 10]]);
+}
+
+#[test]
+fn a_flow_by_columns_fills_them_first() {
+    check("grid-template-rows:10px 20px;grid-auto-columns:15px 25px;grid-auto-flow:column", &["", "", "", "", ""],
+          &[[0, 0, 15, 10], [0, 10, 15, 20], [15, 0, 25, 10], [15, 10, 25, 20], [40, 0, 15, 10]]);
+}
+
+#[test]
+fn tracks_before_the_written_ones_end_the_pattern() {
+    check("grid-template-columns:20px;grid-auto-columns:5px 7px;grid-auto-rows:10px",
+          &["grid-area:1 / -4", "grid-area:1 / 1", "grid-area:1 / 3"],
+          &[[0, 0, 5, 10], [12, 0, 20, 10], [37, 0, 7, 10]]);
+}
+
+#[test]
+fn items_align_in_their_cells_and_automatic_margins_come_first() {
+    let grid = "grid-template-columns:50px 50px;grid-auto-rows:20px;justify-items:center;align-items:end";
+    let item = "width:10px;height:4px;";
+    check(grid, &[item, &format!("{item}justify-self:end;align-self:start"), &format!("{item}margin:auto 0 auto auto"),
+                  &format!("{item}justify-self:start;margin:1px 2px 3px 4px")],
+          &[[20, 16, 10, 4], [90, 0, 10, 4], [40, 28, 10, 4], [54, 33, 10, 4]]);
+    check("grid-template-columns:50px;grid-auto-rows:20px", &["margin:1px 2px 3px 4px", "max-width:30px", "width:60px"],
+          &[[4, 1, 44, 16], [0, 20, 30, 20], [0, 40, 60, 20]]);
+}
+
+#[test]
+fn free_space_goes_around_the_tracks() {
+    for (value, first, second) in [("start", 0, 20), ("end", 60, 80), ("center", 30, 50), ("space-between", 0, 80),
+                                   ("space-around", 15, 65), ("space-evenly", 20, 60)] {
+        check(&format!("grid-template-columns:20px 20px;justify-content:{value}"), &["height:1px", ""],
+              &[[first, 0, 20, 1], [second, 0, 20, 1]]);
+        check(&format!("grid-template-rows:20px 20px;height:100px;align-content:{value}"), &["", ""],
+              &[[0, first, 100, 20], [0, second, 100, 20]]);
+    }
+    // An item on several tracks covers the space between them too.
+    check("grid-template-columns:20px 20px;justify-content:space-between", &["grid-column:span 2;height:1px"],
+          &[[0, 0, 100, 1]]);
+}
+
+#[test]
+fn percentages_of_an_item_refer_to_its_cells() {
+    let root = node("main", "display:grid;grid-template-columns:40px 40px;grid-auto-rows:20px", vec![
+        node("div", "", vec![]), node("div", "padding:10%;margin-left:25%;height:50%;width:50%", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(50, 0, 28, 18));
+    assert_eq!(boxes.content_box(boxes.find(&[1]).unwrap()), rect(54, 4, 20, 10));
+}
+
+#[test]
+fn what_a_grid_cannot_do_is_refused_by_name() {
+    for (property, value) in [
+        ("grid-template-columns", "[side] 10px"), ("grid-template-columns", "repeat(auto-fill, 10px)"),
+        ("grid-template-columns", "minmax(1fr, 10px)"), ("grid-template-columns", "min-content"),
+        ("grid-template-columns", "repeat(1001, 1px)"), ("grid-template-columns", "repeat(0, 1px)"),
+        ("grid-auto-rows", "none"), ("grid-auto-flow", "row column"),
+        ("grid-column", "0"), ("grid-column", "1 / 2 / 3"),
+        ("grid-row", "side"), ("grid-row", "span 0"), ("grid-row", "1001"), ("justify-items", "legacy"),
+    ] {
+        let expected = (Kind::Declaration, property.to_string(), value.to_string());
+        assert_eq!(refused(&format!("{property}:{value}"), ""), expected);
+    }
+    for (css, child, message) in [
+        ("grid-template-rows:10%", "", "a percentage track in a grid without a height"),
+        ("row-gap:10%", "", "a percentage gap in a grid without a height"),
+        ("grid-template-columns:auto auto;justify-content:start", "width:10px;grid-column:span 2",
+         "a grid item over several tracks that would make them larger"),
+        ("", "grid-row:1000 / span 1000", "more than 1000 grid tracks"),
+        ("", "padding-left:10%", "a grid item whose own size is not known"),
+    ] {
+        let (kind, name, value) = refused(css, child);
+        assert_eq!((kind, name.as_str(), value.as_str()), (Kind::Declaration, "grid", message), "{css} {child}");
+    }
+    let root = node("div", "justify-items:center", vec![node("div", "justify-self:end", vec![])]);
+    let error = layout(&page(&root)).unwrap_err();
+    let names: Vec<&str> = error.diagnostics().iter().map(|found| found.name.as_str()).collect();
+    assert_eq!(names, ["justify-items", "justify-self"]);
+}
+
+#[test]
+fn a_list_of_tracks_keeps_the_font_of_the_element_that_wrote_it() {
+    let root = node("main", "display:grid;font-size:10px;grid-template-columns:2em 1rem;grid-auto-rows:5px", vec![
+        node("div", "display:grid;font-size:20px;grid-template-columns:inherit;grid-column:span 2;height:5px", vec![
+            node("div", "", vec![]), node("div", "", vec![]),
+        ]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), rect(20, 0, 16, 5));
+}
+
+#[test]
+fn the_work_to_place_items_has_a_limit() {
+    let many: Vec<&str> = vec!["grid-column:1"; 1000];
+    assert_eq!(height("grid-auto-rows:1px", &many), 1000 * 64);
+    let root = grid("", &vec![""; 1001]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].value, "more than 1000 grid items");
+    // In a dense flow every item looks at the cells of all the ones before it.
+    let css = "grid-auto-flow:dense;grid-template-columns:repeat(100, 1px);grid-auto-rows:1px";
+    let root = grid(css, &vec![""; 1000]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].value, "too much work to place the grid items");
+}

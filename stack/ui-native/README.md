@@ -196,4 +196,22 @@ intrinsic size. Stretch applies to computed `auto` cross sizes. An unresolved
 percentage minimum is zero. Overflowing `space-around` and `space-evenly`
 align at `start`, as in Chrome. Geometry and work limits also apply.
 
-The same `--native-boxes` run compares the flex fixtures at the 1/64 px edge bound.
+## Grid
+
+Use `display: grid` with `grid-template-columns`, `grid-template-rows`,
+`grid-auto-columns`, `grid-auto-rows` and `grid-auto-flow`, `dense` included.
+A track is a length, a percentage, `auto`, a share such as `2fr`, or `minmax()`
+of these, and `repeat()` writes up to 1,000 of them.
+Items go to the lines or spans that `grid-column`, `grid-row`, `grid-area` or
+their four parts name by number, and the others fill the free cells. Gaps,
+`order` and the alignment of items and tracks work as for flex containers, with
+`justify-items` and `justify-self` for the columns.
+
+These are diagnosed: named lines and areas, `auto-fill`, `min-content`,
+`max-content` and `fit-content()`, percentages of a height that isn't given,
+and an item over several tracks that would make them larger. An item needs a
+width or height of its own if an automatic track depends on it and it holds a
+flex or grid container. A grid takes up to 1,000 items, and far fewer if the
+flow is dense.
+
+The same `--native-boxes` run compares the flex and grid fixtures at the 1/64 px edge bound.

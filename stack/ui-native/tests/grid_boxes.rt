@@ -1,0 +1,68 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use super::{node, show_flex};
+
+/// Picks values for a page. The same page number always gives the same page.
+struct Picks(usize);
+
+impl Picks {
+    /// Takes the next number below `end`.
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = (self.0 * 1_103_515_245 + 12_345) % (1 << 31);
+        (self.0 >> 12) % end
+    }
+
+    /// Takes one of the texts.
+    fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
+}
+
+/// Emits one of 200 pages with a grid of seven items.
+pub(super) fn show(case: usize) {
+    let mut pick = Picks(case * 7919 + 17);
+    // What sticks out on the left or at the top stays on the page.
+    let mut css = format!("display:grid;padding:60px;width:{}px", 90 + pick.below(120));
+    css += &format!(";grid-template-columns:{}", pick.of(&[
+        "1fr 1fr 1fr", "40px 1fr 2fr", "auto auto", "minmax(0, 1fr) 30px auto", "repeat(2, 1fr 25px)", "20% auto 1fr",
+        "minmax(20px, 60px) minmax(auto, 1fr)", "none", "0.3fr 0.2fr", "repeat(4, 11.5px)",
+    ]));
+    css += &format!(";grid-auto-columns:{}", pick.of(&["auto", "12px 1fr", "minmax(5px, auto)"]));
+    css += &format!(";grid-auto-rows:{}", pick.of(&["auto", "9px 14px", "1fr", "minmax(8px, auto)"]));
+    css += &format!(";grid-auto-flow:{}", pick.of(&["row", "column", "row dense", "column dense", "row"]));
+    css += pick.of(&["", ";height:151px", ";min-height:133px", ";max-height:41px"]);
+    css += &format!(";grid-template-rows:{}", pick.of(&[
+        "none", "20px", "1fr 2fr", "auto 15px", "minmax(10px, auto) 1fr",
+    ]));
+    css += &format!(";gap:{}px {}px", pick.below(6), pick.below(8));
+    let content = ["normal", "start", "end", "center", "space-between", "space-around", "space-evenly", "stretch"];
+    css += &format!(";justify-content:{};align-content:{}", pick.of(&content), pick.of(&content));
+    let item = ["normal", "start", "end", "center", "stretch", "flex-end"];
+    css += &format!(";justify-items:{};align-items:{}", pick.of(&item), pick.of(&item));
+
+    let mut items = Vec::new();
+    for index in 0..7 {
+        let mut css = String::new();
+        let spans = pick.below(5) == 0;
+        if spans {
+            // It asks for nothing, since a grid doesn't yet widen several tracks for one item.
+            css += &format!("{}:span 2", pick.of(&["grid-column", "grid-row"]));
+        } else {
+            if pick.below(3) != 0 { css += &format!(";width:{}px", 5 + pick.below(50)); }
+            if pick.below(3) != 0 { css += &format!(";height:{}px", 3 + pick.below(25)); }
+            css += pick.of(&[
+                "", "", ";margin:1px 2px 3px 4px", ";margin:auto", ";margin-left:auto", ";padding:2px 3px",
+            ]);
+            css += pick.of(&["", "", ";min-width:12px", ";max-width:20px", ";max-height:9px", ";min-height:7px"]);
+        }
+        css += pick.of(&[
+            "", "", "", ";grid-column-start:2", ";grid-row-start:2", ";grid-column-start:-1", ";order:1", ";order:-1",
+        ]);
+        css += pick.of(&[
+            "", "", "", ";justify-self:end", ";align-self:center", ";align-self:start;justify-self:start",
+        ]);
+        items.push(node("div", &format!("item-{index}"), &css, vec![]));
+    }
+    show_flex(node("main", "root", &css, items), "");
+}

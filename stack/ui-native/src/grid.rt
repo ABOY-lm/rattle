@@ -1,0 +1,747 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! CSS grid: the tracks, where items go, and how wide and high the tracks get.
+
+#![dialect(Rust)]
+
+use super::{MAX, Prepared, Px, size};
+use crate::flex::{Align, Placement, Plan, PlanError, length};
+use crate::style::{BASE_FONT, FontSize, Length, SCALE, decimal, space};
+
+const MAX_TRACKS: usize = 1_000;
+const MAX_ITEMS: usize = 1_000;
+// How many pairs of items may be compared while free cells are looked for.
+const MAX_COMPARISONS: usize = 20_000_000;
+
+/// A lower or upper limit of a track.
+#[derive(Clone, Copy)]
+enum Breadth { Length(Length), Auto, Flex(i64) }
+
+/// A track as it is written: `minmax()` has two limits, and a single value stands for both.
+#[derive(Clone, Copy)]
+struct Track { min: Breadth, max: Breadth }
+
+/// Takes what is between `name(` and the closing parenthesis.
+fn inside<'a>(word: &'a str, name: &str) -> Option<&'a str> {
+    word.strip_prefix(name)?.strip_prefix('(')?.strip_suffix(')')
+}
+
+/// Splits a list at the spaces outside parentheses.
+fn words(text: &str) -> Vec<&str> {
+    let mut depth = 0i32;
+    let mut list = Vec::new();
+    let mut start = 0;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ if depth == 0 && space(c) => {
+                if start < at { list.push(&text[start..at]); }
+                start = at + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    if start < text.len() { list.push(&text[start..]); }
+    list
+}
+
+impl Track {
+    /// Reads a length, `auto`, a share of the free space, or `minmax()` of these.
+    fn parse(word: &str) -> Option<Self> {
+        let least = |text: &str| -> Option<Breadth> {
+            if text == "auto" { Some(Breadth::Auto) } else { Some(Breadth::Length(Length::parse(text, false)?)) }
+        };
+        let most = |text: &str| -> Option<Breadth> {
+            let Some(number) = text.strip_suffix("fr") else { return least(text); };
+            let factor = decimal(number)?;
+            (factor <= 1_000 * SCALE).then_some(Breadth::Flex(factor))
+        };
+        if let Some(limits) = inside(word, "minmax") {
+            let (min, max) = limits.split_once(',')?;
+            return Some(Self { min: least(min.trim_matches(space))?, max: most(max.trim_matches(space))? });
+        }
+        let max = most(word)?;
+        Some(Self { min: if matches!(max, Breadth::Flex(_)) { Breadth::Auto } else { max }, max })
+    }
+
+    /// Resolves lengths that depend on a font.
+    fn computed(self, font: Option<FontSize>) -> Option<Self> {
+        let limit = |breadth: Breadth| -> Option<Breadth> {
+            Some(match breadth {
+                Breadth::Length(value) => Breadth::Length(value.computed(font, BASE_FONT)?),
+                other => other,
+            })
+        };
+        Some(Self { min: limit(self.min)?, max: limit(self.max)? })
+    }
+}
+
+/// Reads a list of tracks with `repeat()` written out. `none` is an empty list.
+fn tracks(text: &str) -> Option<Vec<Track>> {
+    let text = text.to_ascii_lowercase();
+    let mut list = Vec::new();
+    if text == "none" { return Some(list); }
+    for word in words(&text) {
+        if let Some(repeated) = inside(word, "repeat") {
+            let (count, part) = repeated.split_once(',')?;
+            let count = usize::try_from(number(count.trim_matches(space))?).ok()?;
+            let mut once = Vec::new();
+            for word in words(part) { once.push(Track::parse(word)?); }
+            if once.is_empty() || count == 0 || list.len() + count * once.len() > MAX_TRACKS { return None; }
+            for _ in 0..count { list.extend_from_slice(&once); }
+        } else {
+            list.push(Track::parse(word)?);
+        }
+        if list.len() > MAX_TRACKS { return None; }
+    }
+    (!list.is_empty()).then_some(list)
+}
+
+/// Reads a whole number that can name a line.
+fn number(text: &str) -> Option<i32> {
+    text.parse::<i32>().ok().filter(|n: &i32| (-(MAX_TRACKS as i32)..=MAX_TRACKS as i32).contains(n))
+}
+
+/// One end of an item: a line counted from either end of the written tracks, or a number of tracks.
+#[derive(Clone, Copy)]
+enum Line { Auto, At(i32), Span(i32) }
+
+impl Line {
+    /// Reads one end of an item. Names of lines aren't supported.
+    fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split(space).filter(|word: &&str| !word.is_empty());
+        let first = words.next()?;
+        let line = match first {
+            "auto" => Self::Auto,
+            "span" => Self::Span(number(words.next()?).filter(|n: &i32| *n > 0)?),
+            _ => Self::At(number(first).filter(|n: &i32| *n != 0)?),
+        };
+        words.next().is_none().then_some(line)
+    }
+}
+
+/// Reads up to `N` ends separated by slashes. A missing one is `auto`.
+fn lines<const N: usize>(text: &str) -> Option<[Line; N]> {
+    let mut ends = [Line::Auto; N];
+    for (at, part) in text.split('/').enumerate() { *ends.get_mut(at)? = Line::parse(part)?; }
+    Some(ends)
+}
+
+/// The CSS properties that participate in grid layout only.
+#[derive(Clone, Copy)]
+pub(super) enum Key {
+    Template(usize), Implicit(usize), Side(usize, usize), Sides(usize), Area, Flow, JustifyItems, JustifySelf,
+}
+
+/// The typed value of a grid declaration. A list of tracks stays text, since it has no fixed size.
+#[derive(Clone, Copy)]
+enum Value { Tracks, Line(Line), Lines([Line; 2]), Area([Line; 4]), Flow(Flow), Align(Option<Align>) }
+
+/// A grid declaration ready for the cascade.
+#[derive(Clone, Copy)]
+pub(super) struct Setting(Value);
+
+/// The axis along which items fill the grid, 0 for rows, and whether they go back to fill gaps.
+#[derive(Clone, Copy)]
+struct Flow { axis: usize, dense: bool }
+
+/// A checked list of tracks with the font that its lengths belong to. An inherited list keeps its font.
+#[derive(Clone, Copy)]
+struct List<'a> { text: &'a str, font: Option<Option<FontSize>> }
+
+/// The winning grid declarations.
+#[derive(Clone, Copy)]
+pub(super) struct Properties<'a> {
+    template: [List<'a>; 2],
+    implicit: [List<'a>; 2],
+    ends: [[Line; 2]; 2],
+    flow: Flow,
+    justify_items: Align,
+    justify_self: Option<Align>,
+}
+
+impl Default for Properties<'_> {
+    fn default() -> Self {
+        Self { template: [List { text: "none", font: None }; 2], implicit: [List { text: "auto", font: None }; 2],
+               ends: [[Line::Auto; 2]; 2], flow: Flow { axis: 0, dense: false },
+               justify_items: Align::Stretch, justify_self: None }
+    }
+}
+
+impl Key {
+    /// Finds the grid property with this CSS name.
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "grid-template-columns" => Self::Template(0),
+            "grid-template-rows" => Self::Template(1),
+            "grid-auto-columns" => Self::Implicit(0),
+            "grid-auto-rows" => Self::Implicit(1),
+            "grid-column-start" => Self::Side(0, 0),
+            "grid-column-end" => Self::Side(0, 1),
+            "grid-row-start" => Self::Side(1, 0),
+            "grid-row-end" => Self::Side(1, 1),
+            "grid-column" => Self::Sides(0),
+            "grid-row" => Self::Sides(1),
+            "grid-area" => Self::Area,
+            "grid-auto-flow" => Self::Flow,
+            "justify-items" => Self::JustifyItems,
+            "justify-self" => Self::JustifySelf,
+            _ => return None,
+        })
+    }
+
+    /// Parses the supported values of this grid property.
+    pub(super) fn parse(self, text: &str) -> Option<Setting> {
+        let lower = text.to_ascii_lowercase();
+        let text = lower.as_str();
+        Some(Setting(match self {
+            Self::Template(_) => { tracks(text)?; Value::Tracks }
+            Self::Implicit(_) => { if tracks(text)?.is_empty() { return None; } Value::Tracks }
+            Self::Side(..) => Value::Line(Line::parse(text)?),
+            Self::Sides(_) => Value::Lines(lines(text)?),
+            Self::Area => Value::Area(lines(text)?),
+            Self::Flow => {
+                let mut axis = None;
+                let mut dense = false;
+                for word in text.split(space).filter(|word: &&str| !word.is_empty()) {
+                    match word {
+                        "row" if axis.is_none() => axis = Some(0),
+                        "column" if axis.is_none() => axis = Some(1),
+                        "dense" if !dense => dense = true,
+                        _ => return None,
+                    }
+                }
+                if axis.is_none() && !dense { return None; }
+                Value::Flow(Flow { axis: axis.unwrap_or(0), dense })
+            }
+            Self::JustifySelf if text == "auto" => Value::Align(None),
+            Self::JustifyItems | Self::JustifySelf => Value::Align(Some(Align::parse(text, false)?)),
+        }))
+    }
+
+    /// Identifies the list of tracks that this declaration replaces.
+    pub(super) fn length_slots(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Template(axis) => axis..axis + 1,
+            Self::Implicit(axis) => 2 + axis..3 + axis,
+            _ => 0..0,
+        }
+    }
+}
+
+impl<'a> Properties<'a> {
+    /// Applies a declaration, with its text for a list of tracks.
+    pub(super) fn set(&mut self, key: Key, setting: Setting, text: &'a str) {
+        match (key, setting.0) {
+            (Key::Template(axis), _) => self.template[axis] = List { text, font: None },
+            (Key::Implicit(axis), _) => self.implicit[axis] = List { text, font: None },
+            (Key::Side(axis, end), Value::Line(line)) => self.ends[axis][end] = line,
+            (Key::Sides(axis), Value::Lines(ends)) => self.ends[axis] = ends,
+            (_, Value::Area([top, left, bottom, right])) => self.ends = [[left, right], [top, bottom]],
+            (_, Value::Flow(flow)) => self.flow = flow,
+            (Key::JustifyItems, Value::Align(Some(align))) => self.justify_items = align,
+            (_, Value::Align(align)) => self.justify_self = align,
+            _ => {}
+        }
+    }
+
+    /// Copies one property from the initial or inherited values.
+    pub(super) fn reset(&mut self, key: Key, from: Self) {
+        match key {
+            Key::Template(axis) => self.template[axis] = from.template[axis],
+            Key::Implicit(axis) => self.implicit[axis] = from.implicit[axis],
+            Key::Side(axis, end) => self.ends[axis][end] = from.ends[axis][end],
+            Key::Sides(axis) => self.ends[axis] = from.ends[axis],
+            Key::Area => self.ends = from.ends,
+            Key::Flow => self.flow = from.flow,
+            Key::JustifyItems => self.justify_items = from.justify_items,
+            Key::JustifySelf => self.justify_self = from.justify_self,
+        }
+    }
+
+    /// Gives each list its font, and returns the slot of one whose lengths can't be resolved.
+    pub(super) fn computed(&mut self, font: Option<FontSize>) -> Result<(), usize> {
+        for (slot, list) in self.template.iter_mut().chain(self.implicit.iter_mut()).enumerate() {
+            if list.font.is_none() { list.font = Some(font); }
+            list.tracks().ok_or(slot)?;
+        }
+        Ok(())
+    }
+
+    /// Whether items or the box itself are justified. On blocks that is another feature.
+    pub(super) fn justifies_items(self) -> bool { self.justify_items != Align::Stretch }
+    pub(super) fn justifies_itself(self) -> bool { self.justify_self.is_some() }
+}
+
+impl List<'_> {
+    /// Reads the tracks again, with their lengths in pixels or percent.
+    fn tracks(self) -> Option<Vec<Track>> {
+        let mut list = tracks(self.text)?;
+        for track in &mut list { *track = track.computed(self.font.flatten())?; }
+        Some(list)
+    }
+}
+
+/// Where an item lies along one axis, from the first written line. Without a start, a free place is looked for.
+#[derive(Clone, Copy)]
+struct Wish { start: Option<i32>, span: i32 }
+
+impl Wish {
+    /// Resolves the two ends of an item against the number of written tracks.
+    fn new(ends: [Line; 2], written: i32) -> Self {
+        let at = |line: i32| if line > 0 { line - 1 } else { written + 1 + line };
+        let (start, span) = match (ends[0], ends[1]) {
+            (Line::At(a), Line::At(b)) => {
+                let (a, b) = (at(a), at(b));
+                (Some(a.min(b)), (a - b).abs().max(1))
+            }
+            (Line::At(a), Line::Span(span)) => (Some(at(a)), span),
+            (Line::At(a), Line::Auto) => (Some(at(a)), 1),
+            (Line::Span(span), Line::At(b)) => (Some(at(b) - span), span),
+            (Line::Auto, Line::At(b)) => (Some(at(b) - 1), 1),
+            (Line::Span(span), _) | (Line::Auto, Line::Span(span)) => (None, span),
+            (Line::Auto, Line::Auto) => (None, 1),
+        };
+        Self { start, span }
+    }
+}
+
+/// The cells of an item: the first column and row, and how many.
+#[derive(Clone, Copy)]
+struct Cells { start: [i32; 2], span: [i32; 2] }
+
+impl Cells {
+    /// Gets the line after the last track along an axis.
+    fn end(&self, axis: usize) -> i32 { self.start[axis] + self.span[axis] }
+
+    /// Whether the two share a cell.
+    fn meets(&self, other: &Self) -> bool {
+        (0..2).all(|axis: usize| self.start[axis] < other.end(axis) && other.start[axis] < self.end(axis))
+    }
+}
+
+/// The items placed so far, and how many comparisons are left.
+struct Board { cells: Vec<Option<Cells>>, left: usize }
+
+impl Board {
+    /// Finds an item in the way and returns where it ends along `axis`.
+    fn blocked(&mut self, cells: &Cells, axis: usize) -> Result<Option<i32>, PlanError> {
+        self.left = self.left.checked_sub(self.cells.len()).ok_or((None, "too much work to place the grid items"))?;
+        let other = self.cells.iter().flatten().find(|other: &&Cells| cells.meets(other));
+        Ok(other.map(|other: &Cells| other.end(axis)))
+    }
+}
+
+/// Finds the cells of every item, in the order given, and the first and last line of the grid on both axes.
+fn place(wishes: &[[Wish; 2]], written: [i32; 2], flow: Flow) -> Result<(Vec<Cells>, [[i32; 2]; 2]), PlanError> {
+    // CSS Grid 8.5. Items fill the minor axis and then go on along the major one.
+    let (minor, major) = (flow.axis, 1 - flow.axis);
+    let mut bounds = [[0, written[0]], [0, written[1]]];
+    for wish in wishes {
+        for axis in 0..2 {
+            if let Some(start) = wish[axis].start {
+                bounds[axis][0] = bounds[axis][0].min(start);
+                bounds[axis][1] = bounds[axis][1].max(start + wish[axis].span);
+            }
+        }
+    }
+    let mut board = Board { cells: vec![None; wishes.len()], left: MAX_COMPARISONS };
+    for (at, wish) in wishes.iter().enumerate() {
+        if let (Some(column), Some(row)) = (wish[0].start, wish[1].start) {
+            board.cells[at] = Some(Cells { start: [column, row], span: [wish[0].span, wish[1].span] });
+        }
+    }
+    // Items with a place on the major axis only. Unless the flow is dense, they don't go back before the last
+    // one that began on the same line.
+    let mut ends: Vec<(i32, i32)> = Vec::new();
+    for (at, wish) in wishes.iter().enumerate() {
+        let (Some(fixed), None) = (wish[major].start, wish[minor].start) else { continue; };
+        let mut cells = Cells { start: [fixed; 2], span: [wish[0].span, wish[1].span] };
+        cells.start[minor] = bounds[minor][0];
+        let last = ends.iter().position(|end: &(i32, i32)| end.0 == fixed);
+        if let Some(last) = last.filter(|_: &usize| !flow.dense) { cells.start[minor] = ends[last].1; }
+        while let Some(end) = board.blocked(&cells, minor)? { cells.start[minor] = end; }
+        match last {
+            Some(last) => ends[last].1 = cells.end(minor),
+            None => ends.push((fixed, cells.end(minor))),
+        }
+        bounds[minor][1] = bounds[minor][1].max(cells.end(minor));
+        board.cells[at] = Some(cells);
+    }
+    for wish in wishes {
+        if wish[minor].start.is_none() { bounds[minor][1] = bounds[minor][1].max(bounds[minor][0] + wish[minor].span); }
+    }
+    let first = [bounds[0][0], bounds[1][0]];
+    let mut cursor = first;
+    for (at, wish) in wishes.iter().enumerate() {
+        if wish[major].start.is_some() { continue; }
+        if flow.dense { cursor = first; }
+        let mut cells = Cells { start: cursor, span: [wish[0].span, wish[1].span] };
+        if let Some(fixed) = wish[minor].start {
+            if fixed < cursor[minor] { cells.start[major] += 1; }
+            cells.start[minor] = fixed;
+            while let Some(end) = board.blocked(&cells, major)? { cells.start[major] = end; }
+        } else {
+            loop {
+                if cells.end(minor) > bounds[minor][1] {
+                    cells.start[major] += 1;
+                    cells.start[minor] = first[minor];
+                }
+                match board.blocked(&cells, minor)? { Some(end) => cells.start[minor] = end, None => break }
+            }
+        }
+        cursor = cells.start;
+        bounds[major][1] = bounds[major][1].max(cells.end(major));
+        board.cells[at] = Some(cells);
+    }
+    Ok((board.cells.into_iter().flatten().collect(), bounds))
+}
+
+/// A track while its size is looked for. No limit means that it may grow without end.
+#[derive(Clone, Copy)]
+struct Sizing { base: i64, limit: Option<i64>, auto_min: bool, auto_max: bool, most: Option<i64>, flex: Option<i64> }
+
+impl Sizing {
+    /// Starts with the lengths of a track. A percentage needs the size of the container.
+    fn new(track: Track, available: Option<Px>) -> Result<Self, PlanError> {
+        let fixed = |breadth: Breadth| -> Result<Option<i64>, PlanError> {
+            let Breadth::Length(value) = breadth else { return Ok(None); };
+            if matches!(value, Length::Percent(_)) && available.is_none() {
+                return Err((None, "a percentage track in a grid without a height"));
+            }
+            length(Some(value), available).ok_or((None, "track outside the layout range"))
+        };
+        let min = fixed(track.min)?;
+        let most = fixed(track.max)?;
+        let base = min.unwrap_or(0);
+        Ok(Self { base, limit: most.map(|most: i64| most.max(base)), most,
+                  auto_min: min.is_none(), auto_max: matches!(track.max, Breadth::Auto),
+                  flex: if let Breadth::Flex(factor) = track.max { Some(factor) } else { None } })
+    }
+}
+
+/// An item with its child of the container and the tracks it covers.
+struct Item { slot: usize, child: usize, tracks: [std::ops::Range<usize>; 2] }
+
+/// Adds up sizes of tracks and the gaps between them.
+fn total(tracks: &[Sizing], gap: i64) -> i64 {
+    tracks.iter().map(|track: &Sizing| track.base).sum::<i64>() + gap * tracks.len().saturating_sub(1) as i64
+}
+
+/// Measures the smallest size that an item has by itself on the tracks it covers.
+fn automatic_minimum(child: &Prepared<'_>, axis: usize, preferred: Option<i64>, tracks: &[Sizing], gap: i64,
+                     extra: i64) -> Option<i64> {
+    // CSS Grid 6.6.
+    let flexible = tracks.iter().any(|track: &Sizing| track.flex.is_some());
+    if !tracks.iter().any(|track: &Sizing| track.auto_min) || (tracks.len() > 1 && flexible) { return Some(0); }
+    let mut content = child.intrinsic[axis]?;
+    if let Some(preferred) = preferred { content = content.min(preferred); }
+    let mut room = gap * (tracks.len() as i64 - 1) - extra;
+    for track in tracks {
+        let Some(most) = track.most else { return Some(content); };
+        room += most;
+    }
+    Some(content.min(room.max(0)))
+}
+
+/// Measures padding, borders and fixed margins along an axis.
+fn outside(child: &Prepared<'_>, axis: usize, width: Px) -> Option<i64> {
+    let margins = child.style.margins_at(width)?;
+    let sides = [[margins[3], margins[1]], [margins[0], margins[2]]][axis];
+    Some(child.style.inset(width)?[axis] + sides[0].unwrap_or(0) + sides[1].unwrap_or(0))
+}
+
+/// Measures what an item asks of the tracks it covers, at the least and at the most. Without text inside, the
+/// narrowest and the widest content are the same.
+fn contribution(child: &Prepared<'_>, axis: usize, width: Option<Px>, tracks: &[Sizing], gap: i64) -> Option<[i64; 2]> {
+    let style = child.style;
+    if width.is_none() && style.has_relative_sides() { return None; }
+    let extra = outside(child, axis, width.unwrap_or_default())?;
+    let preferred = match [style.width, style.height][axis] {
+        Some(Length::Pixels(px)) => Some(px.units() as i64),
+        _ => None,
+    };
+    let minimum = automatic_minimum(child, axis, preferred, tracks, gap, extra);
+    let [min, max] = style.flex.bounds(axis, None, minimum)?;
+    let most = preferred.or(child.intrinsic[axis])?.clamp(min, max);
+    Some([if preferred.is_some() { most } else { min } + extra, most + extra])
+}
+
+/// Hands out free space equally, either to automatic tracks without a limit or to each track up to its limit.
+fn spread(tracks: &mut [Sizing], mut free: i64, stretch: bool) {
+    let room = |track: &Sizing| track.limit.unwrap_or(track.base) - track.base;
+    let mut takers: Vec<usize> = (0..tracks.len()).filter(|&at: &usize| {
+        if stretch { tracks[at].auto_max } else { room(&tracks[at]) > 0 }
+    }).collect();
+    if !stretch { takers.sort_by_key(|&at: &usize| room(&tracks[at])); }
+    for (done, &at) in takers.iter().enumerate() {
+        if free <= 0 { break; }
+        let mut share = free / (takers.len() - done) as i64;
+        if !stretch { share = share.min(room(&tracks[at])); }
+        tracks[at].base += share;
+        free -= share;
+    }
+}
+
+/// The size of one `fr` divided by `SCALE`, as factors are kept multiplied by it.
+#[derive(Clone, Copy)]
+struct Share { units: u128, of: u128 }
+
+impl Share {
+    /// Divides the space that the other tracks leave. A track whose share would be less than its base counts as
+    /// one of the others.
+    fn of(tracks: &[Sizing], space: i64) -> Self {
+        // CSS Grid 11.7.1.
+        let mut fixed: Vec<bool> = tracks.iter().map(|track: &Sizing| track.flex.is_none()).collect();
+        loop {
+            let mut left = space;
+            let mut factors = 0;
+            for (track, fixed) in tracks.iter().zip(&fixed) {
+                if *fixed { left -= track.base; } else { factors += track.flex.unwrap_or(0); }
+            }
+            let share = Self { units: left.max(0) as u128, of: factors.max(SCALE) as u128 };
+            let mut again = false;
+            for (track, fixed) in tracks.iter().zip(&mut fixed) {
+                if !*fixed && share.units * (track.flex.unwrap_or(0) as u128) < track.base as u128 * share.of {
+                    *fixed = true;
+                    again = true;
+                }
+            }
+            if !again { return share; }
+        }
+    }
+
+    /// Gets the larger one of the two.
+    fn max(self, other: Self) -> Self {
+        if self.units * other.of < other.units * self.of { other } else { self }
+    }
+
+    /// Gives the flexible tracks their sizes. What is left of a unit goes to the next track.
+    fn apply(self, tracks: &mut [Sizing]) {
+        let mut rest = 0;
+        for track in tracks {
+            let Some(factor) = track.flex else { continue; };
+            let exact = self.units * factor as u128 + rest;
+            rest = exact % self.of;
+            track.base = track.base.max((exact / self.of) as i64);
+        }
+    }
+}
+
+/// The space on one axis: the size if it is known, and else the limits for it.
+#[derive(Clone, Copy)]
+struct Room { size: Option<i64>, bounds: [i64; 2], gap: i64 }
+
+/// Finds the sizes of the tracks on one axis, before any are stretched.
+fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axis: usize, widths: Option<&[Px]>,
+               room: Room) -> Result<(), PlanError> {
+    // CSS Grid 11.5. First the items on one track.
+    let gap = room.gap;
+    let ask = |item: &Item, tracks: &[Sizing], at: usize| -> Result<[i64; 2], PlanError> {
+        let width = widths.map(|widths: &[Px]| widths[at]);
+        contribution(&tree[item.child], axis, width, &tracks[item.tracks[axis].clone()], gap)
+            .ok_or((Some(item.slot), "a grid item whose own size is not known"))
+    };
+    let automatic = |item: &Item, tracks: &[Sizing]| {
+        tracks[item.tracks[axis].clone()].iter().any(|track: &Sizing| track.auto_min || track.auto_max)
+    };
+    for (at, item) in items.iter().enumerate() {
+        if item.tracks[axis].len() != 1 || !automatic(item, tracks) { continue; }
+        let [least, most] = ask(item, tracks, at)?;
+        let track = &mut tracks[item.tracks[axis].start];
+        if track.auto_min { track.base = track.base.max(least); }
+        if track.auto_max { track.limit = Some(track.limit.unwrap_or(0).max(most)); }
+    }
+    for track in tracks.iter_mut() {
+        if let Some(limit) = track.limit { track.limit = Some(limit.max(track.base)); }
+    }
+    // Then the ones on several tracks. They may not need more than those have.
+    for (at, item) in items.iter().enumerate() {
+        if item.tracks[axis].len() == 1 || !automatic(item, tracks) { continue; }
+        let [least, most] = ask(item, tracks, at)?;
+        let covered = &tracks[item.tracks[axis].clone()];
+        let flexible = covered.iter().any(|track: &Sizing| track.flex.is_some());
+        let widens = covered.iter().any(|track: &Sizing| track.auto_min && track.flex.is_some() == flexible);
+        let limits = covered.iter().map(|track: &Sizing| track.limit.unwrap_or(track.base)).sum::<i64>()
+            + gap * (covered.len() as i64 - 1);
+        if widens && total(covered, gap) < least
+            || !flexible && covered.iter().any(|track: &Sizing| track.auto_max) && limits < most {
+            return Err((Some(item.slot), "a grid item over several tracks that would make them larger"));
+        }
+    }
+    for track in tracks.iter_mut() { track.limit = Some(track.limit.unwrap_or(track.base)); }
+    // Tracks grow up to their limits.
+    if let Some(size) = room.size {
+        spread(tracks, size - total(tracks, gap), false);
+    } else {
+        let before = tracks.to_vec();
+        for track in tracks.iter_mut() { track.base = track.limit.unwrap_or(track.base); }
+        if total(tracks, gap) > room.bounds[1] {
+            tracks.copy_from_slice(&before);
+            spread(tracks, room.bounds[1] - total(tracks, gap), false);
+        }
+    }
+    if tracks.iter().all(|track: &Sizing| track.flex.is_none()) { return Ok(()); }
+    let gaps = gap * (tracks.len() as i64 - 1);
+    if let Some(size) = room.size {
+        Share::of(tracks, size - gaps).apply(tracks);
+        return Ok(());
+    }
+    let mut share = Share { units: 0, of: 1 };
+    for track in tracks.iter() {
+        if let Some(factor) = track.flex {
+            share = share.max(Share { units: track.base as u128, of: factor.max(SCALE) as u128 });
+        }
+    }
+    for (at, item) in items.iter().enumerate() {
+        let covered = item.tracks[axis].clone();
+        if tracks[covered.clone()].iter().all(|track: &Sizing| track.flex.is_none()) { continue; }
+        let [_, most] = ask(item, tracks, at)?;
+        let most = most - gap * (covered.len() as i64 - 1);
+        share = share.max(Share::of(&tracks[covered], most));
+    }
+    let before = tracks.to_vec();
+    share.apply(tracks);
+    let whole = total(tracks, gap);
+    let limited = whole.clamp(room.bounds[0], room.bounds[1]);
+    if limited != whole {
+        tracks.copy_from_slice(&before);
+        Share::of(tracks, limited - gaps).apply(tracks);
+    }
+    Ok(())
+}
+
+/// Finds where each track starts and ends, with the free space put where `align` says.
+fn edges(tracks: &[Sizing], gap: i64, align: Align, free: i64) -> Vec<[i64; 2]> {
+    let count = tracks.len() as i64;
+    let (mut at, between) = match align {
+        Align::End | Align::FlexEnd => (free, 0),
+        Align::Center => (free / 2, 0),
+        Align::Between if free > 0 && count > 1 => (0, free / (count - 1)),
+        Align::Around if free > 0 => (free / count / 2, free / count),
+        Align::Evenly if free > 0 => (free / (count + 1), free / (count + 1)),
+        _ => (0, 0),
+    };
+    tracks.iter().map(|track: &Sizing| {
+        let edge = [at, at + track.base];
+        at = edge[1] + gap + between;
+        edge
+    }).collect()
+}
+
+/// Places an item in its cells along one axis. Returns the distance from the start of the cells, and its size.
+fn fit(child: &Prepared<'_>, axis: usize, align: Align, room: i64, width: Px, tracks: &[Sizing],
+       gap: i64) -> Option<[i64; 2]> {
+    let style = child.style;
+    let basis = Some(size(room)?);
+    let margins = style.margins_at(width)?;
+    let [before, after] = [[margins[3], margins[1]], [margins[0], margins[2]]][axis];
+    let extra = outside(child, axis, width)?;
+    let preferred = length([style.width, style.height][axis], basis)?;
+    let minimum = automatic_minimum(child, axis, preferred, tracks, gap, extra);
+    let [min, max] = style.flex.bounds(axis, basis, minimum)?;
+    let natural = match preferred {
+        Some(preferred) => preferred,
+        None if align == Align::Stretch && before.is_some() && after.is_some() => (room - extra).max(0),
+        None => child.intrinsic[axis]?,
+    };
+    let used = natural.clamp(min, max);
+    let free = room - extra - used;
+    let start = match (before, after) {
+        (Some(before), Some(_)) => before + align.along(false, free).offset(free, 0, 1),
+        (Some(before), None) => before,
+        (None, Some(_)) => free.max(0),
+        (None, None) => free.max(0) / 2,
+    };
+    Some([start, used])
+}
+
+/// Lays out a grid container: the places and sizes of its children, and its height.
+pub(super) fn plan(node: &Prepared<'_>, tree: &[Prepared<'_>], width: Px, height: Option<Px>, height_bounds: [i64; 2])
+                   -> Result<Plan, PlanError> {
+    let props = node.style.grid;
+    let flex = node.style.flex;
+    if node.children.len() > MAX_ITEMS { return Err((None, "more than 1000 grid items")); }
+    let read = |list: List<'_>| list.tracks().ok_or((None, "grid track outside the layout range"));
+    let written = [read(props.template[0])?, read(props.template[1])?];
+    let implicit = [read(props.implicit[0])?, read(props.implicit[1])?];
+    let counts = [written[0].len() as i32, written[1].len() as i32];
+
+    let mut sequence: Vec<usize> = (0..node.children.len()).collect();
+    sequence.sort_by_key(|&at: &usize| tree[node.children[at].1].style.flex.order);
+    let wishes: Vec<[Wish; 2]> = sequence.iter().map(|&at: &usize| {
+        let ends = tree[node.children[at].1].style.grid.ends;
+        [Wish::new(ends[0], counts[0]), Wish::new(ends[1], counts[1])]
+    }).collect();
+    let (cells, bounds) = place(&wishes, counts, props.flow)?;
+    let items: Vec<Item> = cells.iter().zip(&sequence).map(|(cells, &at): (&Cells, &usize)| {
+        let (slot, child) = node.children[at];
+        let covered = |axis: usize| {
+            (cells.start[axis] - bounds[axis][0]) as usize..(cells.end(axis) - bounds[axis][0]) as usize
+        };
+        Item { slot, child, tracks: [covered(0), covered(1)] }
+    }).collect();
+
+    let available = [Some(width), height];
+    let mut content = [width.units() as i64, 0];
+    let mut grid: [Vec<Sizing>; 2] = [Vec::new(), Vec::new()];
+    let mut places: [Vec<[i64; 2]>; 2] = [Vec::new(), Vec::new()];
+    let mut gaps = [0; 2];
+    let mut widths: Vec<Px> = Vec::new();
+    for axis in 0..2 {
+        let [first, last] = bounds[axis];
+        if (last - first) as usize > MAX_TRACKS { return Err((None, "more than 1000 grid tracks")); }
+        let mut tracks = Vec::new();
+        for at in first..last {
+            let track = if (0..counts[axis]).contains(&at) { written[axis][at as usize] } else {
+                // The pattern goes on after the written tracks, and ends right before them.
+                let from = if at < 0 { 0 } else { counts[axis] };
+                implicit[axis][(at - from).rem_euclid(implicit[axis].len() as i32) as usize]
+            };
+            tracks.push(Sizing::new(track, available[axis])?);
+        }
+        if matches!(flex.gap[axis], Length::Percent(_)) && available[axis].is_none() {
+            return Err((None, "a percentage gap in a grid without a height"));
+        }
+        let gap = length(Some(flex.gap[axis]), available[axis]).ok_or((None, "gap outside the layout range"))?;
+        gaps[axis] = gap.unwrap_or(0);
+        let bounds = if axis == 0 { [0, MAX as i64] } else { height_bounds };
+        let room = Room { size: available[axis].map(|px: Px| px.units() as i64), bounds, gap: gaps[axis] };
+        size_tracks(&mut tracks, &items, tree, axis, (axis == 1).then_some(widths.as_slice()), room)?;
+        let used = total(&tracks, gaps[axis]);
+        content[axis] = room.size.unwrap_or(used.clamp(bounds[0], bounds[1]));
+        let free = content[axis] - used;
+        let align = if axis == 0 { flex.justify } else { flex.content_align.at(free) };
+        if align == Align::Stretch { spread(&mut tracks, free, true); }
+        places[axis] = edges(&tracks, gaps[axis], align, content[axis] - total(&tracks, gaps[axis]));
+        grid[axis] = tracks;
+        if axis == 0 {
+            for item in &items {
+                let [from, to] = [places[0][item.tracks[0].start][0], places[0][item.tracks[0].end - 1][1]];
+                widths.push(size(to - from).ok_or((Some(item.slot), "grid area outside the layout range"))?);
+            }
+        }
+    }
+
+    let mut children = vec![Placement { pos: [0; 2], size: [0; 2], within: width }; items.len()];
+    for ((item, &at), &within) in items.iter().zip(&sequence).zip(&widths) {
+        let style = tree[item.child].style;
+        let aligns = [style.grid.justify_self.unwrap_or(props.justify_items),
+                      style.flex.item_align.unwrap_or(flex.align)];
+        let mut placement = Placement { pos: [0; 2], size: [0; 2], within };
+        for axis in 0..2 {
+            let covered = item.tracks[axis].clone();
+            let [from, to] = [places[axis][covered.start][0], places[axis][covered.end - 1][1]];
+            let tracks = &grid[axis][covered];
+            let [start, used] = fit(&tree[item.child], axis, aligns[axis], to - from, within, tracks, gaps[axis])
+                .ok_or((Some(item.slot), "a grid item whose size is not known or outside the layout range"))?;
+            placement.pos[axis] = from + start;
+            placement.size[axis] = used;
+        }
+        children[at] = placement;
+    }
+    size(content[1]).ok_or((None, "grid height outside the layout range"))?;
+    Ok(Plan { children, height: content[1] })
+}
