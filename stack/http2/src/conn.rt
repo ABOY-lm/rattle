@@ -113,7 +113,7 @@ impl Connection {
     }
 
     /// The client's side, with the preface queued before its SETTINGS. Until
-    /// the server's SETTINGS come, 100 streams may be open, the least that
+    /// the server names a limit, 100 streams may be open, the least that
     /// section 6.5.2 recommends to servers.
     pub(crate) fn client(config: Config) -> Option<Connection> {
         Connection::start(config, Some(Opening { max_streams: 100, over: false }))

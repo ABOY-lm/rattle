@@ -41,9 +41,9 @@ const MAX_STREAM: u32 = 0x7fff_ffff;
 pub enum State {
     Idle,
     Open,
-    /// The server has sent END_STREAM; the client may still send.
+    /// This side has sent END_STREAM; the other may still send.
     HalfClosedLocal,
-    /// The client has sent END_STREAM; the server may still send.
+    /// The other side has sent END_STREAM; this one may still send.
     HalfClosedRemote,
     Closed,
 }

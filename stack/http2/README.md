@@ -52,6 +52,8 @@ let mut client = http2::client::Connection::new(http2::client::Config::default()
 let stream = client.request(&head, true).unwrap();
 socket.write_all(&client.take_output())?;
 for event in client.recv(&bytes_from_the_socket) { /* Response, Data, Trailers, … */ }
+// Answers to SETTINGS and PING wait here too. Call `release` for the bytes of a body once they are used, before this.
+socket.write_all(&client.take_output())?;
 ```
 
 No crate here runs it on a socket yet. The `client` crate speaks HTTP/1.1.
