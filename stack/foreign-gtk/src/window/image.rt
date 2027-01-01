@@ -261,10 +261,12 @@ pub(super) mod test_support {
     pub(crate) fn check_initial_window() {
         let first = shown(1, 10);
         let second = shown(2, 20);
-        let run = test_run(Api::stub(), vec![first, second], Idle::default());
+        let mut run = test_run(Api::stub(), vec![first, second], Idle::default());
+        run.offscreen = true;
         run.first_view.set(Some(first.number));
         assert_eq!(initial_window(&run), Ok(first.number));
         run.windows.borrow_mut().remove(0);
         assert_eq!(initial_window(&run), Err(Error::NoPicture));
+        assert!(!run.can_open(first.number) && !run.can_open(second.number) && run.can_open(3));
     }
 }

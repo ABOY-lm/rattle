@@ -41,6 +41,8 @@ struct Open {
     dialog: Dialog,
     started: bool,
     visible: bool,
+    /// Whether what is chosen has to be there already, and whether as a folder.
+    existing: Option<bool>,
     answer: Answer,
 }
 
@@ -59,7 +61,12 @@ pub fn show(window: u64, panel: &Panel<'_>, answer: Answer) -> Result<(), NotSho
         return Err(NotShown::AlreadyOpen);
     }
     let dialog = make(&run, shown.window, panel);
-    run.panels.borrow_mut().pending = Some(Open { window, dialog, started: false, visible: shown.visible, answer });
+    let existing = match panel.kind {
+        Kind::Open { folders, .. } => Some(folders),
+        Kind::Save { .. } => None,
+    };
+    let visible = shown.visible;
+    run.panels.borrow_mut().pending = Some(Open { window, dialog, started: false, visible, existing, answer });
     wake();
     Ok(())
 }
@@ -174,9 +181,15 @@ fn finish(run: &Running, dialog: Ptr, response: c_int) {
                 return;
             }
             let paths = if response == ACCEPT { filenames(run.api, dialog) } else { Vec::new() };
-            (open.answer)(paths);
+            (open.answer)(if all_there(&paths, open.existing) { paths } else { Vec::new() });
         });
     }
+}
+
+/// Checks the paths for a panel that opens something. GTK's own chooser takes a typed name that isn't there.
+fn all_there(paths: &[String], existing: Option<bool>) -> bool {
+    let Some(folders) = existing else { return true };
+    paths.iter().all(|path: &String| std::fs::metadata(path).is_ok_and(|found| found.is_dir() == folders))
 }
 
 /// Matches the GLib list node that holds a filename returned by GTK.
@@ -231,6 +244,19 @@ pub(super) mod test_support {
     /// Records release of the application's reference.
     unsafe extern "C" fn unref(dialog: Ptr) {
         TEARDOWN.with_borrow_mut(|calls| calls.push((dialog as usize, 1)));
+    }
+
+    /// Checks that only what is there can be opened, and that a file to save may be new.
+    pub(crate) fn check_existing() {
+        let file = std::env::current_exe().unwrap();
+        let folder = file.parent().unwrap();
+        let missing = file.with_extension("not there").to_str().unwrap().to_owned();
+        let [file, folder] = [file.to_str().unwrap().to_owned(), folder.to_str().unwrap().to_owned()];
+        assert!(all_there(&[file.clone()], Some(false)) && all_there(&[folder.clone()], Some(true)));
+        assert!(!all_there(&[file.clone(), missing.clone()], Some(false)));
+        assert!(!all_there(&[missing.clone()], Some(true)));
+        assert!(!all_there(&[folder], Some(false)) && !all_there(&[file], Some(true)));
+        assert!(all_there(&[missing], None));
     }
 
     /// Checks that a retired chooser cannot deliver responses during or after its destruction.

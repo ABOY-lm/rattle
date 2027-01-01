@@ -339,6 +339,12 @@ impl Running {
         self.windows.borrow().iter().find(|shown| shown.number == number).copied()
     }
 
+    /// Checks that no window has this number. Offscreen, the first one's isn't given again after it closed, because
+    /// the host knows that window by its number.
+    fn can_open(&self, number: u64) -> bool {
+        self.shown(number).is_none() && !(self.offscreen && self.first_view.get() == Some(number))
+    }
+
     /// The program's number for the window with this web view.
     fn number_for_view(&self, view: Ptr) -> Option<u64> {
         self.windows.borrow().iter().find(|shown| shown.view == view).map(|shown| shown.number)
@@ -380,7 +386,7 @@ impl Running {
                 continue;
             }
             if let Act::Open(config) = action {
-                if self.shown(number).is_none() {
+                if self.can_open(number) {
                     if self.offscreen && self.first_view.get().is_none() {
                         self.first_view.set(Some(number));
                     }

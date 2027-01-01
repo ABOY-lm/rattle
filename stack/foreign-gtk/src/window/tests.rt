@@ -224,6 +224,11 @@ fn x11_shortcuts_retire_pending_presses_by_owner() {
     super::shortcuts::test_support::check_pending();
 }
 
+#[test]
+fn a_panel_opens_only_what_is_there() {
+    super::panel::test_support::check_existing();
+}
+
 /// Checks that GTK cannot call a retired chooser's handler during destruction.
 #[test]
 fn a_retired_panel_disconnects_before_destroy() {
