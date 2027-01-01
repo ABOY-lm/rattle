@@ -109,6 +109,64 @@ mod platform {
     }
 }
 
+/// None of these shows a notice or a question: this test program is not in an app.
+#[cfg(target_os = "macos")]
+mod notify {
+    use crate::notify::{ask, delegate, in_app, load, request, show, status};
+    use crate::platform::{Block, pooled};
+    use crate::webview::{Id, Sel, sel, send, text};
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn outside_an_app_nothing_is_asked_or_shown() {
+        assert!(!in_app());
+        assert_eq!(status(), None);
+        assert!(!ask());
+        assert!(!show("order", "Ready", "Table 4"));
+    }
+
+    #[test]
+    fn a_notice_says_what_it_was_given() {
+        assert!(load());
+        for [name, title, body] in [["order", "Ready", "Table 4 \u{2013} \"now\""], ["", "", ""]] {
+            // SAFETY: the classes are there, and each method gives an object or null.
+            pooled(|| unsafe {
+                let request = request(name, title, body);
+                assert_eq!(text(send(request, sel(c"identifier"))), name);
+                assert!(send(request, sel(c"trigger")).is_null(), "at once");
+                let content = send(request, sel(c"content"));
+                assert_eq!(text(send(content, sel(c"title"))), title);
+                assert_eq!(text(send(content, sel(c"body"))), body);
+            });
+        }
+    }
+
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn seen(_: *const Block, options: usize) {
+        SEEN.store(options, Ordering::SeqCst);
+    }
+
+    /// Asks the delegate as macOS does.
+    #[test]
+    fn a_notice_shows_while_the_program_is_in_front() {
+        static DONE: Block = Block::new(seen as *const c_void);
+        #[allow(clashing_extern_declarations)]
+        unsafe extern "C" {
+            #[link_name = "objc_msgSend"]
+            fn send_present(to: Id, sel: Sel, center: Id, notice: Id, done: *const Block);
+        }
+        assert!(load());
+        let method = sel(c"userNotificationCenter:willPresentNotification:withCompletionHandler:");
+        assert_eq!(delegate(), delegate(), "one for the program");
+        // SAFETY: the delegate has the method, which uses only the block.
+        unsafe { send_present(delegate(), method, null_mut(), null_mut(), &raw const DONE) };
+        assert_eq!(SEEN.load(Ordering::SeqCst), 1 << 3 | 1 << 4, "in the list and as a banner");
+    }
+}
+
 /// These need WebView2, but no screen.
 #[cfg(windows)]
 mod webview {

@@ -15,6 +15,7 @@ in `test.sh`, uses no other crate, and has no dependency.
 | `webview::offscreen` (macOS only) | `Offscreen::open(app, size, program) -> Result<Offscreen, Error>`, `draw(&mut [u8])`, `press`, `release`, `move_to`, `key`, `wait` | The same for a host program that has its own window and loop: no window is shown, `draw` writes the pixels of the program's first window into the caller's memory, and the mouse and the keys come from the caller |
 | `program` | `App`, `Window`, `Act`, `Program` and the types they are made of | What a program and its windows say to each other, on macOS, Windows and Linux. No calls |
 | `platform` (macOS only) | `badge(label)`, `declared(key)`, `media_status(media)`, `ask_media(media)` | The Dock icon's label, whether `Info.plist` has a reason, and the permission for the camera and the microphone. `ask_media` is refused without that reason |
+| `notify` (macOS only) | `in_app()`, `status()`, `ask()`, `show(name, title, body)` | Notices in the Notification Center (UserNotifications). Outside an app each does nothing and says so, because macOS ends a program that asks for its center there |
 | `panel` (macOS only) | `show(window, panel, answer) -> Result<(), NotShown>`, `dismiss(window)` | A panel for opening or saving a file, over a window of `webview`. `answer` is called once with the paths, none if the user cancelled, or dropped by `dismiss` |
 
 On Linux this crate supplies `program` and shared panel types. The window and GTK panels are in [`foreign-gtk`](../foreign-gtk/README.md): Rattle links every
@@ -51,4 +52,6 @@ about a second screen and check nothing without one. All leave WebView2's files 
 `stack/test.sh foreign`: a window off the main thread is refused, and what it was given is dropped, and a picture of an
 impossible size is refused; the window itself is tested by `stack/ui-desktop/test.py`. Outside an app `platform` finds no
 reason and asks nothing, and leaves the Dock icon alone without a window; `stack/ui-desktop/native.py` uses it in an app.
+`notify` asks and shows nothing in the tests either, since the test program is not in an app; what it would hand over is
+read back, and its delegate is asked as macOS asks it. No test has macOS show a notice.
 On Linux the crate makes no native calls and its test binary has no tests. Nothing here is proved.
