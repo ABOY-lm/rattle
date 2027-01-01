@@ -750,13 +750,18 @@ fn a_name_that_the_module_uses_itself_gets_an_underscore() {
     ] {
         has(both, line);
     }
+    // Two that differ in C, and would not any more.
+    for line in ["pub type c_short_ = c_int;", "pub type c_short__ = c_uint;", "pub fn f(a: c_short__, b: c_short_);"] {
+        has("typedef unsigned c_short; typedef int c$short_; void f(c_short a, c$short_ b);", line);
+    }
     has("typedef int bool_t; typedef struct u32 { int a; } u32; void f(u32 *x);", "pub fn f(x: *mut u32_);");
 }
 
 #[test]
 fn a_tag_alone_in_a_struct_is_a_member_where_the_compiler_says_so() {
-    let header = "# 1 \"a.h\"\nstruct T { int x; };\nstruct S { struct T; struct later; int y; };\nvoid f(struct S *s);\n";
-    for (has_tagged_members, members) in [(false, 1), (true, 2)] {
+    let header = |first: &str, member: &str| format!("# 1 \"a.h\"\n{first}\nstruct S {{ {member}; struct later; int y; }};\nvoid f(struct S *s);\n");
+    let headers = [header("struct T { int x; };", "struct T"), header("typedef struct T { int x; } T;", "T"), header("typedef struct { int x; } T;", "T")];
+    for (header, has_tagged_members, members) in headers.iter().flat_map(|header| [(header, false, 1), (header, true, 2)]) {
         let mut source = lex::read(header);
         source.has_tagged_members = has_tagged_members;
         let text = write::module(&source, &|file: &str| file == "a.h", "a.h").rattle;

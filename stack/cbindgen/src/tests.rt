@@ -404,6 +404,7 @@ fn a_pointer_of_two_words_is_never_written_as_one() {
         ("#[cfg(unix)] pub struct C { a: u8, tail: [u8] }".to_string(), "C"),
         ("#[cfg(unix)] pub type A = [u8];".to_string(), "A"),
         ("pub struct T { a: u8, tail: std::cell::Cell<[u8]> }".to_string(), "T"),
+        ("pub struct T { a: u8, tail: std::cell::Cell<[<u8 as Element>::Item]> }".to_string(), "T"),
     ] {
         let source = format!("{what} #[unsafe(no_mangle)] extern \"C\" fn f(a: &{name}) {{}}");
         let written = header_of(&[("src/lib.rt", &source)]);
@@ -980,6 +981,9 @@ fn what_depends_on_a_test_build_is_as_it_is_without_one() {
     assert!(!written.header.contains("inside"), "{}", written.header);
     // One that is not read may hide the next, which is always there.
     let written = header_of(&[("src/lib.rt", "#[unsafe(no_mangle)] extern \"C\" fn f(#[cfg(test)] a: <Pair as Clone>::It, b: u64) {}")]);
+    assert_eq!(written.functions, 0, "{}", written.header);
+    let hidden = "#[repr(C)] struct S { a: u8, #[cfg(test)] b: <Pair as Clone>::It, c: u64 } #[unsafe(no_mangle)] extern \"C\" fn f(s: S) {}";
+    let written = header_of(&[("src/lib.rt", hidden)]);
     assert_eq!(written.functions, 0, "{}", written.header);
 }
 

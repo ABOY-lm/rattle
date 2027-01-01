@@ -647,6 +647,7 @@ fn arrows_go_round_the_enabled_radio_buttons_of_one_name() {
     assert_eq!(text(&mut session), "(*)( )( )( )");
     press(&mut session, &["ArrowUp"]);
     assert_eq!(session.focus(), Some(&vec![2]));
+    assert_eq!(text(&mut session), "( )( )(*)( )");
     // Without a name, each is alone.
     for name in [&[][..], &[("name", "")][..]] {
         let mut alone = one(vec![radio(name), radio(name)]);

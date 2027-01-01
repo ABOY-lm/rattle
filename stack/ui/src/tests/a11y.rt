@@ -269,9 +269,15 @@ fn each_role_is_read_from_its_name() {
         assert_eq!(tree(&el("i", &[("role", name)], vec![])).role, role, "{name}");
     }
     for name in ["none", "presentation", "generic"] {
-        // A button with no role of its own: only the text that it holds is left.
-        let root = tree(&el("button", &[("role", name)], vec![text("x")]));
+        // A heading with no role of its own: only the text that it holds is left.
+        let root = tree(&el("h1", &[("role", name)], vec![text("x")]));
         assert_eq!((root.role, root.children.len(), root.children[0].role.clone()), (Role::Group, 1, Role::Text), "{name}");
+    }
+    // What can have the focus keeps its role, since a person who can't see it gets there.
+    for name in ["none", "presentation"] {
+        assert_eq!(tree(&el("button", &[("role", name)], vec![])).role, Role::Button, "{name}");
+        assert_eq!(tree(&el("h1", &[("role", name), ("tabindex", "-1")], vec![])).role, Role::Heading(1), "{name}");
+        assert_eq!(tree(&el("button", &[("role", name), ("disabled", "")], vec![])).role, Role::Group, "{name}");
     }
     // An empty one names none.
     assert_eq!(tree(&el("button", &[("role", " ")], vec![])).role, Role::Button);

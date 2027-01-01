@@ -313,8 +313,8 @@ impl<'a> Reader<'a> {
         let mut start = *self;
         let found = self.ty();
         match self.lost {
-            // What is in a slice isn't read, and a pointer to it still has two words.
-            Some("") if matches!(found, Type::Slice(_)) => found,
+            // What is in a slice isn't read, and a pointer to it still has two words, also in a `Cell`.
+            Some("") if ends_in_slice(&found) => found,
             Some("") => {
                 start.end = self.at;
                 start.unread()
@@ -591,13 +591,15 @@ impl<'a> Reader<'a> {
             let start = field.at;
             field = Reader { at: start, end: self.end, ..field };
             let ty = field.ty_of_place();
+            let hides_the_next = field.lost.is_some() && field.at == field.end;
             // A default value.
             if field.is_sign(0, '=') {
                 field.until(',');
             }
             field.eat_sign(',');
             self.at = field.at;
-            if !attributes.test {
+            // One that isn't read may hide the fields after it, so it stays as what has no form in C.
+            if !attributes.test || hides_the_next {
                 found.push(Field { name, ty, docs: attributes.docs, condition: attributes.condition });
             }
         }
@@ -909,6 +911,15 @@ impl Attributes {
         }
         Ok(())
     }
+}
+
+/// Whether `ty` is a slice, or a type like `Cell` around one. The brackets say where it ends.
+fn ends_in_slice(ty: &Type) -> bool {
+    let mut inner = ty;
+    while let Type::Path(_, arguments) = inner && let [one] = &arguments[..] {
+        inner = one;
+    }
+    matches!(inner, Type::Slice(_))
 }
 
 /// Collects one source file's items for a C header without compiling it.
