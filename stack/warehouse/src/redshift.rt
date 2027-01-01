@@ -51,6 +51,7 @@ impl Redshift {
         Redshift::over(Api::at(address, SERVICE, KIND, region, keys, roots).map_err(refused)?, place, database)
     }
 
+    /// The warehouse at `place`, asked through `api`.
     fn over(api: Api, place: Place, database: &str) -> Result<Redshift, Error> {
         let known = |text: &str| text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
         let (field, name, length) = match place {
@@ -86,6 +87,7 @@ impl Redshift {
         self.signed_in("SecretArn", arn)
     }
 
+    /// Names who signs in, once.
     fn signed_in(mut self, field: &'static str, text: &str) -> Result<Redshift, Error> {
         if self.place.iter().any(|(field, _)| matches!(*field, "DbUser" | "SecretArn")) {
             return Err(Error::BadName("one way to sign in is enough"));
@@ -253,6 +255,7 @@ impl Redshift {
         }
     }
 
+    /// One signed call of the Data API.
     fn call(&self, action: &str, fields: Vec<(&str, Json)>) -> Result<Json, Error> {
         self.api.call(&format!("RedshiftData.{action}"), &object(fields)).map_err(refused)
     }
@@ -284,6 +287,7 @@ impl Statement {
         self
     }
 
+    /// The values of the statement in the form of the service.
     fn parameters(&self) -> Result<Vec<Json>, Error> {
         let mut names = std::collections::HashSet::new();
         let one = |(name, value): &(String, Value)| {
@@ -321,6 +325,7 @@ pub struct Answer<'a> {
 }
 
 impl Answer<'_> {
+    /// The columns of the answer, in the order of the cells.
     pub fn columns(&self) -> &[Column] {
         &self.columns
     }
@@ -348,6 +353,7 @@ impl Answer<'_> {
         self.take(&page).map(Some)
     }
 
+    /// One page of the answer, the first without a token.
     fn page(&self, token: Option<&str>) -> Result<Json, Error> {
         let mut fields = vec![("Id", string(&self.id))];
         fields.extend(token.map(|token| ("NextToken", string(token))));
@@ -436,19 +442,22 @@ fn written(value: &Value) -> Result<String, &'static str> {
     }
 }
 
+/// One value beside the SQL.
 fn parameter(name: &str, text: String) -> Json {
     object(vec![("name", string(name)), ("value", Json::String(text))])
 }
 
-fn refusal(row: usize, reason: &str) -> Refused {
+/// A row that was not sent, and why.
+pub(crate) fn refusal(row: usize, reason: &str) -> Refused {
     Refused { row, problems: vec![Problem { column: String::new(), reason: reason.to_string() }] }
 }
 
 /// Goes into JSON, so that only what no name has is kept out.
-fn is_plain(text: &str, most: usize) -> bool {
+pub(crate) fn is_plain(text: &str, most: usize) -> bool {
     (1..=most).contains(&text.len()) && !text.contains(char::is_control)
 }
 
+/// How far the service is with a statement.
 fn status(state: &Json) -> Option<&str> {
     state.get("Status")?.as_str()
 }
@@ -462,7 +471,7 @@ fn failed(state: &Json, id: &str) -> Option<usize> {
 }
 
 /// A whole number of the answer. The service says -1 for one that it does not know.
-fn number(answer: &Json, name: &str) -> Result<Option<u64>, Error> {
+pub(crate) fn number(answer: &Json, name: &str) -> Result<Option<u64>, Error> {
     match answer.get(name) {
         Some(Json::Null) | None => Ok(None),
         Some(number) => match number.as_f64().and_then(whole) {
@@ -478,6 +487,7 @@ fn whole(number: f64) -> Option<i64> {
     (number.fract() == 0.0 && number.abs() < 9_007_199_254_740_992.0).then_some(number as i64)
 }
 
+/// The columns that a page names.
 fn columns(page: &Json) -> Option<Vec<Column>> {
     let Json::Array(columns) = page.get("ColumnMetadata")? else { return None };
     let one = |column: &Json| {
@@ -487,6 +497,7 @@ fn columns(page: &Json) -> Option<Vec<Column>> {
     columns.iter().map(one).collect()
 }
 
+/// The type that the service calls `name`.
 fn kind(name: &str) -> Type {
     match name {
         "bool" => Type::Bool,
@@ -502,6 +513,7 @@ fn kind(name: &str) -> Type {
     }
 }
 
+/// One row of a page.
 fn cells(columns: &[Column], record: &Json) -> Result<Vec<Value>, Error> {
     let Json::Array(cells) = record else { return Err(Error::Unreadable) };
     if cells.len() != columns.len() {

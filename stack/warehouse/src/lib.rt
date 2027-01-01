@@ -3,11 +3,12 @@
 
 #![dialect(Rust)]
 
-//! A data warehouse from a server: load rows in batches, and page through a query's answer. BigQuery and Amazon Redshift.
+//! A data warehouse from a server: load rows in batches, and page through a query's answer. BigQuery, Amazon Redshift
+//! and Snowflake.
 //!
 //! `client` sends the requests with a short-lived access token, `query` runs a statement and reads its answer page by
 //! page, `load` sends rows and says which were refused, and `value` is what a cell or a parameter holds. These are for
-//! BigQuery, and `redshift` does the same for Amazon Redshift.
+//! BigQuery. `redshift` does the same for Amazon Redshift, and `snowflake` for Snowflake.
 //!
 //! What it keeps, tested in `tests.rt`:
 //!
@@ -21,6 +22,7 @@ pub mod client;
 pub mod load;
 pub mod query;
 pub mod redshift;
+pub mod snowflake;
 pub mod value;
 
 pub use crate::client::Warehouse;
@@ -48,11 +50,13 @@ pub enum Error {
     /// Any other refusal: its status, and the reason in one word if there is one, such as `invalidQuery`. For 429 and
     /// from 500 on, the same request may work after a while.
     Service(u16, String),
-    /// The statement ran and failed, or was stopped, and changed nothing. This is the service's name for it, under which
-    /// it keeps the reason for a day: that may hold values, and is left out here.
+    /// The statement ran and failed, or was stopped, and changed nothing, unless it is a block or a procedure that did a
+    /// part of its work before. This is the service's name for it, under which it keeps the reason: that may hold
+    /// values, and is left out here.
     Failed(String),
     /// A whole number of 2^53 or more, which arrived as a JSON number: read as one, it may have lost its last digits.
-    /// Have it sent as text: `CAST(id AS VARCHAR)`.
+    /// Have it sent as text: `CAST(id AS VARCHAR)`. From Snowflake, a whole number beyond `i64`, or a time with digits
+    /// below a microsecond.
     Inexact,
     /// The query was still running when its time was over. It runs on in the warehouse.
     StillRunning,
@@ -74,7 +78,7 @@ impl fmt::Display for Error {
             Error::NotFound => f.write_str("no such project, dataset, table or job"),
             Error::Service(status, reason) => write!(f, "the service answered {status} {reason}"),
             Error::Failed(id) => write!(f, "the statement {id} failed"),
-            Error::Inexact => f.write_str("a whole number is too large to arrive with all of its digits"),
+            Error::Inexact => f.write_str("a number or a time has more digits than fit here"),
             Error::StillRunning => f.write_str("the query was still running when its time was over"),
             Error::Incomplete => f.write_str("the pages do not have as many rows as the answer"),
             Error::Connection(error) => write!(f, "no answer: {error:?}"),

@@ -1,6 +1,6 @@
 # warehouse
 
-A data warehouse from a server: load rows in batches, and page through a query's answer. Two are there: BigQuery over its REST API, with the access tokens of [`google-storage`](../google-storage/README.md), and Amazon Redshift over its Data API, with the signed calls of [`aws`](../aws/README.md). Tracking: [#1430](https://github.com/openrattleorg/rattle/issues/1430).
+A data warehouse from a server: load rows in batches, and page through a query's answer. Three are there: BigQuery over its REST API, with the access tokens of [`google-storage`](../google-storage/README.md), Amazon Redshift over its Data API, with the signed calls of [`aws`](../aws/README.md), and Snowflake over its SQL API, with the key pair of a user. Tracking: [#1430](https://github.com/openrattleorg/rattle/issues/1430).
 
 **No real warehouse was used.** It has only run against a server in its tests, whose answers were written by hand after the documentation of the services. They are not recordings of the real ones.
 
@@ -11,6 +11,7 @@ A data warehouse from a server: load rows in batches, and page through a query's
 | `load` | `Row`, `Loaded`, `Refused`, `Stopped` | `Warehouse::load` sends rows and names the bad ones |
 | `value` | `Value`, `Type`, `Column` | What a cell and a parameter hold |
 | `redshift` | `Redshift`, `Place`, `Statement`, `Answer` | The same for one database of Redshift: [see below](#amazon-redshift) |
+| `snowflake` | `Snowflake`, `Statement`, `Answer` | The same for one account of Snowflake: [see below](#snowflake) |
 
 ## BigQuery
 
@@ -101,13 +102,53 @@ A load sends one `INSERT` for each row, up to 40 in one transaction, which is th
 
 The service does not say why in one word, so a row that failed for another reason than its values, such as a lock, is named as well. Each bad row costs one more transaction, and single `INSERT`s are slow in this warehouse. For many rows, put a file into S3 and send a `COPY` statement with `query`.
 
+## Snowflake
+
+```rust
+let key = std::fs::read_to_string(path)?;
+let shop = Snowflake::new("MYORG-SHOP", "APP", &key, roots)?.in_database("SHOP")?.with_warehouse("SMALL")?.as_role("APP")?;
+
+let row = Row { id: None, columns: vec![("ID".into(), Value::Int(17)), ("CITY".into(), Value::Text(city))] };
+let loaded = shop.load("PUBLIC", "ORDERS", &[row])?;
+
+let statement = Statement::new("SELECT id FROM public.orders WHERE city = ?").with(Value::Text(city));
+let mut answer = shop.query(&statement)?;
+while let Some(rows) = answer.next_page()? {
+    // each row has a `Value` for each of `answer.columns()`
+}
+```
+
+The user signs in with an RSA key of 2048 to 4096 bits. Its public half is set once with `ALTER USER app SET RSA_PUBLIC_KEY = '..'`. The private key is a PEM text without a password, and stays in the program: each token is signed here, and is good for less than an hour. Without `in_database`, `with_warehouse` and `as_role`, the service takes what is set for the user. For an address of your own, such as that of a private link, use `at`.
+
+**Names are as the service keeps them**, in these calls and in a load: `ORDERS` for a table that was made as `orders` without quotes.
+
+| Rule | How |
+|---|---|
+| A value never becomes a part of the SQL | `Statement::new` takes text of the program itself, and each value goes beside it with its type, in the order of the `?`. In a load only the names of the table and its columns stand in the SQL, in quotes and after a check, with `NULL` |
+| A cut answer is an error | The parts have to have as many rows together as the answer says, and each as many as was said for it: otherwise `Incomplete` |
+| A value is exact or an error | A whole number beyond `i64`, or a time with digits below a microsecond, is `Inexact`: write `TO_VARCHAR(id)` for that column. A time that does not say whether it is in seconds or nanoseconds is `Unreadable` |
+| A statement that fails is an error | `Failed` has the service's name for the statement, to look for in its query history. The reason itself is left out, since it may hold a value |
+| A time means the same for every user | Each statement runs in UTC, whatever the account is set to |
+
+Null, JSON, lists and records cannot be parameters here, and are refused before anything is sent. For JSON, send its text and write `PARSE_JSON(?)`.
+
+A load sends one `INSERT` for up to 100 rows and 1 000 000 bytes: this crate's own choice, to change with `in_batches_of`. Rows go together if they follow each other, name the same columns in the same order and have values of the same types. The service takes the type of a column from the first row, and could otherwise make the number 7 of the text `007`.
+
+| What happened | What you get |
+|---|---|
+| A statement fails | It is sent again in halves, until each bad row is alone. That row is in `refused` with the service's code, such as `100038`, or `failed` without one |
+| A row cannot be sent | It is in `refused`, with one of `badColumnName`, `repeatedColumn`, `noColumns`, `unknownType`, `outOfRange`, `tooLarge`, or `idNotKept` for a row with an `id`, which this service has no use for |
+| None of the several rows of a statement is taken, or the service says that the table, a column or a right is missing | `Stopped` with `Failed` after that statement. Its rows are in `refused` |
+| A request fails, or the time of `wait` is over | `Stopped`: the rows before `next` are settled, and `in_doubt` rows from there may be in the table or not |
+
+This counts on a failed `INSERT` leaving none of its rows behind. For many rows, put a file into a stage and send a `COPY INTO` statement with `query`.
+
 ## What it does not do
 
-- **Other warehouses**: Snowflake is open in the issue.
 - **Files as a source** (load jobs of BigQuery), and its newer streaming interface with exactly one copy of each row.
 - **Records as parameters**, and tables made or changed other than by a statement.
 - **Stopping a statement** that still runs.
 
 ## Tests
 
-`stack/test.sh warehouse`. A scripted server on this machine records what it was sent. Tests cover an answer of several pages, a load with one bad row, batches cut to the byte, pages that do not add up, cells of a wrong type, hostile names, a transaction without its bad row, loads that stop, refused tokens, and a secret sent back in an error. Bugs are planted by `stack/controls.py warehouse`.
+`stack/test.sh warehouse`. A scripted server on this machine records what it was sent. Tests cover an answer of several pages, a load with one bad row, batches cut to the byte, pages that do not add up, cells of a wrong type, hostile names, a transaction without its bad row, a statement sent again in halves, loads that stop, refused tokens, a token's signature and claims, and a secret sent back in an error. Bugs are planted by `stack/controls.py warehouse`.

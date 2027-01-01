@@ -105,6 +105,7 @@ pub enum Value {
 }
 
 impl Value {
+    /// The type of the value, if it has one of its own.
     fn kind(&self) -> Option<Type> {
         Some(match self {
             Value::Null | Value::Array(..) => return None,
@@ -201,7 +202,7 @@ pub(crate) fn record(fields: &[(String, Value)], deep: usize) -> Result<Json, &'
         }
         cells.push((name.clone(), value.cell(deep)?));
     }
-    Ok(Json::Object(cells))
+    Ok(Json::Object(cells.into()))
 }
 
 /// Letters, digits and `_`, with no digit first.
@@ -246,6 +247,7 @@ pub(crate) fn cells(columns: &[Column], row: &Json) -> Option<Vec<Value>> {
     columns.iter().zip(cells).map(|(column, cell)| read(column, cell.get("v")?)).collect()
 }
 
+/// A cell of BigQuery, a list or a single value.
 fn read(column: &Column, cell: &Json) -> Option<Value> {
     if !column.list {
         return if *cell == Json::Null { Some(Value::Null) } else { single(column, cell) };
@@ -255,6 +257,7 @@ fn read(column: &Column, cell: &Json) -> Option<Value> {
     Some(Value::Array(column.kind, elements))
 }
 
+/// One value of a cell of BigQuery.
 fn single(column: &Column, cell: &Json) -> Option<Value> {
     if column.kind == Type::Record {
         let names = column.fields.iter().map(|field| field.name.clone());
@@ -279,23 +282,29 @@ fn single(column: &Column, cell: &Json) -> Option<Value> {
     })
 }
 
+/// A JSON object with these members.
 pub(crate) fn object(fields: Vec<(&str, Json)>) -> Json {
     Json::Object(fields.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
 }
 
+/// A JSON string.
 pub(crate) fn string(text: &str) -> Json {
     Json::String(text.to_string())
 }
 
 /// RFC 3339 in UTC, for the years that the warehouse has.
 fn timestamp(micros: i64) -> Option<String> {
-    let nanos = u32::try_from(micros.rem_euclid(1_000_000)).ok()? * 1000;
-    let time = DateTime::from_unix(micros.div_euclid(1_000_000), nanos, Offset::east(0)?)?;
+    utc(micros.div_euclid(1_000_000), u32::try_from(micros.rem_euclid(1_000_000)).ok()? * 1000)
+}
+
+/// The same for whole seconds since 1970 and the nanoseconds after those.
+pub(crate) fn utc(seconds: i64, nanos: u32) -> Option<String> {
+    let time = DateTime::from_unix(seconds, nanos, Offset::east(0)?)?;
     (1..=9999).contains(&time.date().year()).then(|| time.rfc3339())
 }
 
 /// The base64 with `+`, `/` and padding, which the service uses.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut text = base64url::encode(bytes).replace('-', "+").replace('_', "/");
     while !text.len().is_multiple_of(4) {
         text.push('=');
@@ -303,6 +312,7 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// The bytes that `text` writes in base64, read strictly.
 fn from_base64(text: &str) -> Option<Vec<u8>> {
     let digits = text.trim_end_matches('=');
     if !text.len().is_multiple_of(4) || text.len() - digits.len() > 2 || text.contains(['-', '_']) {

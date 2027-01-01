@@ -88,6 +88,7 @@ struct Batch {
 }
 
 impl Batch {
+    /// A request with no row in it yet.
     fn new() -> Batch {
         Batch { body: HEAD.to_string(), rows: Vec::new() }
     }
@@ -131,6 +132,7 @@ impl Warehouse {
         Ok(loaded)
     }
 
+    /// The address that takes rows for a table.
     fn rows_of(&self, dataset: &str, table: &str) -> Result<String, Error> {
         let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
         if !(1..=1024).contains(&dataset.len()) || !dataset.bytes().all(plain) {
@@ -143,6 +145,7 @@ impl Warehouse {
         Ok(self.url(&format!("datasets/{dataset}/tables/{table}/insertAll")))
     }
 
+    /// Sends one request, and counts its rows as loaded or as refused.
     fn insert(&self, url: &str, mut batch: Batch, loaded: &mut Loaded) -> Result<(), Stopped> {
         batch.body.push_str(TAIL);
         let answer = self.send(url, Some(&batch.body)).and_then(|answer| refusals(&answer, &batch.rows).ok_or(Error::Unreadable));

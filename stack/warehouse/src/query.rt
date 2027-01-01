@@ -51,6 +51,7 @@ impl Query {
         self
     }
 
+    /// The request that starts the query.
     fn body(&self, location: Option<&str>, wait: u64) -> Result<String, Error> {
         let mut parameters: Vec<Json> = Vec::with_capacity(self.parameters.len());
         let mut names = std::collections::HashSet::new();
@@ -166,6 +167,7 @@ impl Warehouse {
         Some(Job { id: id.to_string(), location })
     }
 
+    /// The address of a page of the answer.
     fn results(&self, job: &Job, rows: u32, wait: u64, page: Option<&str>) -> String {
         let mut url = self.url(&format!("queries/{}?maxResults={rows}&timeoutMs={wait}&formatOptions.useInt64Timestamp=true", job.id));
         for (name, value) in [("location", job.location.as_deref()), ("pageToken", page)] {
@@ -178,6 +180,7 @@ impl Warehouse {
 }
 
 impl Answer<'_> {
+    /// The columns of the answer, in the order of the cells.
     pub fn columns(&self) -> &[Column] {
         &self.columns
     }
@@ -243,6 +246,7 @@ impl Answer<'_> {
     }
 }
 
+/// Whether the service has finished the query.
 fn is_done(answer: &Json) -> Result<bool, Error> {
     match answer.get("jobComplete") {
         Some(Json::Bool(done)) => Ok(*done),
@@ -258,6 +262,7 @@ fn count(answer: &Json, name: &str) -> Result<Option<u64>, Error> {
     }
 }
 
+/// The words of what the service found odd in the query.
 fn warnings(answer: &Json) -> Vec<String> {
     let Some(Json::Array(errors)) = answer.get("errors") else { return Vec::new() };
     errors.iter().map(|error| word(error.get("reason"))).collect()
