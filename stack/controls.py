@@ -20027,13 +20027,14 @@ class Waiting:
         return re.findall(r'^  "([^|"]+)\|', rows[1], re.M)
 
     def left_out(self, folder):
-        """The functions of FOLDER under cfg(all(panic = "unwind", panic = "abort")), and the tests of its modules under it."""
+        """The functions of FOLDER under cfg(all(panic = "unwind", panic = "abort")) or a mark for abort alone, and the tests of its modules
+        under it."""
         names = set()
         for path in sorted(glob.glob(os.path.join(self.stack, folder, "src", "**", "*.r[st]"), recursive=True)):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
             for kind, name in re.findall(
-                    r'^ *#\[cfg\((?!not)[^\n]*panic = "unwind"[^\n]*\n(?: *(?:#\[|//)[^\n]*\n)* *(?:pub )?(fn|mod) (\w+)', text, re.M):
+                    r'^ *#\[cfg\((?:(?!not)[^\n]*panic = "(?:unwind|abort)"|not\(panic = "unwind")[^\n]*\n(?: *(?:#\[|//)[^\n]*\n)* *(?:pub )?(fn|mod) (\w+)', text, re.M):
                 if kind == "fn":
                     names.add(name)
                     continue
