@@ -51,3 +51,4 @@ mod TheLayersThatTwoLiteralsShareGoInOneStep
 mod TheWaysRoundAnEquationBetweenLargeNumerals
 mod TwoRecordsWithFieldsOfTheSameNames
 mod ArithmeticAtTheEdgesOfAWord
+mod ArithmeticInTheBodyOfADefinition

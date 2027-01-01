@@ -2,7 +2,7 @@
 -- Copyright 2026 Rattle contributors
 -- SPDX-License-Identifier: Apache-2.0
 -- The honest sides of the reject fixtures about the edges of a machine word.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, max, compare, Ordering, bit_and, bit_xor, shift_left, shift_right, log2
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, max, compare, Ordering, bit_and, bit_or, bit_xor, shift_left, shift_right, log2
 
 abbrev row0 : Id ℕ (18446744073709551615 + 2) 18446744073709551617
 row0 = refl
@@ -51,3 +51,12 @@ row14 = refl
 
 abbrev row15 : Id Ordering (compare 18446744073709551623 7) Ordering.gt
 row15 = refl
+
+abbrev row16 : Id ℕ (6277101735386680763835789423207666416102355444464034512895 * 6277101735386680763835789423207666416102355444464034512895) 39402006196394479212279040100143613805079739270465446667935739200774948409969539032567850922052710929917699921281025
+row16 = refl
+
+abbrev row17 : Id ℕ (bit_or 1606938044258990275541962092341162602522202993782792835301381 2) 1606938044258990275541962092341162602522202993782792835301383
+row17 = refl
+
+abbrev row18 : Id ℕ (shift_right 1606938044258990275543323221808846356376056492212519908147200 70) 1361129467683753853854651351231679692800
+row18 = refl
