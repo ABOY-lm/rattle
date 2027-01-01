@@ -196,9 +196,10 @@ fn finish(queue: &impl Held, job: &Job, retry: (Duration, Duration), once: &dyn 
     }
 }
 
+/// The wait after a job has failed for the time `tries`, in whole seconds, since that is what each queue is told.
 fn wait_after(tries: u32, (first, longest): (Duration, Duration)) -> Duration {
     let doubled = 1u32.checked_shl(tries.saturating_sub(1)).unwrap_or(u32::MAX);
-    first.saturating_mul(doubled).min(longest)
+    Duration::from_secs(whole(first.saturating_mul(doubled).min(longest)))
 }
 
 /// One member of a JSON object.

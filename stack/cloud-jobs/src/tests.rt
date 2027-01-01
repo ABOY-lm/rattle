@@ -216,6 +216,12 @@ fn a_job_is_deleted_only_after_it_succeeded() {
 }
 
 #[test]
+fn a_wait_after_a_failure_is_in_whole_seconds() {
+    let waits = [1, 2, 3, 20].map(|tries| crate::wait_after(tries, (Duration::from_millis(1500), Duration::from_secs(600))));
+    assert_eq!(waits, [2, 3, 6, 600].map(Duration::from_secs));
+}
+
+#[test]
 fn a_job_that_fails_comes_back_after_a_wait_that_doubles() {
     with_queue(|queue, service| {
         queue.send("report", ZERO).unwrap();
