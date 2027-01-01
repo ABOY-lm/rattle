@@ -4969,9 +4969,14 @@ rows:
     area: library
     feature: "Regular expressions that search in time linear in the text"
     rust: "regex"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 2326
-    reason: "The crate stack/regex is under review (9225, and 9228 for groups and all matches). Classes such as digits and words, and flags, are still to come."
+    origin: fork
+    evidence: [stack/regex/src/lib.rt, stack/regex/src/parser.rt, stack/regex/src/program.rt, stack/regex/src/search.rt]
+    test_file: stack/regex/src/tests.rt
+    test_name: the_work_grows_with_the_text_and_not_faster
+    reason: "Classes, repetition, groups, borders of words, flags and Unicode, each with tests. Classes for one script or another category than letters and digits, such as Greek, are refused by name."
+    achieved_at: 2027-01-01
   - id: lib-protobuf-grpc
     area: backend
     feature: "Protocol Buffers and gRPC"
