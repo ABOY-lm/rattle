@@ -712,6 +712,7 @@ impl Relations {
     }
 }
 
+/// The first child of `ty`, which has to have one.
 #[inline]
 pub fn first_part(table: &Table, ty: Ty) -> Ty
     requires has { Has table.now ty }
@@ -722,6 +723,7 @@ pub fn first_part(table: &Table, ty: Ty) -> Ty
     table.children_at(ty)[0]
 }
 
+/// Like `items[index]`, with a contract that says which item it gives.
 #[inline]
 pub fn nth<T: Copy>(items: &[T], index: usize) -> T
     requires { index < length items.now }
@@ -730,6 +732,8 @@ pub fn nth<T: Copy>(items: &[T], index: usize) -> T
     items[index]
 }
 
+/// Whether `ty` has neither children nor written lifetimes. A type parameter is bare too, though it may have
+/// regions.
 #[inline(always)]
 fn is_bare(table: &Table, ty: Ty) -> bool
     requires { Has table.now ty }
