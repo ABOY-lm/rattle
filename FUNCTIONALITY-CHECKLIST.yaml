@@ -5031,7 +5031,9 @@ rows:
     rust: "async-graphql, juniper"
     openrattle: "No"
     issue: 2330
-    reason: "No parser or executor yet."
+    reason: "stack/graphql parses executable documents and type-system definitions. It does not validate schemas or queries, run resolvers, or serve HTTP."
+    done_steps: [executable document syntax, type-system definition syntax]
+    open_steps: [type-system extensions, schema and query validation, variable coercion and resolver execution, HTTP and JSON integration]
   - id: lib-xml
     area: library
     feature: "Reading and writing XML"
