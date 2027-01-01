@@ -14,6 +14,7 @@ use std::ptr::null_mut;
 use std::slice::from_raw_parts;
 
 const KEY_PRESS: u8 = 2;
+const KEY_RELEASE: u8 = 3;
 const BAD_ACCESS: u8 = 10;
 const CAPS_LOCK: u16 = 2;
 const MODIFIERS: u16 = 0xff;
@@ -25,7 +26,7 @@ const BROKEN_FD: c_int = 8 | 16 | 32;
 #[repr(C)]
 struct Cookie { sequence: c_uint }
 
-/// Matches the XCB packet for a key press on the grabbed root window.
+/// Matches the XCB packet for a press or release of a key on the grabbed root window.
 #[repr(C)]
 struct KeyPress {
     response: u8,
@@ -96,6 +97,36 @@ impl Held {
     }
 }
 
+/// The presses that the program has yet to hear of. Each shortcut is named by its window and number.
+#[derive(Default)]
+struct Presses {
+    waiting: Vec<(u64, u64)>,
+    /// The key and time of the last release.
+    released: Option<(u8, u32)>,
+    /// The shortcut that the last new press belonged to, while it is registered.
+    pressed: Option<(u64, u64)>,
+}
+
+impl Presses {
+    /// Queues a press for the shortcut that has this chord now. A key that is held down repeats: X11 sends a release
+    /// before each repeat, both with the same time. Repeats only count for the shortcut that was pressed.
+    fn press(&mut self, key: u8, time: u32, shortcut: Option<(u64, u64)>) {
+        if self.released != Some((key, time)) { self.pressed = shortcut; }
+        if self.pressed == shortcut { self.waiting.extend(shortcut); }
+    }
+
+    /// Forgets the presses of shortcuts that are released.
+    fn forget(&mut self, gone: &dyn Fn(u64, u64) -> bool) {
+        self.waiting.retain(|&(window, number)| !gone(window, number));
+        self.pressed = self.pressed.filter(|&(window, number)| !gone(window, number));
+    }
+
+    /// Takes the number of the next press. The ones after it wait, since the program may release their shortcut.
+    fn take(&mut self) -> Option<u64> {
+        (!self.waiting.is_empty()).then(|| self.waiting.remove(0).1)
+    }
+}
+
 /// Owns the XCB connection, GLib watch and shortcut registrations for one run.
 pub(super) struct Shortcuts {
     api: &'static Api,
@@ -105,7 +136,7 @@ pub(super) struct Shortcuts {
     display: Ptr,
     source: c_uint,
     held: Vec<Held>,
-    pending: Vec<(u64, u64)>,
+    presses: Presses,
 }
 
 impl Shortcuts {
@@ -125,7 +156,9 @@ impl Shortcuts {
             (display, root, (xcb.connect)((api.display_name)(display), null_mut()))
         };
         if connection.is_null() { return None; }
-        let mut shortcuts = Self { api, xcb, connection, root, display, source: 0, held: Vec::new(), pending: Vec::new() };
+        let mut shortcuts = Self {
+            api, xcb, connection, root, display, source: 0, held: Vec::new(), presses: Presses::default(),
+        };
         // SAFETY: this object owns the connection; a connection with an error has no usable fd.
         let fd = unsafe {
             if (shortcuts.xcb.error)(connection) != 0 { return None; }
@@ -238,14 +271,14 @@ impl Shortcuts {
         }
     }
 
-    /// Releases selected grabs and drains queued presses before the chord can be reassigned.
-    fn remove(&mut self, window: u64, number: Option<u64>) {
-        discard_pending(&mut self.pending, window, number);
+    /// Releases the grabs with such a window and number, and drains queued presses before the chord can be reassigned.
+    fn remove(&mut self, gone: &dyn Fn(u64, u64) -> bool) {
+        self.presses.forget(gone);
         let before = self.held.len();
         let mut index = 0;
         while index < self.held.len() {
             let held = &self.held[index];
-            if held.window == window && number.is_none_or(|number| held.number == number) {
+            if gone(held.window, held.number) {
                 let held = self.held.swap_remove(index);
                 self.ungrab(held.key, &held.masks);
             } else {
@@ -265,15 +298,18 @@ impl Shortcuts {
             // SAFETY: this live connection gives us an owned packet, or NULL when the queue is empty.
             let event = unsafe { (self.xcb.event)(self.connection) };
             if event.is_null() { break; }
-            // SAFETY: every packet starts with response_type. Read the KeyPress fields only for
-            // that response, and release the packet after using it.
+            // SAFETY: every packet starts with response_type. Presses and releases have the same fields. Read them
+            // only for those, and release the packet after using it.
             unsafe {
-                if *event.cast::<u8>() == KEY_PRESS {
+                let kind = *event.cast::<u8>();
+                if kind == KEY_PRESS || kind == KEY_RELEASE {
                     let input = &*event.cast::<KeyPress>();
-                    if input.event == self.root {
-                        if let Some(held) = self.held.iter().find(|held| held.matches(input.key, input.state)) {
-                            self.pending.push((held.window, held.number));
-                        }
+                    if input.event == self.root && kind == KEY_RELEASE {
+                        self.presses.released = Some((input.key, input.time));
+                    } else if input.event == self.root {
+                        let shortcut = self.held.iter().find(|held| held.matches(input.key, input.state))
+                            .map(|held| (held.window, held.number));
+                        self.presses.press(input.key, input.time, shortcut);
                     }
                 }
                 free(event);
@@ -293,11 +329,6 @@ impl Drop for Shortcuts {
     }
 }
 
-/// Drops queued presses for the given owner's retired registrations.
-fn discard_pending(pending: &mut Vec<(u64, u64)>, window: u64, number: Option<u64>) {
-    pending.retain(|&(owner, id)| owner != window || number.is_some_and(|number| id != number));
-}
-
 /// Lists the distinct modifier masks that differ only in Caps Lock or Num Lock.
 fn lock_variants(base: u16, num: u16) -> Vec<u16> {
     let mut masks = vec![base, base | CAPS_LOCK, base | num, base | CAPS_LOCK | num];
@@ -313,40 +344,44 @@ pub(super) fn hold(run: &Running, window: u64, hotkey: &Hotkey) -> Result<(), Re
     current.as_mut().ok_or(Refusal::Failed)?.register(window, hotkey)
 }
 
-/// Releases one registration or every grab owned by the closing window.
-pub(super) fn let_go(run: &Running, window: u64, number: Option<u64>) {
-    if let Some(current) = run.shortcuts.borrow_mut().as_mut() { current.remove(window, number); }
+/// Releases the shortcut with this number, whichever window asked for it.
+pub(super) fn let_go(run: &Running, number: u64) {
+    if let Some(current) = run.shortcuts.borrow_mut().as_mut() { current.remove(&|_, id| id == number); }
 }
 
-/// Delivers a programmatic activation if the window still owns its registration.
-pub(super) fn press(run: &Running, window: u64, number: u64) {
+/// Releases every shortcut that a closing window asked for.
+pub(super) fn closed(run: &Running, window: u64) {
+    if let Some(current) = run.shortcuts.borrow_mut().as_mut() { current.remove(&|owner, _| owner == window); }
+}
+
+/// Delivers a programmatic activation if a shortcut has this number.
+pub(super) fn press(run: &Running, number: u64) {
     let held = run.shortcuts.borrow().as_ref().is_some_and(|current| {
-        current.held.iter().any(|held| held.window == window && held.number == number)
+        current.held.iter().any(|held| held.number == number)
     });
     if held { callback(run, (), || run.program.borrow_mut().pressed(number)); }
 }
 
-/// Delivers queued shortcut presses by registration number on the GTK thread.
+/// Delivers the next queued press on the GTK thread. The one after it waits until the program had its say, since it
+/// may release that shortcut.
 pub(super) fn dispatch(run: &Running) {
-    let numbers = {
+    let next = {
         let mut shortcuts = run.shortcuts.borrow_mut();
         let Some(current) = shortcuts.as_mut() else { return };
         current.collect_pressed();
-        std::mem::take(&mut current.pending)
+        current.presses.take()
     };
-    if numbers.is_empty() { return; }
-    for (_, number) in numbers {
-        if run.stopping.get() { break; }
-        callback(run, (), || run.program.borrow_mut().pressed(number));
-    }
+    let Some(number) = next else { return };
+    callback(run, (), || run.program.borrow_mut().pressed(number));
     wake();
 }
 
-/// GLib calls this to dispatch XCB input or retire a failed connection.
+/// GLib calls this to queue XCB input or retire a failed connection.
 unsafe extern "C" fn ready(_: c_int, condition: c_int, _: Ptr) -> c_int {
     let Some(run) = active() else { return 0; };
     let keep = condition & BROKEN_FD == 0 && callback(&run, false, || {
-        dispatch(&run);
+        if let Some(current) = run.shortcuts.borrow_mut().as_mut() { current.collect_pressed(); }
+        wake();
         !run.stopping.get()
     });
     if !keep {
@@ -368,13 +403,37 @@ pub(crate) mod test_support {
         assert_eq!(lock_variants(20, 16), vec![20, 22]);
     }
 
-    /// Checks that removing a registration or closing its window retires only its queued presses.
-    pub(crate) fn check_pending() {
-        let mut presses = vec![(1, 3), (1, 4), (2, 3), (1, 3), (2, 5)];
-        discard_pending(&mut presses, 1, Some(3));
-        assert_eq!(presses, vec![(1, 4), (2, 3), (2, 5)]);
-        discard_pending(&mut presses, 2, None);
-        assert_eq!(presses, vec![(1, 4)]);
+    /// Checks that releasing a shortcut or closing its window drops only its queued presses.
+    pub(crate) fn check_waiting() {
+        let mut presses = Presses { waiting: vec![(1, 3), (1, 4), (2, 5), (1, 3), (2, 6)], ..Presses::default() };
+        presses.forget(&|_, number| number == 3);
+        assert_eq!(presses.waiting, [(1, 4), (2, 5), (2, 6)]);
+        assert_eq!(presses.take(), Some(4));
+        presses.forget(&|window, _| window == 2);
+        assert_eq!(presses.take(), None);
+    }
+
+    /// Checks that a key that is held down repeats for the shortcut it was pressed for and for no other.
+    pub(crate) fn check_repeats() {
+        let mut presses = Presses::default();
+        presses.press(75, 10, Some((1, 3)));
+        presses.released = Some((75, 20));
+        presses.press(75, 20, Some((1, 3)));
+        assert_eq!(presses.waiting, [(1, 3), (1, 3)]);
+
+        // The shortcut is released and another one gets the chord, with the key still down.
+        presses.forget(&|_, number| number == 3);
+        for time in [30, 40] {
+            presses.released = Some((75, time));
+            presses.press(75, time, Some((1, 4)));
+        }
+        assert_eq!(presses.waiting, []);
+
+        // A press of its own counts, also one of another key at the same time as the last release.
+        presses.released = Some((75, 50));
+        presses.press(76, 50, Some((1, 5)));
+        presses.press(75, 60, Some((1, 4)));
+        assert_eq!(presses.waiting, [(1, 5), (1, 4)]);
     }
 
     /// Checks that grabs match their own key and modifiers across lock states.

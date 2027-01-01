@@ -770,13 +770,30 @@ def global_shortcuts(work, env):
             send(target, "q")
             finished(other, ["shortcut run returned"])
     with openbox(), linux_app([*command, "--queue"], env) as owner:
-        readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
-        assert readable and owner.stdout.readline() == "shortcut grabs installed\n", "the shortcut queue fixture did not arm"
-        xdo("key", "ctrl+shift+F9", "ctrl+shift+F10")
-        owner.stdin.write("replace\n")
-        owner.stdin.flush()
-        finished(owner, ["retained shortcut delivered", "shortcut queue run returned"])
-    print("X11 global shortcuts, Caps Lock, conflict, programmatic press, unregister, last-window replacement and release on quit")
+        def says(line):
+            readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
+            assert readable, f"the shortcut queue fixture did not say {line!r}"
+            said = owner.stdout.readline()
+            assert said == line + "\n", (said, line)
+
+        def answer(line):
+            owner.stdin.write(line + "\n")
+            owner.stdin.flush()
+
+        says("shortcut grabs installed")
+        xdo("key", "ctrl+shift+F9", "ctrl+shift+F10", "ctrl+shift+F10")
+        answer("replace")
+        says("shortcut 2 delivered")
+        says("press and hold")
+        xdo("keydown", "ctrl", "keydown", "shift", "keydown", "F9")
+        answer("held")
+        says("shortcut reassigned")
+        # The key repeats well within this time, and none of that is for the shortcut that has the chord now.
+        readable, _, _ = select.select([owner.stdout], [], [], 2)
+        assert not readable, owner.stdout.readline()
+        xdo("keyup", "F9", "keydown", "F9", "keyup", "F9", "keyup", "shift", "keyup", "ctrl")
+        finished(owner, ["shortcut 4 delivered", "shortcut queue run returned"])
+    print("X11 global shortcuts, Caps Lock, conflict, a held key, programmatic press, unregister, last-window replacement and release on quit")
 
 
 def media_capture(work, env, cases=("camera", "microphone", "both", "refuse", "no-answer", "no-handler", "close", "quit")):
@@ -868,7 +885,8 @@ def feature_report(work, env):
             with redirect_stdout(messages):
                 check(work, env)
             status = "works"
-        except (AssertionError, OSError, subprocess.SubprocessError, SystemExit) as error:
+        except (Exception, SystemExit) as error:
+            # Whatever a check raises, its rows say so and the other checks still run.
             print(messages.getvalue(), end="", file=sys.stderr)
             traceback.print_exception(error, file=sys.stderr)
             failures.append(check.__name__)
