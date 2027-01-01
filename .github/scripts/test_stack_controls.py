@@ -436,6 +436,41 @@ class WhatRattleShSaysJudges(unittest.TestCase):
         self.assertIn("STACK_RATTLE is not a package", result.stderr)
 
 
+class SaysWhatTheRowHasToName(unittest.TestCase):
+    """The verdict stays "errored"; only the advice beside it differs."""
+
+    def advice(self, names, failed, row_names=None):
+        control = ("ws", "ws/a.rs", "a = 1", "a = 2", names)
+        module = load_controls()
+        self.assertFalse(module.as_named(control, failed))
+        said = module.wrong_tests(control, failed, names if row_names is None else row_names)
+        self.assertTrue(said.startswith("errored: wanted only "), said)
+        return said
+
+    def test_a_further_test_is_added_to_a_row_with_one_name(self):
+        said = self.advice("a_test", ["a_test", "b_test"])
+        self.assertIn("the row does not name: b_test\n", said)
+        self.assertIn("for the right reason", said)
+        self.assertIn("names field: ('a_test', 'b_test')", said)
+
+    def test_the_order_and_the_optional_names_of_a_row_stay(self):
+        said = self.advice(("z_test", "?a_test"), ["z_test", "b_test"])
+        self.assertIn("names field: ('z_test', '?a_test', 'b_test')", said)
+
+    def test_a_named_test_that_passed_gets_no_row(self):
+        for failed in (["a_test"], ["a_test", "c_test"]):
+            said = self.advice(("a_test", "b_test"), failed)
+            self.assertIn("did not fail: b_test\n", said)
+            self.assertNotIn("names field", said)
+
+    def test_names_that_this_run_left_out_are_kept(self):
+        self.assertIn("names field: ('a_test', 'later', 'b_test')",
+                      self.advice(("a_test",), ["a_test", "b_test"], row_names=("a_test", "later")))
+        said = self.advice(("a_test",), ["a_test", "later"], row_names=("a_test", "later"))
+        self.assertIn("this run left out: later\n", said)
+        self.assertNotIn("names field", said)
+
+
 class StopsTestsThatRunAway(unittest.TestCase):
     """The program that runs away is a child of the command, as a test program is one of test.sh."""
 
