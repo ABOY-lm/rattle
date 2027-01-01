@@ -20,7 +20,7 @@ fn fixture() -> Document {
     a.image(bounds(), 2, 1, &[0, 0x80, 0xff, b'\n', b'\r', b'%']).unwrap();
     a.image(bounds(), 1, 1, &[1, 2, 3]).unwrap();
     let b = doc.add_page(300, 400).unwrap();
-    b.text(-3, 10, 11, "Second page").unwrap();
+    b.text(-3, 10, 11, "Don't add `quotes`").unwrap();
     b.image(bounds(), 1, 1, &[4, 5, 6]).unwrap();
     doc
 }
@@ -57,8 +57,8 @@ fn literal_text_is_escaped_and_drawn_in_order_with_the_line_and_images() {
     let line = find(&bytes, b"q 2 w 12 683 m 181 683 l S Q\n");
     let picture = find(&bytes, b"q 40 0 0 50 20 30 cm /I1 Do Q\n");
     assert!(text < line && line < picture);
-    find(&bytes, b"BT /F1 11 Tf -3 10 Td (Second page) Tj ET\n");
-    find(&bytes, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    find(&bytes, b"BT /F1 11 Tf -3 10 Td (Don't add `quotes`) Tj ET\n");
+    find(&bytes, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
 }
 
 #[test]
