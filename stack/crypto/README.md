@@ -430,9 +430,10 @@ Check the proof with:
 
 What the proof does not say, beyond what the SHA-256 proof leaves out:
 
-- **Nothing about the curve.** RFC 7748 defines X25519 by the ladder, and the specification follows it. That the
-  ladder computes a scalar multiple of a point on Curve25519, and so that both sides of a key exchange get the
-  same secret, is not proved.
+- **The meaning of the ladder is a proof of its own.** RFC 7748 defines X25519 by the ladder, and the specification
+  follows it. That the ladder computes a scalar multiple of a point on Curve25519 or its twist is proved in
+  [`antt/mathlib/x25519`](../../antt/mathlib/x25519/README.md), which `bazel build //:x25519` doesn't check. That both
+  sides of a key exchange get the same secret follows from it on paper; no theorem here states it.
 - **Nothing about time.** The source has no branch and no index that depends on a secret; no proof says so, and
   none says what the compiler makes of it.
 - **`public_key`, `shared_secret` and the zero check** are outside the marks: tested, not proved.

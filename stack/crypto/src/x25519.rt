@@ -122,9 +122,9 @@
 //! (`.github/scripts/proved_text.py` compares them). There it is proved that `x25519(k, u)` is the function
 //! of RFC 7748 section 5 as `x25519/specs/Lib.antt` writes it down, for every `k`
 //! and `u`, and that it never panics, never overflows and always ends.
-//! [`public_key`] and [`shared_secret`] are outside the marks and only tested. Not
-//! proved: that the ladder of the RFC computes a scalar multiple on the curve, and
-//! anything about timing.
+//! [`public_key`] and [`shared_secret`] are outside the marks and only tested. That
+//! the ladder of the RFC computes a scalar multiple on the curve is proved on its own, in
+//! `antt/mathlib/x25519`. Nothing is proved about timing.
 //!
 //! # Timing
 //!
