@@ -9,6 +9,8 @@
 mod ffi;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use linux::{convolve, effective_cpu_isa, sgemm};
