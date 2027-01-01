@@ -39,6 +39,21 @@ fn rattle_name(name: &str) -> String {
     if KEYWORDS.contains(&name.as_str()) || TAKEN.contains(&name.as_str()) || name == "_" { format!("{name}_") } else { name }
 }
 
+/// The name of a type, a function or a constant. One that gets a `_` gets one more where the header has that name too.
+fn module_name(header: &Header, name: &str) -> String {
+    let mut written = rattle_name(name);
+    let is_taken = |written: &str| {
+        header.typedefs.contains_key(written)
+            || header.functions.contains_key(written)
+            || header.constants.contains_key(written)
+            || header.tags.iter().any(|tag| tag.name.as_deref() == Some(written))
+    };
+    while written != name && is_taken(&written) {
+        written.push('_');
+    }
+    written
+}
+
 /// The names of a struct's fields or of a function's parameters. A word that Rattle keeps gets a `_`,
 /// and one more where another of them has that name.
 fn distinct(names: &[Option<&str>]) -> Vec<Option<String>> {
@@ -83,7 +98,7 @@ fn tag_names(header: &Header) -> Vec<String> {
                 Some(_) => true,
                 None => false,
             };
-            if other { format!("{}_{name}", keyword(tag.kind)) } else { rattle_name(name) }
+            if other { format!("{}_{name}", keyword(tag.kind)) } else { module_name(header, name) }
         }));
     }
     let mut loose = 0;
@@ -229,7 +244,7 @@ impl<'a> Writer<'a> {
                     return self.kind(target);
                 }
                 self.typedef(name);
-                rattle_name(name)
+                module_name(header, name)
             }
             Type::Tag(index) => {
                 let tag = &header.tags[*index];
@@ -287,7 +302,7 @@ impl<'a> Writer<'a> {
         }
         let Some(target) = self.header.typedefs.get(name) else { return };
         let target = self.kind(target);
-        self.types.push_str(&format!("pub type {} = {target};\n\n", rattle_name(name)));
+        self.types.push_str(&format!("pub type {} = {target};\n\n", module_name(self.header, name)));
     }
 
     fn tag(&mut self, index: usize) {
@@ -372,7 +387,7 @@ impl<'a> Writer<'a> {
 
     fn function(&mut self, name: &str, function: &Function, underscore: bool) -> String {
         let mut text = String::new();
-        let written = rattle_name(name);
+        let written = module_name(self.header, name);
         let symbol = symbol(name, function, underscore);
         if symbol != written {
             text.push_str(&format!("    #[link_name = \"{}\"]\n", symbol));
@@ -594,7 +609,7 @@ fn module_here(source: &Source, wanted: &dyn Fn(&str) -> bool, title: &str) -> W
                 if let Body::Constants { names, of } = &tag.body {
                     let of = if tag.name.is_some() { writer.names[*index].clone() } else { writer.scalar(of) };
                     for (name, value) in names {
-                        constants.push_str(&format!("pub const {}: {of} = {};\n", rattle_name(name), value.number));
+                        constants.push_str(&format!("pub const {}: {of} = {};\n", module_name(&header, name), value.number));
                         writer.check.push_str(&format!("_Static_assert({name} == {}, \"{name}\");\n", in_c(*value)));
                     }
                 }

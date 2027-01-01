@@ -142,6 +142,8 @@ struct Declared {
 }
 
 pub struct Parser {
+    /// `Source::has_tagged_members`.
+    has_tagged_members: bool,
     tokens: Vec<Placed>,
     at: usize,
     depth: usize,
@@ -159,6 +161,7 @@ const MAX_SUFFIXES: usize = 100;
 
 pub fn read(source: &Source) -> Header {
     let mut parser = Parser {
+        has_tagged_members: source.has_tagged_members,
         tokens: source.tokens.clone(),
         at: 0,
         depth: 0,
@@ -189,7 +192,7 @@ pub fn read(source: &Source) -> Header {
 /// The value of a macro's tokens, or of an array's length.
 pub fn evaluate(tokens: Vec<Token>, header: Header) -> (Option<Value>, Header) {
     let tokens = tokens.into_iter().map(|token| Placed { token, file: 0, line: 0, packed: false }).collect();
-    let mut parser = Parser { tokens, at: 0, depth: 0, by_tag: BTreeMap::new(), seen: BTreeSet::new(), header };
+    let mut parser = Parser { has_tagged_members: false, tokens, at: 0, depth: 0, by_tag: BTreeMap::new(), seen: BTreeSet::new(), header };
     let value = parser.expression(0).ok().filter(|_| parser.at == parser.tokens.len());
     (value, parser.header)
 }
@@ -609,17 +612,19 @@ impl Parser {
     }
 
     /// Whether `kind;` in a struct is a struct or union whose fields are used as the outer one's.
-    /// C ignores one with a tag there, and an enum only declares its constants.
+    /// C ignores one with a tag there, unless the compiler was told otherwise, and an enum only declares its constants.
     fn is_anonymous(&self, kind: &Type) -> bool {
-        matches!(kind, Type::Tag(index) if self.header.tags[*index].kind != Kind::Enum && self.header.tags[*index].name.is_none())
+        let Type::Tag(index) = kind else { return false };
+        let tag = &self.header.tags[*index];
+        tag.kind != Kind::Enum && (tag.name.is_none() || self.has_tagged_members && tag.body != Body::Unknown)
     }
 
     /// Whether a value of this type would hold a struct or union that is only declared so far.
-    /// The struct that is being read is one, so none holds itself.
+    /// The struct that is being read is one, so none holds itself. (C takes an enum there only if its type is known.)
     fn is_unfinished(&self, kind: &Type) -> bool {
         match self.header.resolve(kind) {
             Type::Array(of, _) => self.is_unfinished(of),
-            Type::Tag(index) => self.header.tags[*index].body == Body::Unknown,
+            Type::Tag(index) => self.header.tags[*index].kind != Kind::Enum && self.header.tags[*index].body == Body::Unknown,
             _ => false,
         }
     }

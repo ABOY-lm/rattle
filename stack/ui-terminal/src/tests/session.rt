@@ -729,9 +729,9 @@ fn another_mouse_button_is_told_and_does_nothing() {
         session.input(Input::Mouse { kind, button, x: 2, y: 0, modifiers: Modifiers::default() }).expect("it settles");
         session.focus().is_some()
     };
-    assert!(!mouse(MouseKind::Down, 2) && !mouse(MouseKind::Up, 2) && !mouse(MouseKind::Down, 1));
+    assert!(!mouse(MouseKind::Down, 2) && !mouse(MouseKind::Up, 2) && !mouse(MouseKind::Down, 1) && !mouse(MouseKind::Up, 1));
     assert!(mouse(MouseKind::Down, 0) && mouse(MouseKind::Up, 0));
-    let log = ["mousedown=2/2 2,0", "mouseup=2/0 2,0", "mousedown=1/4 2,0", "mousedown=0/1 2,0", "mouseup=0/0 2,0", "click=2,0"];
+    let log = ["mousedown=2/2 2,0", "mouseup=2/0 2,0", "mousedown=1/4 2,0", "mouseup=1/0 2,0", "mousedown=0/1 2,0", "mouseup=0/0 2,0", "click=2,0"];
     assert_eq!(session.state().log, log.map(|line| format!("m:{line}")));
 }
 

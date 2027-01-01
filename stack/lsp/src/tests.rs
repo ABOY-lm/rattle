@@ -987,6 +987,14 @@ fn a_module_in_braces_is_a_folder_of_the_files_below_it() {
         });
         assert_eq!(found, [Path::new(inside)], "{first}");
     }
+    for (first, wanted) in [("src/lib.rt", "src/a/c.rs"), ("src/lib.rs", "src/lib.rs")] {
+        let files = [(first, "#[path = \".\"]\nmod a { mod <|>c; }"), ("src/a/c.rs", ""), ("src/c.rs", "")];
+        let found = at_cursor(&files, |workspace, path, offset| {
+            let found = definitions(workspace, path, offset);
+            found.iter().map(|f| f.path.strip_prefix(&workspace.root).unwrap().to_owned()).collect::<Vec<_>>()
+        });
+        assert_eq!(found, [Path::new(wanted)], "{first}");
+    }
 }
 
 #[test]

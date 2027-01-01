@@ -40,6 +40,8 @@ pub struct Source {
     pub files: Vec<String>,
     /// The macros without parameters, in the order of their last definitions.
     pub macros: Vec<Macro>,
+    /// Whether `struct tag;` in a struct is a member without a name, as `-fms-extensions` has it.
+    pub has_tagged_members: bool,
 }
 
 /// The longest first, so that `<<=` isn't read as `<<` and `=`.
@@ -276,5 +278,5 @@ pub fn read(text: &str) -> Source {
     }
     let mut macros: Vec<(usize, Macro)> = macros.into_values().collect();
     macros.sort_by_key(|(order, _)| *order);
-    Source { tokens, files, macros: macros.into_iter().map(|(_, one)| one).collect() }
+    Source { tokens, files, macros: macros.into_iter().map(|(_, one)| one).collect(), has_tagged_members: false }
 }

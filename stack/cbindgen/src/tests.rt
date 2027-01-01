@@ -964,13 +964,29 @@ fn what_depends_on_a_test_build_is_as_it_is_without_one() {
         #[cfg_attr(not(test), doc = \"Said.\", repr(C))] struct It { x: u8, #[cfg(test)] y: u8 }
         #[cfg_attr(test, unsafe(no_mangle))] extern \"C\" fn inside() {}
         #[cfg(not(test))] #[unsafe(no_mangle)] extern \"C\" fn also() {}
+        #[unsafe(no_mangle)] extern \"C\" fn one(#[cfg(test)] a: u8, b: u64) {}
         ",
     )]);
     assert!(written.left_out.is_empty(), "{:?}", written.left_out);
     assert!(written.header.contains("/** Said. */\nstruct It {\n    uint8_t x;\n};"), "{}", written.header);
     has(&written.header, "void outside(const It *a);");
     has(&written.header, "void also(void);");
+    has(&written.header, "void one(uint64_t b);");
     assert!(!written.header.contains("inside"), "{}", written.header);
+}
+
+#[test]
+fn a_transparent_struct_whose_field_depends_on_the_build_is_left_out() {
+    let written = header_of(&[(
+        "src/lib.rt",
+        "
+        #[repr(transparent)] struct Wrap(#[cfg(unix)] u32, #[cfg(windows)] f64);
+        #[unsafe(no_mangle)] extern \"C\" fn f(a: Wrap) {}
+        ",
+    )]);
+    assert!(!written.header.contains("void f"), "{}", written.header);
+    let is_told = |(name, reason): &(String, String)| name == "f" && reason.contains("only there under `cfg(unix)`");
+    assert!(written.left_out.iter().any(is_told), "{:?}", written.left_out);
 }
 
 #[test]

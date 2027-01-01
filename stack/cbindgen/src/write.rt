@@ -287,6 +287,9 @@ impl<'a> Writer<'a> {
     fn held(&mut self, module: usize, fields: &[Field], by_value: bool, depth: usize) -> Result<Settled, No> {
         let mut held = Settled { ty: CType::Nothing, never_null: false };
         for field in fields {
+            if let Some(condition) = &field.condition {
+                return unsaid(&format!("a field that is only there under `{condition}`"));
+            }
             let settled = self.settle(module, &field.ty, by_value, depth + 1)?;
             if settled.ty != CType::Nothing {
                 held = settled;

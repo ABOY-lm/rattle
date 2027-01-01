@@ -480,7 +480,9 @@ impl<'a> Reader<'a> {
                 Some(condition) => Type::Other(format!("a parameter that is only there under `{condition}`")),
                 None => ty,
             };
-            found.push((name, ty));
+            if !attributes.test {
+                found.push((name, ty));
+            }
             if !self.eat_sign(',') && self.at < self.end {
                 found.push((None, self.unread()));
             }
