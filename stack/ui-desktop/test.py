@@ -742,7 +742,8 @@ def feature_report(work, env):
             with redirect_stdout(messages):
                 check(work, env)
             status = "works"
-        except (AssertionError, OSError, subprocess.SubprocessError, SystemExit) as error:
+        except (Exception, SystemExit) as error:
+            # Whatever a check raises, its rows say so and the other checks still run.
             print(messages.getvalue(), end="", file=sys.stderr)
             traceback.print_exception(error, file=sys.stderr)
             failures.append(check.__name__)
