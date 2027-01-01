@@ -537,7 +537,7 @@ impl<'s> Resolver<'s> {
         }
     }
 
-    /// Record `error` in the resolver's diagnostics, at `place`, or with no location when `place` is `None`.
+    /// Record `error` in the resolver's diagnostics at `place`, or at the top of the first file when `place` is `None`.
     pub(crate) fn report_at(&mut self, place: Option<(FileId, Span)>, error: Error)
         ensures keeps { KeepsItems self.old self.new }
         ensures errors { length self.old.errors < length self.new.errors }
