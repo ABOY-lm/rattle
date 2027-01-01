@@ -449,7 +449,7 @@ impl<'a> Search<'a> {
             && !self.definitions.macros.contains_key(&id)
     }
 
-    /// Shows names owned by `parent` through `found`, including public bindings from its later runs.
+    /// Shows the shared names of `parent` through `found`, then the public bindings of each of its runs, the newest first.
     fn visit_own_names(&self, parent: ItemId, found: &mut Found) {
         let mut shared = Vec::new();
         self.definitions.names().push_shared(parent, &mut shared);
