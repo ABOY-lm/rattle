@@ -430,7 +430,8 @@ impl Session {
         self.mark_moved_in(&renewed)
     }
 
-    /// Marks the batches whose lines have moved in these modules, and says whether computing a value may have moved with them.
+    /// Marks the batches that a line move makes stale in these modules, and says whether computing a value
+    /// may have run code that moved or was never checked.
     fn mark_moved_in(&mut self, modules: &[ItemId]) -> bool {
         let files = with_expansions(&self.passes.scope, modules);
         let mut anchors = std::mem::replace(&mut self.batches.anchors, Anchors::new());
@@ -469,7 +470,8 @@ impl Session {
         Some(has_moved(&self.passes.scope, batch, &last.mir().printed))
     }
 
-    /// Marks every batch if a file was renamed, and the built-in batch otherwise if its MIR names other files.
+    /// Marks every batch that has a last MIR if a file was renamed, and otherwise only the built-in batch
+    /// if its MIR names other files.
     fn mark_users_of_files(&mut self) {
         let (scope, files, mut stale) = (&self.passes.scope, self.batches.built_ins, Vec::new());
         let is_renamed = self.has_renamed_file();
@@ -518,7 +520,7 @@ impl Session {
         }
     }
 
-    /// Keeps a batch and sets it, raising its version by `increase`.
+    /// Keeps a batch and sets it, raising an existing version by `increase`; a new batch starts at 0.
     fn add_batch(&mut self, batch: Arc<Batch>, increase: u64)
         ensures set { HasBatch self.new.engine.inputs (batch).id }
         ensures kept { AreInputs self.new.engine.inputs (IsInput self.old.engine.inputs) }
@@ -537,7 +539,8 @@ impl Session {
         }
     }
 
-    /// Stores a batch under its key, raising its version by `increase` so a query sees the change.
+    /// Stores a batch under its key, raising an existing version by `increase` so a query sees the change;
+    /// a new batch starts at 0.
     fn set_batch(&mut self, batch: Arc<Batch>, increase: u64)
         ensures set { HasBatch self.new.engine.inputs (batch).id }
         ensures kept { AreInputs self.new.engine.inputs (IsInput self.old.engine.inputs) }
