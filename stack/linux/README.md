@@ -17,7 +17,7 @@ proofs and gives a program plain memory in pages of its own.
 | `Ring::new` | A pair of queues shared with Linux. `Unsupported` where the system doesn't allow them |
 | `Ring::read`, `write`, `fsync` | Ask for an operation at an offset of a file and give a `Ticket`. A full ring gives the buffer back |
 | `Ring::accept`, `receive`, `send` | The same for TCP: the next connection of a listener, which comes in `Done::accepted`, and bytes of a connection |
-| `Ring::timer`, `cancel` | An answer after some time, and giving up a request. Its answer still comes, with the error `ECANCELED` or with what was done by then |
+| `Ring::timer`, `cancel` | An answer after some time, and giving up a request. Its answer still comes, with the error `ECANCELED` (on Linux 5.6 also `Interrupted`) or with what was done by then |
 | `Ring::submit`, `take`, `wait` | Hand the requests over, take an answer that is there, or wait for the next one |
 
 ```rust
