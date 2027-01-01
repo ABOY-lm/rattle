@@ -19,7 +19,7 @@ impl Picks {
     fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
 }
 
-/// Emits one of 200 pages with a grid of seven items.
+/// Emits one of 400 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
@@ -45,10 +45,9 @@ pub(super) fn show(case: usize) {
     for index in 0..7 {
         let mut css = String::new();
         let spans = pick.below(5) == 0;
-        if spans {
-            // It asks for nothing, since a grid doesn't yet widen several tracks for one item.
-            css += &format!("{}:span 2", pick.of(&["grid-column", "grid-row"]));
-        } else {
+        if spans { css += &format!("{}:span 2", pick.of(&["grid-column", "grid-row"])); }
+        // On the first 200 pages an item over several tracks asks for nothing.
+        if !spans || case >= 200 {
             if pick.below(3) != 0 { css += &format!(";width:{}px", 5 + pick.below(50)); }
             if pick.below(3) != 0 { css += &format!(";height:{}px", 3 + pick.below(25)); }
             css += pick.of(&[

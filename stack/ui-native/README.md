@@ -208,10 +208,9 @@ their four parts name by number, and the others fill the free cells. Gaps,
 `justify-items` and `justify-self` for the columns.
 
 These are diagnosed: named lines and areas, `auto-fill`, `min-content`,
-`max-content` and `fit-content()`, percentages of a height that isn't given,
-and an item over several tracks that would make them larger. An item needs a
-width or height of its own if an automatic track depends on it and it holds a
-flex or grid container. A grid takes up to 1,000 items, and far fewer if the
-flow is dense.
+`max-content` and `fit-content()`, and percentages of a height that isn't given.
+An item needs a width or height of its own if an automatic track depends on it
+and it holds a flex or grid container. A grid takes up to 1,000 items, and far
+fewer if the flow is dense.
 
 The same `--native-boxes` run compares the flex and grid fixtures at the 1/64 px edge bound.

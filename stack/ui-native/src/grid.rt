@@ -487,6 +487,60 @@ fn spread(tracks: &mut [Sizing], mut free: i64, stretch: bool) {
     }
 }
 
+/// Divides `space` among the tracks `takers`, each up to its `room`, and returns what nobody could take.
+fn deal(mut space: i64, takers: &mut [(usize, i64)], more: &mut [i64]) -> i64 {
+    takers.sort_by_key(|taker: &(usize, i64)| taker.1);
+    let count = takers.len();
+    for (done, &mut (at, room)) in takers.iter_mut().enumerate() {
+        let share = (space / (count - done) as i64).min(room);
+        more[at] += share;
+        space -= share;
+    }
+    space
+}
+
+/// Spreads what an item misses over the tracks with an automatic minimum, and notes in `all` what each needs.
+fn widen(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, flexible: bool, all: &mut [i64]) {
+    // CSS Grid 11.5.1.
+    let takers: Vec<usize> = covered.filter(|&at: &usize| {
+        tracks[at].auto_min && tracks[at].flex.is_some() == flexible
+    }).collect();
+    if missing <= 0 || takers.is_empty() { return; }
+    let mut more = vec![0; tracks.len()];
+    let factors: i64 = takers.iter().map(|&at: &usize| tracks[at].flex.unwrap_or(0)).sum();
+    if flexible && factors > 0 {
+        let mut rest = 0;
+        for &at in &takers {
+            let exact = missing as u128 * tracks[at].flex.unwrap_or(0) as u128 + rest;
+            more[at] = (exact / factors as u128) as i64;
+            rest = exact % factors as u128;
+        }
+    } else {
+        let mut limited: Vec<(usize, i64)> = takers.iter().map(|&at: &usize| {
+            (at, tracks[at].limit.map_or(i64::MAX, |limit: i64| limit - tracks[at].base))
+        }).collect();
+        let left = deal(missing, &mut limited, &mut more);
+        // Past the limits only automatic ones grow on, if there are any.
+        let open = takers.iter().any(|&at: &usize| tracks[at].auto_max);
+        let mut others: Vec<(usize, i64)> = takers.iter().filter(|&&at: &&usize| tracks[at].auto_max || !open)
+            .map(|&at: &usize| (at, i64::MAX)).collect();
+        deal(left, &mut others, &mut more);
+    }
+    for (all, more) in all.iter_mut().zip(more) { *all = (*all).max(more); }
+}
+
+/// Spreads what an item misses over the limits of automatic tracks. Those that have none yet take all of it.
+fn raise(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, all: &mut [i64]) {
+    let takers: Vec<usize> = covered.filter(|&at: &usize| tracks[at].auto_max).collect();
+    if missing <= 0 || takers.is_empty() { return; }
+    let open = takers.iter().any(|&at: &usize| tracks[at].limit.is_none());
+    let mut more = vec![0; tracks.len()];
+    let mut takers: Vec<(usize, i64)> = takers.into_iter().filter(|&at: &usize| tracks[at].limit.is_none() || !open)
+        .map(|at: usize| (at, i64::MAX)).collect();
+    deal(missing, &mut takers, &mut more);
+    for (all, more) in all.iter_mut().zip(more) { *all = (*all).max(more); }
+}
+
 /// The size of one `fr` divided by `SCALE`, as factors are kept multiplied by it.
 #[derive(Clone, Copy)]
 struct Share { units: u128, of: u128 }
@@ -568,19 +622,50 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
     for track in tracks.iter_mut() {
         if let Some(limit) = track.limit { track.limit = Some(limit.max(track.base)); }
     }
-    // Then the ones on several tracks. They may not need more than those have.
-    for (at, item) in items.iter().enumerate() {
-        if item.tracks[axis].len() == 1 || !automatic(item, tracks) { continue; }
-        let [least, most] = ask(item, tracks, at)?;
-        let covered = &tracks[item.tracks[axis].clone()];
-        let flexible = covered.iter().any(|track: &Sizing| track.flex.is_some());
-        let widens = covered.iter().any(|track: &Sizing| track.auto_min && track.flex.is_some() == flexible);
-        let limits = covered.iter().map(|track: &Sizing| track.limit.unwrap_or(track.base)).sum::<i64>()
-            + gap * (covered.len() as i64 - 1);
-        if widens && total(covered, gap) < least
-            || !flexible && covered.iter().any(|track: &Sizing| track.auto_max) && limits < most {
-            return Err((Some(item.slot), "a grid item over several tracks that would make them larger"));
+    // Then the ones on several tracks: shorter ones first, and after them those with a track that takes a share.
+    let flexible = |item: &Item, tracks: &[Sizing]| {
+        tracks[item.tracks[axis].clone()].iter().any(|track: &Sizing| track.flex.is_some())
+    };
+    let mut wide: Vec<usize> = (0..items.len()).filter(|&at: &usize| {
+        items[at].tracks[axis].len() > 1 && automatic(&items[at], tracks)
+    }).collect();
+    let group = |at: usize, tracks: &[Sizing]| (flexible(&items[at], tracks), items[at].tracks[axis].len());
+    wide.sort_by_key(|&at: &usize| group(at, tracks));
+    let mut next = 0;
+    while next < wide.len() {
+        let kind = group(wide[next], tracks);
+        let mut end = next;
+        while end < wide.len() && (group(wide[end], tracks) == kind || kind.0) { end += 1; }
+        // Items of one group don't see what the others add. Each track gets the most that one of them asks for.
+        let mut more = vec![0; tracks.len()];
+        for &at in &wide[next..end] {
+            let covered = items[at].tracks[axis].clone();
+            let [least, _] = ask(&items[at], tracks, at)?;
+            let missing = least - total(&tracks[covered.clone()], gap);
+            widen(tracks, covered, missing, kind.0, &mut more);
         }
+        for (track, more) in tracks.iter_mut().zip(&more) {
+            track.base += *more;
+            track.limit = track.limit.map(|limit: i64| limit.max(track.base));
+        }
+        if !kind.0 {
+            let mut more = vec![0; tracks.len()];
+            for &at in &wide[next..end] {
+                let covered = items[at].tracks[axis].clone();
+                let [_, most] = ask(&items[at], tracks, at)?;
+                let mut missing = most - gap * (covered.len() as i64 - 1);
+                for track in &tracks[covered.clone()] { missing -= track.limit.unwrap_or(track.base); }
+                raise(tracks, covered, missing, &mut more);
+            }
+            for &at in &wide[next..end] {
+                for index in items[at].tracks[axis].clone() {
+                    let track = &mut tracks[index];
+                    if track.auto_max { track.limit = Some(track.limit.unwrap_or(track.base) + more[index]); }
+                    more[index] = 0;
+                }
+            }
+        }
+        next = end;
     }
     for track in tracks.iter_mut() { track.limit = Some(track.limit.unwrap_or(track.base)); }
     if let Some(size) = room.size {
