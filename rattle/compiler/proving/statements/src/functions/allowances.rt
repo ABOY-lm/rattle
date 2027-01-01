@@ -487,9 +487,10 @@ pub(crate) fn define_effects<'a>(
 
 /// Builds the effect terms for methods of `declared` that are not in `left_out`.
 ///
-/// For each included plain method, this reads its `<name>-allows` field from `this_call` and wraps it as
-/// `these_effects` or `ignoring_effects` (depending on [`has_traits_spec`]), with one `at_any_argument` layer
-/// per parameter. For each included counted method, it emits an `effects_with` term for that field.
+/// For each included plain method, this projects its `<name>-allows` field from the local before `this_call`
+/// and applies it to `this_call`, then wraps it as `these_effects` or `ignoring_effects` (depending on
+/// [`has_traits_spec`]), with one `at_any_argument` layer per parameter. For each included counted method,
+/// it emits an `effects_with` term for that field.
 /// Returns an error if a trait-spec lookup fails.
 fn effects_of_methods<'a>(
     summaries: &Summaries,
