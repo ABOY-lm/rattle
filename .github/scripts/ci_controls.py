@@ -19,7 +19,8 @@ whose context moved is an error, never a silent pass. The bug is planted in a
 copy of .github/ in a temporary folder; the test classes that hold the named
 tests run there, and the control is caught only when exactly the named tests
 fail in them and nothing errors. A test of another class that the bug breaks too
-isn't seen. The whole module runs in a copy with no bug first, and has to pass:
+isn't seen. A row that names a class after the module (MODULE.CLASS, or
+MODULE.CLASS.TEST) runs only that. The whole module runs in a copy with no bug first, and has to pass:
 one that fails there, since the copy lacks a file it reads, would seem to catch
 every bug. Any other result (no failure, another test failing, an import error, a crash)
 fails this script. Each bug is a plausible regression, never a raise or a
