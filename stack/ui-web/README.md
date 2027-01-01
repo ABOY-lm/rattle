@@ -456,6 +456,32 @@ shrinks the page itself needs nothing more, and `keyboard` stays 0.
 checked in Chrome when this was written, by a test that is not in this
 repository; the tests here check what the app reads.
 
+## Links that open the app
+
+```rust
+use ui_state::app_links::AppLinks;
+use ui_web::opened;
+
+const LINKS: AppLinks<'static> = AppLinks { hosts: &["notes.example.org"], schemes: &["web+notes"] };
+
+opened::listen("opened")?; // once, as the app starts
+// ... and on each custom event "opened":
+if let Some(address) = opened::read(detail) {
+    history.open(&LINKS, &address)?; // or why it was refused
+}
+```
+
+The first address is the one the page was opened with, so the app starts at
+the page a link names; the server answers every page path with the app's HTML.
+An installed app hears of each later link too, in a browser that has
+`launchQueue`. Set `one_window` in its
+[`Manifest`](../ui-pwa/README.md) so that such a link goes to the open window.
+[`AppLinks`](../ui-state/README.md#links-that-open-the-app) decides which
+address is the app's, and refuses the rest. The address bar stays as it is.
+[The opened example](examples/opened.rt) shows where each link leads.
+It was tried in Chrome with good and bad ones when it was written; that test is
+not in this repository.
+
 ## Heavy work in a browser worker
 
 A handler that computes for a second holds up typing, scrolling and

@@ -9,6 +9,7 @@ use ui_state::events::{Control, Event};
 use ui_state::runtime::{App, Outbox};
 use ui_web::safe_area::{self, CLEAR, Covered};
 
+/// A screen with a bar at its end.
 struct Screen;
 
 impl App for Screen {
@@ -48,6 +49,7 @@ impl App for Screen {
     }
 }
 
+/// Starts the app in the page.
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_start() -> usize {
     ui_web::start::<Screen>("none".to_owned())

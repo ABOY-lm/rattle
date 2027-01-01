@@ -3959,9 +3959,13 @@ rows:
     area: frontend
     feature: "Links that open the app"
     rust: "Rust UI libraries: deep link plugins"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1460
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    origin: fork
+    evidence: [stack/ui-state/src/app_links.rt, stack/ui-web/src/opened.rt]
+    test_file: stack/ui-state/src/tests/app_links.rt
+    test_name: a_link_to_the_apps_site_or_scheme_goes_to_its_route
+    reason: "In a browser: a link goes to the right route, and another site's or an unknown one is refused. It was tried in Chrome when it was written; no test here does that yet."
   - id: ui-print
     area: frontend
     feature: "Print a page"

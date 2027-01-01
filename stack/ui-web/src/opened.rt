@@ -1,0 +1,48 @@
+#![dialect(Rust)]
+
+//! Hear which address the page was opened with, and those that open an
+//! installed app again while it runs, over `script`. Issue #1460.
+//!
+//! Owns: the snippet that asks the browser, and reading what it sends.
+//! Never absorbs: whether an address is the app's and which route it names,
+//! which is `ui_state::app_links`', or the address bar.
+//!
+//! The property it keeps, tested in `tests/opened.rt`: only an address the
+//! snippet sent is read, and it is passed on as it is, not trusted.
+
+use crate::js::Answer;
+use crate::script::{ScriptError, run};
+
+// The browser hands an installed app the address it was started with too,
+// which the page already has: that one is not sent twice.
+const SNIPPET: &str = "const {signal} = channel;
+if (signal.aborted) return;
+const own = location.origin;
+const open = address => channel.send(address.startsWith(own + '/') ? address.slice(own.length) : address);
+const first = location.href;
+open(first);
+if (!window.launchQueue) return;
+let started = false;
+launchQueue.setConsumer(({targetURL}) => {
+    if (!targetURL) return;
+    if (started || targetURL !== first) open(targetURL);
+    started = true;
+});
+await new Promise(done => signal.addEventListener('abort', done));";
+
+/// Sends the address the page was opened with, then each one that opens an
+/// installed app which is already running. Call it once, as the app starts.
+/// Give what `read` makes of the answers to `ui_state::app_links`.
+pub fn listen(channel: &str) -> Result<(), ScriptError> {
+    run(channel, SNIPPET)
+}
+
+/// Reads the detail of a custom event on the channel: a path such as
+/// `/blog/42?q=a#b` on the page's own site, or else a full address. `None`
+/// when it is not one that `listen` sends.
+pub fn read(detail: &str) -> Option<String> {
+    match Answer::read(detail)? {
+        Answer::Message(address) => address.as_str().map(str::to_owned),
+        Answer::Done(_) | Answer::Failed(_) => None,
+    }
+}

@@ -43,6 +43,13 @@ fn the_manifest_carries_colors_icons_and_escapes_text() {
 }
 
 #[test]
+fn a_link_goes_to_the_open_window_when_asked() {
+    let manifest = Manifest { one_window: true, ..Manifest::new("Notes") };
+    let text = manifest.to_json();
+    assert!(text.ends_with(r#","launch_handler":{"client_mode":"focus-existing"}}"#), "{text}");
+}
+
+#[test]
 fn the_version_is_stable_and_changes_with_any_byte_or_name() {
     let a = files(&[("index.html", "<p>1</p>"), ("app.js", "x")]);
     assert_eq!(version(&a), version(&a.clone()));

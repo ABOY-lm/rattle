@@ -23,6 +23,7 @@ pub mod js;
 pub mod languages;
 pub mod lazy;
 pub mod notify;
+pub mod opened;
 pub mod print;
 pub mod safe_area;
 pub mod script;

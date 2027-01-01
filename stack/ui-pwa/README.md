@@ -31,6 +31,8 @@ app.icons.push(Icon { src: "icon-192.png".into(), sizes: "192x192".into(), kind:
 write(Path::new("site"), &app, "index.html", &["index.html", "app.js", "pwa.js", "icon-192.png"])?;
 ```
 
+Set `app.one_window = true` to have a link that opens the installed app go to its open window, which hears of it through [`ui_web::opened`](../ui-web/README.md#links-that-open-the-app). A browser that does not know the setting opens a window as it likes.
+
 | The worker | Why |
 |---|---|
 | Caches every listed file and the manifest when it installs, bypassing the HTTP cache | An install never keeps a stale copy |
