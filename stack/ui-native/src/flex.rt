@@ -138,7 +138,7 @@ pub(super) struct Properties {
     pub(super) justify: Align,
     pub(super) content_align: ContentAlign,
     min: [Option<Length>; 2],
-    max: [Option<Length>; 2],
+    pub(super) max: [Option<Length>; 2],
 }
 
 impl Default for Properties {
