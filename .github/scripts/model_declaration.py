@@ -34,8 +34,10 @@ DECL = re.compile(r"^(?P<harness>[A-Za-z][\w .+/-]*?)\s*\((?P<model>[^()]+)\)$")
 TWICE = re.compile(r"^(?P<harness>[A-Za-z][\w .+/-]*?)\s*\(\s*(?P<inner>(?P=harness)\s*\([^()]+\))\s*\)$", re.I)
 # A declaration and then what it did, without the words "and what it did".
 SAID = re.compile(r"^(?P<named>[A-Za-z][\w .+/-]*?\s*\([^()]+\))(?::|,(?=\s+(?:which|that|who|it)\b))?\s+(?!(?:and|with|plus|or)\b)[a-z]")
-# One more tool, named after what the first one did.
-ALSO = re.compile(r"\band\s+((?:Antigravity|ChatGPT|Claude|Codex|Copilot|Cursor|Gemini)\b[\w .+/-]*?\s*\([^()]+\))")
+# One more tool, named after what the first one did: its name, with a model or at the end of a part of the list.
+# "Cursor settings (optional)" names what was written, and no tool.
+ALSO = re.compile(r"\band\s+((?:(?:GitHub|Google|OpenAI)\s+)?(?:Aider|Antigravity|ChatGPT|Claude|Cline|Codex|Copilot|Cursor|Devin|Gemini|OpenCode|Windsurf)"
+                  r"(?:\s+[A-Z\d][\w.+/-]*)*(?:\s*\([^()]+\)|(?=\s*(?:[,;]|\.?$))))")
 VAGUE = {"auto", "latest", "default", "unknown", "any", "best", "max", "fast", "thinking", "pro", "mini"}
 # Words that name no exact model by themselves, so a versionless model made only
 # of them is a placeholder, a family or a bare tool name rather than a model id.
