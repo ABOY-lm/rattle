@@ -437,11 +437,13 @@ rows:
     area: library
     feature: "mmap, mprotect and io_uring on Linux"
     rust: "libc and io-uring crates"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    achieved_at: 2027-01-01
     issue: 239
-    reason: "library/mapped gives each block its own pages. stack/linux maps files, protects pages, and reads and writes files with io_uring, for programs built with no proof. io_uring on sockets is missing."
-    done_steps: [an allocator of mapped pages, mprotect, file mappings, io_uring - files]
-    open_steps: [io_uring - sockets]
+    evidence: [stack/linux/src/mapping.rt, stack/linux/src/ring.rt]
+    test_file: stack/linux/src/tests.rt
+    test_name: a_ring_serves_connections_in_the_order_in_which_they_speak
   - id: lib-async-executor
     area: library
     feature: "An async runtime: executor, timers and non-blocking sockets"

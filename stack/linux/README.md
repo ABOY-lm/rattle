@@ -1,7 +1,7 @@
 # linux
 
 Calls of Linux that Rattle's `std` doesn't have yet. So far: files mapped into memory, the protection of pages, and
-reads and writes through `io_uring`.
+operations on files and sockets through `io_uring`.
 
 The crate calls the C library, so a program that uses it links one and is built with `--unproved`. `library/mapped` has
 proofs and gives a program plain memory in pages of its own.
@@ -16,6 +16,8 @@ proofs and gives a program plain memory in pages of its own.
 | `as_slice`, `as_ptr`, `as_mut_ptr` | The bytes without a copy. `as_slice` is `unsafe`, because another process may change or shorten the file |
 | `Ring::new` | A pair of queues shared with Linux. `Unsupported` where the system doesn't allow them |
 | `Ring::read`, `write`, `fsync` | Ask for an operation at an offset of a file and give a `Ticket`. A full ring gives the buffer back |
+| `Ring::accept`, `receive`, `send` | The same for TCP: the next connection of a listener, which comes in `Done::accepted`, and bytes of a connection |
+| `Ring::timer`, `cancel` | An answer after some time, and giving up a request. Its answer still comes, with the error `ECANCELED` or with what was done by then |
 | `Ring::submit`, `take`, `wait` | Hand the requests over, take an answer that is there, or wait for the next one |
 
 ```rust
@@ -56,9 +58,21 @@ in any order. A read or write can move fewer bytes than asked, as in `std`. Drop
 waiting, throws away what was never submitted, and returns once Linux has let go of every buffer. That can take a
 while if a disk is slow.
 
+To give up on a connection that stays silent, ask for a timer together with the bytes:
+
+```rust
+let bytes = ring.receive(&stream, vec![0; 4096]).expect("there is room");
+let late = ring.timer(std::time::Duration::from_secs(10)).expect("there is room");
+if ring.wait()?.ticket == late {
+    ring.cancel(bytes)?;
+}
+```
+
+Two requests on the same connection or file can be carried out in any order. So wait for the answer before sending more.
+
 Many containers forbid `io_uring`. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
 
 ## Not here yet
 
-`io_uring` has no operations on sockets yet, no timeouts and no registered buffers. Huge pages, `mremap`, `madvise` and
+`io_uring` has no `connect`, no UDP or Unix sockets and no registered buffers yet. Huge pages, `mremap`, `madvise` and
 executable pages are missing too. The crate is empty on other systems.
