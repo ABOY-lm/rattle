@@ -80,11 +80,13 @@ words:
   - {"word": "store", "meaning": "A place that keeps data, as in Rust's object_store crate"}
   - {"word": "orm", "meaning": "Object-relational mapper: rows of a database as structs, the word Rust's sea-orm uses"}
   - {"word": "openid", "meaning": "OpenID Connect, the standard for signing in through another provider"}
+  - {"word": "passkeys", "meaning": "Passkeys, the keys that WebAuthn signs in with instead of a password"}
   - {"word": "pdf", "meaning": "Portable Document Format"}
   - {"word": "playground", "meaning": "A page to try the language on, as the Rust Playground"}
   - {"word": "port", "meaning": "Porting components from another language or library into Rattle"}
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
+  - {"word": "protobuf", "meaning": "Protocol Buffers binary messages"}
   - {"word": "proofs", "meaning": "Proofs"}
   - {"word": "publish", "meaning": "Send files to the place where others get them, as in `cargo publish`"}
   - {"word": "pwa", "meaning": "Progressive web app"}
