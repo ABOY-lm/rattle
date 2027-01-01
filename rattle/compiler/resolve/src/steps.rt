@@ -584,7 +584,7 @@ fn push_future_drop<'s>(
     }
 }
 
-/// Returns whether every parameter after the receiver of `id` implements `trait_id`.
+/// Returns whether every parameter of `id`, including a receiver when present, implements `trait_id`.
 ///
 /// Returns `false` for a `pin` reference parameter, because its caller keeps it. Clears and reuses `types`.
 fn all_parameters_have(
@@ -653,7 +653,7 @@ pub(crate) fn fields<'s>(
 
 /// Builds the whole outline of the written type in `entry` and pushes it into the batch.
 ///
-/// Does nothing for an entry that is not a written type. Records in `batch` whether the type's table has an assumed marker.
+/// Does nothing for an entry that is not a written type. Records in `batch.has_assumed_marker` whether the inference table `batch.types.table()` holds an assumed marker.
 fn push_fields<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
@@ -729,7 +729,7 @@ fn push_members<'s>(definitions: &Definitions, owner: &Declared<'s>, batch: &mut
 
 /// Builds the definition of one value, a function or a constant, and pushes it into the batch.
 ///
-/// A function also has its unwritten obligations checked and its implied lifetimes added to its module. Returns the first error.
+/// A function also has its unwritten obligations checked and its implied lifetime bounds added to the function and its related items, which `push_unwritten` adds to the batch. Returns the first error.
 fn push_value<'s>(
     definitions: &Definitions,
     entry: &Declared<'s>,
