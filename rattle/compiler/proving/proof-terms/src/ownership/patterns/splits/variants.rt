@@ -435,6 +435,7 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether this call is to a function that splits a slice mutably (`first`, `last`, or `middle`).
     fn splits_mutably(&self, callee: CalleeId<'a>) -> bool {
         let Callee::Function(declared, _) = self.function.callee(callee) else {
             return false;
@@ -470,6 +471,7 @@ impl<'a> Builder<'a> {
             || is_entered && self.reached_at(place).is_some()
     }
 
+    /// Whether any place indexes into this slice by element.
     pub(super) fn is_indexed(&self, slice: Place<'a>) -> bool {
         let places = self.function.places();
         for place in places.all() {
@@ -493,6 +495,9 @@ impl<'a> Builder<'a> {
         tested
     }
 
+    /// The readings for this variant's tag and known fields, used to carry their values.
+    ///
+    /// The tag reading is included only when the enum has more than one variant.
     fn readings(&mut self, known: &KnownVariant<'a>) -> Vec<Reading<'a>> {
         let (x, ty, mut readings) = (self.exprs, self.type_of(known.place), Vec::new());
         if self.variant_count(known.place) > 1 {
@@ -560,6 +565,9 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Moves carried variant information that lives inside `place` so it follows the value being passed.
+    ///
+    /// `start` is prefixed to the remaining route for each moved entry.
     fn pass_carried(&mut self, place: Place<'a>, start: &[Hop<'a>]) {
         let Some((root, prefix)) = self.route_to(place) else {
             return;
@@ -588,6 +596,7 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether any field of this variant is projected as a place under `place`.
     fn uses_fields(&self, place: Place<'a>, variant: u32) -> bool {
         for index in 0..count(self.field_count(place, variant)) {
             if self.field_place(place, variant, index).is_some() {
@@ -614,6 +623,7 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether any carried variant information lives inside this place.
     pub(crate) fn carries_variants(&self, place: Place<'a>) -> bool {
         let Some((root, prefix)) = self.route_to(place) else {
             return false;
@@ -626,6 +636,7 @@ impl<'a> Builder<'a> {
         false
     }
 
+    /// Drops carried variant information that lives inside a place being changed.
     pub(crate) fn forget_carried(&mut self, changed: Place<'a>) {
         if let Some((root, prefix)) = self.route_to(changed) {
             self.state
@@ -636,6 +647,7 @@ impl<'a> Builder<'a> {
 
     // Cuts
 
+    /// Restates carried readings for temporary holders at a cut, tying each to the current value.
     pub(crate) fn restate_carried(&mut self, ties: &mut Vec<Expr<'a>>) {
         let x = self.exprs;
         for mut it in std::mem::take(&mut self.state.carried) {
@@ -650,6 +662,7 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Records proofs that carried readings required by the target state hold on arrival.
     pub(crate) fn arrive_carried(&self, target: &State<'a>, ties: &mut Vec<Expr<'a>>) {
         for wanted in &target.carried {
             if let Some(it) = self.state.carried_like(wanted) {
@@ -662,6 +675,9 @@ impl<'a> Builder<'a> {
 
     // Across a call
 
+    /// Builds the crossing data for a call that carries variants across a split.
+    ///
+    /// Returns `None` when there is no passed model or this call is not a matching split.
     fn crossing(&self, called: &Called<'a>, values: &[Typed<'a>]) -> Option<Crossing<'a>> {
         let (model, split) = (self.state.passed_model()?, self.split_by(called, values)?);
         Some(Crossing {
