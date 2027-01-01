@@ -123,8 +123,8 @@ after HTML rendering.
 ## Textless flex
 
 Use `display: flex` on a supported element. This slice lays out one line
-in source order with row or column direction, grow, shrink, basis, and
-min and max sizes. Items start at the line's edge and stretch across it.
+in source order with row or column direction, gap, grow, shrink, basis,
+min and max sizes, cross-axis alignment and main-axis justification.
 The flex shorthand, `flex-basis: content` and explicit auto values
 participate in the same cascade.
 
@@ -135,13 +135,14 @@ distributes rounded 1/64 px shares and freezes items that hit their bounds.
 The available-size and freezing rules follow the
 [flexible-length algorithm](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths).
 
-The line is limited to 256 visible items. Gaps, alignment, wrapping, reverse
-directions, `order`, margins and unresolved intrinsic sizes are diagnosed. When a
+The line is limited to 256 visible items. Wrapping, reverse directions,
+`order`, margins and unresolved intrinsic sizes are diagnosed. When a
 subunit factor sum limits free space, the limit must be a whole layout unit.
 A nonempty nested flex container with definite dimensions can participate when its automatic
 minimum is available or it has an explicit main-axis minimum such as
 `min-width: 0` in a row. An unresolved cross-axis percentage uses the item's
 intrinsic size. Stretch applies to computed `auto` cross sizes. An unresolved
-percentage minimum is zero. Geometry and work limits also apply.
+percentage minimum is zero. Overflowing `space-around` and `space-evenly`
+align at the main-axis start. Geometry and work limits also apply.
 
 The same `--native-boxes` run compares the flex fixtures at the 1/64 px edge bound.

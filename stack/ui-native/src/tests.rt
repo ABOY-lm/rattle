@@ -641,19 +641,19 @@ fn hidden_modes_and_display_overrides_are_diagnosed() {
 /// Checks that flex rows grow from the basis and stretch only auto cross sizes.
 #[test]
 fn flex_rows_grow_from_the_basis_and_stretch_only_auto_cross_sizes() {
-    let root = node("main", "display:flex; width:95px; height:20px", vec![
+    let root = node("main", "display:flex; gap:5px; height:20px; align-items:stretch", vec![
         node("span", "flex:1 1 30px; height:10px", vec![]),
         node("div", "flex:2 1 20px", vec![]),
     ]);
     let boxes = layout(&page(&root)).unwrap();
     assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 45, 10));
-    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(45, 0, 50, 20));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(50, 0, 50, 20));
 }
 
 /// Checks that flex rows shrink in proportion to the inner bases.
 #[test]
 fn flex_rows_shrink_in_proportion_to_the_inner_bases() {
-    let root = node("main", "display:flex; width:90px", vec![
+    let root = node("main", "display:flex; gap:10px", vec![
         node("div", "width:70px; min-width:0; height:5px", vec![]),
         node("div", "width:50px; min-width:0; height:5px", vec![]),
     ]);
@@ -661,7 +661,7 @@ fn flex_rows_shrink_in_proportion_to_the_inner_bases() {
     let a = boxes.border_box(boxes.find(&[0]).unwrap());
     let b = boxes.border_box(boxes.find(&[1]).unwrap());
     assert_eq!(a.width.units(), 3360);
-    assert_eq!(b.x.units(), 3360);
+    assert_eq!(b.x.units(), 4000);
     assert_eq!(b.width.units(), 2400);
 }
 
@@ -698,16 +698,16 @@ fn textless_descendants_set_the_automatic_minimum() {
     assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(60, 0, 20, 10));
 }
 
-/// Checks that columns share the height and stretch across the width.
+/// Checks that columns align across the width and distribute the remaining height.
 #[test]
-fn columns_share_the_height_and_stretch_across_the_width() {
-    let root = node("main", "display:flex; flex-direction:column; height:120px", vec![
-        node("div", "flex:1 1 30px", vec![]),
+fn columns_align_across_the_width_and_distribute_the_remaining_height() {
+    let root = node("main", "display:flex; flex-direction:column; height:120px; gap:10px; align-items:center; justify-content:space-between", vec![
+        node("div", "height:30px; width:30px", vec![]),
         node("div", "height:20px; width:20px", vec![]),
     ]);
     let boxes = layout(&page(&root)).unwrap();
-    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 100));
-    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 100, 20, 20));
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(35, 0, 30, 30));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(40, 100, 20, 20));
 }
 
 /// Checks that subunit grow factors keep some free space.
@@ -748,14 +748,14 @@ fn unresolved_intrinsic_sizes_and_wrapping_are_diagnosed() {
     assert_eq!(error.diagnostics()[0].name, "flex-wrap");
 }
 
-/// Checks that gaps and alignment are refused by name, never ignored.
+/// Checks that overflowing distributed alignment starts at the content edge.
 #[test]
-fn gaps_and_alignment_are_refused_by_name() {
-    for (name, value) in [("gap", "5px"), ("row-gap", "5px"), ("column-gap", "5px"), ("align-items", "center"),
-                          ("align-self", "center"), ("justify-content", "center")] {
-        let root = node("main", &format!("display:flex; {name}:{value}"), vec![node("div", "", vec![])]);
-        let error = layout(&page(&root)).unwrap_err();
-        assert_eq!(error.diagnostics()[0].name, name);
+fn overflowing_distributed_alignment_starts_at_the_content_edge() {
+    for (justify, x) in [("space-around", 60), ("space-evenly", 60), ("center", 40)] {
+        let css = format!("display:flex; width:60px; padding-left:60px; justify-content:{justify}");
+        let root = node("main", &css, vec![node("div", "flex:none; width:100px; height:10px", vec![])]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(x, 0, 100, 10), "{justify}");
     }
 }
 
@@ -793,6 +793,29 @@ fn a_content_basis_uses_the_descendants_width() {
     assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 30, 10));
 }
 
+/// Checks that gap longhands and self alignment follow their axes.
+#[test]
+fn gap_longhands_and_self_alignment_follow_their_axes() {
+    let root = node("main", "display:flex; height:40px; row-gap:17px; column-gap:5px; align-items:flex-start", vec![
+        node("div", "width:20px; height:10px; align-self:flex-end", vec![]),
+        node("div", "width:20px; height:10px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 30, 20, 10));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(25, 0, 20, 10));
+}
+
+/// Checks that space evenly includes the space before the first item.
+#[test]
+fn space_evenly_includes_the_space_before_the_first_item() {
+    let children = (0..4).map(|_| node("div", "width:7px", vec![])).collect();
+    let root = node("main", "display:flex; gap:1px; justify-content:space-evenly", children);
+    let boxes = layout(&page(&root)).unwrap();
+    for (index, x) in [883, 2278, 3673, 5068].into_iter().enumerate() {
+        assert_eq!(boxes.border_box(boxes.find(&[index]).unwrap()).x.units(), x);
+    }
+}
+
 /// Checks that mixed flex violations freeze only the dominant sign.
 #[test]
 fn mixed_flex_violations_freeze_only_the_dominant_sign() {
@@ -825,7 +848,7 @@ fn a_flex_line_accepts_at_most_256_items() {
 #[test]
 fn a_nested_definite_flex_can_use_an_explicit_minimum() {
     let root = |minimum: &str| {
-        let css = format!("display:flex; width:40px; height:40px{minimum}");
+        let css = format!("display:flex; width:40px; height:40px; align-items:center{minimum}");
         node("main", "display:flex; height:80px", vec![node("div", &css, vec![
             node("div", "flex:1; height:8px", vec![]), node("div", "flex:1; height:16px", vec![]),
         ])])
@@ -836,8 +859,8 @@ fn a_nested_definite_flex_can_use_an_explicit_minimum() {
     let sized = root(";min-width:0");
     let boxes = layout(&page(&sized)).unwrap();
     assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 40, 40));
-    assert_eq!(boxes.border_box(boxes.find(&[0, 0]).unwrap()), rect(0, 0, 20, 8));
-    assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), rect(20, 0, 20, 16));
+    assert_eq!(boxes.border_box(boxes.find(&[0, 0]).unwrap()), rect(0, 16, 20, 8));
+    assert_eq!(boxes.border_box(boxes.find(&[0, 1]).unwrap()), rect(20, 12, 20, 16));
 }
 
 /// Pins the binary32 rounding of grow and shrink factors before distribution.
@@ -880,16 +903,14 @@ fn a_flex_item_does_not_resolve_its_cross_bounds_twice() {
 /// Checks that flex resets, shorthands and longhands use the same cascade.
 #[test]
 fn flex_globals_and_longhands_follow_the_winning_declarations() {
-    let root = node("main", "display:flex;flex:0 0 1rem;font-size:5px", vec![
-        node("div", "flex:inherit;flex-basis:2em;height:10px", vec![]),
-        node("div", "width:10px;flex:inherit;flex-basis:initial;height:10px", vec![]),
-        node("div", "width:6px;flex:none;flex-grow:1;flex:unset;height:10px", vec![]),
-        node("div", "width:3px;flex:inherit;height:10px", vec![]),
+    let root = node("main", "display:flex;flex:0 0 1rem;height:40px;align-self:start;align-items:end;gap:1em;font-size:5px", vec![
+        node("div", "flex:inherit;flex-basis:2em;height:10px;align-self:inherit", vec![]),
+        node("div", "width:10px;flex:inherit;flex-basis:initial;height:10px;align-self:unset", vec![]),
+        node("div", "width:6px;flex:none;flex-grow:1;flex:unset;height:10px;align-self:initial", vec![]),
     ]);
     let sheet = Sheet::parse("div:first-child {flex-basis:4em !important}").unwrap();
     let boxes = layout(&page(&root).sheet(&sheet)).unwrap();
-    for (index, expected) in [rect(0, 0, 20, 10), rect(20, 0, 10, 10), rect(30, 0, 6, 10), rect(36, 0, 16, 10)]
-        .into_iter().enumerate() {
+    for (index, expected) in [rect(0, 0, 20, 10), rect(25, 30, 10, 10), rect(40, 30, 6, 10)].into_iter().enumerate() {
         assert_eq!(boxes.content_box(boxes.find(&[index]).unwrap()), expected);
     }
 }
@@ -898,14 +919,14 @@ fn flex_globals_and_longhands_follow_the_winning_declarations() {
 #[test]
 fn flex_lengths_with_unknown_fonts_name_the_winning_declaration() {
     let root = node("main", "display:flex", vec![node("small", "", vec![])]);
-    let css = "small { flex:0 0 1em; flex-basis:3px } small { max-width:30px; max-width:1em }";
+    let css = "small { gap:1em; gap:initial; flex:0 0 1em; flex-basis:3px } small { max-width:30px; max-width:1em }";
     let sheet = Sheet::parse(css).unwrap();
     let error = layout(&page(&root).sheet(&sheet)).unwrap_err();
     assert_eq!(error.diagnostics().len(), 1);
     let issue = &error.diagnostics()[0];
     assert_eq!(issue.name, "max-width");
     assert_eq!(issue.at, At::Sheet { sheet: 0, offset: css.rfind("max-width").unwrap() });
-    let sheet = Sheet::parse("small { flex:0 0 1em; flex-basis:3px }").unwrap();
+    let sheet = Sheet::parse("small { gap:1em; gap:initial; flex:0 0 1em; flex-basis:3px }").unwrap();
     let boxes = layout(&page(&root).sheet(&sheet)).unwrap();
     assert_eq!(boxes.content_box(boxes.find(&[0]).unwrap()).width, Px::whole(3));
 }
@@ -913,27 +934,27 @@ fn flex_lengths_with_unknown_fonts_name_the_winning_declaration() {
 /// Checks that padding consumes room without gaining weight during shrinkage.
 #[test]
 fn flex_shrink_subtracts_padding_without_weighting_it() {
-    let root = node("main", "display:flex;width:90px", vec![
+    let root = node("main", "display:flex;gap:10px", vec![
         node("div", "flex:0 1 80px;padding:0 5px", vec![]),
         node("div", "flex:0 1 40px;padding:0 10px", vec![]),
     ]);
     let boxes = layout(&page(&root)).unwrap();
     assert_eq!(boxes.content_box(boxes.find(&[0]).unwrap()), rect(5, 0, 40, 0));
-    assert_eq!(boxes.content_box(boxes.find(&[1]).unwrap()), rect(60, 0, 20, 0));
-    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(50, 0, 40, 0));
+    assert_eq!(boxes.content_box(boxes.find(&[1]).unwrap()), rect(70, 0, 20, 0));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(60, 0, 40, 0));
 }
 
-/// Checks that a hidden flex child gets no box and no room.
+/// Checks that a hidden flex child contributes neither a box nor a gap.
 #[test]
-fn a_hidden_flex_item_leaves_only_its_input_slot() {
-    let root = node("main", "display:flex", vec![
+fn a_hidden_flex_item_leaves_its_input_slot_but_no_gap() {
+    let root = node("main", "display:flex;gap:5px", vec![
         node("span", "width:10px", vec![]),
         node("div", "display:none;flex:100 0 90px", vec![Element::text("hidden")]),
         node("div", "width:20px", vec![]),
     ]);
     let boxes = layout(&page(&root)).unwrap();
     assert_eq!(boxes.find(&[1]), None);
-    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(10, 0, 20, 0));
+    assert_eq!(boxes.border_box(boxes.find(&[2]).unwrap()), rect(15, 0, 20, 0));
 }
 
 /// Refuses reordering with the original stylesheet location.
