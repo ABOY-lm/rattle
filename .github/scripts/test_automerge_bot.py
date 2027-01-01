@@ -10,7 +10,7 @@ import automerge_bot as B
 class Boxes(unittest.TestCase):
     """boxes(): a PR without the tools/check.py line is sent back; one that has it now gets its runs."""
 
-    def go(self, body, step="failure", minutes=5, files=(), started_by=(), **run):
+    def go(self, body, step="failure", minutes=5, files=(), started_by=(), runs=1, refused=(), **run):
         sha = "0123456789ab" + "c" * 28
         pr = {"number": 7, "head": {"sha": sha}, "body": body, "created_at": "2026-12-24T00:00:00Z",
               "user": {"type": "User", "login": "someone"}, "commits": [sha], "files": list(files),
@@ -21,11 +21,14 @@ class Boxes(unittest.TestCase):
 
         def gh(path, *args, data=None):
             if "-X" in args:
-                return posts.append(path)
+                posts.append(path)
+                if path.split("/")[-2] in refused:
+                    raise subprocess.CalledProcessError(1, "gh", stderr="This workflow is already running")
+                return None
             return {"jobs": [{"steps": [{"name": B.BOX_STEP, "conclusion": step}]}, {"steps": None}]}
         with mock.patch.object(B, "gh", gh), mock.patch.object(B, "acting", lambda: True), \
                 mock.patch.object(B, "open_prs", lambda: [pr]), mock.patch.object(B, "log"), \
-                mock.patch.object(B, "gh_pages", lambda path: [run]), \
+                mock.patch.object(B, "gh_pages", lambda path: [dict(run, id=n + 1) for n in range(runs)]), \
                 mock.patch.object(B.pr_box, "read", lambda repo, number: pr), \
                 mock.patch.object(B, "say", lambda number, text, mark: said.append(text)):
             B.boxes()
@@ -40,6 +43,13 @@ class Boxes(unittest.TestCase):
         posts, said = self.go(B.pr_box.receipt("0123456789ab") + "\n- [x] No LLM was used.")
         self.assertEqual([p.rsplit("/", 1)[1] for p in posts], ["rerun-failed-jobs"])
         self.assertEqual(said, [])
+
+    def test_a_held_run_that_was_started_already_holds_up_no_other(self):
+        try:
+            posts, _ = self.go(B.pr_box.receipt("0123456789ab") + "\n- [x] No LLM was used.", runs=2, refused=["1"])
+        except subprocess.CalledProcessError:
+            self.fail("one refused run ended the step")
+        self.assertEqual([p.split("/")[-2] for p in posts], ["1", "2"])
 
     def test_protected_files_wait_until_a_core_maintainer_starts_them(self):
         line, files = B.pr_box.receipt("0123456789ab") + "\n- [x] No LLM was used.", ["tools/x.sh"]
@@ -282,6 +292,37 @@ class MainGates(unittest.TestCase):
         self.assertTrue(any("refused" in line for line in logs), logs)
 
 
+class MainGateDispatch(unittest.TestCase):
+    """dispatch_main_gates(): a merge starts landing only when the change needs its gate."""
+
+    def dispatched(self, paths):
+        with mock.patch.object(B, "subprocess") as subprocess:
+            subprocess.run.return_value = mock.Mock(returncode=0)
+            B.dispatch_main_gates(paths)
+            return [call.args[0][3] for call in subprocess.run.call_args_list]
+
+    def test_landing_is_dispatched_only_for_antt_code(self):
+        self.assertEqual(self.dispatched(["antt/crates/a.rs"]), ["antt.yml", "platforms.yml", "landing.yml"])
+        self.assertEqual(self.dispatched(["antt/README.md", "antt/docs/a.rs"]), ["antt.yml", "platforms.yml"])
+        self.assertEqual(self.dispatched([".github/workflows/landing.yml"]), ["antt.yml", "landing.yml"])
+        self.assertEqual(self.dispatched(["stack/a.rs"]), ["antt.yml", "stack-cloud.yml"])
+
+    def test_the_old_path_of_a_rename_also_asks_for_landing(self):
+        self.assertEqual(self.dispatched(["antt/docs/a.rt", "antt/src/a.rt"]),
+                         ["antt.yml", "platforms.yml", "landing.yml"])
+
+
+class QueuedMainGates(unittest.TestCase):
+    def test_the_queued_handoff_reads_both_paths_of_a_rename(self):
+        dispatched = []
+        with mock.patch.multiple(
+                B, gh_pages=lambda path: [{"filename": "antt/docs/a.rt", "previous_filename": "antt/src/a.rt"}],
+                dispatch_main_gates=dispatched.append, thank=mock.Mock(),
+                gh=lambda *args, **kwargs: {"head": {"sha": "a" * 40}}):
+            B.finish([{"number": 7, "user": {"login": "someone"}}])
+        self.assertEqual(dispatched, [["antt/docs/a.rt", "antt/src/a.rt"]])
+
+
 class MergesToday(unittest.TestCase):
     """merges_today(): the search answer is read to its last page, so the caps see every merge."""
 
@@ -422,6 +463,35 @@ class HeadAndCaps(unittest.TestCase):
                 mock.patch.object(B.G, "ci_reasons", reasons):
             self.assertEqual(B.approve_ci(), 0)
         self.assertEqual(seen, [(1, 1)])
+
+    def test_a_run_that_github_refuses_to_start_holds_up_no_other(self):
+        # A review on a first contribution makes a run that waits too, and GitHub refused to start one (#2301).
+        # The step ended there, so on every pass the runs after it and all merges were skipped.
+        pulls = [{"number": n, "head": {"sha": f"sha{n}", "ref": "fix", "repo": {"full_name": "x/r"}},
+                  "user": {"id": n, "login": f"author{n}", "type": "User"}} for n in (2, 3)]
+        waiting = [{"id": i, "head_sha": s, "event": "pull_request"} for i, s in ((12, "sha2"), (13, "sha2"), (14, "sha3"))]
+        asked, comments, said = [], [], []
+
+        def gh(path, *args, data=None):
+            if path.endswith("/approve"):
+                asked.append(path.split("/")[-2])
+                if asked[-1] in ("12", "14"):
+                    raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="gh: not this one (HTTP 403)\n")
+            else:
+                comments.append(path)
+        with mock.patch.multiple(
+                B, REPO="o/r", base_context=lambda: {"policy": {}}, open_prs=lambda: pulls, acting=lambda: True, gh=gh,
+                gh_pages=lambda path: waiting if "action_required" in path else [],
+                read_files=lambda *a: [], log=said.append), \
+                mock.patch.object(B.G, "ci_reasons", lambda facts, files, ctx: set()):
+            try:
+                self.assertEqual(B.approve_ci(), 0)
+            except subprocess.CalledProcessError:
+                self.fail("one refused run ended the step")
+        self.assertEqual(asked, ["12", "13", "14"])
+        self.assertEqual(comments, ["repos/o/r/issues/2/comments"], "only a run that started is said to have")
+        self.assertEqual([line.split(" ")[3:5] for line in said], [["12", "refused"], ["13", "approved"], ["14", "refused"]])
+        self.assertIn("not this one (HTTP 403)", said[0])
 
 
 if __name__ == "__main__":
