@@ -19,7 +19,7 @@ impl Picks {
     fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
 }
 
-/// Emits one of 400 pages with a grid of seven items.
+/// Emits one of 1,000 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.

@@ -636,6 +636,13 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         let kind = group(wide[next], tracks);
         let mut end = next;
         while end < wide.len() && (group(wide[end], tracks) == kind || kind.0) { end += 1; }
+        // All items on tracks with shares are one group, those on one track too. So their sizes don't count yet.
+        let held: Vec<i64> = tracks.iter().map(|track: &Sizing| track.base).collect();
+        if kind.0 {
+            for track in tracks.iter_mut() {
+                if track.flex.is_some() && track.auto_min { track.base = 0; }
+            }
+        }
         // Items of one group don't see what the others add. Each track gets the most that one of them asks for.
         let mut more = vec![0; tracks.len()];
         for &at in &wide[next..end] {
@@ -644,8 +651,8 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
             let missing = least - total(&tracks[covered.clone()], gap);
             widen(tracks, covered, missing, kind.0, &mut more);
         }
-        for (track, more) in tracks.iter_mut().zip(&more) {
-            track.base += *more;
+        for (track, (more, held)) in tracks.iter_mut().zip(more.iter().zip(&held)) {
+            track.base = (track.base + *more).max(*held);
             track.limit = track.limit.map(|limit: i64| limit.max(track.base));
         }
         if !kind.0 {

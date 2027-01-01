@@ -132,6 +132,14 @@ fn shorter_items_and_automatic_tracks_come_before_shares() {
 }
 
 #[test]
+fn an_item_over_shares_divides_its_whole_size_by_them() {
+    // It asks for 8px and 16px, and not for the 11px that the first row lacks.
+    check("grid-template-columns:50px 50px;grid-template-rows:1fr 2fr",
+          &["grid-area:1 / 1;height:13px", "grid-area:1 / 2 / 3;height:24px", "grid-area:2 / 1"],
+          &[[0, 0, 50, 13], [50, 0, 50, 24], [0, 13, 50, 26]]);
+}
+
+#[test]
 fn rows_with_shares_follow_the_content_and_the_limits_of_the_height() {
     let items = ["height:10px", "height:10px"];
     check("grid-template-rows:1fr 2fr", &items, &[[0, 0, 100, 10], [0, 10, 100, 10]]);
