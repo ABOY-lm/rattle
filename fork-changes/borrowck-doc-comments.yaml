@@ -9,3 +9,4 @@ files:
   - {"path": "rattle/compiler/borrowck/src/loans/liveness.rt", "change": "edited", "why": "Add doc comments to loans/liveness.rt (#8063)"}
   - {"path": "rattle/compiler/borrowck/src/moves.rt", "change": "edited", "why": "Add doc comments to moves.rt (#8064, #8676)"}
   - {"path": "rattle/compiler/borrowck/src/moves/flow.rt", "change": "edited", "why": "Add doc comments to moves/flow.rt (#8065, #8677)"}
+  - {"path": "rattle/compiler/borrowck/src/origins.rt", "change": "edited", "why": "Add doc comments to origins.rt (#8066)"}
