@@ -363,7 +363,7 @@ impl Resolver<'_> {
         Err(Miss::Unsure)
     }
 
-    /// The function with this name of a type or trait.
+    /// The function with this name of a type or trait, or a type's constant, which can hold one.
     fn member(&mut self, of: &Item, name: &str, is_method: bool) -> Result<Item, Miss> {
         let Item::Decl(path, decl) = of else {
             return Err(Miss::Unsure);
@@ -444,9 +444,6 @@ impl Resolver<'_> {
             return Err(Miss::Unsure);
         };
         let source = self.source(&path)?;
-        if source.decls[own].what != What::Fn {
-            return Err(Miss::Unsure);
-        }
         if is_method && !takes_self(&source, token_of(&source, source.decls[own].at.start)) {
             return Err(Miss::Unsure);
         }
