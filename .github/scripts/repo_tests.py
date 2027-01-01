@@ -123,7 +123,7 @@ READS = {
     "test_tree_checks": ("*",),
     "test_trusted_base": ("CONTRIBUTING.yaml", "LICENSE", "MAINTAINERS"),
     "test_unsafe_owners": ("*",),
-    "test_unwinding_twins": ("rattle/library/",),
+    "test_unwinding_twins": ("rattle/compiler/backend/passes/unwinding/src/", "rattle/compiler/elaborate/src/walk/", "rattle/library/"),
     "test_week_list": ("tools/maintainer/week-list.py",),
     "test_windows_programs": ("rattle/tests/windows/programs/",),
     "test_windows_twins": ("rattle/",),
