@@ -23,7 +23,7 @@ impl Picks {
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
-    let mut css = format!("display:grid;padding:60px;width:{}px", 90 + pick.below(120));
+    let mut css = format!("display:grid;padding:160px;width:{}px", 90 + pick.below(120));
     css += &format!(";grid-template-columns:{}", pick.of(&[
         "1fr 1fr 1fr", "40px 1fr 2fr", "auto auto", "minmax(0, 1fr) 30px auto", "repeat(2, 1fr 25px)", "20% auto 1fr",
         "minmax(20px, 60px) minmax(auto, 1fr)", "none", "0.3fr 0.2fr", "repeat(4, 11.5px)",
