@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use crate::wire::{self, Budget, Reader, Tag};
 use crate::{Error, ErrorKind};
 
+/// The field operations a declared message provides to the binary codec.
 pub trait Message: Default {
+    /// Append present fields in number order.
     fn write_fields(&self, out: &mut Vec<u8>);
 
     /// Returns false if this number and wire type do not name a known field.
@@ -16,6 +18,7 @@ pub trait Message: Default {
         &mut self, tag: Tag, input: &mut Reader<'_>, budget: &mut Budget,
     ) -> Result<bool, Error>;
 
+    /// Merge fields from one bounded input, skipping unknown fields.
     fn merge_fields(&mut self, input: &mut Reader<'_>, budget: &mut Budget) -> Result<(), Error> {
         while !input.done() {
             let tag = input.tag()?;
@@ -39,10 +42,15 @@ impl<T: Message> Message for Box<T> {
     }
 }
 
+/// How one value is stored and merged for a particular field encoding.
 pub trait Codec<T: Default> {
+    /// The wire type of a single value.
     fn wire() -> u8;
+    /// Whether this value is omitted when presence is implicit.
     fn is_default(value: &T) -> bool;
+    /// Write the payload of one value after its tag.
     fn write(value: &T, out: &mut Vec<u8>);
+    /// Read one payload into the existing value, replacing scalars and merging messages.
     fn merge(
         value: &mut T, input: &mut Reader<'_>, budget: &mut Budget, offset: usize,
     ) -> Result<(), Error>;
@@ -120,6 +128,7 @@ fixed_codec!(Sfixed64, i64, 1, 8, v => *v == 0);
 fixed_codec!(Float, f32, 5, 4, v => v.to_bits() == 0);
 fixed_codec!(Double, f64, 1, 8, v => v.to_bits() == 0);
 
+/// The length-delimited encoding for UTF-8 strings.
 pub struct Text;
 
 impl Codec<String> for Text {
@@ -142,6 +151,7 @@ impl Codec<String> for Text {
     }
 }
 
+/// The length-delimited encoding for arbitrary bytes.
 pub struct Bytes;
 
 impl Codec<Vec<u8>> for Bytes {
@@ -160,6 +170,7 @@ impl Codec<Vec<u8>> for Bytes {
     }
 }
 
+/// The length-delimited encoding for embedded messages.
 pub struct Embedded;
 
 impl<T: Message> Codec<T> for Embedded {
@@ -189,23 +200,27 @@ pub mod kinds {
     };
 }
 
+/// Write a present value with its tag.
 pub fn put<C: Codec<T>, T: Default>(number: u32, value: &T, out: &mut Vec<u8>) {
     wire::tag(number, C::wire(), out);
     C::write(value, out);
 }
 
+/// Write a value with implicit presence if it differs from its default.
 pub fn put_implicit<C: Codec<T>, T: Default>(number: u32, value: &T, out: &mut Vec<u8>) {
     if !C::is_default(value) {
         put::<C, T>(number, value, out);
     }
 }
 
+/// Write a value if its option is present.
 pub fn put_optional<C: Codec<T>, T: Default>(number: u32, value: &Option<T>, out: &mut Vec<u8>) {
     if let Some(value) = value {
         put::<C, T>(number, value, out);
     }
 }
 
+/// Write each length-delimited value separately, or pack numeric payloads together.
 pub fn put_repeated<C: Codec<T>, T: Default>(number: u32, values: &[T], out: &mut Vec<u8>) {
     if values.is_empty() {
         return;
@@ -224,10 +239,12 @@ pub fn put_repeated<C: Codec<T>, T: Default>(number: u32, values: &[T], out: &mu
     }
 }
 
+/// Whether the tag carries the wire type of one value of this encoding.
 pub fn accepts<C: Codec<T>, T: Default>(tag: Tag) -> bool {
     C::wire() == tag.wire
 }
 
+/// Merge one value if the tag has the expected wire type.
 pub fn read<C: Codec<T>, T: Default>(
     value: &mut T, tag: Tag, input: &mut Reader<'_>, budget: &mut Budget,
 ) -> Result<bool, Error> {
@@ -239,6 +256,7 @@ pub fn read<C: Codec<T>, T: Default>(
     Ok(true)
 }
 
+/// Merge a present value, creating it on the first occurrence.
 pub fn read_optional<C: Codec<T>, T: Default>(
     value: &mut Option<T>, tag: Tag, input: &mut Reader<'_>, budget: &mut Budget,
 ) -> Result<bool, Error> {
@@ -250,6 +268,7 @@ pub fn read_optional<C: Codec<T>, T: Default>(
     Ok(true)
 }
 
+/// Charge the element budget and decode a fresh value.
 fn read_new<C: Codec<T>, T: Default>(
     input: &mut Reader<'_>, budget: &mut Budget, offset: usize,
 ) -> Result<T, Error> {
@@ -259,6 +278,7 @@ fn read_new<C: Codec<T>, T: Default>(
     Ok(value)
 }
 
+/// Append packed items or one unpacked value in the order read.
 pub fn read_repeated<C: Codec<T>, T: Default>(
     values: &mut Vec<T>, tag: Tag, input: &mut Reader<'_>, budget: &mut Budget,
 ) -> Result<bool, Error> {
@@ -297,6 +317,7 @@ keys! {
     Fixed32: u32, Fixed64: u64, Sfixed32: i32, Sfixed64: i64, Bool: bool, Text: String,
 }
 
+/// Write map entries in the map's key order.
 pub fn put_map<KC: KeyCodec<K>, VC: Codec<V>, K: Default + Ord, V: Default>(
     number: u32, values: &BTreeMap<K, V>, out: &mut Vec<u8>,
 ) {
@@ -309,6 +330,7 @@ pub fn put_map<KC: KeyCodec<K>, VC: Codec<V>, K: Default + Ord, V: Default>(
     }
 }
 
+/// Read and insert an entry, replacing the value of a key already in the map.
 pub fn read_map<KC: KeyCodec<K>, VC: Codec<V>, K: Default + Ord, V: Default>(
     values: &mut BTreeMap<K, V>, tag: Tag, input: &mut Reader<'_>, budget: &mut Budget,
 ) -> Result<bool, Error> {
