@@ -439,9 +439,9 @@ rows:
     rust: "libc and io-uring crates"
     openrattle: "No"
     issue: 239
-    reason: "library/mapped gives each block its own pages. Protecting pages, mapping files and io_uring are missing."
-    done_steps: [an allocator of mapped pages]
-    open_steps: [mprotect, file mappings, io_uring]
+    reason: "library/mapped gives each block its own pages. stack/linux maps files, protects pages, and reads and writes files with io_uring, for programs built with no proof. io_uring on sockets is missing."
+    done_steps: [an allocator of mapped pages, mprotect, file mappings, io_uring - files]
+    open_steps: [io_uring - sockets]
   - id: lib-async-executor
     area: library
     feature: "An async runtime: executor, timers and non-blocking sockets"
@@ -511,11 +511,13 @@ rows:
     area: tooling
     feature: "A package manager: depend on other people's crates by version"
     rust: "cargo and crates.io"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1381
-    reason: "cargo rattle add takes a URL and sha256, or a name that a package index has; no index is online yet."
-    done_steps: [depend on a package by address and sha256, depend on a package by its name in an index]
-    open_steps: [an index that is online]
+    origin: fork
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_index_round_trip.py
+    test_name: test_a_submitted_package_is_found_added_by_name_and_built_into_a_program
+    achieved_at: 2027-01-01
   - id: tool-rattle-lsp
     area: tooling
     feature: "A language server for Rattle source in editors"
@@ -2883,7 +2885,7 @@ rows:
     openrattle: "No"
     evidence: [rattle/library/std/src/backtrace.rt, rattle/tests/library/errors/backtrace_frames.rt]
     issue: 1494
-    reason: "On x86-64 Linux it names the calls in every kind of build, without those that the optimizer inlined. No file or line yet, and unsupported on Windows, macOS and in a browser."
+    reason: "On x86-64 Linux it names the calls in every kind of build, without those that the optimizer inlined. It gives the file and line where each function is declared, if the program has debug information, but not yet the line of the call. Unsupported on Windows, macOS and in a browser."
   - id: lib-alloc-layout
     area: library
     feature: "Layouts and raw allocation"
@@ -3284,14 +3286,18 @@ rows:
     rust: "cargo publish"
     openrattle: "No"
     issue: 1381
-    reason: "cargo rattle publish writes the entry for an index, with tests against a sample one; no index is online yet."
+    reason: "`cargo rattle publish --submit` opens the pull request that adds a package to the index, tested with a stand-in for GitHub. The index is online and has its first packages. Its bot isn't switched on yet, so a person lands each one."
   - id: tool-cargo-search
     area: tooling
     feature: "Search the package index from the command line"
     rust: "cargo search"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1381
-    reason: "cargo rattle search reads an index, with tests against a sample one; no index is online yet."
+    origin: fork
+    evidence: [stack/cargo-rattle/cargo-rattle]
+    test_file: stack/cargo-rattle/tests/test_search.py
+    test_name: test_an_index_address_is_searched_through_search_json_above_index
+    achieved_at: 2027-01-01
   - id: tool-cargo-tree
     area: tooling
     feature: "Print the dependency graph"
@@ -3325,7 +3331,7 @@ rows:
     rust: "cargo update"
     openrattle: "No"
     issue: 897
-    reason: "`cargo rattle update` works against an index folder; the public index holds no package yet (#405)."
+    reason: "`cargo rattle update` works with an index folder and with the public index. That one has only one version of each package so far, so nobody has moved to a newer one there yet."
   - id: tool-cargo-metadata
     area: tooling
     feature: "Machine-readable package and dependency data"
@@ -3657,6 +3663,16 @@ rows:
     test_file: stack/ui-primitives/src/tests/combobox.rt
     test_name: typing_filters_by_any_part_and_enter_chooses_the_active_match
     achieved_at: 2026-12-23
+  - id: ui-command-palette
+    area: frontend
+    feature: "Search and run commands from a keyboard-accessible dialog"
+    rust: "Rust UI libraries: command palette component"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/ui-primitives/src/command_palette.rt, stack/ui-primitives/examples/command_palette.rt]
+    test_file: stack/ui-primitives/src/tests/command_palette.rt
+    test_name: typing_filters_groups_and_arrows_skip_disabled_matches_then_enter_runs
+    achieved_at: 2027-01-01
   - id: ui-number-field
     area: frontend
     feature: "Number field with step buttons"
@@ -3816,11 +3832,14 @@ rows:
     area: frontend
     feature: "Rich text editor"
     rust: "Rust UI libraries: rich text editing"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/ui-primitives/src/rich_text.rt, stack/ui-web/rich-text.js]
+    test_file: stack/ui-web/test_rich_text.py
+    test_name: hostile_paste
     issue: 1458
-    reason: "The document of the editor is there, with no browser: stack/ui-primitives/src/rich_text.rt has the blocks, bold, italic and links, the selection, undo by the word, compositions of an input method, and the reading of pasted HTML. It stays No: nothing takes typing in a page yet, and the issue asks for browser tests of typing, undo, pasting hostile HTML and an input method."
-    done_steps: [the document with its edits and undo, pasted HTML read down to what the editor knows]
-    open_steps: [the surface that takes typing in a browser, browser tests of typing and undo and pasting and an input method]
+    reason: "stack/ui-primitives/src/rich_text.rt holds the document: blocks, bold, italic, links, undo by the word and the reading of pasted HTML. stack/ui-web/rich-text.js takes the typing. `test_rich_text.py native` checks typing, undo, pasting hostile HTML and an input method in Chrome, with the editor as a Linux program. The tests of the page with the editor in Wasm, in Chrome, Firefox and WebKitGTK, wait until Rattle builds for the browser. Safari and phones are not tested."
+    achieved_at: 2027-01-01
   - id: ui-charts
     area: frontend
     feature: "Chart components"
@@ -3896,7 +3915,9 @@ rows:
     rust: "Rust UI libraries: media device hooks"
     openrattle: "No"
     issue: 1461
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    reason: "Built for a page in a browser (stack/ui-web/src/media.rt) and tried in Chrome when it was written. It stays No until a test here opens the devices in a browser."
+    done_steps: [the camera and the microphone with photos and recordings in a browser]
+    open_steps: [a test that drives them in a browser]
   - id: ui-haptics
     area: frontend
     feature: "Vibration and haptics"
@@ -3941,14 +3962,18 @@ rows:
     rust: "Rust UI libraries: safe area insets"
     openrattle: "No"
     issue: 1460
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    reason: "Built for a page in a browser (stack/ui-web/src/safe_area.rt) and tried in Chrome when it was written. It stays No until a test here measures it in a browser."
+    done_steps: [content clear of the edges and the on-screen keyboard in a browser]
+    open_steps: [a test that measures them in a browser]
   - id: ui-deep-links
     area: frontend
     feature: "Links that open the app"
     rust: "Rust UI libraries: deep link plugins"
     openrattle: "No"
     issue: 1460
-    reason: "Not built yet: nothing in stack/ui, stack/ui-state or stack/ui-primitives provides it."
+    reason: "The route that a link opens is built and tested (stack/ui-state/src/app_links.rt), and a page hears the address that opens it (stack/ui-web/src/opened.rt). It stays No until a test here opens a link in a browser."
+    done_steps: [links to the app lead to its route, a page hears the address that opens it]
+    open_steps: [a test that opens a link in a browser]
   - id: ui-print
     area: frontend
     feature: "Print a page"
@@ -4030,8 +4055,8 @@ rows:
     rust: "sqlx or tokio-postgres with rustls"
     openrattle: "No"
     issue: 1422
-    reason: "stack/postgres has TLS that checks the server; no managed database has been tried."
-    done_steps: [the Postgres client, TLS that checks the server]
+    reason: "stack/postgres has TLS that checks the server, sign-in tokens, and the settings of each cloud written down. It has never run against a managed database with an account."
+    done_steps: [the Postgres client, TLS that checks the server, sign-in tokens over TLS, the certificates and settings of each cloud]
     open_steps: [Google Cloud - a run against Cloud SQL, AWS - a run against RDS, Azure - a run against Azure Database, Oracle Cloud - a run against OCI PostgreSQL]
   - id: infra-registry-clouds
     area: cloud
@@ -4352,14 +4377,16 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1432
-    reason: "No client yet."
+    reason: "stack/postgres runs a transaction again when the server aborts it, and its README says how to reach Spanner through PGAdapter, Google's PostgreSQL proxy. Tested with a made-up server only: a run against the real proxy is missing."
+    done_steps: [queries with values beside the SQL, transactions that run again when the server aborts them, the settings of the proxy written down]
+    open_steps: [a run against PGAdapter and Spanner]
   - id: infra-aurora-dsql
     area: cloud
     feature: "AWS: Aurora DSQL database"
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1422
-    reason: "No client yet, and no signed sign-in tokens for it."
+    reason: "stack/postgres is the client and stack/db-token makes its signed sign-in tokens, which match the published examples. It has never run against a DSQL cluster with an account."
   - id: infra-edge-functions
     area: cloud
     feature: "AWS: Lambda@Edge functions beside the CDN"
@@ -4484,18 +4511,18 @@ rows:
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1444
-    reason: "The kernels of rattle/examples/ptx-host use both; Rattle code cannot yet."
-    done_steps: [NVIDIA - kernels written by hand use both]
-    open_steps: [NVIDIA - the same from Rattle code, Other chips - the same for the other makers]
+    reason: "Kernels written in Rattle use both (rattle/tests/ptx/kernels), and ptx-model runs them. Nothing for the other makers yet."
+    done_steps: [NVIDIA - kernels written by hand use both, NVIDIA - the same from Rattle code]
+    open_steps: [Other chips - the same for the other makers]
   - id: compute-atomics
     area: compute
     feature: "Atomic operations inside a kernel"
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1444
-    reason: "ptx-model covers one of them, atom.add; Rattle kernels do not exist yet."
-    done_steps: [NVIDIA - atom.add in the model]
-    open_steps: [NVIDIA - the other operations, NVIDIA - the same from Rattle code, Other chips - the same for the other makers]
+    reason: "Kernels written in Rattle use them on 32-bit and 64-bit numbers (rattle/tests/ptx/kernels), and ptx-model runs them. Nothing for the other makers yet."
+    done_steps: [NVIDIA - atom.add in the model, NVIDIA - the other operations, NVIDIA - the same from Rattle code]
+    open_steps: [Other chips - the same for the other makers]
   - id: compute-errors
     area: compute
     feature: "A failed launch or copy comes back as a Rattle error"
@@ -4575,9 +4602,9 @@ rows:
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1447
-    reason: "rattle/examples/ptx-host has a sum for NVIDIA; Rattle code cannot yet."
-    done_steps: [NVIDIA - a sum in a kernel written by hand]
-    open_steps: [NVIDIA - the same from Rattle code, Other chips - the same for the other makers]
+    reason: "Kernels written in Rattle sum an array and find its least and greatest number (rattle/tests/ptx/kernels). Nothing for the other makers yet."
+    done_steps: [NVIDIA - a sum in a kernel written by hand, NVIDIA - the same from Rattle code]
+    open_steps: [Other chips - the same for the other makers]
   - id: compute-exported-models
     area: compute
     feature: "Read a model as StableHLO, check facts about it and run it"
@@ -4648,16 +4675,16 @@ rows:
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1449
-    reason: "ptx-model checks small launches; no Rattle kernel exists yet."
-    done_steps: [NVIDIA - the model checks small launches]
-    open_steps: [NVIDIA - kernels written in Rattle, Other chips - the same for the other makers]
+    reason: "ptx-model runs the PTX of kernels written in Rattle and refuses a launch with a data race. Nothing for the other makers yet."
+    done_steps: [NVIDIA - the model checks small launches, NVIDIA - kernels written in Rattle]
+    open_steps: [Other chips - the same for the other makers]
   - id: compute-kernel-proof
     area: compute
     feature: "A proof that a kernel or operator gives the right result"
     rust: "Rust GPU and Python crates"
     openrattle: "No"
     issue: 1449
-    reason: "Not built yet."
+    reason: "ptx-model has theorems about the PTX of some kernels written in Rattle, vector_add and block_sums among them, for every length and every order of their threads (block_sums with blocks of a power of two). How floats round isn't part of them. Nothing for the other makers yet."
   - id: compute-model-riscv
     area: compute
     feature: "A formal model of RISC-V, for proofs about its machine code"
@@ -4745,14 +4772,16 @@ rows:
     rust: "oauth2, openidconnect"
     openrattle: "No"
     issue: 1413
-    reason: "No client yet."
+    reason: "stack/openid does it in a desktop app, tested on loopback against a stand-in provider, a wrong state included. On Linux the app has to open the browser itself, since the standard library can't start a process yet. Nothing for phones yet."
+    done_steps: [a desktop app signs in on loopback with PKCE, the browser opens by itself on Windows]
+    open_steps: [the browser opens by itself on Linux, a run on macOS, iOS and Android]
   - id: signin-apps-google
     area: cloud
     feature: "Sign in with Google from an app"
     rust: "oauth2, openidconnect"
     openrattle: "No"
     issue: 1413
-    reason: "No client yet."
+    reason: "A test signs in against a stand-in shaped like Google. Nobody has signed in with a real desktop client ID yet."
   - id: signin-apps-apple
     area: cloud
     feature: "Sign in with Apple from an app, with the system's own sheet"
@@ -4808,9 +4837,14 @@ rows:
     area: cloud
     feature: "Sign in with a passkey (WebAuthn)"
     rust: "webauthn-rs"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 1415
-    reason: "No client yet."
+    origin: fork
+    evidence: [stack/passkeys/src/lib.rt, stack/passkeys/src/waiting.rt, stack/ui-web/src/passkey.rt]
+    test_file: stack/passkeys/src/tests.rt
+    test_name: a_new_passkey_signs_in_and_its_state_is_kept
+    achieved_at: 2026-12-23
+    reason: "Two routes give a challenge and two take the answer, each once. It was tried in Chrome, with its virtual authenticator, when it was written; no test here does that yet. No real device has been tried."
   - id: cloud-save-google
     area: cloud
     feature: "Cloud save: Google Drive app folder and Play Games"
@@ -4939,3 +4973,101 @@ rows:
     openrattle: "No"
     issue: 1420
     reason: "Needs infra-functions-cloudflare first."
+  # Crates that contributors may take, one issue each.
+  - id: lib-mysql
+    area: backend
+    feature: "A MySQL client, in Rattle"
+    rust: "mysql_async, sqlx"
+    openrattle: "No"
+    issue: 2324
+    reason: "No client yet; stack/postgres is the one for PostgreSQL."
+  - id: lib-mongodb
+    area: backend
+    feature: "A MongoDB client, in Rattle"
+    rust: "mongodb"
+    openrattle: "No"
+    issue: 2325
+    reason: "No client yet."
+  - id: lib-regex
+    area: library
+    feature: "Regular expressions that search in time linear in the text"
+    rust: "regex"
+    openrattle: "Yes"
+    issue: 2326
+    origin: fork
+    evidence: [stack/regex/src/lib.rt, stack/regex/src/parser.rt, stack/regex/src/program.rt, stack/regex/src/search.rt]
+    test_file: stack/regex/src/tests.rt
+    test_name: the_work_grows_with_the_text_and_not_faster
+    reason: "Classes, repetition, groups, borders of words, flags and Unicode, each with tests. Classes for one script or another category than letters and digits, such as Greek, are refused by name."
+    achieved_at: 2027-01-01
+  - id: lib-protobuf-grpc
+    area: backend
+    feature: "Protocol Buffers and gRPC"
+    rust: "prost, tonic"
+    openrattle: "No"
+    issue: 2327
+    reason: "stack/protobuf reads and writes Protocol Buffers messages. gRPC transport is missing."
+  - id: lib-parallel-iterators
+    area: library
+    feature: "Parallel iterators over a pool of threads"
+    rust: "rayon"
+    openrattle: "No"
+    issue: 2328
+    reason: "stack/parallel has ordered map and filter and stable sorting over scoped workers. Sum and a persistent work-stealing pool are not here yet."
+  - id: lib-kafka
+    area: backend
+    feature: "A Kafka client"
+    rust: "rdkafka, rskafka"
+    openrattle: "No"
+    issue: 2329
+    reason: "No client yet."
+  - id: lib-graphql
+    area: backend
+    feature: "A GraphQL server"
+    rust: "async-graphql, juniper"
+    openrattle: "No"
+    issue: 2330
+    reason: "No parser or executor yet."
+  - id: lib-xml
+    area: library
+    feature: "Reading and writing XML"
+    rust: "quick-xml"
+    openrattle: "No"
+    issue: 2331
+    reason: "No crate yet."
+  - id: lib-yaml
+    area: library
+    feature: "Reading and writing YAML"
+    rust: "serde_yaml_ng, saphyr"
+    openrattle: "No"
+    issue: 2332
+    reason: "No crate yet."
+  - id: lib-semver
+    area: library
+    feature: "Semantic versions and their requirements"
+    rust: "semver"
+    openrattle: "No"
+    issue: 2333
+    reason: "No crate yet."
+  - id: lib-big-numbers
+    area: library
+    feature: "Integers of any size and exact decimal numbers"
+    rust: "num-bigint, rust_decimal"
+    openrattle: "Yes"
+    origin: fork
+    issue: 2334
+    evidence: [stack/number/src/lib.rt, stack/number/README.md]
+    test_file: stack/number/src/tests.rt
+    test_name: integer_long_division_returns_quotient_and_signed_remainder
+    achieved_at: 2026-12-30
+  - id: lib-pdf
+    area: library
+    feature: "Writing PDF files"
+    rust: "printpdf, krilla"
+    openrattle: "Yes"
+    origin: fork
+    issue: 2335
+    evidence: [stack/pdf/src/lib.rt, stack/pdf/README.md]
+    test_file: stack/pdf/src/tests.rt
+    test_name: the_same_pages_and_marks_write_the_same_bytes
+    achieved_at: 2027-01-01

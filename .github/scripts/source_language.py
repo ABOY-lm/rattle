@@ -131,7 +131,7 @@ OPEN_BEFORE_THE_REFUSAL = (
 # Where another language is, for the long term, the better make than Rattle (the owner, 29 Dec 2026): path, or folder ending
 # in "/", and the reason. A pull request that adds a line says what Rattle cannot do there, and why that will stay so.
 KEPT = {
-    "rattle/compiler/backend/pe/check/test_check_image.py": "tests of check_image.py beside it, which reads a Windows executable with no compiler there",
+    "rattle/compiler/backend/pe/check/test_check_image.py": "tests of check_image.rt beside it, which makes small PE images and runs the compiled reader",
     "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
     "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
     "antt/mathlib/tools/port/test_workers.py": "tests of check.py and find.py beside it, which are Python of the original project",
@@ -241,6 +241,13 @@ def delta_problems(old_files, new_files, old_hidden, new_hidden):
 
 ITEM = re.compile(r'\s*(?:pub(?:\([^)]*\))? )?(?:(?:const|unsafe|async|extern "[^"]*") )*(fn|struct|enum|trait) (\w+)')
 DOCUMENTED = ("///", "/**", "*/", "#[doc")
+# A comment is found first, so that a quote in it opens no string; a character such as '"' opens none either.
+STRING_OR_COMMENT = re.compile(r"""//[^\n]*|/\*.*?\*/|\bb?r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^\\'\n])'""", re.S)
+
+
+def strings_emptied(text):
+    """The text without what strings hold, so each takes one line: a program in a string has no items of this file."""
+    return STRING_OR_COMMENT.sub(lambda found: found[0] if found[0].startswith(("//", "/*", "'")) else '""', text)
 
 
 def undocumented(path, text):
@@ -248,7 +255,7 @@ def undocumented(path, text):
     out = collections.Counter()
     if "/tests/" in path or path.endswith("/tests.rt"):
         return out
-    lines = text.split("\n")
+    lines = strings_emptied(text).split("\n")
     for number, line in enumerate(lines):
         found = ITEM.match(line)
         if not found or found[2] == "main":
