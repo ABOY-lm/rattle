@@ -26,6 +26,7 @@ CRATES=(
   "ui-terminal:ui_terminal:ui,ui_state"
   "http:http:"
   "http2:http2:"
+  "grpc:grpc:http2"
   "compress:compress:"
   "ws:ws:http,compress"
   "json:json:"
