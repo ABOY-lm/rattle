@@ -54,6 +54,18 @@ fn zoom_requires_a_finite_positive_factor() {
     }
 }
 
+/// Checks that a late callback releases an abandoned snapshot's Cairo surface.
+#[test]
+fn an_abandoned_snapshot_releases_its_surface() {
+    super::image::test_support::check_abandoned_snapshot();
+}
+
+/// Checks that the GTK offscreen host ends when its original view closes.
+#[test]
+fn an_offscreen_host_does_not_take_over_a_replacement() {
+    super::image::test_support::check_initial_window();
+}
+
 /// Returns a non-null stand-in for a borrowed GDK object.
 unsafe extern "C" fn display() -> Ptr { 1usize as Ptr }
 
