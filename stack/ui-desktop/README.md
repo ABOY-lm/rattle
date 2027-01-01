@@ -142,6 +142,8 @@ answer comes later, as an event with the name you give, on the app's root elemen
 Nothing is opened, read or written: the app does that with the path. The answer goes to the window
 whose app asked. A panel closes without an answer when that window's page starts again or the window closes.
 A panel made for a `visible(false)` window is cancelled without appearing.
+GTK's chooser also takes a typed name. If that file isn't there, or has none of the endings of an `OpenFile`, the panel
+counts as cancelled.
 
 | What is there | What is not |
 |---|---|
