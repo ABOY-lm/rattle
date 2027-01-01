@@ -197,6 +197,29 @@ told 'fn f(a: u8) -> u8 ensures { a < result } { if a == 0 { return 1; }
   "goal returns-then-a-eq0, line 1" \
   "goal returns, line 2 : ⟦a < result⟧ where a = args.a, result = args.a + 1"
 
+# What has to hold for the next turn is a goal of the loop, and not of the last statement in its body.
+told '#[total] fn f(a: u8) { let mut n = 0;
+  loop {
+    n += 1;
+    if n > a {
+      break;
+    }
+  }
+}' \
+  "goal overflow_add-n, line 3" \
+  "goal loop-n-preserved, line 2" \
+  "goal loop-n-smaller, line 2"
+# A `continue` keeps its own line.
+told '#[total] fn f(a: u8) { let mut n = 0;
+  loop {
+    n += 1;
+    if n > a { break; }
+    continue;
+  }
+}' \
+  "goal loop-n-preserved, line 5" \
+  "goal loop-n-smaller, line 5"
+
 told 'fn f(a: u8) -> u8 { a / 2 + 1 }' "has goals that proofs/" "found 1 error"
 
 echo 'mod Hidden' > "$work/Root.antt"
@@ -935,6 +958,13 @@ for root in main.rt main.rs; do
 done
 shebang=$'#!/usr/bin/env run\n'
 current_until main.rs main.rs "$mark$shebang$plain" "$shebang$plain" "$mark$plain" "$mark$mark$shebang$plain"
+rm "$work/main.rs"
+
+# As a Windows editor writes a file: the mark first, and CRLF line ends. Losing the mark or the carriage returns is an edit.
+crlf=$'fn main() -> u8 {\r\n    7\r\n}\r\n'
+for root in main.rt main.rs; do
+  current_until $root $root "$mark$crlf" "$crlf" "$mark${crlf//$'\r'/}" "$mark$mark$crlf"
+done
 rm "$work/main.rs"
 
 # A module's file is read in the same way, even if a condition leaves out all of it.

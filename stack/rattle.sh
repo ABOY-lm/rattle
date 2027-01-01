@@ -109,7 +109,6 @@ KNOWN_TEST_FAILS=(
   "app::tests::an_edited_sheet_or_page_shows_whatever_its_name_and_however_it_is_loaded|it starts a process, which Rattle's std does not do yet"
   "app::tests::bash_completes_commands_options_folders_and_shells|it starts a process, which Rattle's std does not do yet"
   "app::tests::deb::dpkg_reads_the_package_and_its_program_runs|it starts a process, which Rattle's std does not do yet"
-  "app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet"
   "ui_pwa::tests::a_page_asked_for_by_its_folder_or_with_a_query_is_the_kept_one|it starts a process, which Rattle's std does not do yet"
   "docs::tests::a_search_finds_names_the_best_match_first|it starts a process, which Rattle's std does not do yet"
   "bindgen::tests::the_c_compiler_agrees_with_every_layout_and_constant|it starts a process, which Rattle's std does not do yet"
@@ -124,6 +123,11 @@ KNOWN_TEST_FAILS=(
   "serverless::tests::edge::the_node_function_starts_the_program_and_never_lets_a_failed_event_go_on|it starts a process, which Rattle's std does not do yet"
   "ui_state::tests::selector::selecting_among_ten_thousand_rows_rerenders_only_the_two_that_change|a component that two functions render has two ids under Rattle, one for each (#1165)"
 )
+# This test returns successfully when rpm is absent, and needs this exception
+# only where it can start rpm and Rattle's std cannot start the process.
+if [ -e /usr/bin/rpm ]; then
+  KNOWN_TEST_FAILS+=("app::tests::rpm::rpm_reads_the_package|it starts a process, which Rattle's std does not do yet")
+fi
 # ---------------------------------------------------------------------------------------------------------
 
 # folder:crate_name:dependencies (comma separated crate names), in build order: the list of test.sh
@@ -235,9 +239,10 @@ link_program() {
   "$rattle" bodies "${common[@]}" --output "$into/$name.rtb" --export-output "$into/$name.rtg" "${opts[@]}" "$root" &&
   "$rattle" object "${common[@]}" --output "$into/$name.rto" "$into/$name.rtb" "${exports[@]}" || return
   objects+=("$into/$name.rto")
-  # Programs using gpu, vulkan or foreign_gtk need a host image for dlopen, dlsym and indirect calls of what they open.
+  # Programs using gpu, vulkan, foreign_gtk or linux need a host image, for dlopen, dlsym and indirect calls of what they
+  # open, and for the C library's calls that linux makes.
   local image=()
-  if [[ "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* ]]; then
+  if [[ "$seen " == *" gpu "* || "$seen " == *" vulkan "* || "$seen " == *" foreign_gtk "* || "$seen " == *" linux "* ]]; then
     "$rattle" imports "${common[@]}" --output "$into/$name.o" "${objects[@]}" || return
     "${CC:-cc}" "$into/$name.o" -pthread -ldl -o "$into/$name.image" || return
     image=(--image "$into/$name.image")
