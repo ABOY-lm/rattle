@@ -117,13 +117,14 @@ same-input = record {
   threads = 2;
   param64 = λ k. cond (eqb k 2) 8 0;
   param32 = λ _. 2;
-  memory = λ x. x;
+  memory = λ x. cond (eqb x 8) 7 (cond (eqb x 12) 7 x);
 }
 
 abbrev observed : Option (Vector.Config ℕ) → Option (ℕ × ℕ × ℕ)
 observed none = none
 observed (some final) = some (final.mem 8, final.mem 12, final.mem 16)
 
+-- Both outputs start as 7. So each thread has to store its sum.
 pub paused-thread-shared-input :
     observed (
       FamilyLaunch.run ◌+◌ Second.emitted-code second-abi same-input
