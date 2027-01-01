@@ -658,7 +658,7 @@ pub enum Finding in Scope {
     /// An `unfolding` line, or an `unfold … in`, names a definition of another module that is not marked `unfoldable`. (The elaborator finds it, in a tree that a front end built: a text
     /// is told so by the scope checker.)
     UnfoldingOfWhatDoesNotUnfoldHere = "unfolding-of-what-does-not-unfold-here" { definition: NamedItem },
-    /// A tactic call appears directly inside an `axiom` statement.
+    /// A tactic call appears directly inside an `axiom` statement or the parameters of a `mod _` block that leads one.
     TacticInAxiomStatement = "tactic-in-axiom-statement" { tactic: NamedItem },
     /// An `unfold … in` expression appears directly inside an `axiom` statement.
     UnfoldInAxiomStatement = "unfold-in-axiom-statement",

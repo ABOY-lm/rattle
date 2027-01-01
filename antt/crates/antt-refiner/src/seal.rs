@@ -964,6 +964,9 @@ impl El<'_, '_> {
         if self.ambient(cx).header != 0 || matches!(root, DeclKind::Open { defines: false, .. }) {
             return Err(NotYetSupported::UnfoldInOutsideADefinition.at(self.tree.at(e)));
         }
+        if self.ambient(cx).in_axiom_statement {
+            return Err(Scope::UnfoldInAxiomStatement.at(self.tree.at(e)));
+        }
         let mut psi = self.guard(names)?;
         psi.retain(|&p| !self.m.symbol_holds(cx.k.held(), p));
         if psi.is_empty() {
@@ -1471,9 +1474,6 @@ impl El<'_, '_> {
         body: TmId,
         goal: Goal,
     ) -> Res<Out> {
-        if self.ambient(cx).in_axiom_statement && self.ambient(cx).header == 0 {
-            return Err(Scope::UnfoldInAxiomStatement.at(self.tree.at(e)));
-        }
         let psi = self.opened_by(cx, e, names)?;
         if psi.is_empty() {
             return self.check(cx, body, goal);
@@ -1548,9 +1548,6 @@ impl El<'_, '_> {
         names: List<syntax::Named>,
         body: TmId,
     ) -> Res<(Out, Sort)> {
-        if self.ambient(cx).in_axiom_statement && self.ambient(cx).header == 0 {
-            return Err(Scope::UnfoldInAxiomStatement.at(self.tree.at(e)));
-        }
         let psi = self.opened_by(cx, e, names)?;
         let mut inner = self.in_a_form(cx, &psi);
         if !psi.is_empty() {

@@ -6,7 +6,7 @@ Declared in `crates/antt-elab/src/matter/scope.rs`. What the columns are: `READM
 
 | Code | Variant | What was found | Fields |
 |---|---|---|---|
-| `tactic-in-axiom-statement` | `TacticInAxiomStatement` | A tactic call appears directly inside an `axiom` statement. | `tactic: NamedItem` |
+| `tactic-in-axiom-statement` | `TacticInAxiomStatement` | A tactic call appears directly inside an `axiom` statement or the parameters of a `mod _` block that leads one. | `tactic: NamedItem` |
 | `tactic-that-the-front-end-refuses` | `TacticThatTheFrontEndRefuses` | A term that a front end hands over names a tactic that the front end refuses there. | `tactic: NamedItem` |
 | `term-into-a-group-of-another-entry` | `TermIntoAGroupOfAnotherEntry` | A front end asked antt to read a term into a group that a builder of another entry made. | none |
 | `two-constructors-of-one-type-lent` | `TwoConstructorsOfOneTypeLent` | A host lends two constructors of one data type under one name. | `data_type: NamedItem`; `under: NamedItem` |
