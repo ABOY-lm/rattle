@@ -91,6 +91,7 @@ CRATES=(
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
   "stablehlo:stablehlo:"
   "vulkan:vulkan:"
+  "linux:linux:"
   "port:port:no_panic"
 )
 
