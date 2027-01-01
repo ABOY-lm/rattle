@@ -34,6 +34,8 @@ DECL = re.compile(r"^(?P<harness>[A-Za-z][\w .+/-]*?)\s*\((?P<model>[^()]+)\)$")
 TWICE = re.compile(r"^(?P<harness>[A-Za-z][\w .+/-]*?)\s*\(\s*(?P<inner>(?P=harness)\s*\([^()]+\))\s*\)$", re.I)
 # A declaration and then what it did, without the words "and what it did".
 SAID = re.compile(r"^(?P<named>[A-Za-z][\w .+/-]*?\s*\([^()]+\))(?::|,(?=\s+(?:which|that|who|it)\b))?\s+(?!(?:and|with|plus|or)\b)[a-z]")
+# One more tool, named after what the first one did.
+ALSO = re.compile(r"\band\s+((?:Antigravity|ChatGPT|Claude|Codex|Copilot|Cursor|Gemini)\b[\w .+/-]*?\s*\([^()]+\))")
 VAGUE = {"auto", "latest", "default", "unknown", "any", "best", "max", "fast", "thinking", "pro", "mini"}
 # Words that name no exact model by themselves, so a versionless model made only
 # of them is a placeholder, a family or a bare tool name rather than a model id.
@@ -89,7 +91,7 @@ def body_problems(body):
     field = re.split(r"\band what it did\b", m.group(1), maxsplit=1, flags=re.I)[0].strip()
     said = SAID.match(field)
     if said:
-        field = said.group("named")
+        field = ", ".join([said.group("named"), *ALSO.findall(field[said.end("named"):])])
     if not field:
         return [f"the PR ticks 'An LLM helped' but names no model: write Harness (model), e.g. {EXAMPLE}"]
     return [f"PR description: {p}" for d in split_declarations(field) if (p := declaration_problem(d))]
