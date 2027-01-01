@@ -573,7 +573,11 @@ impl Connection {
 /// The `:status` of a header block: `None` without one, and 0 for one that is
 /// not three digits (section 8.3.2).
 fn status_of(headers: &[Header]) -> Option<u16> {
-    let status = headers.iter().find(|field: &&Header| field.name == b":status")?;
+    let mut found = headers.iter().filter(|field: &&Header| field.name == b":status");
+    let status = found.next()?;
+    if found.next().is_some() {
+        return Some(0);
+    }
     match status.value.as_slice() {
         &[a @ b'0'..=b'9', b @ b'0'..=b'9', c @ b'0'..=b'9'] => {
             Some((a - b'0') as u16 * 100 + (b - b'0') as u16 * 10 + (c - b'0') as u16)

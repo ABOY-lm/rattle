@@ -10,6 +10,11 @@ use crate::stream::{State, Streams, DEFAULT_WINDOW};
 const GET: [(&str, &str); 4] = [(":method", "GET"), (":scheme", "https"), (":path", "/"), (":authority", "a")];
 const OK: [(&str, &str); 1] = [(":status", "200")];
 
+/// The whole answer `OK` on a stream.
+fn ok(stream: u32) -> Vec<Event> {
+    vec![Event::Response { stream, headers: heads(&OK), end_stream: true }]
+}
+
 /// A client whose server has sent these settings.
 fn ready(params: Vec<(u16, u32)>) -> Connection {
     let mut client = Connection::new(Config::default()).unwrap();
@@ -161,11 +166,12 @@ fn heads_with_a_1xx_status_come_before_the_answer_and_trailers_end_it() {
 fn an_answer_in_the_wrong_shape_resets_its_stream_alone() {
     let data = Frame::Data { stream: 1, end_stream: false, data: b"early".to_vec() };
     // Each list: the header blocks that come before, and the one that is refused.
-    let wrong: [(&[&[(&str, &str)]], &[(&str, &str)], bool); 9] = [
+    let wrong: [(&[&[(&str, &str)]], &[(&str, &str)], bool); 10] = [
         (&[], &[("x", "no status")], false),
         (&[], &[(":status", "20")], false),
         (&[], &[(":status", "2x0")], false),
         (&[], &[(":status", "099")], false),
+        (&[], &[(":status", "200"), (":status", "100")], false),
         (&[], &[(":status", "101")], false),
         (&[], &[(":status", "100")], true), // a 1xx that ends the stream
         (&[&OK], &[("x", "trailers that go on")], false),
@@ -179,12 +185,15 @@ fn an_answer_in_the_wrong_shape_resets_its_stream_alone() {
         ask(&mut client, true);
         client.take_output();
         for block in before {
-            assert_eq!(client.recv(&enc(&[head(1, false, server.block(block))])).len(), 1);
+            let headers = heads(block);
+            assert_eq!(client.recv(&enc(&[head(1, false, server.block(block))])), vec![
+                Event::Response { stream: 1, headers, end_stream: false },
+            ]);
         }
         let events = client.recv(&enc(&[head(1, end_stream, server.block(refused))]));
         assert_eq!(events, vec![reset(1, ErrorCode::PROTOCOL_ERROR)], "{refused:?}");
         assert_eq!(frames_of(&client.take_output()), vec![Frame::RstStream { stream: 1, code: ErrorCode::PROTOCOL_ERROR }]);
-        assert_eq!(client.recv(&enc(&[head(3, true, server.block(&OK))])).len(), 1);
+        assert_eq!(client.recv(&enc(&[head(3, true, server.block(&OK))])), ok(3));
     }
     // A body before its head. The connection's window gets the bytes back.
     let mut client = ready(vec![]);
@@ -242,7 +251,7 @@ fn after_a_goaway_no_request_starts_and_the_unread_ones_come_back() {
     assert_eq!(ask(&mut client, true), None);
     assert!(client.take_output().is_empty());
     assert_eq!((client.state(1), client.state(3)), (State::HalfClosedLocal, State::Closed));
-    assert_eq!(client.recv(&enc(&[head(1, true, server.block(&OK))])).len(), 1);
+    assert_eq!(client.recv(&enc(&[head(1, true, server.block(&OK))])), ok(1));
 }
 
 #[test]
@@ -283,5 +292,5 @@ fn a_client_that_leaves_says_so_and_names_no_stream() {
     client.go_away();
     assert_eq!(frames_of(&client.take_output()), vec![goaway(ErrorCode::NO_ERROR)]);
     // The answer to what was asked still comes.
-    assert_eq!(client.recv(&enc(&[head(1, true, server.block(&OK))])).len(), 1);
+    assert_eq!(client.recv(&enc(&[head(1, true, server.block(&OK))])), ok(1));
 }
