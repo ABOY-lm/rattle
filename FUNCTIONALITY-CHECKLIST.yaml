@@ -5013,7 +5013,7 @@ rows:
     rust: "rayon"
     openrattle: "No"
     issue: 2328
-    reason: "stack/parallel has ordered map and filter over scoped workers that take one another's chunks; sum and sort are not here yet."
+    reason: "stack/parallel has ordered map and filter and stable sorting over scoped workers. Sum and a persistent work-stealing pool are not here yet."
   - id: lib-kafka
     area: backend
     feature: "A Kafka client"
