@@ -717,6 +717,19 @@ fn azure_hides_no_job_until_after_it_is_dropped() {
 }
 
 #[test]
+fn a_failed_job_tells_the_shorter_wait_that_azure_was_told() {
+    with(|queue: &azure::Queue, stand| {
+        // Dropped before the wait after a first failure is over.
+        stand.drops.store(8, SeqCst);
+        queue.send("b", ZERO).unwrap();
+        let failed = queue.work(ZERO, &Recent::new(10), |_| Err("no disk".to_string()));
+        let hidden = stand.jobs.lock().unwrap()[0].from;
+        assert!(hidden < 8);
+        assert_eq!(failed, Ok(Some(Outcome::Failed("no disk".to_string(), secs(hidden)))));
+    });
+}
+
+#[test]
 fn azure_refuses_an_answer_that_cannot_be_read() {
     with(|queue: &azure::Queue, stand| {
         let good = listed(&kept("b"), 100);

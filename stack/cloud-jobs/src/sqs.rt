@@ -190,8 +190,8 @@ impl Held for Queue {
         Queue::delete(self, job)
     }
 
-    fn give_back(&self, job: &Job, time: Duration) -> Result<(), Error> {
-        Queue::give_back(self, job, time)
+    fn give_back(&self, job: &Job, time: Duration) -> Result<Duration, Error> {
+        Queue::give_back(self, job, time).map(|()| time)
     }
 }
 

@@ -150,14 +150,20 @@ impl Queue {
     /// Lets a job that still runs stay hidden for `time` from now on, at most seven days, and at most until just before
     /// the queue drops it: the service refuses a longer time.
     pub fn keep(&self, job: &Job, time: Duration) -> Result<(), Error> {
+        self.hide(job, time).map(|_| ())
+    }
+
+    /// Does what `keep` says, and returns the time that the service was told.
+    fn hide(&self, job: &Job, time: Duration) -> Result<Duration, Error> {
         // Held meanwhile, since the receipt is good for one change, and the next one needs the new receipt.
         let mut receipt = job.receipt.lock();
         // A second less, since this clock is read in whole seconds.
         let left = job.ends.map_or(MAX_HIDDEN, |ends| Duration::from_secs((ends - now() - 1).max(0) as u64));
-        let target = format!("{}&visibilitytimeout={}", self.one(job, &receipt), whole(time.min(MAX_HIDDEN).min(left)));
+        let time = time.min(MAX_HIDDEN).min(left);
+        let target = format!("{}&visibilitytimeout={}", self.one(job, &receipt), whole(time));
         let answer = self.ask("PUT", &target, Some(&job.body))?;
         *receipt = answer.header("x-ms-popreceipt").ok_or(Error::Unreadable)?.to_string();
-        Ok(())
+        Ok(time)
     }
 
     /// Lets the job come back after `time`, with the limits of `keep`.
@@ -198,8 +204,8 @@ impl Held for Queue {
         Queue::delete(self, job)
     }
 
-    fn give_back(&self, job: &Job, time: Duration) -> Result<(), Error> {
-        Queue::give_back(self, job, time)
+    fn give_back(&self, job: &Job, time: Duration) -> Result<Duration, Error> {
+        self.hide(job, time)
     }
 }
 

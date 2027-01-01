@@ -165,8 +165,9 @@ impl Once for Recent {
 trait Held {
     /// Takes the job out of the queue for good.
     fn delete(&self, job: &Job) -> Result<(), Error>;
-    /// Lets the queue give the job out again after `time`.
-    fn give_back(&self, job: &Job, time: Duration) -> Result<(), Error>;
+    /// Lets the queue give the job out again after `time`, or sooner where the queue allows no such wait. Returns the
+    /// wait that it was told.
+    fn give_back(&self, job: &Job, time: Duration) -> Result<Duration, Error>;
 }
 
 /// The longest wait after a job failed, where the queue allows it.
@@ -189,8 +190,7 @@ fn finish(queue: &impl Held, job: &Job, retry: (Duration, Duration), once: &dyn 
             Ok(Outcome::Done)
         }
         Err(why) => {
-            let time = wait_after(job.tries, retry);
-            queue.give_back(job, time)?;
+            let time = queue.give_back(job, wait_after(job.tries, retry))?;
             Ok(Outcome::Failed(why, time))
         }
     }
