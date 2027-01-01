@@ -143,7 +143,7 @@ impl Parallel {
     }
 }
 
-// A chunk's total and the extremes of its partial sums, including zero.
+/// A chunk's total and the extremes of its partial sums, including zero.
 struct Sum {
     total: i128,
     least: i128,
@@ -151,6 +151,7 @@ struct Sum {
 }
 
 impl Sum {
+    /// Sum the values and record the least and greatest prefix sums, including zero.
     fn of<T, F: Fn(&T) -> i64>(items: &[T], value: &F) -> Sum {
         let mut sum = Sum { total: 0, least: 0, most: 0 };
         // At most 2^64 - 1 items, each of magnitude at most 2^63:
@@ -163,6 +164,7 @@ impl Sum {
         sum
     }
 
+    /// Add this chunk if every prefix stays in the signed 64-bit range.
     fn add_to(&self, before: i64) -> Option<i64> {
         let before = before as i128;
         // Shift the whole chunk's prefix range by the preceding chunks' sum.
