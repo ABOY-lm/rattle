@@ -9,7 +9,8 @@ Every order in which a launch with barriers may run, for theorems. `EmittedGroup
 that its settings give; here any thread that can go on may be next. What an instruction does to a thread is `step` of
 `EmittedGroup.lean` in both, and which accesses race is `ctaConflicts` of `Barrier.lean`.
 
-Only loads and stores of 4 bytes are here. A wider one or an atomic operation counts as a fault.
+Loads and stores of 4 bytes are here, and atomic operations on 4 bytes of global memory. Any other access counts as a
+fault.
 -/
 
 @[expose] public section
@@ -76,6 +77,13 @@ inductive Grid.Turn (G : Grid) (c : World) (b i : Nat) : World → Prop
     G.Turn c b i { c with
       threads := put c.threads b i t, shared := put c.shared b a (some v.toUInt32),
       trace := c.event b i .shared a .write :: c.trace }
+  /-- Without a scope in its name, an atomic operation of PTX has the scope `.gpu`. -/
+  | atomGlobal {instr addr change k a} (at_ : G.code[(c.threads b i).pc]? = some instr)
+      (does : step G.env (c.threads b i) instr = some (.atom 4 addr change k)) (leads : G.Leads addr .global a) :
+    G.Turn c b i { c with
+      threads := put c.threads b i (k (c.memory a).toUInt64),
+      memory := fun x => if x = a then (change (c.memory a).toUInt64).toUInt32 else c.memory x,
+      trace := c.event b i .global a (.atomicReadWrite .gpu) :: c.trace }
 
 def Thread.CanGo (t : Thread) : Prop :=
   t.done = false ∧ t.waits = none
