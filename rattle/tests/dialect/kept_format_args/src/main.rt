@@ -6,6 +6,7 @@
 //! with rustc 1.100.1 prints.
 
 #![dialect(Rust)]
+#![conditional]
 
 use std::fmt::{self, Arguments, Debug, Display, Formatter};
 
