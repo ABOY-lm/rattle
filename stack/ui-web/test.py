@@ -260,7 +260,7 @@ def run_native_boxes(directory):
         cases.extend((400, ["flex-margins", str(case)]) for case in range(32))
         cases.extend((400, ["flex-lines", str(case)]) for case in range(32))
         cases.extend((400, ["flex-reverse", str(case)]) for case in range(112))
-        cases.extend((400, ["grid", str(case)]) for case in range(1400))
+        cases.extend((400, ["grid", str(case)]) for case in range(1700))
         cases.extend((400, ["grid-sums", str(case)]) for case in range(8))
         cases.extend((400, ["grid-content", str(case)]) for case in range(7))
         for width, args in cases:

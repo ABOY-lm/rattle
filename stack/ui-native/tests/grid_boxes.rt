@@ -89,7 +89,7 @@ pub(super) fn content(case: usize) {
     show_flex(node("main", "root", &format!("display:grid;{css}"), items), "");
 }
 
-/// Emits one of 1,400 pages with a grid of seven items.
+/// Emits one of 1,700 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
@@ -121,7 +121,22 @@ pub(super) fn show(case: usize) {
         ]));
     }
 
-    let named = case >= 1_200;
+    let named = (1_200..1_400).contains(&case);
+    // Here each item holds a box, so that its content can be larger than its automatic minimum.
+    let filled = case >= 1_400;
+    if filled {
+        css += &format!(";grid-template-columns:{}", pick.of(&[
+            "min-content max-content 1fr", "fit-content(30px) auto", "fit-content(20%) min-content 20px",
+            "minmax(min-content, 30px) minmax(0, max-content)", "minmax(max-content, 1fr) minmax(5px, min-content) 1fr",
+            "minmax(0, max-content) fit-content(25px) auto", "minmax(min-content, 0.2fr) minmax(0, 0.3fr)",
+            "repeat(3, fit-content(18px))",
+        ]));
+        css += &format!(";grid-auto-columns:{}", pick.of(&["min-content", "fit-content(15px) auto", "max-content 9px"]));
+        css += &format!(";grid-template-rows:{}", pick.of(&[
+            "none", "min-content fit-content(12px)", "minmax(0, max-content) auto", "fit-content(9px) 1fr",
+        ]));
+        css += &format!(";grid-auto-rows:{}", pick.of(&["auto", "max-content", "fit-content(10px)", "minmax(min-content, 8px)"]));
+    }
     if named {
         css += &format!(";grid-template-columns:{}", pick.of(&[
             "[a] 20px [b c] 1fr [a] auto [d]", "repeat(3, [a] 25px [b])",
@@ -166,7 +181,13 @@ pub(super) fn show(case: usize) {
                 css += pick.of(&["", "", " / span b", " / side", " / 2", " / span 2 a", " / d", " / -1 a"]);
             }
         }
-        items.push(node("div", &format!("item-{index}"), &css, vec![]));
+        let mut inner = Vec::new();
+        if filled {
+            css += pick.of(&["", ";min-width:0", ";min-height:0", ";min-width:0;min-height:0"]);
+            let size = format!("width:{}px;height:{}px", 5 + pick.below(70), 3 + pick.below(30));
+            inner.push(node("div", &format!("inner-{index}"), &size, vec![]));
+        }
+        items.push(node("div", &format!("item-{index}"), &css, inner));
     }
     show_flex(node("main", "root", &css, items), "");
 }
