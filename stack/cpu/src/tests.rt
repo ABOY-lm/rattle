@@ -192,13 +192,25 @@ unsafe extern "C" fn memory(out: *mut Handle, desc: *const c_void, engine: Handl
     result
 }
 
-unsafe extern "C" fn destroy(handle: Handle) -> Status {
-    let id = handle as usize;
-    if id < 1 || id > OBJECTS.len() {
-        return 91;
-    }
-    record(OBJECTS[id - 1].1, true)
+macro_rules! destructor {
+    ($name:ident, $first:literal, $last:literal) => {
+        unsafe extern "C" fn $name(handle: Handle) -> Status {
+            let id = handle as usize;
+            if id < $first || id > $last {
+                return record("wrong destructor", false);
+            }
+            record(OBJECTS[id - 1].1, true)
+        }
+    };
 }
+
+destructor!(destroy_engine, 1, 1);
+destructor!(destroy_stream, 2, 2);
+destructor!(destroy_memory_desc, 3, 5);
+destructor!(destroy_attributes, 6, 6);
+destructor!(destroy_convolution_desc, 7, 7);
+destructor!(destroy_primitive, 8, 8);
+destructor!(destroy_memory, 9, 11);
 
 unsafe extern "C" fn execute(primitive: *const c_void, stream: Handle, count: c_int, args: *const ExecArg) -> Status {
     if count != 3 || args.is_null() {
@@ -258,9 +270,13 @@ unsafe fn recording_symbol(_: Handle, name: &str) -> Handle {
         CREATE_MEMORY => pointer!(MemoryCreate, memory),
         EXECUTE => pointer!(Execute, execute),
         WAIT => pointer!(Wait, wait),
-        "dnnl_engine_destroy" | "dnnl_stream_destroy" | "dnnl_memory_desc_destroy"
-        | "dnnl_primitive_attr_destroy" | "dnnl_primitive_desc_destroy" | "dnnl_primitive_destroy"
-        | "dnnl_memory_destroy" => pointer!(Destroy, destroy),
+        "dnnl_engine_destroy" => pointer!(Destroy, destroy_engine),
+        "dnnl_stream_destroy" => pointer!(Destroy, destroy_stream),
+        "dnnl_memory_desc_destroy" => pointer!(Destroy, destroy_memory_desc),
+        "dnnl_primitive_attr_destroy" => pointer!(Destroy, destroy_attributes),
+        "dnnl_primitive_desc_destroy" => pointer!(Destroy, destroy_convolution_desc),
+        "dnnl_primitive_destroy" => pointer!(Destroy, destroy_primitive),
+        "dnnl_memory_destroy" => pointer!(Destroy, destroy_memory),
         _ => null_mut(),
     }
 }

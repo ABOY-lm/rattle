@@ -112,4 +112,13 @@ mod unsupported {
     ) -> Result<(), Error> {
         Err(Error::UnsupportedPlatform)
     }
+
+    #[test]
+    fn operations_report_an_unsupported_platform() {
+        let matrix = GemmShape::new(1, 1, 1).unwrap();
+        let image = Conv2dShape::new([1; 4], [1; 4], [0; 2], [1; 2], [1; 2]).unwrap();
+        assert_eq!(effective_cpu_isa(), Err(Error::UnsupportedPlatform));
+        assert_eq!(sgemm(&matrix, &[1.0], &[1.0], &mut [0.0]), Err(Error::UnsupportedPlatform));
+        assert_eq!(convolve(&image, &[1.0], &[1.0], &mut [0.0]), Err(Error::UnsupportedPlatform));
+    }
 }
