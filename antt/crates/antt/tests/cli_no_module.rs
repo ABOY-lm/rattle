@@ -452,6 +452,42 @@ mod file_case {
         }
     }
 
+    /// A file that is asked for by a name that its folder holds in other capitals is not checked as the module of that
+    /// name: an import would refuse it, or read the module's other place.
+    #[test]
+    fn a_file_asked_for_in_other_capitals_is_not_checked() {
+        let cases: [(&str, &[(&str, &str)]); 3] = [
+            (
+                "src/m/Lib.antt",
+                &[
+                    ("src/Lib.antt", "mod m\n"),
+                    ("src/m.antt", ""),
+                    ("src/m/lib.antt", ""),
+                ],
+            ),
+            (
+                "src/M.antt",
+                &[("src/Lib.antt", "mod M\n"), ("src/m.antt", "")],
+            ),
+            ("src/Lib.antt", &[("src/lib.antt", "")]),
+        ];
+        for (i, (asked, files)) in cases.into_iter().enumerate() {
+            let room = Room::new(&format!("asked-{i}"), files);
+            // (where the file system tells the spellings apart there is no such file)
+            let why = match room.0.join(asked).exists() {
+                true => "is spelled with other capitals on disk",
+                false => asked,
+            };
+            for command in ["check", "report"] {
+                let (code, said) = room.antt(&[command, asked]);
+                assert!(
+                    code != Some(0) && said.contains(why),
+                    "{command} {asked}: {said}"
+                );
+            }
+        }
+    }
+
     /// A folder of modules bears the module's very name too, and so does a file in a mounted library.
     #[test]
     fn a_folder_and_a_mounted_librarys_file_are_spelled_as_the_module() {

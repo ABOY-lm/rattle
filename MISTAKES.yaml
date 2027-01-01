@@ -95,6 +95,7 @@ enforcement:
   a-stricter-reading-that-refused-too-much:
   - test:antt/crates/antt-elab/src/tests/entry.rs::a_lent_path_refuses_only_the_operator_that_it_is_spelled_like
   - test:antt/crates/antt-elab/src/tests/entry.rs::in_a_pattern_no_lent_path_competes_with_a_modules_constructor
+  - test:antt/crates/antt/tests/cli_no_module.rs::a_file_asked_for_in_other_capitals_is_not_checked
   a-test-program-hid-the-crate-from-its-proof:
   - test:.github/scripts/test_prove_crates.py::test_a_test_program_beside_a_library_is_not_the_crate
   - gate:.github/scripts/ci_controls.py

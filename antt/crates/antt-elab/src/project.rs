@@ -954,6 +954,34 @@ impl Project {
         })
     }
 
+    /// Why `path`, which was asked for as the file of `m`, is not that file: its folder holds it in other capitals.
+    /// An import of `m` would refuse it, or read the module's other place.
+    pub(crate) fn asked_otherwise(
+        &self,
+        m: &ModuleRef,
+        path: &Path,
+        look: &mut Look<'_>,
+    ) -> Option<String> {
+        let src = self.libraries[m.library].src()?;
+        let root = format!("{ROOT_FILE}.antt");
+        let file = match m.name.is_empty() {
+            true => src.join(root),
+            false => {
+                let [beside, inside] = Self::places_below(src, &m.name);
+                match path.file_name() == inside.file_name() {
+                    true => inside,
+                    false => beside,
+                }
+            }
+        };
+        look(&file);
+        let at = misspelled_below(src, &file)?;
+        Some(format!(
+            "{} is spelled with other capitals on disk, so no import reads it under this name: rename it",
+            at.display()
+        ))
+    }
+
     /// Why module `m` cannot be read, where the reason is what stands on the way to its file or in its
     /// place: a folder between the source root and the file is a symbolic link or contains another project file, or what stands at its
     /// path is no file (a link that leads to none, a FIFO, a socket, a device, a folder). `None`
