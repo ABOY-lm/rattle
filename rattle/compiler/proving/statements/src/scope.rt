@@ -761,7 +761,7 @@ pub(crate) fn lifetime_name(item: ItemRef<'_>, index: usize) -> String {
     }
 }
 
-/// Returns `true` when `item` is a concrete data type (a struct or enum), not an opaque type.
+/// Whether `item` is a type, but for the one of a coroutine: a struct, an enum, a closure's type or a hidden one.
 pub(crate) fn is_data(item: ItemRef<'_>) -> bool {
     matches!(item.kind(), KindRef::Type(_)) && !is_opaque(item.items().get(), item.id())
 }
