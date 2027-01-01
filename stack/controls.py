@@ -2429,7 +2429,7 @@ CONTROLS = [
      'Some(bytes) => Some(reader.within(bytes, read_batches)?),', 'Some(_) => Some(Vec::new()),',
      'fetch_batch_data_shares_the_response_budget'),
     ("kafka", "kafka/src/wire.rt",
-     'self.raw(&value.to_be_bytes());\n    }\n\n    pub fn boolean', 'self.raw(&value.to_le_bytes());\n    }\n\n    pub fn boolean',
+     'self.raw(&value.to_be_bytes());\n    }\n\n    /// Write a boolean as zero or one.\n    pub fn boolean', 'self.raw(&value.to_le_bytes());\n    }\n\n    /// Write a boolean as zero or one.\n    pub fn boolean',
      ('fixed_values_and_zigzag_have_exact_bytes', 'fetch_fixtures', 'list_offsets_fixtures', 'crc_vector_and_record_batch_fixture', 'batches_round_trip_and_only_complete_batches_survive')),
     ("kafka", "kafka/src/wire.rt",
      'self.uvarint(((value as u32) << 1) ^ ((value >> 31) as u32));', 'self.uvarint(((value as u32) << 1) ^ ((value >> 30) as u32));',
