@@ -84,6 +84,7 @@ words:
   - {"word": "port", "meaning": "Porting components from another language or library into Rattle"}
   - {"word": "postgres", "meaning": "PostgreSQL"}
   - {"word": "primitives", "meaning": "Basic building blocks"}
+  - {"word": "protobuf", "meaning": "Protocol Buffers binary messages"}
   - {"word": "proofs", "meaning": "Proofs"}
   - {"word": "publish", "meaning": "Send files to the place where others get them, as in `cargo publish`"}
   - {"word": "pwa", "meaning": "Progressive web app"}

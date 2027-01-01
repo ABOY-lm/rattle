@@ -31,6 +31,7 @@ CRATES=(
   "json:json:"
   "csv:csv:"
   "toml:toml:"
+  "protobuf:protobuf:"
   "xml:xml:"
   "regex:regex:"
   "ui-web:ui_web:ui,ui_state,json"

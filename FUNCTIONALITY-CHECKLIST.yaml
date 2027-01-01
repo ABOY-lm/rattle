@@ -4985,7 +4985,7 @@ rows:
     rust: "prost, tonic"
     openrattle: "No"
     issue: 2327
-    reason: "stack/rpc calls server functions in JSON, CBOR and MessagePack, and stack/http2 exists; neither speaks Protocol Buffers."
+    reason: "stack/protobuf reads and writes Protocol Buffers messages. gRPC transport is missing."
   - id: lib-parallel-iterators
     area: library
     feature: "Parallel iterators over a pool of threads"
