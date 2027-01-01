@@ -306,10 +306,13 @@ fn an_answer_without_a_proper_end_gets_a_status_all_the_same() {
     let page = [(":status", "200"), ("content-type", "text/html"), ("grpc-status", "0")];
     assert_eq!(ends(new().response(&fields(&page), true)), Code::Unknown);
     assert_eq!(ends(new().response(&fields(&[(":status", "103")]), true)), Code::Unknown);
+    assert_eq!(ends(new().response(&fields(&[(":status", "103"), ("grpc-status", "0")]), true)), Code::Unknown);
     assert_eq!(ends(new().response(&answer_head(&Metadata::new()), true)), Code::Unknown);
     assert_eq!(ends(begun().data(b"", true)), Code::Unknown);
     assert_eq!(ends(begun().trailers(&[])), Code::Unknown);
-    assert_eq!(ends(begun().trailers(&fields(&[("grpc-status", "what")]))), Code::Unknown);
+    for number in ["what", "+0", "-0", ""] {
+        assert_eq!(ends(begun().trailers(&fields(&[("grpc-status", number)]))), Code::Unknown, "{number}");
+    }
     assert_eq!(ends(begun().reset(ErrorCode::REFUSED_STREAM)), Code::Unavailable);
     assert_eq!(ends(begun().end(Status::new(Code::DeadlineExceeded, ""))), Code::DeadlineExceeded);
 }

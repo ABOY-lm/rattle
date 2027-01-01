@@ -60,8 +60,9 @@ impl Reply {
         if self.done || self.head {
             return Vec::new();
         }
-        if status.first() == Some(&b'1') && !end_stream {
-            return Vec::new();
+        if status.first() == Some(&b'1') {
+            let ended = Status::new(Code::Unknown, "a 1xx head ended the answer");
+            return if end_stream { self.end(ended) } else { Vec::new() };
         }
         if status == b"200" && !is_grpc(fields) {
             return self.end(Status::new(Code::Unknown, "the answer isn't gRPC: its content-type is another one"));
@@ -110,7 +111,9 @@ impl Reply {
     /// The trailers came, which end the stream.
     pub fn trailers(&mut self, fields: &[Header]) -> Vec<Event> {
         let Some(number) = field(fields, b"grpc-status") else { return self.end(no_status()) };
-        let number = std::str::from_utf8(number).ok().and_then(|text: &str| text.parse().ok());
+        // `parse` alone takes a sign.
+        let digits = |text: &&str| text.bytes().all(|b: u8| b.is_ascii_digit());
+        let number = std::str::from_utf8(number).ok().filter(digits).and_then(|text: &str| text.parse().ok());
         let code = number.map_or(Code::Unknown, Code::from_number);
         if code == Code::Ok && !self.reader.is_empty() {
             return self.end(Status::new(Code::Internal, "the last message was cut off"));
