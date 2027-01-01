@@ -57,6 +57,7 @@ waiting, throws away what was never submitted, and returns once Linux has let go
 while if a disk is slow.
 
 Many containers forbid `io_uring`. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
+This crate's own tests fail there, since they couldn't check the ring.
 
 ## Not here yet
 
