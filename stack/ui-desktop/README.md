@@ -408,12 +408,69 @@ These desktop features are still pending on Linux:
 - The tray stays out of the Linux backend. GTK 3's status icon API depends on an X11 tray protocol, and
   Wayland desktops differ in how they host status items. The Dock badge is a macOS feature.
 
-To test real input and close under X11, install `xvfb xauth xdotool openbox x11-utils dbus-daemon` on Ubuntu or Debian.
-The test builds the examples with the stack's Rattle compiler and uses `cc` for the hosted image. Run:
+The feature report runs the Linux fixtures under Xvfb and Openbox. On Ubuntu or Debian, install
+`libwebkit2gtk-4.1-0 xvfb xauth xdotool x11-utils openbox dbus-daemon gcc`.
+The test builds the examples with the stack's Rattle compiler and uses `cc` for the hosted image.
+The report goes to stdout and failure details go to stderr.
 
 ```sh
-dbus-run-session -- xvfb-run -a python3 -B stack/ui-desktop/test.py
+dbus-run-session -- xvfb-run -a sh -c \
+    'python3 -B stack/ui-desktop/test.py --report 2>&3' 3>&2
 ```
+
+The following results were measured on Ubuntu 24.04 with WebKitGTK 2.52.6. The file-panel checks open and
+cancel real choosers and accept the corrected save suggestion. The stand-in checks the other selected paths.
+Weston also ran the window startup and close checks and generated the same picture pixels. On Debian 13
+under Docker's default policy, Bubblewrap could not create the namespace needed to start a sandboxed page.
+
+| Feature | X11 result |
+| --- | --- |
+| Window and in-memory page | works |
+| Click, repaint and typing | works |
+| Cancel a form | works |
+| Block page and frame navigation | works |
+| Open a clicked link via the system | works |
+| Window-manager close | works |
+| App quit | works |
+| Quit with a WebKit alert visible | works |
+| Secondary window with independent state and assets | works |
+| Transient child closes with opener | works |
+| Submit a same-origin form | works |
+| Reload the child | works |
+| Focus the opener | works |
+| Worker completion during animation | works |
+| X11 window size and position | works |
+| Light and dark appearance | works |
+| Keep above | works |
+| Enter and leave fullscreen | works |
+| Minimize | works |
+| Page zoom | works |
+| App-requested window close | works |
+| Global shortcuts | refused |
+| Camera access | refused |
+| Microphone access | refused |
+| Dock badge | not on this system |
+| Open file panel | works |
+| Save file panel | works |
+| Choose folder panel | works |
+| Cancel the native chooser | works |
+| Accept the corrected save suggestion | works |
+| Deliver panel paths from the stand-in | works |
+| Release a hidden owner's chooser | works |
+| Menu bar | works |
+| Menu accelerator | works |
+| Popup menu opens and delivers an item | works |
+| Programmatic menu choice | works |
+| Preserve two viewports when the menu bar changes | works |
+| Unshown picture with loaded images and text | works |
+| Offscreen pixels and animation | works |
+| Offscreen click, drag, hover and typing | works |
+| Offscreen release after unusable coordinates | works |
+| Offscreen quit and restart | works |
+| Startup without WebKitGTK | refused |
+| Startup without a display | refused |
+| Startup with an explicit WebKit sandbox opt-out | refused |
+| Tray icon | not on this system |
 
 ## What it doesn't do yet
 

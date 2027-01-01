@@ -15,12 +15,13 @@ Openbox, Xvfb, xauth, xdotool, xprop, xwininfo, D-Bus, the Rattle compiler packa
     dbus-run-session -- xvfb-run -a python3 -B stack/ui-desktop/test.py
 
 There, --wayland starts it under a Wayland compositor, with WAYLAND_DISPLAY set, and --counter PATH clicks the Quit
-button of a build of examples/counter.rt. On a multi-monitor X11 display, --primary-origin X Y
-runs the two-window case with the primary monitor's origin in root coordinates.
+button of a build of examples/counter.rt. Use --report for the Markdown feature table. On a multi-monitor X11
+display, --primary-origin X Y runs the two-window case with the primary monitor's origin in root coordinates.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import StringIO
 from pathlib import Path
 import argparse
 import os
@@ -32,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zlib
 
 HERE = Path(__file__).resolve().parent
@@ -351,6 +353,17 @@ def eventually(check, message):
     raise AssertionError(message)
 
 
+def window_is_active(wid):
+    active = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], text=True, timeout=TIMEOUT)
+    _, marker, ids = active.partition("window id # ")
+    return bool(marker) and ids.strip() == hex(int(wid))
+
+
+def activate_window(wid):
+    xdo("windowactivate", wid)
+    eventually(lambda: window_is_active(wid), f"Openbox did not activate window {wid}")
+
+
 def x11(work, env):
     logfile = opener(work, env)
     with openbox(), listen() as (origin, requests):
@@ -624,19 +637,106 @@ def native_menus(work, env):
     print("GTK menu bar, accelerator, task and pointer popups, programmatic activation and unchanged viewports in two windows")
 
 
+def window_controls(work, env):
+    def wm_state(wid, property_name):
+        result = subprocess.check_output(["xprop", "-id", wid, "_NET_WM_STATE"], text=True, timeout=TIMEOUT)
+        return "_NET_WM_STATE_" + property_name in result
+
+    with openbox(), linux_app([work / "check_linux", "--controls"], env) as process:
+        wid = x11_window("Linux controls ready")
+        activate_window(wid)
+        xdo("key", "a")
+        eventually(lambda: wm_state(wid, "ABOVE"), "Openbox did not put the window above others")
+        xdo("key", "f")
+        eventually(lambda: wm_state(wid, "FULLSCREEN"), "Openbox did not enter fullscreen")
+        xdo("key", "w")
+        eventually(lambda: not wm_state(wid, "FULLSCREEN"), "Openbox did not leave fullscreen")
+        xdo("key", "m")
+        eventually(lambda: wm_state(wid, "HIDDEN"), "Openbox did not minimize the window")
+        activate_window(wid)
+        eventually(lambda: not wm_state(wid, "HIDDEN"), "Openbox did not restore the window")
+        xdo("key", "z")
+        assert x11_window("Linux controls zoomed") == wid
+        xdo("key", "q")
+        finished(process, ["app asked the window to close", "control run returned"])
+
+
 def startup_errors(work, env):
     without_library = {**env, "LD_PRELOAD": str(work / "hide-webkit.so")}
     without_display = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
-    for case, wanted in [(without_library, "libwebkit2gtk-4.1-0"), (without_display, "GTK could not open an X11 or Wayland display")]:
+    sandbox_opt_out = {**env, "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS": "1"}
+    for case, wanted in [
+        (without_library, "libwebkit2gtk-4.1-0"),
+        (without_display, "GTK could not open an X11 or Wayland display"),
+        (sandbox_opt_out, "WebKitGTK startup requires sandboxing to be enabled"),
+    ]:
         done = subprocess.run([work / "counter"], env=case, capture_output=True, text=True, timeout=TIMEOUT)
         assert done.returncode == 1 and wanted in done.stderr, (done.returncode, done.stdout, done.stderr)
-    print("missing WebKitGTK and missing display produce different errors")
+    print("missing WebKitGTK, missing display and explicit sandbox opt-out produce separate errors")
+
+
+def feature_report(work, env):
+    """Write one Markdown row per check. A failed group earns no success rows."""
+    groups = [
+        (x11, [
+            "Window and in-memory page", "Click, repaint and typing", "Cancel a form",
+            "Block page and frame navigation", "Open a clicked link via the system", "Window-manager close", "App quit",
+        ]),
+        (script_alert, ["Quit with a WebKit alert visible"]),
+        (windows, [
+            "Secondary window with independent state and assets", "Transient child closes with opener",
+            "Submit a same-origin form", "Reload the child", "Focus the opener", "Worker completion during animation",
+            "X11 window size and position", "Light and dark appearance",
+        ]),
+        (window_controls, [
+            "Keep above", "Enter and leave fullscreen", "Minimize", "Page zoom", "App-requested window close",
+            ("Global shortcuts", "refused"), ("Camera access", "refused"), ("Microphone access", "refused"),
+            ("Dock badge", "not on this system"),
+        ]),
+        (native_panels, [
+            "Open file panel", "Save file panel", "Choose folder panel", "Cancel the native chooser",
+            "Accept the corrected save suggestion", "Deliver panel paths from the stand-in", "Release a hidden owner's chooser",
+        ]),
+        (native_menus, [
+            "Menu bar", "Menu accelerator", "Popup menu opens and delivers an item", "Programmatic menu choice",
+            "Preserve two viewports when the menu bar changes",
+        ]),
+        (pictures, ["Unshown picture with loaded images and text"]),
+        (offscreen, [
+            "Offscreen pixels and animation", "Offscreen click, drag, hover and typing",
+            "Offscreen release after unusable coordinates", "Offscreen quit and restart",
+        ]),
+        (startup_errors, [
+            ("Startup without WebKitGTK", "refused"), ("Startup without a display", "refused"),
+            ("Startup with an explicit WebKit sandbox opt-out", "refused"),
+        ]),
+    ]
+    print("| Feature | X11 result |\n| --- | --- |", flush=True)
+    failures = []
+    for check, features in groups:
+        messages = StringIO()
+        try:
+            with redirect_stdout(messages):
+                check(work, env)
+            status = "works"
+        except (AssertionError, OSError, subprocess.SubprocessError, SystemExit) as error:
+            print(messages.getvalue(), end="", file=sys.stderr)
+            traceback.print_exception(error, file=sys.stderr)
+            failures.append(check.__name__)
+            status = "check failed"
+        for feature in features:
+            name, result = feature if isinstance(feature, tuple) else (feature, "works")
+            print(f"| {name} | {result if status == 'works' else status} |", flush=True)
+    print("| Tray icon | not on this system |")
+    if failures:
+        raise SystemExit("failed feature checks: " + ", ".join(failures))
 
 
 def linux():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--wayland", action="store_true")
+    mode.add_argument("--report", action="store_true", help="write the X11 feature table")
     mode.add_argument("--counter", type=Path)
     mode.add_argument("--primary-origin", type=int, nargs=2, metavar=("X", "Y"))
     args = parser.parse_args()
@@ -666,12 +766,15 @@ def linux():
         if args.wayland:
             wayland(work, env)
             pictures(work, env)
+        elif args.report:
+            feature_report(work, env)
         elif args.primary_origin is not None:
             windows(work, env, args.primary_origin)
         else:
             x11(work, env)
             script_alert(work, env)
             windows(work, env)
+            window_controls(work, env)
             native_panels(work, env)
             native_menus(work, env)
             pictures(work, env)
