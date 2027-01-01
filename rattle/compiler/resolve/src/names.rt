@@ -421,7 +421,7 @@ impl Names {
         self.expanded.extend(modules);
     }
 
-    /// Whether this module's macro and import expansion has already been recorded.
+    /// Whether this module's braces were produced by macro expansion.
     pub(crate) fn is_expanded(&self, module: ItemId) -> bool {
         self.expanded.contains(&module)
     }
@@ -475,7 +475,7 @@ impl Names {
         !self.globs_of(module).is_empty()
     }
 
-    /// Sets this crate's own prelude module and clears the cached common-name set.
+    /// Sets the prelude module in effect for this crate and clears the cached common-name set.
     pub(crate) fn set_prelude(&mut self, module: ItemId)
         ensures { self.new.index ≡ self.old.index }
     {
@@ -497,7 +497,7 @@ impl Names {
         &self.std_preludes
     }
 
-    /// Whether `module` is this crate's own prelude or one of the standard-library preludes.
+    /// Whether `module` is the prelude in effect or one of the standard-library preludes.
     pub(crate) fn is_prelude(&self, module: ItemId) -> bool {
         self.prelude == Some(module) || self.std_preludes.contains(&module)
     }
