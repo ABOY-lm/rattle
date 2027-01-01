@@ -231,11 +231,15 @@ Disabled commands can receive focus but cannot be chosen.
 
 Tab and Shift+Tab use the renderer's default focus movement. The bar
 keeps one Tab stop: the active command in an open popup, or the current
-title when no command has focus. Do not close the popup on keydown.
-Report focus leaving the bar to `leave` so it closes after focus has
-moved, not between keydown and the default action. Also call `leave`
-on an outside click. Escape closes the popup and returns focus to its
-title. Hovering over another title does not switch the open menu.
+title when no command has focus. If focus lands on a title other than
+the current Tab stop, Tab makes that title the stop and closes any
+old popup. Report focus leaving the bar to `leave`. From a popup
+command, the popup must stay open until focus moves, rather than
+closing between keydown and the default action.
+If a terminal page has no other Tab stop, focus may wrap to the same
+command without a focus event. Escape then closes the popup and
+returns focus to its title. Also call `leave` on an outside click.
+Hovering over another title does not switch the open menu.
 
 ## Feed
 

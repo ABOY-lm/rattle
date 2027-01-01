@@ -100,6 +100,36 @@ fn tab_from_a_popup_uses_neighboring_controls() {
 }
 
 #[test]
+fn tab_from_a_title_restores_its_anchor_before_moving_focus() {
+    // Programmatic focus or a cancelled mouse click can focus a title
+    // without activating it. The bar's remembered Tab stop may be elsewhere.
+    for (key, backwards, wanted) in [(Key::Tab, false, 3), (Key::BackTab, true, 1)] {
+        for (opened, title) in [(false, 1), (true, 1), (true, 0)] {
+            let mut bar = bar();
+            if opened {
+                assert_eq!(bar.click_menu(0).focus, Some(item(0, 0)));
+            }
+            assert_eq!(bar.key(Focus::Menu(title), key), Reply::default());
+            assert_eq!(bar.open(), None);
+            let button = |label| node("button", &[], vec![text(label)]);
+            let page = node("div", &[], vec![
+                button("First"),
+                button("Before"),
+                bar.view("Editor commands").unwrap(),
+                button("After"),
+                button("Last"),
+            ]);
+            assert!(with_role(&page, Role::Menu).is_empty(), "the old popup is closed");
+            let titles = with_role(&page, Role::MenuItem);
+            let active = &titles[title].path;
+            let order = focus_order(&page);
+            assert_eq!(order, [vec![0], vec![1], active.clone(), vec![3], vec![4]]);
+            assert_eq!(next_focus(&order, Some(active), backwards), Some(vec![wanted]));
+        }
+    }
+}
+
+#[test]
 fn title_keys_and_clicks_keep_the_bar_state_in_step() {
     let mut bar = Menubar::new("editor", &[("Empty", &[]), ("File", FILE), ("Edit", EDIT)]);
     let empty = Focus::Menu(0);

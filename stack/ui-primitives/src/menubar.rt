@@ -88,6 +88,12 @@ impl Menubar {
         };
         let open = self.open();
         if matches!(key, Key::Tab | Key::BackTab) {
+            // A title can receive focus without opening its menu, for
+            // example when a mouse click is cancelled. Give it the stop.
+            if matches!(from, Focus::Menu(_)) && (at != self.current || self.menus[at].1.active().is_some()) {
+                self.leave();
+                self.current = at;
+            }
             // The focused item must stay in the Tab order until focus moves.
             return Reply::default();
         }
