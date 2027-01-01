@@ -77,7 +77,7 @@ export const readme = (doc, numbers) => {
   out.push(
     "## About this repository",
     "",
-    "It holds the numbers [openrattle.org](https://openrattle.org/#forks) shows: [`stats.json`](stats.json) for programs, and this page for people. A GitHub Action rewrites both from the public GitHub API, so an edit made here by hand is overwritten. The code and its tests are reviewed in [openrattleorg/rattle](https://github.com/openrattleorg/rattle/tree/main/tools/site-stats). Apache-2.0.",
+    "It holds the numbers [the status page of openrattle.org](https://en.openrattle.org/status#forks) shows: [`stats.json`](stats.json) for programs, and this page for people. A GitHub Action rewrites both from the public GitHub API, so an edit made here by hand is overwritten. The code and its tests are reviewed in [openrattleorg/rattle](https://github.com/openrattleorg/rattle/tree/main/tools/site-stats). Apache-2.0.",
     "",
   );
   return out.join("\n");
