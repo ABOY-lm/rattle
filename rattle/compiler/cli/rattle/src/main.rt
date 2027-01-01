@@ -82,7 +82,10 @@ fn run() -> Result<(), String>
     if !arguments.if_io_tests.is_empty() {
         let has_one = testing::has_io_test(&arguments.if_io_tests);
         if !matches!(has_one, Ok(true)) {
-            let outcome = has_one.and_then(|_| disk::write(arguments.output, &[]));
+            let outcome = match has_one {
+                Ok(_) => disk::write(arguments.output, &[]),
+                Err(text) => Err(text),
+            };
             return finish_build(outcome.map_err(build::Failure::from), arguments.json_diagnostics);
         }
     }
