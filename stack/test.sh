@@ -92,6 +92,7 @@ CRATES=(
   "serverless:serverless:http,json,server,client"
   "gpu-core:gpu_core:"
   "gpu:gpu:gpu_core"
+  "cpu:cpu:gpu_core"
   "monitoring:monitoring:crypto,datetime,json,client,object_store"
   "stablehlo:stablehlo:"
   "vulkan:vulkan:"
