@@ -439,6 +439,8 @@ impl Moves {
         nest.bodies.enter(on_cancel, frame);
     }
 
+    /// Ends each place but those of the `kept` variables, which stay as they are. The others end as `leave` ends
+    /// them.
     fn forget_all_but(&mut self, function: Ranged<'_>, kept: &[Variable])
         requires ready { IsFor (read function) self.old }
         requires given { All (HasVariable (read function)) kept.now }
@@ -474,6 +476,7 @@ impl Moves {
         self.recycle(resumed);
     }
 
+    /// What a resumed `await` does: it moves the future out and writes the destination.
     fn wake(&mut self, context: &Context<'_>, it: Await)
         requires ready { IsFor (body_of context.now) self.old }
         requires given { AwaitIn (body_of context.now) it }
@@ -487,6 +490,8 @@ impl Moves {
 
     // Joins
 
+    /// The states for a statement that starts here and runs one of its bodies: the one before it, and an unreached
+    /// one for after it.
     fn new_choice(&mut self) -> Choice
         ensures keeps { Keeps self.old self.new }
         ensures size { Fits result (length self.old.state) }
@@ -496,6 +501,7 @@ impl Moves {
         Choice { start, end }
     }
 
+    /// A join that no path has reached, with a byte for each slot of the current state.
     fn new_join(&mut self) -> Join
         ensures keeps { Keeps self.old self.new }
         ensures size { length result.state ≡ length self.old.state }
@@ -509,6 +515,7 @@ impl Moves {
         }
     }
 
+    /// A copy of the current state, as a join that is reached.
     fn save(&mut self) -> Join
         ensures keeps { Keeps self.old self.new }
         ensures size { length result.state ≡ length self.old.state }
@@ -522,6 +529,7 @@ impl Moves {
         }
     }
 
+    /// An empty vector, in the memory of a recycled join if there is one.
     fn empty_state(&mut self) -> Vec<u8>
         ensures keeps { Keeps self.old self.new × (self.new.state ≡ self.old.state) }
         ensures empty { length result ≡ 0 }
@@ -535,6 +543,7 @@ impl Moves {
         }
     }
 
+    /// Keeps the join's memory for `empty_state`.
     fn recycle(&mut self, it: Join)
         ensures { Keeps self.old self.new }
     {
@@ -542,6 +551,7 @@ impl Moves {
         self.spare.push(state);
     }
 
+    /// Adds the current state to the join, if this path is reachable.
     fn reach(&mut self, it: &mut Join)
         ensures keeps { Keeps self.old self.new }
         ensures size { length it.new.state ≡ length it.old.state }
@@ -551,6 +561,7 @@ impl Moves {
         }
     }
 
+    /// Goes on from the join's state. The walk is unreachable if no path got to the join.
     fn resume(&mut self, it: &Join)
         ensures same {
             (self.new.layout ≡ self.old.layout)
@@ -566,6 +577,8 @@ impl Moves {
 }
 
 impl Join {
+    /// Adds the state of a path, which makes the join reached: each slot gets the bits of both. Sets `has_grown` if
+    /// a bit is new.
     fn add(&mut self, state: &[u8])
         ensures { length self.new.state ≡ length self.old.state }
     {
