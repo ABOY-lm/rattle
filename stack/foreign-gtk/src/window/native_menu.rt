@@ -245,7 +245,7 @@ pub(super) fn choose(run: &Running, window: u64, number: u64) {
 /// Builds a floating menu, with child references owned by its GTK shell.
 ///
 /// SAFETY: called on the GTK thread while shown and its accelerator group are live.
-unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Items) -> Ptr {
+unsafe fn make(api: &'static Api, shown: Shown, menu: &Menu, items: &mut Items) -> Ptr {
     // SAFETY: GTK is initialized. Shells sink appended items, and menu items sink their submenus.
     unsafe {
         let shell = (api.menu_new)();
@@ -279,7 +279,7 @@ unsafe fn make(api: &Api, shown: Shown, menu: &Menu, items: &mut Items) -> Ptr {
 }
 
 /// Creates a GTK item and wires its command and any accelerator into activation.
-unsafe fn action_item(api: &Api, shown: Shown, label: &str, command: Command, checked: bool, enabled: bool, key: &str, held: Held, items: &mut Items) -> Ptr {
+unsafe fn action_item(api: &'static Api, shown: Shown, label: &str, command: Command, checked: bool, enabled: bool, key: &str, held: Held, items: &mut Items) -> Ptr {
     let label = CString::new(label).unwrap_or_default();
     // SAFETY: GTK copies the label. The item is floating, its group is live, and the activation
     // record is exclusive to this signal closure until GTK calls free_action.
