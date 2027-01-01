@@ -194,6 +194,6 @@ minimum is available or it has an explicit main-axis minimum such as
 `min-width: 0` in a row. An unresolved cross-axis percentage uses the item's
 intrinsic size. Stretch applies to computed `auto` cross sizes. An unresolved
 percentage minimum is zero. Overflowing `space-around` and `space-evenly`
-align at the main-axis start. Geometry and work limits also apply.
+align at `start`, as in Chrome. Geometry and work limits also apply.
 
 The same `--native-boxes` run compares the flex fixtures at the 1/64 px edge bound.

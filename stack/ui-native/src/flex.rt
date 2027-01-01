@@ -49,9 +49,11 @@ impl Align {
     }
 
     /// Says which edge of a possibly reversed axis is meant. `start` is always the left or upper edge, and
-    /// `flex-start` the one where the axis begins.
-    fn along(self, reversed: bool) -> Self {
-        match self {
+    /// `flex-start` the one where the axis begins. As in Chrome, the distributions with space at both ends
+    /// become `start` if there is none, while `space-between` stays where the axis begins.
+    fn along(self, reversed: bool, space: i64) -> Self {
+        let surrounds = matches!(self, Self::Around | Self::Evenly);
+        match if surrounds && space < 0 { Self::Start } else { self } {
             Self::Start if reversed => Self::FlexEnd,
             Self::Start => Self::FlexStart,
             Self::End if reversed => Self::FlexStart,
@@ -552,7 +554,6 @@ fn place_line(items: &mut [Item], slots: &[(usize, usize)], props: Properties,
               children: &mut Vec<Placement>) -> Result<(), PlanError> {
     let (main, main_reversed) = props.direction;
     let (cross, cross_reversed) = (1 - main, props.wrap.1);
-    let justify = props.justify.along(main_reversed);
     let gaps = gap * items.len().saturating_sub(1) as i64;
     let extras = items.iter().map(|item: &Item| item.outer_extra(main)).sum::<i64>();
     let room = main_size - gaps - extras;
@@ -564,6 +565,7 @@ fn place_line(items: &mut [Item], slots: &[(usize, usize)], props: Properties,
         (Some(slots[index].0), "fractional main-axis auto margin")
     })?;
     let free = free - share * autos;
+    let justify = props.justify.along(main_reversed, free);
     let count = items.len() as i64;
     let mut starts_at = 0;
     for (index, (item, &(slot, _))) in items.iter().zip(slots).enumerate() {
@@ -578,7 +580,7 @@ fn place_line(items: &mut [Item], slots: &[(usize, usize)], props: Properties,
         let cross_content = natural.clamp(item.cross_bounds[0], item.cross_bounds[1]);
         let cross_free = cross_size - cross_content - item.outer_extra(cross);
         let cross_offset = if cross_autos == 0 {
-            cross_start.unwrap_or(0) + item.align.along(cross_reversed).offset(cross_free, 0, 1)
+            cross_start.unwrap_or(0) + item.align.along(cross_reversed, cross_free).offset(cross_free, 0, 1)
         } else {
             let share = auto_margin(cross_free, cross_autos).ok_or((Some(slot), "fractional cross-axis auto margin"))?;
             // Lines run backwards only if items wrap. Then no item is larger than its line, and the edge is the same.
@@ -684,7 +686,7 @@ impl Plan {
         if wrap {
             free = cross_size - natural_cross;
             let content = if props.content_align.safe && free < 0 { Align::Start } else { props.content_align.align };
-            align = content.along(cross_reversed);
+            align = content.along(cross_reversed, free);
             free = align_lines(&mut lines, align, free, definite_cross.is_some())?;
         } else {
             // The lone line fills the definite cross size or the clamped auto cross size.

@@ -1578,6 +1578,28 @@ fn reversed_directions_begin_at_the_other_edge() {
     assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(0, 0, 100, 26));
 }
 
+/// Checks where items begin if there is no space to distribute and the axis is reversed.
+#[test]
+fn an_overflowing_distribution_begins_at_the_edge_that_chrome_uses() {
+    for (value, first, second) in [("space-between", 25, 5), ("space-around", 30, 10), ("space-evenly", 30, 10)] {
+        for (style, down) in [
+            (format!("flex-direction:row-reverse;justify-content:{value}"), false),
+            (format!("flex-wrap:wrap-reverse;align-content:{value}"), true),
+        ] {
+            let root = node("main", &format!("display:flex;width:30px;height:30px;padding:10px;{style}"), vec![
+                node("div", "flex:none;width:15px;height:15px", vec![]),
+                node("div", "flex:none;width:20px;height:20px", vec![]),
+            ]);
+            let boxes = layout(&page(&root)).unwrap();
+            for (at, place, side) in [(0, first, 15), (1, second, 20)] {
+                let found = boxes.border_box(boxes.find(&[at]).unwrap());
+                let start = if down { found.y } else { found.x };
+                assert_eq!((start, found.width), (Px::whole(place), Px::whole(side)), "{style} {at}");
+            }
+        }
+    }
+}
+
 /// Checks the lines and the items in them when lines follow each other upwards.
 #[test]
 fn reversed_lines_begin_at_the_lower_edge() {

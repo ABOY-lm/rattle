@@ -286,15 +286,29 @@ pub(super) fn wrap(case: usize) {
     show_flex(root, "");
 }
 
-/// Emits one of the 96 pages with reversed axes and `order`.
+/// Emits one of the 112 pages with reversed axes and `order`. The last 16 have too little space along one axis.
 pub(super) fn reverse(case: usize) {
+    if let Some(case) = case.checked_sub(96) {
+        let value = ["space-between", "space-around", "space-evenly", "stretch", "normal", "center", "start",
+                     "flex-start"][case % 8];
+        let style = if case < 8 {
+            format!("flex-direction:row-reverse;justify-content:{value}")
+        } else {
+            format!("flex-wrap:wrap-reverse;align-content:{value}")
+        };
+        let style = format!("display:flex;width:30px;height:30px;padding:50px;{style}");
+        return show_flex(node("main", "root", &style, vec![
+            node("div", "a", "flex:none;width:20px;height:20px", vec![]),
+            node("div", "b", "flex:none;width:24px;height:24px", vec![]),
+        ]), "");
+    }
     let direction = ["row-reverse", "column-reverse", "row", "column"][case % 4];
     let wrap = ["nowrap", "wrap-reverse", "wrap", "wrap-reverse"][case / 4 % 4];
     let justify = ["normal", "flex-start", "flex-end", "start", "end", "center", "space-between", "space-around",
                    "space-evenly"][case % 9];
     let content = ["start", "end", "flex-start", "flex-end", "center", "safe flex-start", "safe end"][case % 7];
     let item = ["stretch", "flex-start", "flex-end", "start", "end", "center"][case % 6];
-    // The small ones are too small for what is in them.
+    // The small ones are too small for what is in them. The padding keeps what sticks out on the page.
     let [width, height] = if case % 5 == 0 { [24, 20] } else { [90, 74] };
     let mut items = Vec::new();
     for index in 0..5 {
@@ -308,7 +322,8 @@ pub(super) fn reverse(case: usize) {
         ), vec![]));
     }
     show_flex(node("main", "root", &format!(
-        "display:flex;width:{width}px;height:{height}px;flex-flow:{direction} {wrap};justify-content:{justify};\
+        "display:flex;width:{width}px;height:{height}px;padding:150px;flex-flow:{direction} {wrap};\
+         justify-content:{justify};\
          align-content:{content};align-items:{item};gap:2px 4px"
     ), items), "");
 }
