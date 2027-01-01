@@ -531,7 +531,7 @@ rows:
     rust: "rust-analyzer"
     openrattle: "No"
     issue: 1365
-    reason: "With rattle analysis, stack/lsp can use the compiler's choice of method for hover and go to definition. Code actions, inlay hints and signature help are missing."
+    reason: "With rattle analysis, stack/lsp can use the compiler's choice of method for hover and go to definition, and shows inferred scalar types. Signature help goes by names, and appears only where one function is certain. Code actions are missing."
   - id: tool-antt-lsp
     area: tooling
     feature: "A language server for AnTT proofs"
@@ -5013,7 +5013,7 @@ rows:
     rust: "rayon"
     openrattle: "No"
     issue: 2328
-    reason: "stack/parallel has ordered map and filter over scoped workers that take one another's chunks; sum and sort are not here yet."
+    reason: "stack/parallel has ordered map and filter and stable sorting over scoped workers. Sum and a persistent work-stealing pool are not here yet."
   - id: lib-kafka
     area: backend
     feature: "A Kafka client"
@@ -5032,9 +5032,14 @@ rows:
     area: library
     feature: "Reading and writing XML"
     rust: "quick-xml"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 2331
-    reason: "No crate yet."
+    origin: fork
+    evidence: [stack/xml/src/reader.rt, stack/xml/src/writer.rt]
+    test_file: stack/xml/src/tests.rt
+    test_name: the_writer_and_reader_round_trip_escaped_utf8_and_child_elements
+    reason: "A bounded UTF-8 XML 1.0 pull reader and a writer that escapes. DTDs and external entities are refused. Namespace prefixes are kept in names and not resolved."
+    achieved_at: 2027-01-01
   - id: lib-yaml
     area: library
     feature: "Reading and writing YAML"
