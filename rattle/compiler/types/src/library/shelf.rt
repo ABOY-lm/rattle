@@ -235,8 +235,10 @@ impl Shelf {
         }
     }
 
-    /// Whether `path` is what [`Self::path`] gives, or `None` if there is no item at `position`. This
-    /// decodes the item only if the file's bytes for it are broken.
+    /// Whether the item at `position` has this path, or `None` if there is no item. This decodes the item
+    /// only if the file's bytes for it can't be read. It compares the path that the file has, also if the rest
+    /// of the item doesn't decode, while [`Self::path`] may then give a stand-in's. A file with more rows than
+    /// ids can give `Some` past the last item.
     pub(crate) fn has_path(&self, position: usize, path: &[u8]) -> Option<bool> {
         match &self.file {
             Some(file) if let Some(has) = file.has_path(position, path) => Some(has),

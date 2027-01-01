@@ -91,8 +91,8 @@ impl Lists {
         self.members.extend_from_slice(members_of(item));
     }
 
-    /// Whether `items` have all that is listed. `false` is no error yet: the library's items are then
-    /// checked one by one.
+    /// Whether `items` have all that is listed. `false` is no error yet: another list may still do, or the
+    /// library's items may be checked one by one.
     fn are_met(&self, items: &Items) -> bool
         ensures { IsTrue result → AreMet items.now self.now }
     {
@@ -181,7 +181,8 @@ pub(crate) fn has_sorts(items: &Items, sorts: &[Need]) -> bool
     true
 }
 
-/// Adds what the types in `table` name, each with the number of its children.
+/// Adds what the types in `table` name. How many parameters each may have follows from its number of
+/// children, as [`add_head`] says.
 fn add_table(sorts: &mut Vec<Need>, table: &Table, seen: &mut ItemIndex)
     ensures { AddsTable sorts.old sorts.new table.now }
 {

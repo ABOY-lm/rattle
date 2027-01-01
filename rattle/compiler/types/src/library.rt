@@ -85,7 +85,8 @@ impl Library {
     }
 
     /// Where the item with this id is, or `None` if the library doesn't have it. This is a binary search
-    /// if the items aren't packed, so the ids given to [`Self::new`] have to be sorted.
+    /// if the items aren't packed, so the ids given to [`Self::new`] have to be sorted. A file brings its own
+    /// index, which nothing checks: with a wrong one, this may miss an item.
     pub fn position_of(&self, id: ItemId) -> Option<usize> {
         match self.items.packed_position(id) {
             Some(found) => found,
@@ -108,7 +109,8 @@ impl Library {
         self.items.path(position)
     }
 
-    /// Whether there is an item at `position` and it has this path. It hardly ever decodes the item.
+    /// Whether there is an item at `position` and it has this path. It hardly ever decodes the item. For a
+    /// broken file, this can differ from what [`Self::path`] says.
     pub fn has_path(&self, position: usize, path: &[u8]) -> bool {
         self.items.has_path(position, path) == Some(true)
     }
