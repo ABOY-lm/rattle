@@ -28,9 +28,10 @@ const KEYWORDS: [&str; 52] = [
 ];
 
 /// Names that this module uses itself, so that a typedef can't take them.
-const TAKEN: [&str; 29] = [
+const TAKEN: [&str; 36] = [
     "Option", "Some", "None", "Clone", "Copy", "bool", "char", "str", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64",
     "u128", "usize", "f32", "f64", "c_char", "c_int", "c_uint", "c_long", "c_ulong", "c_void", "c_uchar",
+    "c_schar", "c_short", "c_ushort", "c_longlong", "c_ulonglong", "c_float", "c_double",
 ];
 
 fn rattle_name(name: &str) -> String {
@@ -473,14 +474,14 @@ fn float(tokens: &[Token]) -> Option<(&'static str, String)> {
 
 fn float_literal(number: &str) -> Option<(&'static str, String)> {
     let lower = number.to_ascii_lowercase();
-    if lower.starts_with("0x") || !(lower.contains('.') || lower.contains('e')) {
+    if !(lower.contains('.') || lower.contains('e')) {
         return None;
     }
     let (of, digits) = match lower.strip_suffix('f') {
         Some(digits) => ("c_float", digits),
         None => ("c_double", lower.as_str()),
     };
-    // Any other suffix, such as the l of a long double, isn't a number here.
+    // Any other suffix, such as the l of a long double, isn't a number here, and neither is 0x1e.
     if !digits.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'e' | b'+' | b'-')) {
         return None;
     }

@@ -160,7 +160,8 @@ pub fn line_tokens(line: &str) -> Vec<Token> {
             while at < bytes.len() {
                 let exponent = matches!(bytes[at], b'+' | b'-') && matches!(bytes[at - 1], b'e' | b'E' | b'p' | b'P');
                 // In 0x1e+2 the sign is an addition, but C reads one token there too, and refuses it.
-                if in_word(bytes[at]) || bytes[at] == b'.' || (at > start && exponent) {
+                let separator = bytes[at] == b'\'' && at + 1 < bytes.len() && bytes[at + 1].is_ascii_alphanumeric();
+                if in_word(bytes[at]) || bytes[at] == b'.' || (at > start && exponent) || (at > start && separator) {
                     at += 1;
                 } else {
                     break;
