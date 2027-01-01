@@ -444,7 +444,7 @@ impl Sharing {
 
     /// Pops the innermost open statement and restores reachability: a loop leaves the code
     /// after it unreachable, a cancel makes it reachable, and anything else keeps what was
-    /// reachable or was left by an earlier arm. `None` when nothing is open.
+    /// reachable, or was left by an earlier arm or an exit. `None` when nothing is open.
     fn end(&mut self) -> Option<Role> {
         let it = self.around.pop()?;
         if let Role::Drafted(_) = it.role {
@@ -467,7 +467,7 @@ impl Sharing {
         it.targets
     }
 
-    /// How many exit targets are open inside the innermost open statement, itself included.
+    /// How many exit targets are open, up to and including the innermost open statement.
     /// Zero when nothing is open.
     fn targets(&self) -> u32 {
         match self.around.last() {
