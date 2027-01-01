@@ -4,7 +4,7 @@
 //! Modules whose `mod name;` a macro writes.
 
 use crate::selection::{compare, reload};
-use driver::Session;
+use driver::{Platform, Session};
 use engine::Mode;
 use files::Memory;
 use limits::{CompilationConfig, EffortConfig};
@@ -225,10 +225,10 @@ fn a_module_that_a_macro_writes_has_no_files() {
 }
 
 /// Applies the edits and returns a clean build for comparison.
-fn rebuilds(session: &mut Session, files: &Memory, is_windows: bool) -> Session {
+fn rebuilds(session: &mut Session, files: &Memory, platform: Platform) -> Session {
     assert!(reload(session, files, ROOT).is_ok());
     let mut fresh = open(Mode::OneShot);
-    fresh.set_windows(is_windows);
+    fresh.set_platform(platform);
     load(&mut fresh, files);
     fresh
 }
@@ -247,9 +247,9 @@ fn a_file_read_for_a_macro_counts_only_while_declared() {
         (child, good),
     ]);
     let mut session = open(Mode::Incremental);
-    session.set_windows(true);
+    session.set_platform(Platform::Windows);
     let build = |session: &mut Session, files: &Memory| {
-        let mut fresh = rebuilds(session, files, true);
+        let mut fresh = rebuilds(session, files, Platform::Windows);
         compare(session, &mut fresh)
     };
     let check_paths = |session: &Session, extra: bool| {
@@ -339,7 +339,7 @@ fn edits_are_seen() {
         ),
     ] {
         files.insert(path, text.as_bytes().to_vec());
-        let mut fresh = rebuilds(&mut session, &files, false);
+        let mut fresh = rebuilds(&mut session, &files, Platform::Linux);
         let clean = checked(&mut fresh);
         assert_eq!(checked(&mut session), clean);
         assert_eq!(clean.is_ok(), compiles, "{path}: {text}");
