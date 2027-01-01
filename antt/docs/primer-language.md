@@ -761,7 +761,9 @@ The text of the prelude `Prim` is `crates/antt-elab/prelude/Prim.antt`.
 The text of `Prim.Axiom` is `Axiom.antt` beside it.
 It has the axioms `lem` and `ac` (`from Prim.Axiom use lem`), their types `Lem` and `Ac`, and `resize`, which is proved from `lem`.
 A name with a type and no definition is `axiom f : A`. It is not proved: a check of the file that declares it, or of anything that rests on it, lists it.
-Its statement, and the parameters of a `mod _` block that leads it, refuse tactic calls other than `cap` (`tactic-in-axiom-statement`) and omitted instance lookups (`instance-search-in-axiom-statement`); its statement also refuses `unfold … in` (`unfold-in-axiom-statement`), and block parameters already refuse `unfold … in` (`unfold-in-outside-a-definition`).
+Its statement, and the parameters of a `mod _` block that leads it, refuse two things:
+tactic calls other than `cap` (`tactic-in-axiom-statement`), and omitted instance lookups (`instance-search-in-axiom-statement`).
+Its statement also refuses `unfold … in` (`unfold-in-axiom-statement`); block parameters already do (`unfold-in-outside-a-definition`).
 The check is refused unless `antt-project.json` has the whole name in its list `"axioms"`, or `--allow-axioms` names it.
 The verdict is then `accepted:with-axioms`. The whole name begins with the library's own name, wherever it is mounted.
 The list goes by names: an accepted axiom whose type changes stays accepted. `antt type FILE NAME`, at the file that declares it, prints what it states.
