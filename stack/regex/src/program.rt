@@ -17,6 +17,9 @@ pub(crate) enum Step {
     Start,
     /// Goes on with the next step at the end of the text.
     End,
+    /// Keeps this place in the text under this number and goes on with the next step. Number 0 is the start of the
+    /// match and is never kept by a step. The group `n` starts at number `2 * n - 1` and ends at number `2 * n`.
+    Keep(usize),
     /// Goes on elsewhere.
     Jump(usize),
     /// Goes on in both places, and prefers the first.
@@ -25,11 +28,12 @@ pub(crate) enum Step {
     Done,
 }
 
-/// The steps of a pattern and the sets they name.
+/// The steps of a pattern, the sets they name, and the names of the groups.
 #[derive(Clone, Debug)]
 pub(crate) struct Program {
     pub(crate) steps: Vec<Step>,
     pub(crate) sets: Vec<Set>,
+    pub(crate) names: Vec<Option<String>>,
 }
 
 impl Program {
@@ -38,7 +42,7 @@ impl Program {
         let mut writer = Writer { steps: Vec::new(), most };
         writer.node(&pattern.root)?;
         writer.add(Step::Done)?;
-        Ok(Program { steps: writer.steps, sets: pattern.sets })
+        Ok(Program { steps: writer.steps, sets: pattern.sets, names: pattern.names })
     }
 }
 
@@ -71,6 +75,11 @@ impl Writer {
             Node::One(set) => _ = self.add(Step::One(*set))?,
             Node::Start => _ = self.add(Step::Start)?,
             Node::End => _ = self.add(Step::End)?,
+            Node::Group(number, node) => {
+                self.add(Step::Keep(2 * number - 1))?;
+                self.node(node)?;
+                self.add(Step::Keep(2 * number))?;
+            }
             Node::Sequence(nodes) => {
                 for node in nodes {
                     self.node(node)?;

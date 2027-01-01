@@ -63,6 +63,8 @@ pub(crate) enum Node {
     Start,
     /// The end of the text.
     End,
+    /// A group whose place is kept, with its number. The first has the number 1.
+    Group(usize, Box<Node>),
     /// One after the other.
     Sequence(Vec<Node>),
     /// The first that fits, in this order of preference.
@@ -71,22 +73,24 @@ pub(crate) enum Node {
     Repeat { node: Box<Node>, least: u32, most: Option<u32>, greedy: bool },
 }
 
-/// A pattern as it was written, with the sets that its parts name.
+/// A pattern as it was written, with the sets that its parts name and the names of its groups.
 #[derive(Debug)]
 pub(crate) struct Pattern {
     pub(crate) root: Node,
     pub(crate) sets: Vec<Set>,
+    /// One for each group whose place is kept.
+    pub(crate) names: Vec<Option<String>>,
 }
 
 /// Reads a whole pattern.
 pub(crate) fn parse(pattern: &str) -> Result<Pattern, Refused> {
-    let mut parser = Parser { pattern, at: 0, depth: 0, sets: Vec::new() };
+    let mut parser = Parser { pattern, at: 0, depth: 0, sets: Vec::new(), names: Vec::new() };
     let root = parser.either()?;
     // Only a parenthesis that closes nothing ends the alternatives before the end.
     if parser.at < pattern.len() {
         return Err(Refused { at: parser.at, why: "this `)` closes no group" });
     }
-    Ok(Pattern { root, sets: parser.sets })
+    Ok(Pattern { root, sets: parser.sets, names: parser.names })
 }
 
 /// The place in the pattern and what was found so far.
@@ -95,6 +99,7 @@ struct Parser<'a> {
     at: usize,
     depth: usize,
     sets: Vec<Set>,
+    names: Vec<Option<String>>,
 }
 
 impl Parser<'_> {
@@ -185,22 +190,52 @@ impl Parser<'_> {
 
     /// The rest of a group whose `(` is at `at`.
     fn group(&mut self, at: usize) -> Result<Node, Refused> {
-        if self.takes("?") && !self.takes(":") {
+        let mut kept = true;
+        let mut name = None;
+        if self.takes("?:") {
+            kept = false;
+        } else if self.takes("?") {
             for start in ["=", "!", "<=", "<!"] {
                 if self.takes(start) {
                     return Err(Refused { at, why: "looking ahead or behind can't be done in linear time" });
                 }
             }
-            let name = self.takes("P<") || self.takes("<");
-            return Err(Refused { at, why: if name { "named groups are not supported yet" } else { "flags are not supported yet" } });
+            if !self.takes("P<") && !self.takes("<") {
+                return Err(Refused { at, why: "flags are not supported yet" });
+            }
+            name = Some(self.name()?);
         }
         if self.depth == MAX_DEPTH {
             return Err(Refused { at, why: "the groups are nested too deep" });
         }
+        // Groups are numbered in the order of their opening parentheses.
+        if kept {
+            self.names.push(name);
+        }
+        let number = self.names.len();
         self.depth += 1;
         let node = self.either()?;
         self.depth -= 1;
-        if self.takes(")") { Ok(node) } else { Err(Refused { at, why: "this group is never closed" }) }
+        if !self.takes(")") {
+            return Err(Refused { at, why: "this group is never closed" });
+        }
+        Ok(if kept { Node::Group(number, Box::new(node)) } else { node })
+    }
+
+    /// The name of a group, with the `>` after it.
+    fn name(&mut self) -> Result<String, Refused> {
+        let at = self.at;
+        while self.peek().is_some_and(|next: char| next == '_' || next.is_ascii_alphanumeric()) {
+            self.at += 1;
+        }
+        let name = &self.pattern[at..self.at];
+        if name.is_empty() || name.starts_with(|first: char| first.is_ascii_digit()) || !self.takes(">") {
+            return Err(Refused { at, why: "a name has letters, digits and `_`, starts with no digit and ends with `>`" });
+        }
+        if self.names.iter().any(|known: &Option<String>| known.as_deref() == Some(name)) {
+            return Err(Refused { at, why: "another group has this name" });
+        }
+        Ok(name.to_string())
     }
 
     /// The character that an escape stands for. Its `\` is at `at`.

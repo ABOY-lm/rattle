@@ -4,8 +4,8 @@
 #![dialect(Rust)]
 
 use crate::parser::{Node, Pattern, parse};
-use crate::search::Search;
-use crate::{MAX_DEPTH, Match, Refused, Regex};
+use crate::search::{NOWHERE, Search};
+use crate::{Captures, MAX_DEPTH, Match, Refused, Regex};
 
 /// What the pattern finds first in the text.
 fn found<'a>(pattern: &str, text: &'a str) -> Option<&'a str> {
@@ -135,6 +135,79 @@ fn rounds_that_read_nothing() {
     assert_eq!(Regex::new("(?:$)+").unwrap().find("a"), Some(Match { start: 1, end: 1 }));
 }
 
+/// What each group matched.
+#[test]
+fn groups() {
+    for (pattern, text, expected) in [
+        ("(a)(b)?", "xab", &[Some("ab"), Some("a"), Some("b")][..]),
+        ("(a)(b)?", "xa", &[Some("a"), Some("a"), None]),
+        ("(a(b)c)(?:d)(e)", "abcde", &[Some("abcde"), Some("abc"), Some("b"), Some("e")]),
+        ("(a)|(b)", "b", &[Some("b"), None, Some("b")]),
+        ("(a|ab)(c|bcd)", "abcd", &[Some("abcd"), Some("a"), Some("bcd")]),
+        // The last round, and what an earlier round left.
+        ("(a|b)*", "aab", &[Some("aab"), Some("b")]),
+        ("(?:(a)|b)*", "ab", &[Some("ab"), Some("a")]),
+        ("(a){0}b", "b", &[Some("b"), None]),
+        ("(a){2}", "aa", &[Some("aa"), Some("a")]),
+        ("(a*)*", "b", &[Some(""), Some("")]),
+        ("(a*?)(a*)", "aa", &[Some("aa"), Some(""), Some("aa")]),
+        ("()é()", "aé", &[Some("é"), Some(""), Some("")]),
+    ] {
+        let regex = Regex::new(pattern).unwrap();
+        let captures = regex.captures(text).unwrap();
+        for (group, expected) in expected.iter().enumerate() {
+            assert_eq!(captures.get(group).is_some(), expected.is_some(), "group {group} of {pattern} in {text:?}");
+        }
+        let found: Vec<Option<&str>> = (0..expected.len()).map(|group: usize| captures.text(group)).collect();
+        assert_eq!(found, expected, "{pattern} in {text:?}");
+        assert_eq!(captures.get(expected.len()), None);
+    }
+    assert!(Regex::new("(a)").unwrap().captures("b").is_none());
+
+    let date = Regex::new("(?<year>[0-9]{4})-(?P<month>[0-9]{2})(-[0-9]{2})?").unwrap();
+    let text = "on 2027-01!";
+    let captures = date.captures(text).unwrap();
+    assert_eq!(captures.whole(), Match { start: 3, end: 10 });
+    assert_eq!(captures.get(2), Some(Match { start: 8, end: 10 }));
+    assert_eq!((captures.name("year"), captures.name("month"), captures.text(3)), (Some("2027"), Some("01"), None));
+    assert_eq!(captures.name("day"), None);
+}
+
+/// The matches one after the other, and what can be done with them.
+#[test]
+fn all_matches() {
+    let all = |pattern: &str, text: &str| -> Vec<(usize, usize)> {
+        Regex::new(pattern).unwrap().find_all(text).map(|found: Match| (found.start, found.end)).collect()
+    };
+    assert_eq!(all("a+", "aabaé"), [(0, 2), (3, 4)]);
+    assert_eq!(all("x", "aab"), []);
+    assert_eq!(all("aa", "aaaaa"), [(0, 2), (2, 4)]);
+    // Nothing right at the end of a match, and no place inside a character.
+    assert_eq!(all("a*", "baéa"), [(0, 0), (1, 2), (4, 5)]);
+    assert_eq!(all("", "é日"), [(0, 0), (2, 2), (5, 5)]);
+    assert_eq!(all("", ""), [(0, 0)]);
+    // The ends of the text stay where they are.
+    assert_eq!(all("^a", "aa"), [(0, 1)]);
+    assert_eq!(all("a$|b", "aba"), [(1, 2), (2, 3)]);
+
+    let split = |pattern: &str, text: &str| -> Vec<String> {
+        Regex::new(pattern).unwrap().split(text).map(str::to_string).collect()
+    };
+    assert_eq!(split(" *, *", "a , b,c"), ["a", "b", "c"]);
+    assert_eq!(split(",", ",a,"), ["", "a", ""]);
+    assert_eq!(split(",", ""), [""]);
+    assert_eq!(split("", "aé"), ["", "a", "é", ""]);
+
+    let pair = Regex::new("(?<key>[a-z]+)=([0-9]*)").unwrap();
+    let swapped = pair.replace_all("a=1, é, bc=!", |captures: &Captures<'_>| {
+        format!("{}={}", captures.text(2).unwrap(), captures.name("key").unwrap())
+    });
+    assert_eq!(swapped, "1=a, é, =bc!");
+    assert_eq!(pair.replace_all("none", |_: &Captures<'_>| String::new()), "none");
+    let keys: Vec<Option<&str>> = pair.captures_all("a=1 b=2").map(|captures: Captures<'_>| captures.text(1)).collect();
+    assert_eq!(keys, [Some("a"), Some("b")]);
+}
+
 #[test]
 fn refusals_say_where_and_why() {
     for (pattern, at, why) in [
@@ -173,8 +246,11 @@ fn refusals_say_where_and_why() {
         ("\\x{110000}", 0, "no character"),
         ("(?=a)", 0, "looking ahead"),
         ("(?<!a)", 0, "looking ahead"),
-        ("(?<n>a)", 0, "named groups"),
-        ("(?P<n>a)", 0, "named groups"),
+        ("(?<>a)", 3, "a name has letters"),
+        ("(?<1n>a)", 3, "a name has letters"),
+        ("(?P<n", 4, "a name has letters"),
+        ("(?<é>a)", 3, "a name has letters"),
+        ("(?<n>a)(?<n>b)", 10, "another group"),
         ("(?i)a", 0, "flags"),
     ] {
         let refused = Regex::new(pattern).unwrap_err();
@@ -203,15 +279,16 @@ fn steps_and_depth_are_limited() {
 #[test]
 fn the_work_grows_with_the_text_and_not_faster() {
     let optional = format!("{}{}", "a?".repeat(40), "a".repeat(40));
-    for pattern in ["(?:a*)*b", "(?:a|a)*b", "(?:a+)+$", "(?:a|aa)+$", "(?:.*.*.*.*)=x", optional.as_str()] {
+    for pattern in ["(?:a*)*b", "(?:a|a)*b", "(?:a+)+$", "(?:a|aa)+$", "(?:.*.*.*.*)=x", "((a*)*(a|b)*)*c$", optional.as_str()] {
         let regex = Regex::new(pattern).unwrap();
         let steps = regex.program.steps.len();
         for length in [39, 400, 4000] {
             let text = format!("{}c", "a".repeat(length));
-            let mut search = Search::new(&regex.program);
-            search.run(&text, false);
-            // For each place: every step is looked at once as a way, and comes up as a goal from at most two others.
-            assert!(search.work <= 4 * steps * (length + 2), "{pattern}: {} for {length}", search.work);
+            let mut search = Search::new(&regex.program, 1 + 2 * regex.program.names.len());
+            search.run(&text, 0, false);
+            // For each place: every step is looked at once as a way, comes up as a goal from at most two others, and
+            // takes back at most one place.
+            assert!(search.work() <= 4 * steps * (length + 2), "{pattern}: {} for {length}", search.work());
         }
     }
 }
@@ -222,6 +299,7 @@ fn written_out(node: &Node) -> Node {
         Node::Repeat { node: Box::new(node.clone()), least, most, greedy }
     };
     match node {
+        Node::Group(number, node) => Node::Group(*number, Box::new(written_out(node))),
         Node::Sequence(nodes) => Node::Sequence(nodes.iter().map(written_out).collect()),
         Node::Either(nodes) => Node::Either(nodes.iter().map(written_out).collect()),
         Node::Repeat { node, least, most, greedy } => {
@@ -254,18 +332,25 @@ enum Task<'a> {
     Part(&'a Node),
     /// The choice after a round of this endless repetition.
     Again(&'a Node),
+    /// Keeps the place as a step of this number does.
+    Keep(usize),
 }
 
 impl<'a> Slow<'a> {
-    /// The end of the preferred match from `at` on. The last task is the next one, and `been` are the points that
-    /// this way has passed since it last read a character. The outer `None` means that it took too long.
-    fn run(&mut self, mut tasks: Vec<Task<'a>>, mut at: usize, mut been: Vec<(*const Node, bool)>) -> Option<Option<usize>> {
+    /// The places and the end of the preferred match from `at` on. The last task is the next one, and `been` are the
+    /// points that this way has passed since it last read a character. The outer `None` means that it took too long.
+    fn run(&mut self, mut tasks: Vec<Task<'a>>, mut at: usize, mut places: Vec<usize>, mut been: Vec<(*const Node, bool)>)
+        -> Option<Option<(Vec<usize>, usize)>> {
         loop {
             self.left = self.left.checked_sub(1)?;
-            let Some(task) = tasks.pop() else { return Some(Some(at)) };
+            let Some(task) = tasks.pop() else { return Some(Some((places, at))) };
             let (node, again) = match task {
                 Task::Part(node) => (node, false),
                 Task::Again(node) => (node, true),
+                Task::Keep(number) => {
+                    places[number] = at;
+                    continue;
+                }
             };
             let point = (node as *const Node, again);
             if been.contains(&point) {
@@ -285,6 +370,10 @@ impl<'a> Slow<'a> {
                 }
                 Node::Start => if at == 0 { continue } else { return Some(None) },
                 Node::End => if at == self.text.len() { continue } else { return Some(None) },
+                Node::Group(number, inner) => {
+                    tasks.extend([Task::Keep(2 * number), Task::Part(inner), Task::Keep(2 * number - 1)]);
+                    continue;
+                }
                 Node::Sequence(nodes) => {
                     tasks.extend(nodes.iter().rev().map(|node: &'a Node| Task::Part(node)));
                     continue;
@@ -307,19 +396,21 @@ impl<'a> Slow<'a> {
             for way in ways {
                 let mut tasks = tasks.clone();
                 tasks.extend(way);
-                if let Some(end) = self.run(tasks, at, been.clone())? {
-                    return Some(Some(end));
+                if let Some(found) = self.run(tasks, at, places.clone(), been.clone())? {
+                    return Some(Some(found));
                 }
             }
             return Some(None);
         }
     }
 
-    /// The first match, in characters.
-    fn find(&mut self) -> Option<Option<(usize, usize)>> {
+    /// The places and the end of the first match, in characters.
+    fn find(&mut self) -> Option<Option<(Vec<usize>, usize)>> {
         for start in 0..=self.text.len() {
-            if let Some(end) = self.run(vec![Task::Part(&self.pattern.root)], start, Vec::new())? {
-                return Some(Some((start, end)));
+            let mut places = vec![NOWHERE; 1 + 2 * self.pattern.names.len()];
+            places[0] = start;
+            if let Some(found) = self.run(vec![Task::Part(&self.pattern.root)], start, places, Vec::new())? {
+                return Some(Some(found));
             }
         }
         Some(None)
@@ -349,7 +440,7 @@ impl Random {
                 6 => pattern.push('.'),
                 7 => pattern.push(if self.below(2) == 0 { '^' } else { '$' }),
                 _ => {
-                    pattern.push_str("(?:");
+                    pattern.push_str(if self.below(3) == 0 { "(?:" } else { "(" });
                     pattern.push_str(&self.pattern(depth - 1));
                     pattern.push(')');
                 }
@@ -384,9 +475,23 @@ fn random_patterns_find_what_trying_every_way_finds() {
                 continue;
             };
             let bytes = |characters: usize| text[..characters].iter().map(|next: &char| next.len_utf8()).sum::<usize>();
-            let expected = expected.map(|(start, end): (usize, usize)| Match { start: bytes(start), end: bytes(end) });
+            let place = |start: usize, end: usize| {
+                if end == NOWHERE { None } else { Some(Match { start: bytes(start), end: bytes(end) }) }
+            };
+            // The whole match and then the groups.
+            let expected = expected.map(|(places, end): (Vec<usize>, usize)| {
+                let mut found = vec![place(places[0], end)];
+                found.extend(places[1..].chunks(2).map(|pair: &[usize]| place(pair[0], pair[1])));
+                found
+            });
             let text: String = text.iter().collect();
-            assert_eq!(regex.find(&text), expected, "{pattern} in {text:?}");
+            let captures = regex.captures(&text);
+            let groups = captures.map(|captures: Captures<'_>| {
+                (0..=regex.program.names.len()).map(|group: usize| captures.get(group)).collect::<Vec<_>>()
+            });
+            assert_eq!(groups, expected, "{pattern} in {text:?}");
+            let whole = expected.as_ref().and_then(|found: &Vec<Option<Match>>| found[0]);
+            assert_eq!(regex.find(&text), whole, "{pattern} in {text:?}");
             assert_eq!(regex.is_match(&text), expected.is_some(), "{pattern} in {text:?}");
             if expected.is_some() { matched += 1 } else { missed += 1 }
         }
