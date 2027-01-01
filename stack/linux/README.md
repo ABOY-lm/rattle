@@ -36,7 +36,7 @@ The range has to be in the file when it is mapped. If someone shortens the file 
 reads as zeros, and touching a later page ends the program with `SIGBUS`. No check can prevent that, since the file can
 change right after it. Map only files that nobody shortens, or a copy.
 
-## Reads and writes with `io_uring`
+## Files and connections with `io_uring`
 
 ```rust
 use linux::Ring;
@@ -72,7 +72,7 @@ if ring.wait()?.ticket == late {
 
 Two requests on the same connection or file can be carried out in any order. So wait for the answer before sending more.
 
-Many containers forbid `io_uring`. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
+Many containers forbid `io_uring`, and systems older than Linux 5.6 lack what a ring needs. `Ring::new` then gives `Unsupported`, and the program should use the ordinary calls.
 This crate's own tests fail there, since they couldn't check the ring.
 
 ## Not here yet

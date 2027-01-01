@@ -462,6 +462,8 @@ fn the_end_of_a_connection_is_0_bytes_and_then_an_error() {
     let (listener, clients) = connections(1);
     let server = Arc::new(listener.accept().unwrap().0);
     let mut ring = Ring::new(4).unwrap();
+    // With an empty buffer 0 bytes would come while the other side is still there.
+    assert!(ring.receive(&server, Vec::new()).is_err());
     drop(clients);
     ring.receive(&server, vec![0; 10]).unwrap();
     assert_eq!(ring.wait().unwrap().result.unwrap(), 0);
