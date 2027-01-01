@@ -384,6 +384,9 @@ CONTROLS = [
     # A file outside stack/ that a crate embeds changes, and the crate's tests stay out.
     ("scripts/stack_scope.py", "            changed.add(EXTERNAL_INPUTS[f])\n", "",
      "test_stack_scope", "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it"),
+    # A file that a crate embeds through a link is missing in the table, so a change to it runs no test of the crate.
+    ("scripts/stack_scope.py", '"ptx-model/emitted/matmul.ptx": "gpu", ', "",
+     "test_stack_scope", "test_the_links_out_of_stack_are_the_external_inputs"),
     # A new control is not seen as a change, so the pull request that brings it never runs it.
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
@@ -1955,12 +1958,14 @@ WORLD_FILES = (
 
 NODE_TEST = re.compile(r"stack/[^/]+/test_[^/]+\.mjs")
 WORKSPACE = re.compile(r"stack/[^/]+/MODULE\.bazel")  # test_crypto_proofs.py asks that each such folder is checked
+PTX_LINK = re.compile(r"stack/[^/]+/src/[^/]+\.ptx")  # test_stack_scope.py reads where each of these links points
 
 
 def in_world(path):
     """Whether a control's copy holds the file of this path in the repository."""
     return path.startswith(WORLD_FOLDERS) or path in WORLD_FILES or (
-        path.startswith("stack/") and path.endswith(".py")) or bool(NODE_TEST.fullmatch(path) or WORKSPACE.fullmatch(path))
+        path.startswith("stack/") and path.endswith(".py")) or bool(
+            NODE_TEST.fullmatch(path) or WORKSPACE.fullmatch(path) or PTX_LINK.fullmatch(path))
 
 
 def world(base, root=ROOT):
@@ -1969,10 +1974,11 @@ def world(base, root=ROOT):
     for folder in WORLD_FOLDERS:
         subjects.copy_tree(root / folder, base / folder, ("__pycache__",))
     for source in [root / name for name in WORLD_FILES] + sorted(
-            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs"), *(root / "stack").glob("*/MODULE.bazel")]):
+            [*(root / "stack").rglob("*.py"), *(root / "stack").glob("*/test_*.mjs"), *(root / "stack").glob("*/MODULE.bazel"),
+             *(root / "stack").glob("*/src/*.ptx")]):
         copy = base / source.relative_to(root)
         copy.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, copy)
+        shutil.copy2(source, copy, follow_symlinks=source.suffix != ".ptx")
 
 
 def run(control):
