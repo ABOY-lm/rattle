@@ -4,7 +4,7 @@ Backblaze B2 from a server, over its native API: put, get, list and delete the f
 
 **It has not run against the real service yet**, only against a server in its tests that answers as the service's documentation says.
 
-The service also speaks the S3 API, which [`object-store`](../object-store/README.md) does. Take that one for code that may move to another service. This one speaks the service's own calls: it compares every download with the service's checksum, and gives and deletes files by version.
+The service also speaks the S3 API, which [`object-store`](../object-store/README.md) does. Take that one for code that may move to another service. This one speaks the service's own calls: it compares a download with the service's checksum where there is one, and can delete a single version of a file.
 
 | Module | What | Notes |
 |---|---|---|
@@ -29,7 +29,7 @@ Keep one `Bucket` for the whole program, and call it from as many threads as you
 |---|---|
 | The key and the tokens stay secret | `Debug` and the errors never show one. They go out over `https` only, or to this machine for a test server, and the same holds for the addresses that the service names |
 | A token is replaced when that helps | An hour before its end, and once when the service says that it has ended. A key that may not do something is `Forbidden`, with no new sign-in |
-| Cut or changed data is an error | Upload: the SHA-1 goes along, and the answer has to name the same one, the same size and the same name. Download: the data has to have the SHA-1 that comes along |
+| Cut or changed data is an error | Upload: the SHA-1 goes along, and the answer has to name the same one, the same size and the same name. Download: the data has to have the SHA-1 that comes along, if one does |
 | A name reaches one file | It is encoded, and one with a `.` or `..` between its slashes is refused |
 | Memory has a limit | No file over `Options::max_body`, to read or to write |
 

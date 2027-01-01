@@ -114,6 +114,10 @@ impl Bucket {
             return Err(Error::Damaged);
         }
         let (content_type, id) = (field("Content-Type"), field("X-Bz-File-Id"));
+        // Without it this version cannot be deleted, and the service sends it with every file.
+        if id.is_empty() {
+            return Err(Error::Unreadable);
+        }
         Ok(Object { content_type, id, checked: sum.is_some(), data: response.body })
     }
 
@@ -127,6 +131,10 @@ impl Bucket {
             fields
         })?;
         let Some(Value::Array(files)) = answer.get("files") else { return Err(Error::Unreadable) };
+        // An entry that does not say what it is could be a file that the list would lack.
+        if files.iter().any(|file| text(file, "action").is_none()) {
+            return Err(Error::Unreadable);
+        }
         let uploaded = files.iter().filter(|file| text(file, "action") == Some("upload"));
         let files = uploaded.map(read_file).collect::<Option<Vec<File>>>().ok_or(Error::Unreadable)?;
         let next = match answer.get("nextFileName") {

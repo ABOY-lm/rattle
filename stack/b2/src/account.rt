@@ -83,6 +83,10 @@ impl Account {
         if url.target != "/" {
             return Err(Error::BadName("the address has a path"));
         }
+        // `Url` leaves it out, and the calls' paths would be added behind it.
+        if address.contains('#') {
+            return Err(Error::BadName("the address has a fragment"));
+        }
         let address = address.trim_end_matches('/').to_string();
         let options = Options { max_body: MAX_ANSWER, ..options };
         Ok(Account { address, plain: !url.secure, key, bucket: bucket.to_string(), options, session: Mutex::new(None) })
@@ -97,7 +101,11 @@ impl Account {
     /// Sends the request with the token, and once more with a new one if the service says that the first has ended.
     pub fn send(&self, options: &Options, request: &dyn Fn(&Session) -> Result<Request, client::Error>) -> Result<Response, Error> {
         for _ in 0..2 {
-            let session = self.session()?;
+            let session = match self.session() {
+                // The new token had ended already when it was to find the bucket.
+                Err(Error::TokenRefused) => continue,
+                session => session?,
+            };
             let request = request(&session).and_then(|r| r.header("Authorization", &session.token)).map_err(Error::Connection)?;
             let response = client::send(&request, options).map_err(Error::Connection)?;
             if response.status == 200 {
@@ -148,7 +156,7 @@ impl Account {
         let response = client::send(&request.map_err(Error::Connection)?, &self.options).map_err(Error::Connection)?;
         if response.status != 200 {
             return Err(match refusal(&response) {
-                Error::Forbidden => Error::KeyRefused,
+                Error::Forbidden | Error::TokenRefused => Error::KeyRefused,
                 other => other,
             });
         }
@@ -186,9 +194,9 @@ impl Account {
     }
 
     /// An address that the service names. A token goes there, so it has to be `https`, or this machine if the service
-    /// itself is on this machine.
+    /// itself is on this machine. One with a `#` is refused, since nothing can be added behind that.
     pub fn usable(&self, answer: &Value, name: &str) -> Result<(String, Url), Error> {
-        let address = text(answer, name).filter(|a| a.len() <= MAX_TEXT).ok_or(Error::Unreadable)?;
+        let address = text(answer, name).filter(|a| a.len() <= MAX_TEXT && !a.contains('#')).ok_or(Error::Unreadable)?;
         let url = Url::parse(address).map_err(|_| Error::Unreadable)?;
         if url.secure || (self.plain && url.is_private()) { Ok((address.to_string(), url)) } else { Err(Error::Unreadable) }
     }

@@ -54,7 +54,7 @@ fn compress(h: &mut [u32; 5], block: &[u8]) {
 }
 
 /// SHA-1 that takes the message in pieces: `new`, `update` any number of
-/// times, `finish`. `Clone` copies the state so far. For one-time codes only:
+/// times, `finish`. `Clone` copies the state so far. Not for anything new:
 /// see the module's text.
 #[derive(Clone)]
 pub struct Sha1 {
@@ -120,7 +120,7 @@ impl Default for Sha1 {
     }
 }
 
-/// SHA-1 of `msg`. For one-time codes only: see the module's text.
+/// SHA-1 of `msg`. Not for anything new: see the module's text.
 pub fn sha1(msg: &[u8]) -> [u8; DIGEST_LEN] {
     let mut h = Sha1::new();
     h.update(msg);
