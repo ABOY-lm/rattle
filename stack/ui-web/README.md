@@ -236,9 +236,10 @@ python3 -B stack/ui-web/test_rich_text.py webkit
 ```
 
 The native-model probe drives the same page adapter in Chrome and applies
-patches from a Linux Rattle program. It checks typing, Undo, trusted HTML
-paste, and DevTools composition, including an edit after the commit. It
-uses the Linux Rattle compiler and runs without the Wasm browser target.
+patches from a Linux Rattle program. It checks typing, Undo, hostile and
+trusted HTML paste, and DevTools composition, including an edit after the
+commit. It uses the Linux Rattle compiler and runs without the Wasm browser
+target.
 
 ```sh
 python3 -B stack/ui-web/test_rich_text.py native
