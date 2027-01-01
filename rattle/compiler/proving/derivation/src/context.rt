@@ -522,6 +522,9 @@ impl Context {
         is_changed
     }
 
+    /// Copies `variable` and all of its slot records from `other` into this context.
+    ///
+    /// The variable must already exist in `other`; this adds its presence and slots here but does not copy path states.
     fn copy_variable(&mut self, other: &Context, variable: Variable)
         requires { variable.field-0 < other.now.variables }
         ensures paths { self.new.paths ≤ self.old.paths }
@@ -536,6 +539,9 @@ impl Context {
         }
     }
 
+    /// Merges broken-invariant state from `other` into this context at a join.
+    ///
+    /// Restores invariants that no longer need to stay broken, then keeps broken invariants from `other` that may still be needed. Returns whether the context changed.
     fn join_invariants(&mut self, paths: &Paths, other: &Context) -> bool
         requires context { Covers paths.now self.old }
         requires other { Covers paths.now other.now }
@@ -555,6 +561,7 @@ impl Context {
         is_changed
     }
 
+    /// Finds a path marked broken whose invariant can be restored before a join, if any.
     fn find_invariant_to_restore(&self, paths: &Paths) -> Option<Path>
         requires { Covers paths.now self.now }
         ensures { IfSome result (HasPath paths.now) }
