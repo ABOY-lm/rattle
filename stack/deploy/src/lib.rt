@@ -10,7 +10,8 @@
 //! `fly.toml` (`fly`), a Cloud Run service (`cloud_run`), an Azure
 //! Container Apps app (`container_apps`), an Amazon ECS
 //! template (`ecs`), an Oracle Cloud container instance
-//! (`container_instances`), a Kubernetes Deployment with its Service
+//! (`container_instances`), Cloudflare Containers with the Worker in front
+//! (`cloudflare`), a Kubernetes Deployment with its Service
 //! (`kubernetes`), and a whole setup with a database and a bucket on AWS
 //! (`aws_setup`) and on Google Cloud (`google_setup`). Never absorbs: building or pushing the image
 //! (`cloud/Containerfile`), calling a host's API, or secrets (the host keeps
@@ -27,6 +28,7 @@
 mod app;
 pub mod aws_setup;
 pub mod cloud_run;
+pub mod cloudflare;
 pub mod container_apps;
 pub mod container_instances;
 pub mod ecs;

@@ -4916,7 +4916,9 @@ rows:
     rust: "community tools"
     openrattle: "No"
     issue: 1420
-    reason: "No Cloudflare deploy file yet; a container there is started by a Worker."
+    reason: "stack/deploy writes wrangler.json and the Worker that starts the container; the Worker ran once in Cloudflare's own runtime with a stand-in container, and nobody has deployed it to a real account yet."
+    done_steps: [the two files with their refusals]
+    open_steps: [a deploy to a real account, a check of the Worker in CI]
   - id: infra-functions-cloudflare
     area: cloud
     feature: "Cloudflare: serverless functions (Workers)"
