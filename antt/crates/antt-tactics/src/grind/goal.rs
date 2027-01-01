@@ -529,10 +529,13 @@ impl Search<'_, '_, '_> {
                 }
                 Says::Eq(a, b) if self.same(a, b) || self.is_denied(a, b) => None,
                 Says::Eq(a, b) if self.is_a_number(a) => Some(Split::Equal(a, b)),
-                Says::Eq(a, b) => ([a, b].into_iter())
-                    .find(|&n| self.form(n).is_none() && self.may_be_split(n))
-                    .map(Split::Term)
-                    .or(self.turned_equation_split(a, b)?),
+                Says::Eq(a, b) => {
+                    let mut sides = [a, b].into_iter();
+                    match sides.find(|&n| self.form(n).is_none() && self.may_be_split(n)) {
+                        Some(n) => Some(Split::Term(n)),
+                        None => self.turned_equation_split(a, b)?,
+                    }
+                }
                 _ => None,
             };
             if let open @ Some(_) = self.unless_made(open, goal) {
