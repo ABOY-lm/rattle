@@ -42,9 +42,12 @@ pub struct Config {
     visible: bool,
     title_bar: bool,
     child: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    see_through: bool,
     position: Option<(f64, f64)>,
     head: String,
     assets: Vec<(String, String, Vec<u8>)>,
+    media: Option<native::MediaHandler>,
 }
 
 impl Config {
@@ -58,9 +61,11 @@ impl Config {
             visible: true,
             title_bar: true,
             child: false,
+            see_through: false,
             position: None,
             head: String::new(),
             assets: Vec::new(),
+            media: None,
         }
     }
 
@@ -101,6 +106,14 @@ impl Config {
         self
     }
 
+    /// `true` lets the host program's own picture show through an `Offscreen` where the app's page has no background,
+    /// or one that is not opaque. A window and a `picture` stay white there, and on Linux
+    /// a panel does too.
+    pub fn see_through(mut self, see_through: bool) -> Self {
+        self.see_through = see_through;
+        self
+    }
+
     /// Where the window opens, as in `Window::set_position`. Without it, near the middle of the screen on macOS;
     /// Windows chooses the place itself.
     pub fn position(mut self, x: f64, y: f64) -> Self {
@@ -121,6 +134,16 @@ impl Config {
     pub fn asset(mut self, path: &str, content_type: &str, bytes: &[u8]) -> Self {
         self.assets.retain(|(at, ..)| at != path);
         self.assets.push((path.to_owned(), content_type.to_owned(), bytes.to_vec()));
+        self
+    }
+
+    /// On Linux, asks `handler` when the window's app document requests its camera or microphone. The handler
+    /// can ask the user before answering. Dropping the request refuses it. Only visible desktop windows ask.
+    pub fn on_media_request(
+        mut self,
+        handler: impl Fn(Window, native::MediaRequest) + Send + Sync + 'static,
+    ) -> Self {
+        self.media = Some(native::MediaHandler(std::sync::Arc::new(handler)));
         self
     }
 }
@@ -151,6 +174,8 @@ pub enum Error {
     NoSandbox,
     /// The page has no picture: it stopped or the app quit first, or a side is over 16,384 points.
     NoPicture,
+    /// `Offscreen::render_to` found no surface with this number, or one of another size or with other pixels.
+    NoSurface,
 }
 
 impl std::fmt::Display for Error {
@@ -168,6 +193,7 @@ impl std::fmt::Display for Error {
             Self::NoDisplay => "GTK could not open an X11 or Wayland display; check DISPLAY or WAYLAND_DISPLAY",
             Self::NoSandbox => "WebKitGTK startup requires sandboxing to be enabled",
             Self::NoPicture => "no picture of the page could be taken",
+            Self::NoSurface => "there is no such surface of the page's size with BGRA or RGBA pixels",
         })
     }
 }
@@ -234,6 +260,7 @@ fn error(from: crate::webview::Error) -> Error {
         webview::Error::NoDisplay => Error::NoDisplay,
         webview::Error::NoSandbox => Error::NoSandbox,
         webview::Error::NoPicture => Error::NoPicture,
+        webview::Error::NoSurface => Error::NoSurface,
     }
 }
 
