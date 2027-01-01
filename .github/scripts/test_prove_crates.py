@@ -67,6 +67,10 @@ class Plan(unittest.TestCase):
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(clone)
+        # landing_proofs asks git in the folder of the repository that it lies in.
+        root = unittest.mock.patch.object(P.landing_proofs, "ROOT", Path.cwd())
+        root.start()
+        self.addCleanup(root.stop)
 
     def test_each_machine_has_a_name_and_its_crates(self):
         self.assertEqual(P.plan(self.ours, "compiler/cli/rattle, compiler/cli", P.MAIN),
@@ -87,6 +91,32 @@ class Plan(unittest.TestCase):
     def test_a_commit_that_is_nowhere_is_refused(self):
         with self.assertRaisesRegex(ValueError, "has no commit"):
             P.plan(ONE, "compiler/cli", P.MAIN)
+
+    def test_a_commit_that_only_adds_comments_gets_no_machine(self):
+        """Its pull request lands without a proof, and the machines are needed elsewhere."""
+        top, source = Path("rattle/compiler/cli"), "fn main() {}\n"
+
+        def commit(text, build='rattle_library(name = "cli")\n'):
+            (top / "src").mkdir(exist_ok=True)
+            (top / "src/lib.rt").write_text(text)
+            (top / "BUILD.bazel").write_text(build)
+            for words in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                                         "commit", "-qm", "x")):
+                subprocess.run(["git", *words], check=True, capture_output=True)
+            return P.git("rev-parse", "HEAD").stdout.strip()
+
+        def refusal(at):
+            try:
+                P.plan(at, "compiler/cli", "refs/heads/b")
+            except ValueError as error:
+                return str(error)
+            return None
+
+        main = commit(source)
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", main], check=True)
+        self.assertIn("nothing has to be proved", refusal(commit("/// Starts it.\n" + source)) or "no refusal")
+        for proved in (main, commit("/// Starts it.\nfn main() { go() }\n")):
+            self.assertIsNone(refusal(proved))
 
     def test_a_run_that_no_landing_counts_says_so(self):
         for started_from, said in (("origin/main", ""), ("HEAD~0", ""), ("theirs", "start it with --ref main")):

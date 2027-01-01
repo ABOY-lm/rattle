@@ -6,7 +6,8 @@
 COMMIT and CRATES come from the environment. CRATES has the crates' folders in
 rattle/, such as compiler/cli; a comma starts another machine.
 
-  plan      checks both, and prints groups=JSON for GITHUB_OUTPUT, a machine each
+  plan      checks both, and prints groups=JSON for GITHUB_OUTPUT, a machine each. It refuses a commit that
+            differs from main in nothing that a proof reads, such as one that only adds comments
   prove     proves the crates one after another with the compiler at
             rattle/build/rattle, and writes what became of each to a file
   report    compares what was asked for with those files, for the job's summary
@@ -31,6 +32,8 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+
+import landing_proofs
 
 PASSED, FAILED, NOT_RUN = "passed", "failed", "NOT RUN"
 MOST_MACHINES = 8
@@ -68,6 +71,17 @@ def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
+def leaves_proofs_alone(commit):
+    """Whether a commit differs from main, and in nothing that a proof reads. Comments are nothing to a proof."""
+    base = git("merge-base", "origin/main", commit).stdout.strip()
+    files = landing_proofs.differ(base, commit) if base else None
+    if not files:
+        return False
+    tree = landing_proofs.tree_of(commit)
+    changed = landing_proofs.with_code(files, landing_proofs.tree_of(base), tree)
+    return not any(tree.owner(path) or tree.shared(path) for path in changed)
+
+
 def plan(commit, crates, ref):
     """The machines as the workflow's matrix."""
     groups = machines(crates)
@@ -81,6 +95,10 @@ def plan(commit, crates, ref):
     for crate in (crate for group in groups for crate in group):
         if git("cat-file", "-e", f"{commit}:rattle/{crate}/BUILD.bazel").returncode:
             raise ValueError(f"rattle/{crate} is no crate at {commit}: it has no BUILD.bazel")
+    # On 1 Jan 2027 twenty runs for pull requests that only add comments held every machine for hours.
+    if leaves_proofs_alone(commit):
+        raise ValueError(f"nothing has to be proved at {commit[:9]}: it differs from main in comments or in files that no proof "
+                         "reads. Such a pull request lands without a proof run, so please start none for it")
     return [{"name": "-".join(group).replace("/", "-")[:80], "crates": " ".join(group)} for group in groups]
 
 

@@ -1726,6 +1726,12 @@ CONTROLS = [
     # Whatever stops Bazel before the crate's own proof is called a failed proof.
     ("scripts/prove_crates.py", "if status == 3 or re.search(", "if status in (1, 3) or re.search(",
      "test_prove_crates.Prove", "test_a_proof_that_was_not_tried_is_not_called_failed"),
+    # Runs that no landing asks for hold the machines that others wait for.
+    ("scripts/prove_crates.py", "if leaves_proofs_alone(commit):", "if False:",
+     "test_prove_crates.Plan", "test_a_commit_that_only_adds_comments_gets_no_machine"),
+    # A change of code is taken for one of comments, so nobody can start its proof.
+    ("scripts/prove_crates.py", "changed = landing_proofs.with_code(files, landing_proofs.tree_of(base), tree)", "changed = []",
+     "test_prove_crates.Plan", "test_a_commit_that_only_adds_comments_gets_no_machine"),
     # A fork's commit writes the cache that every branch reads.
     ("scripts/prove_crates.py", "if ref == MAIN and not git(", "if False and not git(",
      "test_prove_crates.Plan", "test_a_forks_commit_never_runs_on_main"),
