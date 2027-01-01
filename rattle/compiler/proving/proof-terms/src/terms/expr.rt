@@ -383,14 +383,17 @@ impl Exprs {
         self.library(if value { "true" } else { "false" })
     }
 
+    /// The library's `refl`, the reflexivity proof for an equality whose two sides are already the same term.
     pub(crate) fn refl<'a>(&'a self) -> Expr<'a> {
         self.library("refl")
     }
 
+    /// A pair of `first` and `second`. `project` reads `first` as field `"0"` and `second` as any other name.
     pub(crate) fn pair<'a>(&'a self, first: Expr<'a>, second: Expr<'a>) -> Expr<'a> {
         self.add(Node::Pair(first, second))
     }
 
+    /// The empty value record `{}`, used as the unit value.
     pub(crate) fn unit<'a>(&'a self) -> Expr<'a> {
         self.record(Braces::Value, &[])
     }
@@ -404,6 +407,7 @@ impl Exprs {
         result
     }
 
+    /// The list of `items` in order, built from `cons` calls ending in the library's `empty_list`.
     pub(crate) fn list<'a>(&'a self, items: &[Expr<'a>]) -> Expr<'a> {
         let mut result = self.library("empty_list");
         for item in items.iter().rev() {
@@ -419,6 +423,8 @@ impl Exprs {
         stack::run(&mut Halving(self), Items { first, items })
     }
 
+    /// A record with `fields` in order, written with the kind of `braces` (value, product type, telescope or
+    /// declared). Each field's `rest` holds the later fields; an empty `fields` still makes an empty record node.
     pub(crate) fn record<'a>(&'a self, braces: Braces, fields: &[(Binder<'a>, Expr<'a>)]) -> Expr {
         let mut rest = self.add(Node::Record(braces, None));
         for &(binder, value) in fields.iter().rev() {
@@ -434,6 +440,8 @@ impl Exprs {
         rest
     }
 
+    /// A function by cases on the data type whose constructors `constructors` defines; `each` gives one field
+    /// per constructor, named by the binder, with the arm as its value.
     pub(crate) fn cases<'a>(
         &'a self,
         constructors: &ItemPath,
@@ -445,6 +453,8 @@ impl Exprs {
         ))
     }
 
+    /// The first field of `record`, or `None` if it is not a record or has no fields. Fields hidden with
+    /// `leave_out` are skipped.
     pub(crate) fn first_field<'a>(&'a self, record: Expr<'a>) -> Option<Field<'a>> {
         match self.node(record) {
             Node::Record(_, first) => first,
@@ -452,6 +462,7 @@ impl Exprs {
         }
     }
 
+    /// A value record with these named fields in order. Each field uses the common binder for its name.
     pub(crate) fn value<'a>(&'a self, fields: &[(&str, Expr<'a>)]) -> Expr {
         let mut named = Vec::new();
         for (name, value) in fields {
@@ -460,6 +471,9 @@ impl Exprs {
         self.record(Braces::Value, &named)
     }
 
+    /// The field called `name` of `record`. A literal pair, or a value record with a field called `name`, is
+    /// read directly; anything else, including a value record without that field, becomes a `project` node
+    /// that the exporter emits as an antt projection.
     pub(crate) fn field<'a>(&'a self, record: Expr<'a>, name: &str) -> Expr<'a> {
         self.project(record, self.word(name))
     }
@@ -486,6 +500,8 @@ impl Exprs {
 
     // Holes
 
+    /// A fresh hole that has no term yet. Use it with `at` to stand for it, `fill` to set its term and
+    /// `content` to read that term back.
     pub(crate) fn hole(&self) -> Hole {
         let number = self.hole_count.get();
         self.hole_count.set(count(number as usize + 1));
