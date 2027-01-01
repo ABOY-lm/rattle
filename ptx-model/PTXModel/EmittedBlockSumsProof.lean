@@ -48,7 +48,7 @@ theorem fold_onBits (op : ReductionAlgebra UInt32) (n : Nat) (f : Nat → UInt32
   | zero => rfl
   | succ n ih =>
     change (op.combine (UInt32.ofBitVec (op.onBits.fold n (fun i => (f i).toBitVec))) (f n)).toBitVec = _
-    rw [ih]
+    rw [ih] <;> rfl
 
 end PTXModel.EmittedGroup.ReductionAlgebra
 
@@ -319,7 +319,7 @@ def HereCounted (n phase : Nat) (t : Thread) : Prop :=
   | 48 => match l.kernel.join with
     | .add => rest 43
     | .select s => selecting s (· = false)
-  | _ => rest (t.pc - 5 - if 49 ≤ t.pc then l.kernel.join.extra else 0)
+  | _ => rest (t.pc - 5 - (if 49 ≤ t.pc then l.kernel.join.extra else 0))
 
 def Here (phase : Nat) (t : Thread) : Prop :=
   match l.length with
@@ -606,8 +606,7 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
       omega
     | omega
     | simpa only [UInt32.ofNat_add, UInt32.ofNat_mul] using hcompare
-    | simp [level, Launch.seed, Launch.algebra, Reduction32.algebra, hwords, counted, Nat.not_lt.mpr hhere.2]
-    | (simp only [level, Launch.seed, hwords]; rw [if_neg (Nat.not_lt.mpr hhere.2)]; rfl)
+    | (simp [level, Launch.seed, Launch.algebra, Reduction32.algebra, hwords, counted, Nat.not_lt.mpr hhere.2]; done)
 
 theorem goes (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (b i phase : Nat)
     (hb : b < l.blocks) (hi : i < l.threads) (t : Thread) (h : Local l m b i phase t)
@@ -1102,14 +1101,14 @@ theorem steps_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (
     obtain ⟨inv'', hlast⟩ := step_inv l m fits k hk _ _ inv' last
     exact ⟨inv'', by omega⟩
 
-/-- For either sum kernel, for every ready launch whose blocks have a power of two of threads, and every state
+/-- For every ready reduction launch whose blocks have a power of two of threads, and every state
 `c` that it can reach, in any order that its barriers allow:
 
 1. no thread faults: one that neither waits nor has returned can do its next instruction;
 2. the launch isn't stuck: while a thread hasn't returned, there is a next step;
 3. it ends: no run is longer than the number given;
 4. no two accesses so far are a data race;
-5. once every thread has returned, the result has each block's sum, and nothing outside it has changed. -/
+5. once every thread has returned, each block's output holds its reduction and all other cells have their initial value. -/
 theorem reduction (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (hk : l.threads = 2 ^ k) (n : Nat)
     (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
     (∀ b i, b < l.blocks → i < l.threads → (c.threads b i).CanGo → ∃ c', l.runGrid.Turn c b i c') ∧
@@ -1246,7 +1245,7 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
     refine ⟨(inv.stored b hb terminal).2, ((post done).1 b hb).trans ?_⟩
     simpa only [fold_sum] using total_eq_slice Reduction32.sum inp out blocks (2 ^ k) length m b
 
-/-- A schedule prefix of the emitted `sum_u32` can always be extended to a completed execution. -/
+/-- A schedule prefix of a counted reduction can always be extended to a completed execution. -/
 theorem Reduction32.finishes (op : Reduction32) (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
     (l : Launch) (layout : l = op.launch inp out blocks (2 ^ k) length)
     (ready : l.Ready) (n : Nat) (c : World) (steps : l.runGrid.Steps n (World.start m) c) :
@@ -1466,7 +1465,7 @@ private theorem sum_as_i32 (n : Nat) (values : Nat → Int32) :
   induction n with
   | zero => rfl
   | succ n ih =>
-    rw [sum, sumI32, ← ih]
+    rw [sum, sumI32, ← ih] <;> rfl
 
 /-- The stack uses the emitted `sum_u32` entry for signed wrapping addition too. -/
 theorem sum_i32_host (inp out : BitVec 64) (k length : Nat) (wide : 1 < 2 ^ k)

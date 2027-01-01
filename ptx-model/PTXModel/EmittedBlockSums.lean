@@ -169,8 +169,9 @@ private theorem unsignedKey_lt (a b : UInt32) : a < b ↔ unsignedKey a < unsign
 /-- Unsigned minimum, padded with the greatest `u32`. -/
 def leastU32 : Reduction32 :=
   selectionReduction ⟨fun a b => decide (b < a), .setp .lt 3 12 (.reg 10), fun _ _ => rfl⟩
-    0xFFFFFFFF unsignedKey unsignedKey_inj
-    (fun a b => by simp only [unsignedKey_lt b a]) (fun a => by
+    0xFFFFFFFF unsignedKey unsignedKey_inj (fun a b => by
+      change decide (b < a) = _
+      simp only [unsignedKey_lt b a]) (fun a => by
       have bound : a.toNat < 2 ^ 32 := a.toBitVec.toFin.isLt
       have top : unsignedKey (UInt32.ofNat 0xFFFFFFFF) = 4294967295 := by decide
       rw [top]
@@ -184,6 +185,7 @@ def greatestU32 : Reduction32 :=
   selectionReduction ⟨fun a b => decide (a < b), .setp .gt 3 12 (.reg 10), fun _ _ => rfl⟩
     0 (fun a => -unsignedKey a) (fun a b h => unsignedKey_inj a b (by omega))
     (fun a b => by
+      change decide (a < b) = _
       have h : a < b ↔ -unsignedKey b < -unsignedKey a := by rw [unsignedKey_lt]; omega
       simp only [h]) (fun a => by
       change -unsignedKey a ≤ 0
@@ -210,8 +212,9 @@ private theorem signedKey_bounds (a : UInt32) : -2147483648 ≤ signedKey a ∧ 
 /-- Signed minimum, padded with the greatest `i32`. -/
 def leastI32 : Reduction32 :=
   selectionReduction ⟨fun a b => decide (b.toInt32 < a.toInt32), .setpS32 .lt 3 12 10, fun _ _ => rfl⟩
-    0x7FFFFFFF signedKey signedKey_inj
-    (fun a b => by simp only [signedKey_lt b a]) (fun a => by
+    0x7FFFFFFF signedKey signedKey_inj (fun a b => by
+      change decide (b.toInt32 < a.toInt32) = _
+      simp only [signedKey_lt b a]) (fun a => by
       have top : signedKey (UInt32.ofNat 0x7FFFFFFF) = 2147483647 := by decide
       rw [top]
       exact (signedKey_bounds a).2)
@@ -223,6 +226,7 @@ def greatestI32 : Reduction32 :=
   selectionReduction ⟨fun a b => decide (a.toInt32 < b.toInt32), .setpS32 .gt 3 12 10, fun _ _ => rfl⟩
     0x80000000 (fun a => -signedKey a) (fun a b h => signedKey_inj a b (by omega))
     (fun a b => by
+      change decide (a.toInt32 < b.toInt32) = _
       have h : a.toInt32 < b.toInt32 ↔ -signedKey b < -signedKey a := by rw [signedKey_lt]; omega
       simp only [h]) (fun a => by
       change -signedKey a ≤ -signedKey (UInt32.ofNat 0x80000000)

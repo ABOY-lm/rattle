@@ -212,13 +212,13 @@ Float minimum and maximum use `setp`, whose ordered comparisons are false on NaN
 comparison is true on NaNs. PTX leaves the operand selection to this instruction sequence. These kernels copy the
 right operand when both are NaNs and keep the selected operand's bits, including for signaling NaNs.
 
-For `sum_u32`, `EmittedBlockSumsProof.lean` states that in the interleaving model every maximal schedule for a
-covering grid of power-of-two blocks finishes without a race, writes the wrapped sum of each block's slice, and
-preserves the input and other global cells under the stated buffer and index bounds.
-It also proves that repeating with the tests' block count and feeding back each completed launch's outputs gives
-the whole wrapped sum, including zero for an empty input.
-These theorems cover the saved integer sum instructions in the model, with no claim about hardware, fresh
-compiler output, the other reductions, or PTX weak memory.
+For the counted integer reductions, `EmittedBlockSumsProof.lean` states that in the interleaving model every
+maximal schedule for a covering grid of power-of-two blocks finishes without a race, reduces each block's slice,
+and preserves the input and other global cells under the stated buffer and index bounds. Repeating with the
+tests' block count and feeding back each completed launch's outputs gives the whole-array reduction, including
+the operation's identity for an empty input. This covers signed and unsigned minimum, maximum, and wrapping
+sum. The stack uses the `sum_u32` entry for both integer sums. Each covered entry has an instruction check
+against `emitted/reductions.ptx`.
 
 The model is stricter than PTX in two places. A thread that ends while
 others of its block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote.
