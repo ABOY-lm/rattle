@@ -4360,7 +4360,9 @@ rows:
     rust: "the cloud SDKs"
     openrattle: "No"
     issue: 1430
-    reason: "No client yet."
+    reason: "stack/warehouse loads rows into BigQuery, Amazon Redshift and Snowflake and pages through a query's answer, tested against answers written after their documentation; it has never run against a real warehouse."
+    done_steps: [a load in batches that names its bad rows, an answer of several pages, values beside the SQL]
+    open_steps: [a run against BigQuery, a run against Redshift, a run against Snowflake]
   - id: infra-ai-models
     area: cloud
     feature: "AI models hosted by a cloud, called from a server"
@@ -4982,9 +4984,14 @@ rows:
     area: backend
     feature: "A MySQL client, in Rattle"
     rust: "mysql_async, sqlx"
-    openrattle: "No"
+    openrattle: "Yes"
     issue: 2324
-    reason: "No client yet; stack/postgres is the one for PostgreSQL."
+    origin: fork
+    evidence: [stack/mysql]
+    test_file: stack/mysql/src/tests.rt
+    test_name: recorded_mysql_session_checks_each_client_frame
+    reason: "MySQL 8 over TCP or verified TLS, caching_sha2_password, typed rows, plain and prepared statements and transactions. Full authentication with a nonempty password requires verified TLS. Cast temporal columns to CHAR before reading them."
+    achieved_at: 2027-01-01
   - id: lib-mongodb
     area: backend
     feature: "A MongoDB client, in Rattle"
