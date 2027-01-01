@@ -13471,7 +13471,7 @@ CONTROLS = [
      "focus_events_go_to_the_window_that_changed"),
     ("foreign-gtk", "foreign-gtk/src/window/panel.rt",
      "                (api.disconnect)(ptr, self.response);", "",
-     "panel::tests::a_retired_panel_disconnects_before_destroy"),
+     "a_retired_panel_disconnects_before_destroy"),
     ("foreign", "foreign/src/platform.rt",
      "    if !declared(media.key()) {\n        return false;", "    if !declared(media.key()) {\n        return true;",
      "platform::without_a_reason_in_info_plist_nothing_is_asked"),
