@@ -1139,6 +1139,55 @@ fn location_starts(answer: &str) -> Vec<(usize, usize)> {
 
 #[cfg(unix)]
 #[test]
+fn type_hints_follow_the_checked_bindings_in_the_requested_range() {
+    let text = "/* 𝄞 */ let x = 1u8 + 1;\nlet mut y = x;\nlet z: u8 = y;\nlet n = 0;";
+    let mut report = String::new();
+    for (name, ty) in [("x", "u8"), ("y", "u8"), ("z", "u8"), ("n", "u8"), ("n", "i32")] {
+        let start = text.find(name).unwrap();
+        let end = start + name.len();
+        report.push_str(&format!("binding\tsrc/lib.rt\t{start}\t{end}\t{ty}\n"));
+    }
+    let script = format!("printf '%s' '{report}' > \"$1\"
+        printf 'warning: checked\\n --> src/lib.rt:1:1\\n'
+        ! grep -q bad src/lib.rt");
+    let mut editor = Editor::new(&["sh", "-c", &script, "check", "{analysis}"], &[("src/lib.rt", "")]);
+    let uri = editor.folder.uri("src/lib.rt");
+    let ask = |editor: &mut Editor, first: usize, line: usize, last: usize| {
+        let range = format!(r#"{{"start":{{"line":0,"character":{first}}},"end":{{"line":{line},"character":{last}}}}}"#);
+        let params = format!(r#"{{"textDocument":{{"uri":"{uri}"}},"range":{range}}}"#);
+        let answer = json::decode(&editor.ask("textDocument/inlayHint", &params)).unwrap();
+        let Value::Array(hints) = answer.get("result").unwrap() else { panic!("{answer:?}") };
+        hints.iter().map(|hint| {
+            assert_eq!(hint.get("kind").unwrap().as_f64(), Some(1.0));
+            assert_eq!(hint.get("label").unwrap().as_str(), Some(": u8"));
+            let at = hint.get("position").unwrap();
+            let read = |key| at.get(key).unwrap().as_f64().unwrap() as usize;
+            (read("line"), read("character"))
+        }).collect::<Vec<_>>()
+    };
+    let all = |editor: &mut Editor| ask(editor, 0, 4, 0);
+    // The compiler strips the BOM and counts bytes. The editor counts UTF-16 units.
+    let text = format!("\u{feff}{text}");
+    let x = text[..text.find("x =").unwrap() + 1].encode_utf16().count();
+    editor.open("src/lib.rt", &text);
+    assert!(all(&mut editor).is_empty());
+    assert_eq!(editor.check().len(), 1);
+    assert_eq!(ask(&mut editor, x, 1, 9), [(0, x)]);
+    assert_eq!(ask(&mut editor, x + 1, 1, 10), [(1, 9)]);
+    // Neither the annotated z nor the conflicting records for n give a hint.
+    assert_eq!(all(&mut editor), [(0, x), (1, 9)]);
+    fs::write(editor.folder.0.join("src/other.rt"), "type T = bool;").unwrap();
+    assert!(all(&mut editor).is_empty());
+    editor.check();
+    assert_eq!(all(&mut editor).len(), 2);
+    editor.change("src/lib.rt", &format!("{text} bad"));
+    assert!(all(&mut editor).is_empty());
+    editor.check();
+    assert!(all(&mut editor).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
 fn the_compiler_distinguishes_methods_with_the_same_name() {
     let a = "impl A { fn len(&self) {} }";
     let b = "impl B { fn len(&self) {} }";
@@ -1901,7 +1950,11 @@ fn the_editor_extension_shows_what_the_server_says() {
         for stream in listener.incoming() {
             let stream = stream.unwrap();
             let input = io::BufReader::new(stream.try_clone().unwrap());
-            let server = Server::new(COMPILER.iter().map(|w| (*w).to_owned()).collect());
+            let script = format!("if grep -q 'let x =' src/lib.rt; then
+                printf 'binding\\tsrc/lib.rt\\t13\\t14\\tu8\\n' > \"$1\"
+            fi\n{}", COMPILER[2]);
+            let command = ["sh", "-c", &script, "check", "{analysis}"];
+            let server = Server::new(command.iter().map(|w| (*w).to_owned()).collect());
             sender.send(run(input, stream, server).unwrap()).unwrap();
         }
     });
