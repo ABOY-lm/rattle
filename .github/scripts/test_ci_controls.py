@@ -107,14 +107,14 @@ class Verdict(unittest.TestCase):
 
     def test_a_module_that_is_red_without_a_bug_catches_none(self):
         rows = [("scripts/a.py", "x", "y", "test_a", "test_one"), ("scripts/b.py", "x", "y", "test_b", "test_two")]
-        said = self.said_by(rows, lambda control: ({control[4]}, set()), lambda module: ({"test_two"} if module == "test_b" else set(), set()))
+        said = self.said_by(rows, lambda control: ({control[4]}, set()), lambda module: ({"test_two"} if module == "test_b" else set(), set()), 1)
         self.assertEqual(said, ["RED     test_b: ['test_two'] without any planted bug, so its planted bugs say nothing"])
 
-    def said_by(self, rows, run, tested=lambda module: (set(), set())):
+    def said_by(self, rows, run, tested=lambda module: (set(), set()), code=0):
         said = io.StringIO()
         with mock.patch.object(C, "CONTROLS", rows), mock.patch.object(C, "run", run), mock.patch.object(C, "tested", tested), \
                 contextlib.redirect_stdout(said):
-            C.main([])
+            self.assertEqual(C.main([]), code)
         return said.getvalue().splitlines()
 
 

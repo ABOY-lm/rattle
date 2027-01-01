@@ -1683,6 +1683,9 @@ CONTROLS = [
     # A test that is red without any bug seems to catch each one.
     ("scripts/ci_controls.py", "        if " "red:\n", "        if False:\n",
      "test_ci_controls", "test_a_module_that_is_red_without_a_bug_catches_none"),
+    # That is said, and the run is green all the same.
+    ("scripts/ci_controls.py", "            return 1\n        for control, (fails, errors)", "            return 0\n        for control, (fails, errors)",
+     "test_ci_controls", "test_a_module_that_is_red_without_a_bug_catches_none"),
     # A compiler is found under sources that it was not built from.
     ("scripts/compiler_key.py", 'FOLDERS = ("antt", "rattle", "x86-model")', 'FOLDERS = ("antt", "rattle")',
      "test_compiler_key.Key", "test_the_key_changes_with_a_source_and_not_with_a_page"),
