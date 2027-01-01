@@ -456,7 +456,9 @@ impl Interface {
         &self.indexed.library
     }
 
-    /// The crate's recorded needs, if this interface was packed with them.
+    /// The needs of this interface's library, if they were computed in memory.
+    ///
+    /// This is `None` for an interface read from a file or built without names.
     pub(crate) fn needs(&self) -> Option<&Needs> {
         self.indexed.needs.as_ref()
     }
