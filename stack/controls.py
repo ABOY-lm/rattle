@@ -2185,7 +2185,7 @@ CONTROLS = [
     ("protobuf", "protobuf/src/field.rt",
      "offset: start + e.valid_up_to(), kind: ErrorKind::Utf8",
      "offset: start, kind: ErrorKind::Utf8",
-     "invalid_text_reports_the_first_unreadable_character_at_its_absolute_offset"),
+     ("an_error_says_where_and_why", "invalid_text_reports_the_first_unreadable_character_at_its_absolute_offset")),
     ("protobuf", "protobuf/src/field.rt",
      "kind: ErrorKind::TruncatedPacked", "kind: ErrorKind::Truncated",
      "a_packed_number_cannot_continue_into_the_next_field"),
