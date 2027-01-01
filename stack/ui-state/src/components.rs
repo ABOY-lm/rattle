@@ -352,6 +352,9 @@ impl Tree {
         }
     }
 
+    /// The key of the call names the child among its siblings, whatever key
+    /// its own output has: two rows whose component keys its root the same
+    /// way are still two rows.
     fn assemble_instance(&self, id: u64) -> Element {
         let mut visiting = Vec::new();
         self.assemble_instance_inner(id, &mut visiting)
@@ -363,7 +366,7 @@ impl Tree {
         let mut view = self.assemble_inner(&instance.output, visiting);
         visiting.pop();
         if let (Slot::Key(key), Element::Node(node)) = (&instance.slot, &view)
-            && node.key_of().is_none()
+            && node.key_of() != Some(key.as_str())
         {
             view = Element::node(node.clone().key(key));
         }
