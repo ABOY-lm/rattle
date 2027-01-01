@@ -734,6 +734,8 @@ fn a_name_that_the_module_uses_itself_gets_an_underscore() {
     has("typedef int Option; void f(Option x);", "pub fn f(x: Option_);");
     has("void f(int _, int a$b, int yield, int Self);", "pub fn f(__: c_int, a_b: c_int, yield_: c_int, Self_: c_int);");
     has("enum { match = 1 };", "pub const match_: c_uint = 1;");
+    has("enum { _ = 1, a$b = 2 };", "pub const __: c_uint = 1;");
+    has("enum { _ = 1, a$b = 2 };", "pub const a_b: c_uint = 2;");
     has("typedef unsigned char u8; void f(u8 x);", "pub fn f(x: c_uchar);");
     has("typedef int bool_t; typedef struct u32 { int a; } u32; void f(u32 *x);", "pub fn f(x: *mut u32_);");
 }
