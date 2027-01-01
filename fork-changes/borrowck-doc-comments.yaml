@@ -23,3 +23,4 @@ files:
   - {"path": "rattle/compiler/borrowck/src/signature/returned.rt", "change": "edited", "why": "Add doc comments to signature/returned.rt (#8077)"}
   - {"path": "rattle/compiler/borrowck/src/solution.rt", "change": "edited", "why": "Add doc comments to solution.rt (#8078, #8680)"}
   - {"path": "rattle/compiler/borrowck/src/tables.rt", "change": "edited", "why": "Add doc comments to tables.rt (#8079, #8681)"}
+  - {"path": "rattle/compiler/borrowck/src/tables/lists.rt", "change": "edited", "why": "Add doc comments to tables/lists.rt (#8080, #8682)"}
