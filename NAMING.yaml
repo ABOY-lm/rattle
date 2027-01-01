@@ -52,6 +52,7 @@ words:
   - {"word": "google", "meaning": "Google's cloud services"}
   - {"word": "gpu", "meaning": "Graphics processing unit"}
   - {"word": "graphql", "meaning": "GraphQL, a query language for APIs"}
+  - {"word": "grpc", "meaning": "gRPC, remote procedure calls over HTTP/2"}
   - {"word": "gtk", "meaning": "GTK, the library that draws windows on Linux"}
   - {"word": "http", "meaning": "HTTP"}
   - {"word": "https", "meaning": "HTTP over TLS"}
