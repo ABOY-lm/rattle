@@ -531,7 +531,7 @@ rows:
     rust: "rust-analyzer"
     openrattle: "No"
     issue: 1365
-    reason: "With rattle analysis, stack/lsp can use the compiler's choice of method for hover and go to definition. Code actions, inlay hints and signature help are missing."
+    reason: "With rattle analysis, stack/lsp can use the compiler's choice of method for hover and go to definition, and shows inferred scalar types. Signature help goes by names, and appears only where one function is certain. Code actions are missing."
   - id: tool-antt-lsp
     area: tooling
     feature: "A language server for AnTT proofs"
