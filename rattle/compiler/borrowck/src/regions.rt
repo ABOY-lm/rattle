@@ -626,7 +626,7 @@ impl Relations {
     }
 
     /// Makes each lifetime in `longer` outlive `shorter`, except those under a `for<..>` and those that aren't
-    /// held.
+    /// held. For an associated type with arguments, it does this for the type's own origin, not for the arguments.
     pub fn outlive(&mut self, mut longer: Regions, shorter: OriginId)
         requires longer { longer.end ≤ self.old.tables.regions }
         requires shorter { HasOrigin self.old.tables shorter }

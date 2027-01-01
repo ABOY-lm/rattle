@@ -285,7 +285,7 @@ impl StepSets {
     }
 }
 
-/// Whether the access needs the local's value, which keeps its origins live before it. A write of the whole local
+/// Whether the access keeps the local's origins live before it, as even a mention does. A write of the whole local
 /// doesn't, nor does the end of its storage. Drops are counted apart.
 #[inline]
 fn is_use(access: Access, local: Local) -> bool {

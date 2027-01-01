@@ -486,7 +486,8 @@ impl Moves {
         self.set_all(self.slots_of(place), MOVED | self.watch.mark_at(self.point));
     }
 
-    /// Checks that `place` has a value, and marks it as pinned if its variable is declared as pinned.
+    /// Checks that `place` has a value. Then marks it and its parts as pinned, if its variable is declared as pinned
+    /// and it has slots.
     fn pin(&mut self, context: &Context<'_>, place: Place)
         requires ready { IsFor (body_of context.now) self.old }
         requires place { HasPlace (body_of context.now) place }

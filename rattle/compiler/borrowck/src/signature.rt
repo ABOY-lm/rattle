@@ -415,7 +415,8 @@ pub fn at_home<'a>(relations: &Relations, scope: &Scope<'a>) -> (Home<'a>, Insta
     (scope.home(), relations.tables.own())
 }
 
-/// Clears the relations and declares the scope's generics with `lifetime_count` lifetimes, but assumes no bounds.
+/// Clears what was related for the last signature and its bodies, and declares the scope's generics with
+/// `lifetime_count` lifetimes, but assumes no bounds. `hidden`, `limits` and `open_count` stay as they are.
 pub fn start_without_bounds(relations: &mut Relations, scope: &Scope<'_>, lifetime_count: usize)
     ensures locals { relations.new.tables.locals ≡ 0 }
     ensures steps { relations.new.tables.steps ≡ 0 }
@@ -536,7 +537,7 @@ pub fn assume_all(
 }
 
 /// Assumes that each lifetime in `longer` outlives `shorter`, except those under a `for<..>` and those that aren't
-/// held.
+/// held. For an associated type with arguments, it assumes this of the type's own origin, not of the arguments.
 pub fn assume(relations: &mut Relations, mut longer: Regions, shorter: OriginId)
     requires { longer.end ≤ relations.old.tables.regions }
     ensures { Grows relations.old.tables relations.new.tables }
