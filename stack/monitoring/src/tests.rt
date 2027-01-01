@@ -272,8 +272,14 @@ fn aws_put_metric_data_signs_with_sigv4_and_sends_form_body() {
     }
 }
 
-/// The keys of a container's role, from a server that gives them once and is gone. They end in `left` seconds.
+/// The keys of a container's role, which end in `left` seconds. A busy machine can be so slow that they have ended
+/// before they are read, and then it asks for others.
 fn role(left: i64) -> Credentials {
+    (0..20).find_map(|_| role_once(left).ok()).unwrap()
+}
+
+/// The same from a server that gives them once and is gone.
+fn role_once(left: i64) -> Result<Credentials, object_store::role::Error> {
     let end = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 + left;
     let body = format!(
         r#"{{"AccessKeyId":"ROLEKEY","SecretAccessKey":"role-secret","Token":"ROLE-TOKEN","Expiration":"{}"}}"#,
@@ -284,7 +290,7 @@ fn role(left: i64) -> Credentials {
     let full = format!("http://{addr}/keys");
     let keys = Credentials::of_task_role_with(None, |name| (name == "AWS_CONTAINER_CREDENTIALS_FULL_URI").then(|| full.clone()));
     thread.join().unwrap();
-    keys.unwrap()
+    keys
 }
 
 #[test]

@@ -12,7 +12,7 @@ let config = Config::new("CLUSTER.dsql.us-east-1.on.aws", 5432, "admin").databas
 let mut db = Connection::connect(&signer.for_dsql(config), &Options::default())?;
 ```
 
-`for_rds` does the same for RDS. Both sign for the host, port and user of the `Config`, and make a new token for every connection, those of a pool too. `dsql` and `rds` give one token for a time you name.
+`for_rds` does the same for RDS. Both make a new token for every connection, those of a pool too. A token for RDS is signed for the host, port and user of the `Config`; one for DSQL for its host, and for whether the user is `admin`. `dsql` and `rds` give one token for a time you name.
 
 | | Aurora DSQL | RDS and Aurora PostgreSQL |
 |---|---|---|
@@ -31,7 +31,7 @@ This is plain Rust, **tested and not proved**, and it has had **no outside revie
 | Property | How |
 |---|---|
 | A token only crosses the network inside TLS | `postgres` refuses a token without `Config::tls`, before it connects |
-| Keys and tokens are never printed | `Debug` of `Signer` and of `Config` leaves them out |
+| Secret keys and tokens are never printed | `Debug` of `Signer` and of `Config` leaves them out. The id of an access key, which is no secret, is shown |
 | Nothing odd is signed | A region, host, user or time that can't be right is refused with a reason |
 | A token is of little use later | It can sign in for 15 minutes (`LIFETIME`). A connection that is signed in goes on |
 
@@ -39,7 +39,7 @@ Making a token sends nothing to AWS, so wrong keys or a missing permission only 
 
 ## What it doesn't do
 
-- Find the keys. A server on AWS gets short-lived ones from its environment or the metadata service. `for_dsql` and `for_rds` keep the keys they were given, so with keys that change, pass `Config::token` a function that reads the newest ones and calls `dsql` or `rds` with `db_token::now()`.
+- Find the keys. In a container on AWS, `Credentials::of_task_role` gives the keys of its role, and each new token is signed with those of the moment. Other keys stay the ones they were given, so if yours change, pass `Config::token` a function that reads the newest ones and calls `dsql` or `rds` with `db_token::now()`.
 - Tokens for other clouds. Google Cloud and Azure take an access token as it is: give it to `Config::token`.
 
 ```sh

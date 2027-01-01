@@ -60,5 +60,5 @@ The real servers of all four clouds answer our requests over TLS, but only with 
 
 - Find the token for Google Cloud or Azure. A server there gets short-lived ones from the metadata service, and has to make a new `Store` when they change.
 - Find keys on an EC2 machine without containers. In a container on AWS, `Credentials::of_task_role` does.
-- Cache or try again. Each `get` is one request with a limit of 10 seconds (`timeout` changes it), so read secrets at startup and keep them.
+- Cache or try again. Each `get` is one request with a limit of 10 seconds (`timeout` changes it), so read secrets at startup and keep them. Asking for the next keys of a container's role, once in some hours, can take 5 seconds more.
 - Wipe the value from memory when it is dropped.

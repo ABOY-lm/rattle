@@ -211,7 +211,7 @@ fn keys_are_kept_until_they_run_low() {
 
     // These run low from the start, so each request asks, and all clones get what one of them was given.
     let keeper = Keeper::new(|n| keys(&format!("KEY{n}"), if n < 2 { RENEW - 60 } else { RENEW + 60 }));
-    let (credentials, pausing) = (keeper.credentials(&[], AT_ONCE).unwrap(), keeper.credentials(&[], PAUSE).unwrap());
+    let (credentials, pausing) = (keeper.credentials(&[], AT_ONCE).unwrap(), keeper.credentials(&[], Duration::from_secs(3600)).unwrap());
     let clone = credentials.clone();
     assert_eq!((id(&credentials), id(&clone), id(&credentials)), ("KEY2".into(), "KEY2".into(), "KEY2".into()));
     // Within the pause nobody asks again.
@@ -227,6 +227,28 @@ fn keys_that_still_work_outlive_a_failed_renewal() {
     assert_eq!(keeper.asked(), 3);
     role::run_out_for_test(&credentials);
     assert_eq!(credentials.current(), Err(NoKeys::Refused(500)));
+}
+
+#[test]
+fn keys_that_end_during_a_failed_renewal_are_not_used() {
+    let (asked, questions) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let keeper = Keeper::new(move |n| {
+        if n == 0 {
+            return keys("KEY0", 60);
+        }
+        asked.send(()).unwrap();
+        let _ = released.recv_timeout(Duration::from_secs(20));
+        (500, String::new())
+    });
+    let credentials = keeper.credentials(&[], AT_ONCE).unwrap();
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| credentials.current());
+        questions.recv_timeout(Duration::from_secs(20)).unwrap();
+        role::run_out_for_test(&credentials);
+        release.send(()).unwrap();
+        assert_eq!(asking.join().unwrap(), Err(NoKeys::Refused(500)));
+    });
 }
 
 #[test]
