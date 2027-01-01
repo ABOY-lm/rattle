@@ -140,6 +140,7 @@ pub(crate) fn open_snippet(devices: &Devices<'_>) -> String {
 // An element can also be reused for another component, with another id.
 const HOLD: &str = r##"const element = channel.host.querySelector("#" + CSS.escape(id));
 if (!element) throw new Error("the app has no element with the id " + id);
+if (!element.isConnected) return "closed";
 const devices = navigator.mediaDevices;
 if (!devices?.getUserMedia) return "unsupported";
 const {signal} = channel;
@@ -192,10 +193,11 @@ return await new Promise((done, fail) => {
         const limit = setTimeout(finish, most);
         saved = new Promise(ready => mine.onstop = () => {
             clearTimeout(limit);
-            recorder = null;
             const reader = new FileReader();
-            reader.onload = () => {
-                if (!signal.aborted) channel.send({recording: reader.result});
+            reader.onloadend = () => {
+                // Only now, or the next recording could come before this one.
+                recorder = null;
+                if (!signal.aborted) channel.send(reader.result ? {recording: reader.result} : "not now");
                 ready();
             };
             // A list of codecs has a comma, which would end the address too soon.
@@ -208,6 +210,8 @@ return await new Promise((done, fail) => {
         else if (asked === "close") end("closed");
         else record(asked);
     };
+    // The same event may have asked to close.
+    if (over) return;
 
     devices.getUserMedia(wanted).then(given => {
         if (over) return given.getTracks().forEach(track => track.stop());

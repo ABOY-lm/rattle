@@ -14,7 +14,8 @@ use crate::js::Answer;
 use crate::script::{ScriptError, run};
 
 // The browser hands an installed app the address it was started with too,
-// which the page already has: that one is not sent twice.
+// which the page already has: that one is not sent twice. It hands it over
+// once for each page, so this is remembered past a second `listen`.
 const SNIPPET: &str = "const {signal} = channel;
 if (signal.aborted) return;
 const own = location.origin;
@@ -22,11 +23,11 @@ const open = address => channel.send(address.startsWith(own + '/') ? address.sli
 const first = location.href;
 open(first);
 if (!window.launchQueue) return;
-let started = false;
 launchQueue.setConsumer(({targetURL}) => {
     if (!targetURL) return;
+    const started = window.uiStarted;
+    window.uiStarted = true;
     if (started || targetURL !== first) open(targetURL);
-    started = true;
 });
 await new Promise(done => signal.addEventListener('abort', done));";
 

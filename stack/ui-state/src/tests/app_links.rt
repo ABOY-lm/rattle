@@ -107,6 +107,7 @@ fn a_link_the_browser_wrapped_goes_to_its_route() {
         ("/open?link=notes%3A%2F%2Fsearch%3Fq%3Da%2520b%23c", search),
         ("/open?link=notes%3A%2F%2Fblog%2F42&from=mail", Page::Post(42)),
         ("/open?link=notes%3A%2F%2Fblog%2F42#top", Page::Post(42)),
+        ("/open?link=notes%3A%2F%2Fblog%2F42#100%", Page::Post(42)),
     ] {
         assert_eq!(route(address), Ok(page), "{address}");
     }
@@ -117,15 +118,16 @@ fn what_is_wrapped_is_checked_like_any_link() {
     for (address, why) in [
         ("https://evil.test/open?link=notes%3A%2F%2Fblog%2F42", Refused::Foreign),
         ("/open?link=notes%3Ablog%2F42", Refused::Malformed),
-        // An escape may not bring a control, so the page is `/open` too.
-        ("/open?link=notes%3A%2F%2Fblog%2F42%0A", Refused::Unknown),
+        // What does not decode is not taken for the page `/open`. An escape may
+        // not bring a control.
+        ("/open?link=notes%3A%2F%2Fblog%2F42%0A", Refused::Malformed),
+        ("/open?link=notes%3A%2F%2Fblog%2F4%zz", Refused::Malformed),
         ("/open?link=notes%3A%2F%2Fnowhere", Refused::Unknown),
         // Not one of the app's schemes, so the page is `/open`, which this
         // app does not have.
         ("/open?link=https%3A%2F%2Fexample.org%2Fblog%2F42", Refused::Unknown),
         ("/open?link=%2Fblog%2F42", Refused::Unknown),
         ("/open?link=other%3A%2F%2Fblog%2F42", Refused::Unknown),
-        ("/open?link=notes%3A%2F%2Fblog%2F4%zz", Refused::Unknown),
         // Only one wrapping is taken off.
         ("/open?link=notes%3A%2F%2Fopen%3Flink%3Dnotes%253A%252F%252Fblog%252F42", Refused::Unknown),
     ] {

@@ -134,7 +134,8 @@ pub struct SignedIn {
     pub handle: Vec<u8>,
     /// Which passkey.
     pub id: Vec<u8>,
-    /// The device's counter did not go up: the passkey may have been copied. A sign, not a proof.
+    /// The device's counter did not go up from the one that was stored when this sign-in began: the passkey may have
+    /// been copied. A sign, not a proof. Of two sign-ins at the same moment with the same count, neither sees the other.
     pub counter_stuck: bool,
 }
 

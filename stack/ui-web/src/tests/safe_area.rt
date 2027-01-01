@@ -31,6 +31,10 @@ fn anything_but_five_whole_numbers_is_not_a_report() {
 fn the_padding_is_a_style_an_element_takes() {
     let node = ui::element::Node::new("div").unwrap().attr("style", CLEAR);
     assert!(node.is_ok());
+    // Each side clear of its own edge, and the bottom of the larger one.
+    for part in ["padding:var(--ui-top,0px) var(--ui-right,0px) ", " max(var(--ui-bottom,0px),var(--ui-keyboard,0px)) var(--ui-left,0px);"] {
+        assert!(CLEAR.contains(part), "{CLEAR}");
+    }
     assert!(!CLEAR.contains('\n') && !CLEAR.contains("  "), "{CLEAR}");
 }
 

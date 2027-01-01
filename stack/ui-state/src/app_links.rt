@@ -83,11 +83,15 @@ impl AppLinks<'_> {
     }
 
     /// The link of one of the app's schemes that a browser put into `path`.
-    /// With any other in it, `path` is a page like the rest.
-    fn handed(&self, path: &str) -> Option<String> {
-        let link = path_text(path.strip_prefix(HANDED)?.split(['&', '#']).next()?)?;
-        let (scheme, _) = link.split_once(':')?;
-        ours(self.schemes, scheme).then_some(link)
+    /// With any other in it, `path` is a page like the rest. One that does not
+    /// decode says nothing of its scheme, so it is refused.
+    fn handed(&self, path: &str) -> Result<Option<String>, Refused> {
+        let Some(link) = path.strip_prefix(HANDED).and_then(|rest| rest.split(['&', '#']).next()) else {
+            return Ok(None);
+        };
+        let link = path_text(link).ok_or(Refused::Malformed)?;
+        let is_ours = link.split_once(':').is_some_and(|(scheme, _)| ours(self.schemes, scheme));
+        Ok(is_ours.then_some(link))
     }
 
     /// The route `address` opens, after its redirects.
@@ -96,7 +100,7 @@ impl AppLinks<'_> {
     /// ask before it changes, sends or deletes anything.
     pub fn route<R: Route>(&self, address: &str) -> Result<R, Refused> {
         let mut path = self.path(address)?;
-        if let Some(link) = self.handed(&path) {
+        if let Some(link) = self.handed(&path)? {
             path = self.path(&link)?;
         }
         match Location::parse(&path).redirected() {

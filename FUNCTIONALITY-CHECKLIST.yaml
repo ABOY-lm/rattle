@@ -3903,14 +3903,11 @@ rows:
     area: frontend
     feature: "Camera and microphone"
     rust: "Rust UI libraries: media device hooks"
-    openrattle: "Yes"
+    openrattle: "No"
     issue: 1461
-    origin: fork
-    evidence: [stack/ui-web/src/media.rt]
-    test_file: stack/ui-web/src/tests/media.rt
-    test_name: each_answer_of_the_devices_reads_as_one_update
-    achieved_at: 2026-12-23
-    reason: "In a browser: shows the picture in an element, takes photos and recordings, and stops every device when the element leaves. That was checked with Chrome's own test devices when it was written; no test here does that yet."
+    reason: "Built for a page in a browser (stack/ui-web/src/media.rt) and tried in Chrome when it was written. It stays No until a test here opens the devices in a browser."
+    done_steps: [the camera and the microphone with photos and recordings in a browser]
+    open_steps: [a test that drives them in a browser]
   - id: ui-haptics
     area: frontend
     feature: "Vibration and haptics"
@@ -3953,26 +3950,20 @@ rows:
     area: frontend
     feature: "Safe areas and the on-screen keyboard"
     rust: "Rust UI libraries: safe area insets"
-    openrattle: "Yes"
+    openrattle: "No"
     issue: 1460
-    origin: fork
-    evidence: [stack/ui-web/src/safe_area.rt, stack/ui-web/examples/safe_area.rt]
-    test_file: stack/ui-web/src/tests/safe_area.rt
-    test_name: a_report_reads_each_side_in_its_place
-    achieved_at: 2026-12-23
-    reason: "In a browser: content keeps clear of what covers the screen's edges and of the on-screen keyboard. Where it is was checked in Chrome when it was written; no test here does that yet."
+    reason: "Built for a page in a browser (stack/ui-web/src/safe_area.rt) and tried in Chrome when it was written. It stays No until a test here measures it in a browser."
+    done_steps: [content clear of the edges and the on-screen keyboard in a browser]
+    open_steps: [a test that measures them in a browser]
   - id: ui-deep-links
     area: frontend
     feature: "Links that open the app"
     rust: "Rust UI libraries: deep link plugins"
-    openrattle: "Yes"
+    openrattle: "No"
     issue: 1460
-    origin: fork
-    evidence: [stack/ui-state/src/app_links.rt, stack/ui-web/src/opened.rt]
-    test_file: stack/ui-state/src/tests/app_links.rt
-    test_name: a_link_to_the_apps_site_or_scheme_goes_to_its_route
-    achieved_at: 2026-12-23
-    reason: "In a browser: a link goes to the right route, and another site's or an unknown one is refused. It was tried in Chrome when it was written; no test here does that yet."
+    reason: "The route that a link opens is built and tested (stack/ui-state/src/app_links.rt), and a page hears the address that opens it (stack/ui-web/src/opened.rt). It stays No until a test here opens a link in a browser."
+    done_steps: [links to the app lead to its route, a page hears the address that opens it]
+    open_steps: [a test that opens a link in a browser]
   - id: ui-print
     area: frontend
     feature: "Print a page"

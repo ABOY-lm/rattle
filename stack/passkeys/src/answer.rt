@@ -45,6 +45,8 @@ impl Answer {
     /// The challenge that the browser says it answers, only to find the one kept here.
     pub fn challenge(&self) -> Result<Vec<u8>, Error> {
         let text = std::str::from_utf8(&self.client_data).map_err(|_| Error::Malformed)?;
+        // "Any leading byte order mark (BOM) must be stripped" (section 7.1). What is signed keeps it.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         member(&json::decode(text).map_err(|_| Error::Malformed)?, "challenge")
     }
 }

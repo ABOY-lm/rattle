@@ -64,9 +64,14 @@ impl Device {
 
     /// The answer to `navigator.credentials.get`.
     fn get(&self, challenge: &str, handle: &[u8]) -> String {
-        let (data, client_data) = (self.data(self.flags), self.client_data("get", challenge));
-        let signature = self.key.sign(&[&data[..], &sha256(&client_data)].concat()).to_der();
-        self.json(&[("clientDataJSON", &client_data), ("authenticatorData", &data), ("signature", &signature), ("userHandle", handle)])
+        self.get_with(&self.client_data("get", challenge), handle)
+    }
+
+    /// The same with this as the browser's data.
+    fn get_with(&self, client_data: &[u8], handle: &[u8]) -> String {
+        let data = self.data(self.flags);
+        let signature = self.key.sign(&[&data[..], &sha256(client_data)].concat()).to_der();
+        self.json(&[("clientDataJSON", client_data), ("authenticatorData", &data), ("signature", &signature), ("userHandle", handle)])
     }
 }
 
@@ -446,6 +451,16 @@ fn only_a_browsers_json_is_read() {
     let (cookie, challenge) = started(passkeys.sign_in_start(&request(None), NOW));
     let unnamed = device.get(&challenge, ALICE).replace("userHandle", "other");
     assert_eq!(passkeys.sign_in_finish(&request(Some(&cookie)), unnamed.as_bytes(), NOW), Err(Error::Malformed), "no account named");
+}
+
+#[test]
+fn a_byte_order_mark_before_the_browsers_data_is_passed_over() {
+    let (passkeys, device) = (passkeys(), device());
+    register(&passkeys, &device, ALICE).unwrap();
+    let (cookie, challenge) = started(passkeys.sign_in_start(&request(None), NOW));
+    let marked = ["\u{feff}".as_bytes(), &device.client_data("get", &challenge)].concat();
+    let answer = device.get_with(&marked, ALICE);
+    assert!(passkeys.sign_in_finish(&request(Some(&cookie)), answer.as_bytes(), NOW).is_ok());
 }
 
 #[test]
