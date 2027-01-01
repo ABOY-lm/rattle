@@ -27,6 +27,7 @@ words:
   - {"word": "azure", "meaning": "Microsoft Azure, a cloud"}
   - {"word": "bindgen", "meaning": "Rust declarations from a C header, as Rust's bindgen makes"}
   - {"word": "blob", "meaning": "A blob in Azure Blob Storage, a named piece of data"}
+  - {"word": "bson", "meaning": "Binary JSON documents"}
   - {"word": "cargo", "meaning": "Rust's package tool; ours is run through it"}
   - {"word": "cbindgen", "meaning": "A C header from a crate's exports, as Rust's cbindgen makes"}
   - {"word": "charts", "meaning": "Charts: numbers drawn as lines, bars or slices"}
