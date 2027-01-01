@@ -4942,3 +4942,92 @@ rows:
     openrattle: "No"
     issue: 1420
     reason: "Needs infra-functions-cloudflare first."
+  # Crates that contributors may take, one issue each.
+  - id: lib-mysql
+    area: backend
+    feature: "A MySQL client, in Rattle"
+    rust: "mysql_async, sqlx"
+    openrattle: "No"
+    issue: 2324
+    reason: "No client yet; stack/postgres is the one for PostgreSQL."
+  - id: lib-mongodb
+    area: backend
+    feature: "A MongoDB client, in Rattle"
+    rust: "mongodb"
+    openrattle: "No"
+    issue: 2325
+    reason: "No client yet."
+  - id: lib-regex
+    area: library
+    feature: "Regular expressions that search in time linear in the text"
+    rust: "regex"
+    openrattle: "No"
+    issue: 2326
+    reason: "The crate stack/regex is under review (9225, and 9228 for groups and all matches). Classes such as digits and words, and flags, are still to come."
+  - id: lib-protobuf-grpc
+    area: backend
+    feature: "Protocol Buffers and gRPC"
+    rust: "prost, tonic"
+    openrattle: "No"
+    issue: 2327
+    reason: "stack/rpc calls server functions in JSON, CBOR and MessagePack, and stack/http2 exists; neither speaks Protocol Buffers."
+  - id: lib-parallel-iterators
+    area: library
+    feature: "Parallel iterators over a pool of threads"
+    rust: "rayon"
+    openrattle: "No"
+    issue: 2328
+    reason: "No crate yet."
+  - id: lib-kafka
+    area: backend
+    feature: "A Kafka client"
+    rust: "rdkafka, rskafka"
+    openrattle: "No"
+    issue: 2329
+    reason: "No client yet."
+  - id: lib-graphql
+    area: backend
+    feature: "A GraphQL server"
+    rust: "async-graphql, juniper"
+    openrattle: "No"
+    issue: 2330
+    reason: "No parser or executor yet."
+  - id: lib-xml
+    area: library
+    feature: "Reading and writing XML"
+    rust: "quick-xml"
+    openrattle: "No"
+    issue: 2331
+    reason: "No crate yet."
+  - id: lib-yaml
+    area: library
+    feature: "Reading and writing YAML"
+    rust: "serde_yaml_ng, saphyr"
+    openrattle: "No"
+    issue: 2332
+    reason: "No crate yet."
+  - id: lib-semver
+    area: library
+    feature: "Semantic versions and their requirements"
+    rust: "semver"
+    openrattle: "No"
+    issue: 2333
+    reason: "No crate yet."
+  - id: lib-big-numbers
+    area: library
+    feature: "Integers of any size and exact decimal numbers"
+    rust: "num-bigint, rust_decimal"
+    openrattle: "Yes"
+    origin: fork
+    issue: 2334
+    evidence: [stack/number/src/lib.rt, stack/number/README.md]
+    test_file: stack/number/src/tests.rt
+    test_name: integer_long_division_returns_quotient_and_signed_remainder
+    achieved_at: 2026-12-30
+  - id: lib-pdf
+    area: library
+    feature: "Writing PDF files"
+    rust: "printpdf, krilla"
+    openrattle: "No"
+    issue: 2335
+    reason: "No crate yet."

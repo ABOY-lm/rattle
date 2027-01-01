@@ -88,6 +88,8 @@ enforcement:
   - test:antt/crates/antt/tests/omega.rs::a_comparison_into_other_data_is_not_read
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
+  a-report-for-tools-named-places-of-another-text:
+  - gate:rattle/tests/unproved/macro_modules.sh
   a-rule-rested-on-a-step-that-is-skipped:
   - test:.github/scripts/test_floor_docs.py::test_a_rule_held_only_by_a_step_that_needs_a_secret_is_refused
   a-ruling-waited-without-an-issue:
@@ -428,6 +430,9 @@ enforcement:
   - test:antt/kernels/proved/store/src/raw/tests.rs::what_a_reset_gives_back_reads_as_zero
   port-that-the-kernel-gives-out:
   - test:.github/scripts/test_stack_controls.py::test_notes_listens_below_the_ports_that_the_kernel_gives_out
+  proof-runs-that-no-landing-asked-for:
+  - test:.github/scripts/test_prove_crates.py::test_a_commit_that_only_adds_comments_gets_no_machine
+  - test:.github/scripts/test_prove_crates.py::test_the_whole_change_of_a_forks_commit_is_looked_at
   proofs-waited-for-a-hand:
   - test:.github/scripts/test_land_queue.py::test_a_missing_proof_is_started_once
   pull-request-nobody-ran-the-checks-on:
@@ -748,6 +753,10 @@ lessons:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
     guards: [tools/install/test_install.py DraftTest]
+  a-report-for-tools-named-places-of-another-text:
+    cause: "The JSON report of a failed build gave the bytes of the text that the compiler reads. That text lacks a byte order mark and a first line that names a program, and a condition can change the length of a line, so a tool would have marked the wrong place in the file. A report that could not be written also hid the errors, and two early ends of a build printed none."
+    prevention: "A place that leaves the compiler is one of the file on disk, tested with each thing that makes the two texts differ. Every end of a command that promises a report goes through the one function that prints it, and a failed write is added to the errors and never takes their place."
+    guards: ["macro_modules.sh reads the named bytes from the file itself", "macro_modules.sh writes a report to a full device"]
   a-rule-rested-on-a-step-that-is-skipped:
     cause: 'OPERATIONS.yaml named as the only check of a rule a workflow step that needs a secret. The secret is not set, so the step published nothing and was green on every run.'
     prevention: 'A rule needs at least one check that runs without a secret.'
@@ -1112,6 +1121,10 @@ lessons:
     cause: 'The smoke test of notes took a random port up to 39999, and Linux gives out ports from 32768 up, so just after the stack''s tests the port could still be held by one of their connections and notes could not listen on it: two pull requests went red (26 Dec 2026)'
     prevention: 'A test that must name its port takes it below 32768, and otherwise listens on port 0; a program that does not answer has its own last words printed'
     guards: [.github/scripts/test_stack_controls.py in the repo checks job]
+  proof-runs-that-no-landing-asked-for:
+    cause: 'The landing skips the proof when a change is in comments alone, but prove-crates.yml took such a commit and proved everything. On 1 Jan 2027 about twenty runs for pull requests that only add comments held the machines, and for hours nothing could land'
+    prevention: 'prove_crates.py plan refuses a commit that differs from main in nothing that a proof reads, before a machine is taken. What a gate skips, the workflow that serves it skips by the same rule (landing_proofs.with_code), on the same change, which is what the merge brings to main'
+    guards: [.github/scripts/test_prove_crates.py, four planted bugs in ci_controls.py]
   proofs-waited-for-a-hand:
     cause: 'A pull request that changes proved code lands only with a passed proof run, and only a person started one, for each commit by hand. Green pull requests waited for days for a run that nobody had started (26 Dec 2026)'
     prevention: The pass that lands also starts the proof run that a green and approved commit lacks, once for each commit, and says when one failed
