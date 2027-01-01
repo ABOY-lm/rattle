@@ -264,9 +264,10 @@ fn x11_shortcuts_repeat_only_for_the_one_that_was_pressed() {
     super::shortcuts::test_support::check_repeats();
 }
 
+/// Checks that a name typed into a chooser can't bring a file that is missing or has another ending.
 #[test]
-fn a_panel_opens_only_what_is_there() {
-    super::panel::test_support::check_existing();
+fn a_panel_opens_only_what_was_asked_for() {
+    super::panel::test_support::check_wanted();
 }
 
 /// Checks that GTK cannot call a retired chooser's handler during destruction.

@@ -611,6 +611,19 @@ def native_panels(work, env):
             xdo("windowactivate", "--sync", chooser)
             xdo("key", "Escape")
             assert x11_window(f"Canceled {title}") == owner
+        # GTK's own chooser takes each of these names. Only the second is a file that the program asked for. Each answer
+        # gives the window another title than the one before.
+        for name in ("note.txt", "note.png"):
+            (work / name).touch()
+        for name, title in (("missing.txt", "Canceled Open review file"), ("note.txt", "Linux panels opened"),
+                            ("note.png", "Canceled Open review file")):
+            xdo("windowactivate", "--sync", owner)
+            x11_click(owner, 60, 22, bar)
+            chooser = x11_window("Open review file")
+            xdo("windowactivate", "--sync", chooser)
+            xdo("type", "--delay", "20", str(work / name))
+            xdo("key", "Return")
+            assert x11_window(title) == owner
         x11_click(owner, 60, 57, bar)
         chooser = x11_window("Save review file")
         xdo("windowactivate", "--sync", chooser)
@@ -618,8 +631,9 @@ def native_panels(work, env):
         assert x11_window("Linux panels saved") == owner
         xdo("windowactivate", "--sync", owner)
         xdo("key", "Alt+F4")
-        finished(process, ["picked canceled", "saved canceled", "folder canceled", "saved report.csv.txt", "panel run returned"])
-    print("GTK native file panels reported Escape and accepted the save suggestion with its allowed ending")
+        finished(process, ["picked canceled", "saved canceled", "folder canceled", "picked canceled", "opened note.txt",
+                           "picked canceled", "saved report.csv.txt", "panel run returned"])
+    print("GTK native file panels reported Escape, opened only an existing file with the allowed ending, and accepted the save suggestion")
 
 
 def mapped_x11_menu():
