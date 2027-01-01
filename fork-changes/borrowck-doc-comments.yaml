@@ -19,3 +19,4 @@ files:
   - {"path": "rattle/compiler/borrowck/src/regions/unheld.rt", "change": "edited", "why": "Add doc comments to regions/unheld.rt (#8073)"}
   - {"path": "rattle/compiler/borrowck/src/rules.rt", "change": "edited", "why": "Add doc comments to rules.rt (#8074)"}
   - {"path": "rattle/compiler/borrowck/src/signature.rt", "change": "edited", "why": "Add doc comments to signature.rt (#8075, #8679)"}
+  - {"path": "rattle/compiler/borrowck/src/signature/assumptions.rt", "change": "edited", "why": "Add doc comments to signature/assumptions.rt (#8076)"}
