@@ -268,6 +268,24 @@ fn no_error_after_an_early_complete_answer_keeps_the_answer() {
 }
 
 #[test]
+fn a_failure_carries_metadata_from_separate_trailers() {
+    let (mut client, server) = pair(|mut peer: Peer<TcpStream>| {
+        let (stream, _) = peer.request();
+        peer.body(stream, false);
+        let status = Status::new(Code::InvalidArgument, "invalid request");
+        peer.http.send_headers(stream, &grpc::answer_head(&Metadata::new()), false).unwrap();
+        peer.http.send_headers(stream, &grpc::answer_trailers(&status, &meta(b"detail")), true).unwrap();
+        peer.flush();
+        peer.until_eof();
+    }, &Options::default());
+    let failure = call(&mut client, b"").unwrap_err();
+    assert_eq!(failure.status, Status::new(Code::InvalidArgument, "invalid request"));
+    assert_eq!(failure.trailers, meta(b"detail"));
+    drop(client);
+    server.join().unwrap();
+}
+
+#[test]
 fn ok_without_a_message_is_internal_and_keeps_the_trailers() {
     let (mut client, server) = pair(|mut peer: Peer<TcpStream>| {
         let (stream, _) = peer.request();
@@ -339,8 +357,33 @@ fn an_expired_open_stream_sends_cancel_and_leaves_the_connection_usable() {
 }
 
 #[test]
+fn an_expired_write_emits_no_bytes() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut wire = Transport::Plain(TcpStream::connect(listener.local_addr().unwrap()).unwrap());
+    let (mut peer, _) = listener.accept().unwrap();
+    let deadline = Instant::now();
+    assert_eq!(wire.write(b"too late", Some(deadline)).unwrap_err().kind(), io::ErrorKind::TimedOut);
+    drop(wire);
+    let mut byte = [0; 1];
+    assert_eq!(peer.read(&mut byte).unwrap(), 0);
+}
+
+#[test]
 fn failed_output_discards_the_connection() {
-    let (mut client, server) = pair(|mut peer: Peer<TcpStream>| { peer.until_eof(); }, &Options::default());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut input = Vec::new();
+        socket.read_to_end(&mut input).unwrap();
+        assert!(input.starts_with(frame::PREFACE));
+        let mut rest = &input[frame::PREFACE.len()..];
+        while let Some((_, used)) = frame::decode(rest, DEFAULT_MAX_FRAME_SIZE).unwrap() {
+            rest = &rest[used..];
+        }
+        assert_eq!(rest.len(), 1);
+    });
+    let mut client = Client::connect(&format!("http://{address}"), &Options::default()).unwrap();
     let head = Call { method: method(), timeout: None, metadata: Metadata::new() };
     client.http.request(&head.head(&client.url.authority(), false), false).unwrap();
     let queued = client.http.take_output();

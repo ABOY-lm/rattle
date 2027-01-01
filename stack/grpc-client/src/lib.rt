@@ -43,6 +43,7 @@ impl Default for Options {
     }
 }
 
+/// Why an HTTP/2 connection could not be opened.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ConnectError {
     BadUrl(&'static str),
@@ -54,11 +55,13 @@ pub enum ConnectError {
 }
 
 impl ConnectError {
+    /// Classifies errors from connecting, handshaking or writing the preface.
     fn io(error: io::Error) -> ConnectError {
         if timed_out(&error) { ConnectError::Timeout } else { ConnectError::Io(error.kind()) }
     }
 }
 
+/// The metadata and single message of a successful unary call.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Answer {
     pub head: Metadata,
@@ -66,6 +69,7 @@ pub struct Answer {
     pub trailers: Metadata,
 }
 
+/// How a call failed, with any trailers it received.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Failure {
     pub status: Status,
@@ -73,6 +77,7 @@ pub struct Failure {
 }
 
 impl Failure {
+    /// Records a failure that has no trailers.
     fn new(code: Code, message: &str) -> Failure {
         Failure { status: Status::new(code, message), trailers: Metadata::new() }
     }
@@ -151,6 +156,7 @@ impl Client {
         result
     }
 
+    /// Sends the request while reading control frames and the answer.
     fn exchange(&mut self, reply: &mut Exchange, body: &[u8], deadline: Instant) -> io::Result<()> {
         self.write_output(Some(deadline))?;
         let mut sent = 0;
@@ -178,6 +184,7 @@ impl Client {
         Ok(())
     }
 
+    /// Processes all currently readable input without waiting for a new frame.
     fn drain_ready(&mut self, deadline: Instant, mut reply: Option<&mut Exchange>) -> io::Result<()> {
         while !self.http.is_closed() {
             if let Some(active) = reply.as_deref() {
@@ -194,6 +201,7 @@ impl Client {
         Ok(())
     }
 
+    /// Reads one batch and writes any control frames or resets it produced.
     fn receive(&mut self, deadline: Instant, ready_only: bool, reply: Option<&mut Exchange>) -> io::Result<bool> {
         let mut buf = [0; 16 * 1024];
         let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
@@ -209,6 +217,7 @@ impl Client {
         Ok(true)
     }
 
+    /// Processes events in wire order and accounts for all their data.
     fn handle(&mut self, events: Vec<Event>, mut reply: Option<&mut Exchange>) -> io::Result<()> {
         let mut bad_flow = false;
         for event in events {
@@ -237,6 +246,7 @@ impl Client {
         Ok(())
     }
 
+    /// Writes the queued frames and retires the transport if a write fails.
     fn write_output(&mut self, deadline: Option<Instant>) -> io::Result<()> {
         let output = self.http.take_output();
         if output.is_empty() {
@@ -253,6 +263,7 @@ impl Client {
         Ok(())
     }
 
+    /// Cancels an expired call or disposes of a connection that failed.
     fn io_failure(&mut self, error: io::Error, stream: Option<u32>, deadline: Instant) -> Failure {
         if timed_out(&error) {
             if let Some(stream) = stream {
@@ -275,6 +286,7 @@ impl Client {
     }
 }
 
+/// The bounded state of the current unary answer.
 struct Exchange {
     stream: u32,
     reader: Reply,
@@ -285,10 +297,12 @@ struct Exchange {
 }
 
 impl Exchange {
+    /// Starts collecting the answer on this stream.
     fn new(stream: u32, limit: usize) -> Exchange {
         Exchange { stream, reader: Reply::new(limit), head: Metadata::new(), message: None, duplicate: false, result: None }
     }
 
+    /// Feeds events from this stream into the gRPC parser.
     fn handle(&mut self, event: Event) {
         if self.result.is_some() {
             return;
@@ -316,8 +330,9 @@ impl Exchange {
         }
     }
 
+    /// Keeps the terminal status and checks the message count on success.
     fn finish(&mut self, mut status: Status, trailers: Metadata) {
-        if self.duplicate {
+        if status.is_ok() && self.duplicate {
             status = duplicate_message();
         }
         self.result = Some(if status.is_ok() {
@@ -331,14 +346,17 @@ impl Exchange {
     }
 }
 
+/// The status for a unary response with multiple messages.
 fn duplicate_message() -> Status {
     Status::new(Code::Internal, "the unary answer has more than one message")
 }
 
+/// The status for a request that the connection will never send.
 fn unavailable() -> Failure {
     Failure::new(Code::Unavailable, "the connection takes no further request")
 }
 
+/// The status for a call whose deadline expired.
 fn expired() -> Failure {
     Failure::new(Code::DeadlineExceeded, "the call deadline passed")
 }
