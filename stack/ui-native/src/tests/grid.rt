@@ -283,6 +283,103 @@ fn a_grid_without_tracks_has_nothing_to_align() {
     }
 }
 
+/// Compares the left edge and the width of boxes in the first row of a grid.
+fn across(columns: &str, cases: &[(&str, [i32; 2])]) {
+    for &(at, [left, width]) in cases {
+        let css = format!("grid-auto-columns:5px;grid-template-columns:{columns}");
+        check(&css, &[&format!("grid-row:1;height:1px;grid-column:{at}")], &[[left, 0, width, 1]]);
+    }
+}
+
+#[test]
+fn an_item_goes_to_the_lines_that_it_names() {
+    across("[a] 10px [b c] 20px [a]30px[d]", &[
+        ("a", [0, 10]), ("2 a", [30, 30]), ("a 2", [30, 30]), ("-1 a / d", [30, 30]), ("-2 a", [0, 10]),
+        ("b / d", [10, 50]), ("d / b", [10, 50]), ("c", [10, 20]), ("auto / c", [0, 10]),
+    ]);
+    across("[A] 10px [a] 20px", &[("a", [10, 20]), ("A", [0, 10]), ("AUTO", [0, 10]), ("SPAN 2", [0, 30])]);
+    across("repeat(2, [x] 10px [y]) [z] 5px", &[("2 x / 2 y", [10, 10]), ("y / z", [10, 10]), ("2 y", [20, 5])]);
+    // A line with the same name twice counts once.
+    across("[a a] 10px [a] 20px", &[("2 a", [10, 20])]);
+}
+
+#[test]
+fn names_keep_their_case_and_words_of_css_do_not() {
+    across("[A] 10PX [a] MinMax(0, 1FR) REPEAT(2, AUTO [b])", &[
+        ("A / a", [0, 10]), ("a", [10, 90]), ("2 b", [95, 5]),
+    ]);
+}
+
+#[test]
+fn names_have_a_limit_over_lists_and_areas() {
+    let css = format!("grid-template-columns:[{}] 1px;grid-template-areas:'x'", "a ".repeat(3999));
+    let root = grid(&css, &[""]);
+    assert_eq!(layout(&page(&root)).unwrap_err().diagnostics()[0].value, "more than 4000 names of grid lines");
+    assert_eq!(height(&css.replace("'x'", "'.'"), &["height:1px"]), 64);
+}
+
+#[test]
+fn a_span_goes_on_to_the_next_line_with_its_name() {
+    across("[a] 10px [b c] 20px [a] 30px [d]", &[
+        ("c / span a", [10, 20]), ("a / span a", [0, 30]), ("span a / d", [30, 30]), ("span 2 a / d", [0, 60]),
+        ("span a 2 / d", [0, 60]), ("2 a span / 1", [0, 10]),
+        // With nothing to start from it takes one track.
+        ("span a", [0, 10]), ("auto / span 2 a", [0, 10]), ("span 2 / span a", [0, 30]),
+    ]);
+}
+
+#[test]
+fn implicit_lines_have_every_name() {
+    across("[a] 10px [b] 20px", &[
+        ("nope", [35, 5]), ("2 a", [35, 5]), ("3 a", [40, 5]), ("b / span a", [10, 25]), ("b / span 2 nope", [10, 30]),
+        // These begin before the first written line, and the page begins with them.
+        ("span nope / b", [0, 15]), ("-2 a", [0, 5]), ("-2 a / b", [0, 15]), ("span 2 a / b", [0, 15]),
+    ]);
+}
+
+#[test]
+fn areas_name_their_rows_and_columns() {
+    let css = "grid-template-columns:20px 30px;grid-auto-rows:4px 6px;grid-template-areas:'head head' \"side main\"";
+    check(css, &["grid-area:main", "grid-area:head", "grid-area:side", ""],
+          &[[20, 4, 30, 6], [0, 0, 50, 4], [0, 4, 20, 6], [0, 10, 20, 4]]);
+    check(css, &["grid-column:side-start / main-end;grid-row:side", "grid-area:head-end / main"],
+          &[[0, 4, 50, 6], [20, 4, 30, 6]]);
+    // The areas make the written grid larger, and tracks without a size take the automatic ones.
+    check("grid-template-areas:'a b ...';grid-auto-columns:7px 9px;grid-auto-rows:1px",
+          &["grid-column:-1 / -3", "grid-area:b"], &[[7, 1, 16, 1], [7, 0, 9, 1]]);
+    check("grid-template-columns:11px;grid-template-areas:'a b.c';grid-auto-columns:7px 9px;grid-auto-rows:1px",
+          &["grid-area:b", "grid-area:c"], &[[11, 0, 7, 1], [27, 0, 7, 1]]);
+}
+
+#[test]
+fn lines_named_start_and_end_make_an_area() {
+    across("[x-end] 10px [x-start x] 20px [x-end] 30px [x-start]", &[
+        ("x", [0, 10]), ("x-start", [10, 20]), ("x / 4", [10, 50]),
+    ]);
+    across("10px [x-start] 20px 30px [x-end]", &[("x", [10, 50]), ("1 / x", [0, 60]), ("span 2 / x", [10, 50])]);
+}
+
+#[test]
+fn a_missing_end_follows_from_a_name() {
+    let css = "grid-template-areas:'a a b' 'a a b' 'c c c';grid-auto-columns:10px;grid-auto-rows:5px";
+    check(css, &["grid-area:a", "grid-column:a;grid-row:b", "grid-area:c / b", "grid-area:a / b / c",
+                 "grid-row-start:c", "grid-area:2 / a", "grid-area:b / c"],
+          &[[0, 0, 20, 10], [0, 0, 20, 10], [20, 10, 10, 5], [20, 0, 10, 15], [0, 10, 10, 5], [0, 5, 20, 5], [0, 0, 30, 10]]);
+}
+
+#[test]
+fn repeated_tracks_repeat_the_names_of_their_lines() {
+    let columns = "[k] 5px [k] repeat(auto-fill, [l] 20px [m] 10px [n]) [o] 5px [k]";
+    across(columns, &[
+        ("2 l", [35, 20]), ("3 m / 3 n", [85, 10]), ("2 k / o", [5, 90]), ("3 k / 1", [0, 100]), ("2 n / o", [65, 30]),
+    ]);
+    let many = format!("grid-template-columns:repeat(auto-fill, [{}] 1px)", "a ".repeat(41));
+    let root = grid(&many, &[""]);
+    assert_eq!(layout(&page(&root)).unwrap_err().diagnostics()[0].value, "more than 4000 names of grid lines");
+    let many = format!("repeat(100, [{}] 1px)", "a ".repeat(41));
+    assert_eq!(refused(&format!("grid-template-columns:{many}"), "").1, "grid-template-columns");
+}
+
 #[test]
 fn what_a_grid_cannot_do_is_refused_by_name() {
     for (property, value) in [
@@ -293,7 +390,14 @@ fn what_a_grid_cannot_do_is_refused_by_name() {
         ("grid-template-columns", "repeat(1001, 1px)"), ("grid-template-columns", "repeat(0, 1px)"),
         ("grid-auto-rows", "none"), ("grid-auto-flow", "row column"),
         ("grid-column", "0"), ("grid-column", "1 / 2 / 3"),
-        ("grid-row", "side"), ("grid-row", "span 0"), ("grid-row", "1001"), ("justify-items", "legacy"),
+        ("grid-template-columns", "[a] [b] 10px"), ("grid-template-columns", "[a]"),
+        ("grid-template-columns", "[1a] 10px"),
+        ("grid-template-columns", "[auto] 10px"), ("grid-auto-columns", "[a] 10px"), ("grid-template-areas", "a b"),
+        ("grid-template-areas", "\"a b\" \"a\""), ("grid-template-areas", "\"a b\" \"b a\""),
+        ("grid-template-areas", "\"a b a\""), ("grid-template-areas", "\"\""), ("grid-template-areas", "\"a\" b"),
+        ("grid-column", "span"), ("grid-column", "a b"), ("grid-column", "1 a 2"), ("grid-column", "1 span a"),
+        ("grid-column", "0 a"), ("grid-row", "span 0"), ("grid-row", "span 0 a"),
+        ("grid-row", "1001"), ("justify-items", "legacy"),
     ] {
         let expected = (Kind::Declaration, property.to_string(), value.to_string());
         assert_eq!(refused(&format!("{property}:{value}"), ""), expected);

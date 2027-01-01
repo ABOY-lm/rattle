@@ -408,17 +408,25 @@ fn ambiguous_sheet_delimiters_report_their_byte_offsets() {
         ("main{color:rgb(1,2,3}", "}"),
         ("main{color:rgb(1,2,3", "EOF"),
         ("main{cursor:url(a{b);height:40px}", "{b"),
-        ("main{cursor:url(a[b);height:40px}", "["),
+        ("main{cursor:url(a[b);height:40px}", ")"),
         ("main{color:rgb(\");height:40px\");width:80px}", "\""),
         (r"main{he\69 ght:40px}", "\\"),
         ("main{@media (min-width:0px){height:40px}}", "@"),
+        ("main{color:[a;height:40px}", ";"),
+        ("main{color:[a [b]]}", "[b"),
+        ("main{color:[(a)]}", "("),
+        ("main{color:a];height:40px}", "]"),
+        ("main{color:[a", "EOF"),
+        ("main{color:\"a", "EOF"),
+        ("main{color:\"a\\\"b\";height:40px}", "\\"),
+        ("main{color:\"a\nb\";height:40px}", "\n"),
     ] {
         let error = Sheet::parse(css).err().unwrap();
         assert_eq!(error.diagnostics()[0].kind, Kind::Declaration, "{css}");
         assert_eq!(error.diagnostics()[0].at, At::Sheet { sheet: 0, offset: css.find(token).unwrap_or(css.len()) });
     }
     let root = node("main", "", vec![]);
-    let sheet = Sheet::parse("main{color:rgb(1,2,3);width:5px}").unwrap();
+    let sheet = Sheet::parse("p{content:\";}'\";left:[a b]} main{color:rgb(1,2,3);width:5px}").unwrap();
     let boxes = layout(&page(&root).sheet(&sheet)).unwrap();
     assert_eq!(boxes.border_box(boxes.find(&[]).unwrap()).width, Px::whole(5));
 }

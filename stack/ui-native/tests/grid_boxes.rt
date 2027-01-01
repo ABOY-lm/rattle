@@ -19,7 +19,7 @@ impl Picks {
     fn of(&mut self, texts: &[&'static str]) -> &'static str { texts[self.below(texts.len())] }
 }
 
-/// Emits one of 1,200 pages with a grid of seven items.
+/// Emits one of 1,400 pages with a grid of seven items.
 pub(super) fn show(case: usize) {
     let mut pick = Picks(case * 7919 + 17);
     // What sticks out on the left or at the top stays on the page.
@@ -51,6 +51,21 @@ pub(super) fn show(case: usize) {
         ]));
     }
 
+    let named = case >= 1_200;
+    if named {
+        css += &format!(";grid-template-columns:{}", pick.of(&[
+            "[a] 20px [b c] 1fr [a] auto [d]", "repeat(3, [a] 25px [b])",
+            "[c] 15px repeat(auto-fill, [a] 20px [b] 12px) [d]",
+            "none", "40px", "[main-start] 1fr 2fr [main-end] 20px", "[side-end] 30px [side-start a] auto",
+        ]));
+        css += &format!(";grid-template-rows:{}", pick.of(&[
+            "none", "[a] 12px [b] auto [a]", "repeat(2, [c] auto [d])",
+        ]));
+        css += &format!(";grid-template-areas:{}", pick.of(&[
+            "none", "'side main main' 'side foot foot'", "'main side'", "'. side' 'main .' 'main foot'",
+        ]));
+    }
+
     let mut items = Vec::new();
     for index in 0..7 {
         let mut css = String::new();
@@ -71,6 +86,16 @@ pub(super) fn show(case: usize) {
         css += pick.of(&[
             "", "", "", ";justify-self:end", ";align-self:center", ";align-self:start;justify-self:start",
         ]);
+        if named && pick.below(3) != 0 {
+            let property = pick.of(&["grid-column", "grid-row", "grid-area", "grid-column-end", "grid-row-start"]);
+            css += &format!(";{property}:{}", pick.of(&[
+                "main", "side", "foot", "a", "2 a", "-1 b", "span a", "main-start", "nope",
+                "span 2 c", "side-end", "3 d",
+            ]));
+            if matches!(property, "grid-column" | "grid-row" | "grid-area") {
+                css += pick.of(&["", "", " / span b", " / side", " / 2", " / span 2 a", " / d", " / -1 a"]);
+            }
+        }
         items.push(node("div", &format!("item-{index}"), &css, vec![]));
     }
     show_flex(node("main", "root", &css, items), "");
