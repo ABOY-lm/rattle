@@ -55,6 +55,9 @@ enforcement:
   - test:.github/scripts/test_landing_proofs.py::test_the_locks_are_those_of_the_model
   a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
   - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
+  a-new-way-that-hid-the-old-one:
+  - test:antt/crates/antt/tests/grind.rs::a_rule_with_a_denied_premise_still_serves_by_its_end
+  - test:antt/crates/antt/tests/omega.rs::a_comparison_stays_at_hand_for_the_list
   a-not-yet-sentence-outlived-its-issue:
   - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
@@ -83,8 +86,11 @@ enforcement:
   - test:.github/scripts/test_crate_checks.py::test_what_a_script_leaves_running_ends_with_it
   - test:.github/scripts/test_crate_checks.py::test_a_package_that_another_thread_reads_is_waited_for
   - gate:rattle/tools/tracer/tests/relay/trace_test.sh
+  a-recursion-that-only-the-landing-run-looked-for:
+  - gate:antt/tools/recursion-audit/README.md
   a-refusal-tested-with-a-broken-frame:
   - test:antt/kernels/proved/tests/sessions.rs::malformed_varints_and_huge_wire_counts_are_refused
+  - test:antt/crates/antt/tests/omega.rs::a_comparison_into_other_data_is_not_read
   a-release-refused-after-its-approval:
   - test:tools/install/test_install.py::test_the_draft_is_of_the_tag_and_names_no_target
   a-report-for-tools-named-places-of-another-text:
@@ -708,6 +714,10 @@ lessons:
     cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
     prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
     guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
+  a-new-way-that-hid-the-old-one:
+    cause: 'A taken change gave grind and omega new ways to close a goal, and each was asked before an older one that it then hid. A rule with a denied premise was no longer taken where its end was wanted, and omega read a comparison by itself before it looked at the listed rule that ends in one. Both goals closed on main and no longer on the branch, and every test was green, since the tests were of the new ways only. CodeRabbit read it in the source on 31 Dec 2026.'
+    prevention: 'A new way to close a goal stands beside the older ones or behind them. Whoever adds one writes a goal for each way that it goes before, and runs it with the checker of main too. A remark about a lost proof is tried with both checkers first. Of four such remarks on that change two were true, and the other two could not be shown in forty tries.'
+    guards: [antt/crates/antt/tests/grind.rs a_rule_with_a_denied_premise_still_serves_by_its_end, antt/crates/antt/tests/omega.rs a_comparison_stays_at_hand_for_the_list]
   a-not-yet-sentence-outlived-its-issue:
     cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
     prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
@@ -744,10 +754,14 @@ lessons:
     cause: 'The recorder of system calls (anthropics/rattle#390) made each call of the program inside its own signal handler, with the state that Linux gives a handler. So every signal was blocked during the call, and a new alternate stack was undone when the handler returned. Its test recorded one program that uses neither, and the scripts that test the tools could be left out for a misspelled file.'
     prevention: 'What Linux restores when a handler returns is changed in the context that it restores from, and a call is made under the mask of the program. The test records a program that waits and is ended by a signal, one whose call fails, and one that sets an alternate stack and needs it. A script test that names a file which no rule makes fails, and a script that hangs is ended with all that it started, also when the run itself is stopped. For each way in which a program makes a process or a thread, what the new one has of its maker is listed and restored, namely its action for the signal, its alternate stack, its mask, its registers and its flags. A call whose answer depends on where the stack stands is made with the program''s own stack pointer.'
     guards: ['rattle/tools/tracer/tests/relay/trace_test.sh, run by rattle/tests/checks/run.py in bootstrap.yml', '.github/scripts/test_crate_checks.py']
+  a-recursion-that-only-the-landing-run-looked-for:
+    cause: 'A new function of grind read a sum by calling itself for each part (#9078). It had passed the tests, clippy and the library proof, and no check before the landing run looks for a recursion without a stack check, so its landing was refused after two hours (1 Jan 2027).'
+    prevention: 'Write a walk over terms as a loop with a list of what is left to do. Before a change of antt is queued, look in its diff for a function that calls itself.'
+    guards: ['antt/tools/recursion-audit, run by devloop.sh --landing']
   a-refusal-tested-with-a-broken-frame:
     cause: 'Two tests of the proved kernel asked for a malformed number in a frame that ended behind it. A decoder that took the number would have run out of input and refused as well, so the tests passed against a wrong answer. CodeRabbit found it and qsaiwolf confirmed it on 31 Dec 2026.'
-    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused.'
-    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused]
+    prevention: 'A test of a refusal changes one thing in an input that is accepted otherwise, so that nothing else can be what is refused. The test also has the accepted input beside it, and is run once with the refusal taken out, where it has to fail. On 31 Dec 2026 a new test of omega passed without its guard, because its example never reached the code.'
+    guards: [antt/kernels/proved/tests/sessions.rs malformed_varints_and_huge_wire_counts_are_refused, antt/crates/antt/tests/omega.rs a_comparison_into_other_data_is_not_read]
   a-release-refused-after-its-approval:
     cause: 'On 31 Dec 2026 the first release candidate was built, tried, approved and signed, and then GitHub refused its draft (HTTP 403). The step gave the tag''s commit as the target, and GitHub refuses a workflow''s token a release whose target has other workflow files than main. Main had merged such a change in the hours before the approval. The tell was that no check before the approval asks GitHub for the thing that is refused after it.'
     prevention: 'A step behind an approval depends on nothing that can change while the run waits. The draft names its tag and no target. A new call in the sign job is read against the rules of its endpoint, its notes on permissions included.'
