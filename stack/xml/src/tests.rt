@@ -218,6 +218,15 @@ fn writer_refuses_bad_events_without_changing_the_document() {
     assert_eq!(writer.text("before\0after").unwrap_err().kind, ErrorKind::InvalidCharacter);
     assert_eq!(writer.end("x").unwrap_err().kind, ErrorKind::MismatchedEnd);
     assert_eq!(writer.comment("bad--comment").unwrap_err().kind, ErrorKind::InvalidMarkup);
+    assert_eq!(writer.comment("final-").unwrap_err().kind, ErrorKind::InvalidMarkup);
+    assert_eq!(writer.processing_instruction("view", "?>").unwrap_err().kind, ErrorKind::InvalidMarkup);
+    for text in ["before\0after", "before\rafter"] {
+        assert_eq!(writer.comment(text).unwrap_err().kind, ErrorKind::InvalidCharacter);
+        assert_eq!(
+            writer.processing_instruction("view", text).unwrap_err().kind,
+            ErrorKind::InvalidCharacter,
+        );
+    }
     assert_eq!(
         writer.processing_instruction("XmL", "version='1.0'").unwrap_err().kind,
         ErrorKind::InvalidMarkup,
@@ -247,6 +256,50 @@ fn writer_matches_the_readers_text_span_and_depth_bounds() {
     }
     let xml = writer.finish().unwrap();
     assert!(events(xml.as_bytes()).is_ok());
+}
+
+#[test]
+fn writer_checks_name_and_attribute_bounds_before_appending_a_tag() {
+    let name = "n".repeat(MAX_NAME_BYTES);
+    let mut attributes = Vec::new();
+    for index in 0..MAX_ATTRIBUTES {
+        attributes.push(attr(&format!("a{index}"), "value"));
+    }
+    let mut writer = Writer::new();
+    writer.start("r", &[]).unwrap();
+    let limit = Error { kind: ErrorKind::Limit, offset: 3 };
+    assert_eq!(writer.empty(&format!("{name}n"), &[]), Err(limit));
+    attributes.push(attr("extra", "value"));
+    assert_eq!(writer.empty("child", &attributes), Err(limit));
+    attributes.pop();
+    writer.empty(&name, &attributes).unwrap();
+    writer.end("r").unwrap();
+    let xml = writer.finish().unwrap();
+    let read = events(xml.as_bytes()).unwrap();
+    assert_eq!(read.len(), 3);
+    assert_eq!(read[1], Event::Start { name, attributes, empty: true });
+}
+
+#[test]
+fn writer_counts_the_whole_document_before_appending_an_event() {
+    let mut writer = Writer::new();
+    let comment = " ".repeat(MAX_EVENT_BYTES - 7);
+    for _ in 0..MAX_BYTES / MAX_EVENT_BYTES - 1 {
+        writer.comment(&comment).unwrap();
+    }
+    writer.empty("r", &[]).unwrap();
+    let used = MAX_BYTES - MAX_EVENT_BYTES + "<r/>".len();
+    let last = " ".repeat(MAX_BYTES - used - 7);
+    assert_eq!(
+        writer.comment(&format!("{last} ")),
+        Err(Error { kind: ErrorKind::Limit, offset: used }),
+    );
+    writer.comment(&last).unwrap();
+    assert_eq!(
+        writer.comment(""),
+        Err(Error { kind: ErrorKind::Limit, offset: MAX_BYTES }),
+    );
+    assert_eq!(writer.finish().unwrap().len(), MAX_BYTES);
 }
 
 #[test]

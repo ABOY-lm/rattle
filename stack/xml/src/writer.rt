@@ -127,8 +127,9 @@ impl Writer {
         self.append(&piece, false)
     }
 
-    /// Writes an event as emitted by the reader. A text event is escaped,
-    /// even if it originally came from a CDATA section.
+    /// Writes an event in the reader's format. Text is escaped even if it
+    /// came from a CDATA section. Escaping and joining adjacent text events
+    /// may make an event exceed the output limits.
     pub fn write_event(&mut self, event: &Event) -> Result<(), Error> {
         match event {
             Event::Start { name, attributes, empty } => self.element(name, attributes, *empty),
