@@ -217,4 +217,9 @@ An item needs a width or height of its own if an automatic track depends on it
 and it holds a flex or grid container. A grid takes up to 1,000 items, and far
 fewer if the flow is dense.
 
+An item over several tracks widens them as in Chrome, which differs from CSS in
+two cases. Shares that add up to less than one grow in proportion, and nothing is
+split equally. And past the upper limits the tracks with an automatic minimum
+grow on, even if another track under the item still has room.
+
 The same `--native-boxes` run compares the flex and grid fixtures at the 1/64 px edge bound.
