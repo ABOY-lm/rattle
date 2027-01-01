@@ -19,5 +19,5 @@ mod signature;
 mod tests;
 
 pub use launch::{Dim3, Launch, LaunchError, MAX_BLOCK_THREADS};
-pub use shapes::{Conv2dShape, GemmShape, Kcrs, Nchw, RowMajor, ShapeError, Tensor4, View};
+pub use shapes::{Conv2dShape, GemmShape, Kcrs, MatmulShape, Nchw, RowMajor, ShapeError, Tensor4, View};
 pub use signature::{kernel_parameters, Arg, ArgError, Param, check};
