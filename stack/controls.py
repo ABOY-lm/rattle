@@ -7449,6 +7449,12 @@ CONTROLS = [
     ("crypto", "crypto/src/hkdf.rt",
      "label.is_empty() || label.len() > MAX_LABEL", "label.is_empty() || label.len() > 255",
      "hkdf_refuses_what_it_cannot_make"),
+    ("toml", "toml/src/reader.rt",
+     "if self.entries.len() <= KEYS_BEFORE_INDEX {", "if true {",
+     "many_keys_and_many_tables_are_read_in_linear_time"),
+    ("toml", "toml/src/reader.rt",
+     "for i in from..self.entries.len() {", "for (i, _) in self.entries.iter().enumerate().skip(from) {",
+     "many_keys_and_many_tables_are_read_in_linear_time"),
     # tls controls begin
     ("tls", "tls/src/error.rt",
      "(112, AlertDescription::UnrecognizedName),", "(111, AlertDescription::UnrecognizedName),",
