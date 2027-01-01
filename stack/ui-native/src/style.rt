@@ -643,11 +643,11 @@ impl<'a> Style<'a> {
                 refused.add(Kind::Tag, Some(path), "inline-line", tag);
             }
         }
+        if matches!(style.display, Display::Block | Display::ListItem) && style.flex.aligns_content() {
+            refused.add(Kind::Declaration, Some(path), "align-content", "only flex containers align their content");
+        }
         if style.display == Display::ListItem && style.marker {
             refused.add(Kind::Font, Some(path), "list-marker", "a visible marker needs line metrics");
-        }
-        if flex_item && style.has_margins() {
-            refused.add(Kind::Declaration, Some(path), "flex-margin", "a flex item has nonzero or auto margins");
         }
         Some(style)
     }
@@ -689,6 +689,16 @@ impl<'a> Style<'a> {
             if let Some(length) = length { *side = Some(length.used(width)?.units() as i64); }
         }
         Some(margins)
+    }
+
+    /// Resolves only intrinsic margins that do not need a containing width.
+    pub(super) fn intrinsic_margins(self, sides: [usize; 2]) -> Option<[i64; 2]> {
+        let pixels = |side: usize| match self.margin[side] {
+            None => Some(0),
+            Some(Length::Pixels(px)) => Some(px.units() as i64),
+            _ => None,
+        };
+        Some([pixels(sides[0])?, pixels(sides[1])?])
     }
 
     /// Returns the used width of each border side.
