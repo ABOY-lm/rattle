@@ -3,7 +3,7 @@
 //! Input forwarded directly to the offscreen GtkWidget.
 
 use super::Offscreen;
-use super::gtk::{Api, Ptr};
+use super::super::gtk::{Api, Ptr};
 use super::super::native_menu::keyval;
 use std::ffi::{CString, c_char, c_int, c_uint};
 use std::ptr::null_mut;
