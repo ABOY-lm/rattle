@@ -439,9 +439,9 @@ rows:
     rust: "libc and io-uring crates"
     openrattle: "No"
     issue: 239
-    reason: "library/mapped gives each block its own pages. stack/linux maps files and protects pages, for programs built with no proof. io_uring is missing."
-    done_steps: [an allocator of mapped pages, mprotect, file mappings]
-    open_steps: [io_uring]
+    reason: "library/mapped gives each block its own pages. stack/linux maps files, protects pages, and reads and writes files with io_uring, for programs built with no proof. io_uring on sockets is missing."
+    done_steps: [an allocator of mapped pages, mprotect, file mappings, io_uring - files]
+    open_steps: [io_uring - sockets]
   - id: lib-async-executor
     area: library
     feature: "An async runtime: executor, timers and non-blocking sockets"
