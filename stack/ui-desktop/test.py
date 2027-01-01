@@ -303,9 +303,12 @@ def x11_click(wid, x, y, bar):
 
 
 @contextmanager
-def openbox():
-    # The one before may still hold the screen for a moment after it ended, and then this one waits for it.
-    with subprocess.Popen(["openbox", "--replace"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+def openbox(ours=[]):
+    # Only one of ours may be replaced: it can hold the screen for a moment after it ended. Another window manager stays,
+    # and Openbox then ends with a message.
+    replace = ["--replace"] if ours else []
+    ours.append(True)
+    with subprocess.Popen(["openbox", *replace], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                           text=True) as manager:
         try:
             # A window that opens before Openbox manages the screen may stay unmapped, and xdotool waits for it in vain.
