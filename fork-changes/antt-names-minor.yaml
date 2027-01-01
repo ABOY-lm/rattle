@@ -1,0 +1,6 @@
+# Copyright 2027 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+files:
+  - {"path": "antt/crates/antt-elab/src/scope/ops.rs", "change": "edited", "why": "An operator refused for two readings is pointed at where it is used, not where its spelling stood first"}
+  - {"path": "antt/crates/antt-elab/src/tests/entry.rs", "change": "edited", "why": "A test that such a refusal points at the right one of two operators"}
