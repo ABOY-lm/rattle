@@ -67,6 +67,8 @@ struct Shown {
     visible: bool,
     loaded: bool,
     size: Option<(c_int, c_int)>,
+    /// The page size that the program asked for and GTK hasn't given yet.
+    asked_size: Option<(c_int, c_int)>,
     position: Option<(c_int, c_int)>,
 }
 
@@ -446,7 +448,7 @@ impl Running {
             };
             let shown = Shown {
                 number, window, view, layout, accelerators, visible: config.visible && !self.offscreen, loaded: false,
-                size: None, position: None,
+                size: None, asked_size: None, position: None,
             };
             self.windows.borrow_mut().push(shown);
             if self.offscreen {
@@ -546,7 +548,11 @@ impl Running {
         unsafe {
             match action {
                 Act::Size(width, height) if !self.offscreen => {
-                    (api.window_resize)(window, side(*width), side(*height) + native_menu::height(self, shown.number));
+                    let size = (side(*width), side(*height));
+                    if let Some(shown) = self.windows.borrow_mut().iter_mut().find(|other| other.number == shown.number) {
+                        shown.asked_size = Some(size);
+                    }
+                    (api.window_resize)(window, size.0, size.1 + native_menu::height(self, shown.number));
                 }
                 Act::Position(x, y) if self.x11 && x.is_finite() && y.is_finite() => {
                     let (left, top) = primary_origin(api);
@@ -626,6 +632,7 @@ unsafe extern "C" fn resized(view: Ptr, _: Ptr, _: Ptr) {
     let changed = {
         let mut windows = run.windows.borrow_mut();
         let Some(shown) = windows.iter_mut().find(|shown| shown.view == view) else { return };
+        shown.asked_size = None;
         (shown.size.replace(size) != Some(size)).then_some((shown.number, size))
     };
     if let Some((number, (width, height))) = changed {

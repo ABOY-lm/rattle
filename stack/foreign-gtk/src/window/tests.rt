@@ -43,6 +43,12 @@ fn a_popup_without_an_anchor_is_released() {
     super::native_menu::test_support::check_unanchored_popup();
 }
 
+/// Checks that a window gets the size its program asked for when the bar changes before GTK has answered.
+#[test]
+fn a_changed_bar_keeps_the_size_that_was_asked_for() {
+    super::native_menu::test_support::check_bar_keeps_requested_size();
+}
+
 /// Accepts only finite positive zoom factors for WebKitGTK.
 #[test]
 fn zoom_requires_a_finite_positive_factor() {
@@ -127,7 +133,7 @@ impl Program for Idle {
 /// Makes a window record whose GTK handle is used only for comparisons.
 pub(super) fn shown(number: u64, handle: usize) -> Shown {
     Shown {
-        number, window: handle as Ptr, view: null_mut(), layout: null_mut(), accelerators: null_mut(), visible: true, loaded: false, size: None, position: None,
+        number, window: handle as Ptr, view: null_mut(), layout: null_mut(), accelerators: null_mut(), visible: true, loaded: false, size: None, asked_size: None, position: None,
     }
 }
 

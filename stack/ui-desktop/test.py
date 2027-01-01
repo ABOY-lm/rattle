@@ -323,9 +323,9 @@ def openbox():
 
 
 @contextmanager
-def linux_app(args, env):
+def linux_app(args, env, folder=None):
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          env=env, text=True) as process:
+                          env=env, cwd=folder, text=True) as process:
         try:
             yield process
         finally:
@@ -598,7 +598,10 @@ def script_alert(work, env):
 
 def native_panels(work, env):
     dialogs(work, env)
-    with openbox(), linux_app([work / "check_linux", "--panels"], env) as process:
+    # The save panel starts here, so no file of an earlier run can bring up the question about overwriting.
+    saves = work / "saves"
+    saves.mkdir()
+    with openbox(), linux_app([work / "check_linux", "--panels"], {**env, "HOME": str(saves)}, saves) as process:
         owner = x11_window("Linux panels ready")
         bar = window_bar(owner, 210)
         for title, y in (("Open review file", 22), ("Save review file", 57), ("Choose review folder", 92)):
