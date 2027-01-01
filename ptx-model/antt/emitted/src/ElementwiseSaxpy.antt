@@ -11,7 +11,7 @@ from PTXEmitted.Emitted use Floats
 from PTXEmitted.Emitted.Instr use bra, ldF32, ret
 from PTXEmitted.EmittedSaxpy use emitted-code, values-bytes
 use PTXEmitted.EmittedVectorAdd as Vector
-from PTXEmitted.EmittedVectorAdd use Config, Mem, Point, start
+from PTXEmitted.EmittedVectorAdd use Config, Point, start
 from PTXEmitted.EmittedVectorAddProof.Arithmetic use cell-aligned, cell-inj
 from PTXEmitted.EmittedVectorAddStatement use turn-count
 from PTXModel.Interleaving use NoConflicts

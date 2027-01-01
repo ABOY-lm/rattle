@@ -14,7 +14,7 @@ use PTXEmitted.EmittedVectorAddStatement as Legacy
 from PTXModel.Interleaving use Access, Event
 from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
 from native.Bool use ltb
-from std.Bool use Bool, true
+from std.Bool use Bool, false, true
 from std.List use List, Memᴰ, [], ◌∷◌
 from std.List.Memᴰ use cases_cons, head, not-nil, tail
 from std.Logic use inl, inr

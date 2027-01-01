@@ -16,7 +16,7 @@ from PTXEmitted.EmittedVectorAdd use emitted-code
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, ltb
 from native.List use drop, set, take
-from std.Bool use Bool, cond, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.List.Memᴰ use head
 from std.Option use Option, bind, none, pbind, some
