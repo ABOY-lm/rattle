@@ -1125,11 +1125,15 @@ CONTROLS = [
         "    for run in runs:\n        if run.get(\"event\") != \"push\" or run.get(\"head_branch\") != \"main\" "
         "or (run.get(\"head_repository\") or {}).get(\"full_name\") != repo:\n",
      "test_automerge_gate", ("test_cancelled_runs_are_skipped", "test_only_cancelled_or_no_runs_is_red",
-                             "test_a_page_of_cancelled_runs_is_read_past", "test_a_dispatched_run_of_main_counts")),
+                             "test_a_page_of_cancelled_runs_is_read_past", "test_a_dispatched_run_of_main_counts",
+                             "test_a_page_of_runs_without_a_verdict_is_read_past")),
     # A job no machine ever took turns main red again and stops every merge
     # (MISTAKES.yaml missing-machine-turns-main-red).
     (G, "            no_machine = True\n", "            return \"red\"\n",
-     "test_automerge_gate", ("test_a_job_that_got_no_machine_says_nothing", "test_an_advisory_job_never_makes_main_red")),
+     "test_automerge_gate", ("test_a_job_that_got_no_machine_says_nothing", "test_an_advisory_job_never_makes_main_red",
+                             "test_a_page_of_runs_without_a_verdict_is_read_past",
+                             "test_a_real_failure_after_a_run_without_a_verdict_is_red",
+                             "test_pages_stop_after_the_jobs_read_limit")),
     # A job cut off by its own time limit passes for one that got no machine.
     (G, "            if had_a_machine(j):\n                return \"red\"\n", "",
      "test_automerge_gate", "test_a_job_cut_off_by_its_time_limit_is_red"),
