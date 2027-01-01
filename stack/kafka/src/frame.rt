@@ -32,7 +32,7 @@ impl FrameReader {
                 return Ok((consumed, None));
             }
             let length = usize::try_from(i32::from_be_bytes(self.prefix))
-                .map_err(|_: _| Error::InvalidLength)?;
+                .map_err(|_: std::num::TryFromIntError| Error::InvalidLength)?;
             if length > self.max_bytes {
                 return Err(Error::FrameLimit);
             }

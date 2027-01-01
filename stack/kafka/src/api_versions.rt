@@ -83,7 +83,7 @@ fn read_flexible(reader: &mut Reader<'_>, error: ErrorCode) -> Result<ApiVersion
 }
 
 fn read_legacy(reader: &mut Reader<'_>, error: ErrorCode) -> Result<ApiVersionsResponse, Error> {
-    let count = usize::try_from(reader.i32()?).map_err(|_: _| Error::InvalidLength)?;
+    let count = usize::try_from(reader.i32()?).map_err(|_: std::num::TryFromIntError| Error::InvalidLength)?;
     reader.count(count, 6)?;
     let mut api_versions = Vec::new();
     for _ in 0..count {

@@ -101,7 +101,7 @@ pub fn encode_batch(batch: &RecordBatch) -> Result<Vec<u8>, Error> {
 }
 
 fn signed_length(length: usize) -> Result<i32, Error> {
-    i32::try_from(length).map_err(|_: _| Error::LengthOverflow)
+    i32::try_from(length).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)
 }
 
 fn write_record(out: &mut Writer, record: &Record) -> Result<(), Error> {
@@ -224,7 +224,7 @@ fn read_batch_payload(
 }
 
 fn nonnegative(length: i32) -> Result<usize, Error> {
-    usize::try_from(length).map_err(|_: _| Error::InvalidLength)
+    usize::try_from(length).map_err(|_: std::num::TryFromIntError| Error::InvalidLength)
 }
 
 fn read_nullable(reader: &mut Reader<'_>) -> Result<Option<Vec<u8>>, Error> {

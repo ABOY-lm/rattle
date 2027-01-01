@@ -39,10 +39,9 @@ impl<'a> Reader<'a> {
         read: impl FnOnce(&mut Self) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut nested = Self::new(bytes, self.items_left);
-        let result = read(&mut nested);
-        self.items_left = nested.items_left;
-        let value = result?;
+        let value = read(&mut nested)?;
         nested.finish()?;
+        self.items_left = nested.items_left;
         Ok(value)
     }
 
@@ -114,7 +113,7 @@ impl<'a> Reader<'a> {
         if length == 0 {
             return Ok(None);
         }
-        Ok(Some(usize::try_from(length - 1).map_err(|_: _| Error::LengthOverflow)?))
+        Ok(Some(usize::try_from(length - 1).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?))
     }
 
     pub fn nullable_bytes(&mut self) -> Result<Option<&'a [u8]>, Error> {
@@ -175,11 +174,11 @@ impl<'a> Reader<'a> {
 
     /// Skip tags using their declared sizes, including tags on nested structs.
     pub fn skip_tags(&mut self) -> Result<(), Error> {
-        let count = usize::try_from(self.uvarint()?).map_err(|_: _| Error::LengthOverflow)?;
+        let count = usize::try_from(self.uvarint()?).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?;
         self.count(count, 2)?;
         for _ in 0..count {
             self.uvarint()?;
-            let length = usize::try_from(self.uvarint()?).map_err(|_: _| Error::LengthOverflow)?;
+            let length = usize::try_from(self.uvarint()?).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?;
             self.take(length)?;
         }
         Ok(())
@@ -258,7 +257,7 @@ impl Writer {
     }
 
     pub(crate) fn compact_length(&mut self, len: usize) -> Result<(), Error> {
-        let len = u32::try_from(len).map_err(|_: _| Error::LengthOverflow)?;
+        let len = u32::try_from(len).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?;
         self.uvarint(len.checked_add(1).ok_or(Error::LengthOverflow)?);
         Ok(())
     }
@@ -315,7 +314,7 @@ impl Writer {
 
     /// Write already encoded tag payloads. Tags must be unique and increasing.
     pub fn tags(&mut self, fields: &[(u32, &[u8])]) -> Result<(), Error> {
-        let count = u32::try_from(fields.len()).map_err(|_: _| Error::LengthOverflow)?;
+        let count = u32::try_from(fields.len()).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?;
         self.uvarint(count);
         let mut previous = None;
         for &(tag, bytes) in fields {
@@ -326,7 +325,7 @@ impl Writer {
             }
             previous = Some(tag);
             self.uvarint(tag);
-            self.uvarint(u32::try_from(bytes.len()).map_err(|_: _| Error::LengthOverflow)?);
+            self.uvarint(u32::try_from(bytes.len()).map_err(|_: std::num::TryFromIntError| Error::LengthOverflow)?);
             self.raw(bytes);
         }
         Ok(())
