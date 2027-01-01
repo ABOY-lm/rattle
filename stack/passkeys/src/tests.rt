@@ -482,7 +482,11 @@ fn a_table_is_kept_with_the_apps_own() {
     register(&first, &device(), ALICE).unwrap();
     let second = Passkeys::new(site(), Table::open(file.open()).unwrap()).unwrap();
     assert!(sign_in(&second, &device(), ALICE).is_ok(), "opened again, it still has them");
-    assert_eq!(second.store().signed_in(b"no such passkey", 1, true), Ok(false));
+    assert_eq!(second.store().signed_in(ALICE, b"no such passkey", 1, true), Ok(false));
+    // Another account can have got the same id since the look.
+    let id = second.store().of(ALICE).unwrap().remove(0).credential.id;
+    assert_eq!(second.store().signed_in(b"another account", &id, 9, true), Ok(false));
+    assert_eq!(second.store().signed_in(ALICE, &id, 9, true), Ok(true));
 }
 
 #[test]

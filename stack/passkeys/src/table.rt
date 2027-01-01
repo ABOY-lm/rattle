@@ -78,9 +78,9 @@ impl Store for Table {
         Ok(true)
     }
 
-    fn signed_in(&self, id: &[u8], sign_count: u32, backed_up: bool) -> Result<bool, String> {
+    fn signed_in(&self, handle: &[u8], id: &[u8], sign_count: u32, backed_up: bool) -> Result<bool, String> {
         let mut db = self.lock();
-        let held = db.execute("SELECT sign_count FROM passkeys WHERE id = ?", &[text(id)])?;
+        let held = db.execute("SELECT sign_count FROM passkeys WHERE id = ? AND handle = ?", &[text(id), text(handle)])?;
         let Some([Value::Int(held)]) = held.rows.first().map(Vec::as_slice) else { return Ok(false) };
         let count = Value::Int(i64::from(sign_count).max(*held));
         let changed = db.execute("UPDATE passkeys SET sign_count = ?, backed_up = ? WHERE id = ?", &[count, Value::Int(i64::from(backed_up)), text(id)])?;

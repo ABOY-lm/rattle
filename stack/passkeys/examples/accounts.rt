@@ -39,8 +39,15 @@ mod page {
                     *answer = format!("{:?}", passkey::Outcome::read(detail));
                     return;
                 }
-                ("fetched", Event::Custom { .. }) => {
-                    *answer = "fetched".to_owned();
+                ("fetched", Event::Custom { detail, .. }) => {
+                    *answer = match js::Answer::read(detail) {
+                        Some(js::Answer::Done(value)) => match js::Response::read(&value) {
+                            Some(response) => format!("the server answered {}", response.status),
+                            None => "no answer".to_owned(),
+                        },
+                        Some(js::Answer::Failed(why)) => why,
+                        _ => return,
+                    };
                     return;
                 }
                 _ => return,

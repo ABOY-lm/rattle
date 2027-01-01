@@ -200,8 +200,9 @@ return await new Promise((done, fail) => {
                 if (!signal.aborted) channel.send(reader.result ? {recording: reader.result} : "not now");
                 ready();
             };
+            // The recorder forgets its own type when it stops; its parts keep theirs.
             // A list of codecs has a comma, which would end the address too soon.
-            reader.readAsDataURL(new Blob(parts, {type: mine.mimeType.split(";")[0]}));
+            reader.readAsDataURL(new Blob(parts, {type: (parts[0]?.type ?? "").split(";")[0]}));
         });
     };
     channel.onmessage = asked => {

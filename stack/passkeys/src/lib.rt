@@ -121,8 +121,8 @@ pub trait Store: Send + Sync {
     fn find(&self, id: &[u8]) -> Result<Option<Passkey>, String>;
     /// Adds one, unless its id is there already, for any account: then `false`. Look and add in one step.
     fn add(&self, passkey: &Passkey) -> Result<bool, String>;
-    /// Keeps the backup state and the larger of the two sign counts. `false` when the passkey is gone.
-    fn signed_in(&self, id: &[u8], sign_count: u32, backed_up: bool) -> Result<bool, String>;
+    /// Keeps the backup state and the larger of the two sign counts. `false` when this account has the passkey no more.
+    fn signed_in(&self, handle: &[u8], id: &[u8], sign_count: u32, backed_up: bool) -> Result<bool, String>;
     /// Forgets a passkey of this account. `false` when the account has no such one.
     fn remove(&self, handle: &[u8], id: &[u8]) -> Result<bool, String>;
 }
@@ -227,7 +227,7 @@ impl<S: Store> Passkeys<S> {
         let passkey = found.ok_or(Error::Unknown)?;
         let signed = checked.map_err(Error::Refused)?;
         // Removed while it was being checked: it signs nobody in any more.
-        if !self.store.signed_in(&answer.id, signed.sign_count, signed.backed_up).map_err(Error::Store)? {
+        if !self.store.signed_in(&passkey.handle, &answer.id, signed.sign_count, signed.backed_up).map_err(Error::Store)? {
             return Err(Error::Unknown);
         }
         Ok(SignedIn { handle: passkey.handle, id: answer.id, counter_stuck: signed.counter_stuck })
