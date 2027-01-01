@@ -11,7 +11,7 @@ use std::path::Path;
 
 use crate::lexer::Kind;
 use crate::lookup::{named, Named};
-use crate::resolve::{angles_end, called, is_before, parameters, token_of};
+use crate::resolve::{angles_end, angles_start, called, has_own_macro, is_before, parameters, token_of};
 use crate::source::{Source, KEYWORDS};
 use crate::workspace::Workspace;
 
@@ -36,7 +36,11 @@ pub struct Signature {
 /// The call that a place is in, when it is certain which function it calls.
 pub fn signature(workspace: &mut Workspace, path: &Path, offset: usize) -> Option<Signature> {
     let source = workspace.source(path)?;
-    let (name, active) = call(&source, offset)?;
+    let mut macros = Vec::new();
+    let (name, active) = call(&source, offset, &mut macros)?;
+    if macros.iter().any(|name| has_own_macro(workspace, path, name)) {
+        return None;
+    }
     let at = source.tokens[name].start;
     let is_function = matches!(named(&source, name), Some(Named::Other(_) | Named::Alias(_) | Named::ThroughAlias(_)));
     if source.in_clause(at) || source.in_attribute(at) || !is_function {
@@ -73,7 +77,8 @@ pub fn signature(workspace: &mut Workspace, path: &Path, offset: usize) -> Optio
 }
 
 /// The name of the function whose arguments a place is in, and in which one it is.
-fn call(source: &Source, offset: usize) -> Option<(usize, usize)> {
+/// `macros` gets the names of the macros around it.
+fn call<'a>(source: &'a Source, offset: usize, macros: &mut Vec<&'a str>) -> Option<(usize, usize)> {
     let mut inside = source.tokens.partition_point(|t| t.start < offset);
     let mut found = None;
     while let Some(open) = source.opening(inside) {
@@ -81,9 +86,8 @@ fn call(source: &Source, offset: usize) -> Option<(usize, usize)> {
         // Another macro's braces can hold anything, and so can its rules.
         let of_macro = if source.is(before, "!") { Some(before) } else { before.checked_sub(1).filter(|&b| source.is(b, "!")) };
         if let Some(mark) = of_macro.filter(|&m| m > 0 && source.word(m - 1).is_some_and(|w| !KEYWORDS.contains(&w))) {
-            if mark != before || !source.word(mark - 1).is_some_and(|name| PLAIN_MACROS.contains(&name)) {
-                return None;
-            }
+            let name = source.word(mark - 1).filter(|name| mark == before && PLAIN_MACROS.contains(name))?;
+            macros.push(name);
             // Its own arguments are not those of a call around it.
             found?;
         } else if found.is_none() {
@@ -110,9 +114,7 @@ fn callee(source: &Source, before: usize) -> Option<Option<usize>> {
         },
         // Of `name::<T>(`, or else a comparison.
         Kind::Mark(b'>') => {
-            let open = (0..before).rev().take_while(|&i| !source.is(i, ";")).find(|&i| {
-                source.is(i, "<") && is_before(source, i, "::") && angles_end(source, i) == Some(before)
-            });
+            let open = angles_start(source, before).filter(|&open| is_before(source, open, "::"));
             open.map_or(Some(None), |open| open.checked_sub(3).filter(|&name| source.word(name).is_some()).map(Some))
         }
         Kind::Mark(b')' | b']' | b'?') | Kind::Literal | Kind::Lifetime => None,
@@ -122,12 +124,12 @@ fn callee(source: &Source, before: usize) -> Option<Option<usize>> {
 
 /// Which argument a token is in, or `None` if the call was left open and it is after it.
 fn argument(source: &Source, open: usize, token: usize) -> Option<usize> {
-    let (mut at, mut count) = (open + 1, 0);
+    let (mut at, mut count, mut in_types) = (open + 1, 0, false);
     while at < token {
         if source.is(at, ";") || source.word(at) == Some("let") {
             return None;
         }
-        if source.is(at, "|") && starts_closure(source, at) {
+        if source.is(at, "|") && source.starts_closure(at) {
             at += 1;
             while at < token && !source.is(at, "|") {
                 at = source.after(at);
@@ -139,21 +141,31 @@ fn argument(source: &Source, open: usize, token: usize) -> Option<usize> {
             at += 2;
             continue;
         }
-        // `a::<B, C>` or `A<B, C>`, and not `a < b, c > d`.
-        let is_close = |i: usize| source.tokens.get(i + 1).is_some_and(|next| next.start == source.tokens[i].end);
-        if source.is(at, "<") && is_close(at - 1) && is_close(at) && let Some(end) = angles_end(source, at).filter(|&end| end < token) {
-            at = end;
+        if !in_types && source.is(at, "<") && starts_types(source, at) {
+            match angles_end(source, at).filter(|&end| end < token) {
+                Some(end) => at = end,
+                None => in_types = true,
+            }
         }
-        count += usize::from(source.is(at, ","));
+        count += usize::from(!in_types && source.is(at, ","));
         at = source.after(at);
     }
     Some(count)
 }
 
-fn starts_closure(source: &Source, at: usize) -> bool {
-    match source.tokens[at - 1].kind {
-        Kind::Word => source.word(at - 1).is_some_and(|word| matches!(word, "mut" | "move" | "async" | "static" | "return" | "else")),
-        Kind::Mark(mark) => !b")]}>?".contains(&mark),
+/// Whether the `<` at a token of an expression starts types, as in `a::<B, C>`, `<A as B<C, D>>::e`
+/// and `a as B<C, D>`, and is not the sign of `a < b, c > d`.
+fn starts_types(source: &Source, at: usize) -> bool {
+    let mut name = at - 1;
+    match source.tokens[name].kind {
+        Kind::Mark(b':') => is_before(source, at, "::"),
+        Kind::Mark(mark) => !b")]}>?<".contains(&mark),
+        Kind::Word => {
+            while is_before(source, name, "::") && name > 2 && source.word(name - 3).is_some() {
+                name -= 3;
+            }
+            is_before(source, name, "->") || (name > 0 && source.word(name - 1) == Some("as"))
+        }
         _ => false,
     }
 }

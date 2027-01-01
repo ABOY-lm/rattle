@@ -1030,6 +1030,17 @@ fn a_call_shows_its_parameters() {
         ("add(x || y, <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
         ("add(M::<A, B>::new(), <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
         ("add(x < y, <|>z > 1)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(x<y, <|>z>(1))", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(M:: <A, B>::new(), <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(make::<A, <|>B>(), 2)", "fn add([a: Map<u8, u8>], r#b: fn(u8, u8) -> u8) -> u8"),
+        ("add(make::<A, <|>", "fn add([a: Map<u8, u8>], r#b: fn(u8, u8) -> u8) -> u8"),
+        ("add(<A as Tr<B, C>>::new(), <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(<Map<A, B>>::new(), <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(x as m::Map<A, B>, <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(|x| -> Map<A, B> { x }, <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add(1 << 2, <|>3 >> 1)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
+        ("add::<u8, Map<u8, u8>>(<|>)", "fn add([a: Map<u8, u8>], r#b: fn(u8, u8) -> u8) -> u8"),
+        ("add(&|x, y| x, <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
         ("add(\", <|>\", 1)", "fn add([a: Map<u8, u8>], r#b: fn(u8, u8) -> u8) -> u8"),
         ("add(none(<|>), 2)", "fn none()"),
         ("add(none(), <|>)", "fn add(a: Map<u8, u8>, [r#b: fn(u8, u8) -> u8]) -> u8"),
@@ -1041,12 +1052,18 @@ fn a_call_shows_its_parameters() {
     let text = format!("{text}fn main() {{ add(<|>) }}");
     assert_eq!(at_cursor(&[("src/lib.rt", &text)], signature).unwrap().docs, "Adds.");
     for code in [
-        "add<|>(1)", "add(1)<|>", "add(1, 2, <|>)", "add(1\nlet x = <|>1", "add({ <|> }, 1)", "(<|>1, 2)", "add(1)(<|>)", "other(<|>)",
+        "add<|>(1)", "add(1)<|>", "add(1, 2, <|>)", "add(1\nlet x = <|>1", "add(make::<A, 1\nlet x = <|>1", "add({ <|> }, 1)", "(<|>1, 2)", "add(1)(<|>)", "other(<|>)",
         "add(other(<|>))", "if (<|>add) {}", "println!(<|>)", "add(println!(<|>), 1)", "mine!(add(<|>))", "macro_rules! m { () => { add(<|>) } }",
-        "let add = 1; add(<|>)", "fn inner(<|>) {}", "std::add(<|>)", "x.add(<|>)", "#[add(<|>)] let x = 1", "prove! { add(<|>) }",
+        "let add = 1; add(<|>)", "fn inner(<|>) {}", "fn inner<T>() -> (<|>T, T) {}", "match x { _ if add::<u8, u8>(1, 2) => (<|>1, 2) }", "std::add(<|>)", "x.add(<|>)", "#[add(<|>)] let x = 1", "prove! { add(<|>) }",
     ] {
         let text = text.replace("add(<|>) }", &format!("{code}; }}"));
         assert_eq!(call_at(&[("src/lib.rt", &text)]), None, "{code}");
+    }
+    // A macro of the crate's own can have the name of one that is known.
+    for own in ["macro_rules! println { ($($t:tt)*) => {} }", "use other::{a, b as println};"] {
+        let text = text.replace("add(<|>) }", "println!(add(<|>)) }");
+        assert!(call_at(&[("src/lib.rt", &text)]).is_some());
+        assert_eq!(call_at(&[("src/lib.rt", &text), ("src/own.rt", own)]), None, "{own}");
     }
 }
 
@@ -1080,6 +1097,7 @@ fn a_call_means_the_function_that_is_in_scope() {
         ("fn go(a: u8) {} fn f() { if x { fn go(b: u8) {} go(<|>) } }", None),
         ("mod geo; use geo::*; cfg_if! { if a { fn go(b: u8) {} } } fn f() { go(<|>) }", None),
         ("mod geo; use geo::*; cfg_if! { if a { use b::go; } } fn f() { go(<|>) }", None),
+        ("fn go(a: u8) {} macro_rules! m { () => { use geo::*; } } fn f() { m!(); go(<|>) }", None),
         ("#[path = \"other.rt\"] mod geo; fn f() { geo::go(<|>) }", None),
         ("#[a] fn go(a: u8) {} #[b] fn go(b: u8) {} fn f() { go(<|>) }", None),
         ("#[a] fn go(a: u8) {} #[b] fn go(a: u8) {} fn f() { go(<|>) }", Some("fn go([a: u8])")),
@@ -1123,6 +1141,8 @@ fn a_method_is_the_one_of_the_type_that_is_written() {
         ("fn f(x: &'a mut Q<Map<u8, P>>) { x.len(<|>) }", Some("fn len(&self, [q: u8])")),
         ("fn f() { let x: crate::Q<u8> = y; x.len(<|>) }", Some("fn len(&self, [q: u8])")),
         ("fn f() { g(|x: P| x.len(<|>)) }", Some("fn len(&self, [p: u8])")),
+        ("fn f() { g(&mut |x: P| x.len(<|>)) }", Some("fn len(&self, [p: u8])")),
+        ("fn f() { g(&|x: P| x.len(<|>)) }", Some("fn len(&self, [p: u8])")),
         ("fn f() { P::len(<|>) }", Some("fn len([&self], p: u8)")),
         ("fn f(x: P) { x.area(<|>) }", Some("fn area(&self, [p: u8])")),
         ("fn f() { Tr::area(x, <|>) }", Some("fn area(&self, [tr: u8])")),
@@ -1148,6 +1168,7 @@ fn a_method_is_the_one_of_the_type_that_is_written() {
         ("fn f(x: P) { use std::fs::P; let x: P = y; x.len(<|>) }", None),
         ("impl<T> Other for T { fn len(&self, t: u8) {} } fn f(x: P) { x.len(<|>) }", None),
         ("impl<T> Other for T { fn new(t: u8) {} } fn f() { P::new(<|>) }", Some("fn new([p: u8])")),
+        ("impl Other for Alias { fn len(&self, o: bool) {} } fn f(mut x: P) { x.len(<|>) }", None),
         ("impl Q<u8> { fn len(&self, b: u8) {} } fn f(x: Q<u8>) { x.len(<|>) }", None),
     ] {
         assert_eq!(call_at(&[("src/lib.rt", &format!("{types}{code}"))]).as_deref(), shown, "{code}");

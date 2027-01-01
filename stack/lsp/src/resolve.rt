@@ -241,8 +241,8 @@ impl Resolver<'_> {
 
         let imports: Vec<Import> = imports(&source).into_iter().filter(|i| is_inside || i.is_public).collect();
         let brings = |i: &&Import| i.name.as_deref() == Some(name);
-        // Inside a macro's braces, say, nothing tells where it brings the name.
-        if imports.iter().filter(brings).any(|i| in_macro(&source, i.at)) {
+        // Inside a macro's braces, say, nothing tells where it brings the name, or whether its `*` does.
+        if imports.iter().filter(|i| i.name.is_none() || brings(i)).any(|i| in_macro(&source, i.at)) {
             return Err(Miss::Unsure);
         }
         let mut found: Vec<Item> = Vec::new();
@@ -402,6 +402,10 @@ impl Resolver<'_> {
                     let is_close = written.is_none_or(|(of, name)| name == about.name || is_generic(&source, of, name));
                     match self.type_of(&file, &source, one) {
                         Ok(item) if item == *of => all.push((file.clone(), own, one.is_of_trait, true)),
+                        // Another name for some type, which can be this one.
+                        Ok(Item::Decl(at, i)) if self.source(&at)?.decls[i].what == What::Type => {
+                            all.push((file.clone(), own, one.is_of_trait, false))
+                        }
                         Err(_) if is_close => all.push((file.clone(), own, one.is_of_trait, false)),
                         _ => {}
                     }
@@ -421,6 +425,17 @@ impl Resolver<'_> {
         }
         Ok(Item::Decl(path, own))
     }
+}
+
+/// Whether the crate has a macro of its own with this name, or brings one.
+pub fn has_own_macro(workspace: &mut Workspace, path: &Path, name: &str) -> bool {
+    workspace.crate_of(path).iter().any(|file| {
+        workspace.source(file).filter(|source| source.text.contains(name)).is_some_and(|source| {
+            let is_rules = |i: usize| i > 1 && source.word(i - 2) == Some("macro_rules") && source.is(i - 1, "!");
+            (0..source.tokens.len()).any(|i| source.word(i) == Some(name) && is_rules(i))
+                || imports(&source).iter().any(|i| i.name.as_deref() == Some(name))
+        })
+    })
 }
 
 /// The token that starts at a byte.
@@ -456,6 +471,27 @@ pub fn angles_end(source: &Source, open: usize) -> Option<usize> {
             }
         }
         at = source.after(at);
+    }
+    None
+}
+
+/// The token of the `<` that this `>` closes, if both are in the same brackets.
+pub fn angles_start(source: &Source, close: usize) -> Option<usize> {
+    let is_arrow = |at: usize| is_before(source, at + 1, "->") || is_before(source, at + 1, "=>");
+    if is_arrow(close) {
+        return None;
+    }
+    let from = source.opening(close).map_or(0, |open| open + 1);
+    let mut depth = 0usize;
+    for at in (from..=close).rev().take_while(|&at| !source.is(at, ";")) {
+        if source.is(at, "<") {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at);
+            }
+        } else if source.is(at, ">") && !is_arrow(at) {
+            depth += 1;
+        }
     }
     None
 }

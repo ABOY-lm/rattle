@@ -25,6 +25,7 @@ const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
 /// One request that the collector received.
 struct Got {
+    at: Instant,
     path: String,
     head: String,
     body: Value,
@@ -57,7 +58,7 @@ fn collector(answers: &'static [(u16, &'static str)]) -> (String, Receiver<Got>)
             let (status, answer) = reply;
             let body = json::decode(std::str::from_utf8(&body).unwrap()).unwrap();
             // Before the answer, so that a test that waits for the exporter finds it.
-            if send.send(Got { path, head, body }).is_err() {
+            if send.send(Got { at: Instant::now(), path, head, body }).is_err() {
                 break;
             }
             let asks = if status == 429 { "Retry-After: 2\r\n" } else { "" };
@@ -297,10 +298,12 @@ fn the_service_says_how_long_to_wait() {
     // Metrics go out all the time, but not now.
     got.recv_timeout(LONG).unwrap();
     Sink::new(exporter.copy(io::sink())).write_line(r#"{"time":"2026-12-23T09:30:00.125Z","level":"info","msg":"a"}"#);
-    got.iter().find(|got| got.path == "/v1/logs").unwrap();
-    let start = Instant::now();
-    assert_eq!(got.recv_timeout(LONG).unwrap().path, "/v1/logs");
-    assert!(start.elapsed() > Duration::from_millis(1500), "{:?}", start.elapsed());
+    // The collector's own clock: this thread may be late.
+    let first = got.iter().find(|got| got.path == "/v1/logs").unwrap();
+    let second = got.recv_timeout(LONG).unwrap();
+    let wait = second.at - first.at;
+    assert_eq!(second.path, "/v1/logs");
+    assert!(wait > Duration::from_millis(1500), "{wait:?}");
     assert!(exporter.shutdown(LONG));
     assert_eq!(dropped(&registry), [0, 0, 0]);
 }
