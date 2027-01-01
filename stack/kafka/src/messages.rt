@@ -53,7 +53,10 @@ pub trait Request {
     const FLEXIBLE_RESPONSE_HEADER: bool = true;
     type Response;
 
+    /// Write the request fields and body tags.
     fn write_body(&self, writer: &mut Writer) -> Result<(), Error>;
+
+    /// Read response fields after the response header.
     fn read_body(reader: &mut Reader<'_>) -> Result<Self::Response, Error>;
 }
 
