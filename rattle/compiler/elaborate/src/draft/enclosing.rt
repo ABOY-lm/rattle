@@ -718,7 +718,7 @@ impl Draft {
     }
 
     /// Replaces the variables declared by the existing `scope`, leaving the draft's statements
-    /// unchanged. The caller must give a scope that exists and variables that declare it.
+    /// unchanged. The caller must give a scope that exists and variables whose places do.
     fn set_variables(&mut self, scope: ScopeId, variables: Vec<Declared>)
         requires { (scope < self.old.scopes) × Declares self.old variables }
         ensures { Edits self.old self.new × (self.new.ops ≡ self.old.ops) }
