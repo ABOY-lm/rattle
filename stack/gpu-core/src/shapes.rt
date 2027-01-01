@@ -244,3 +244,34 @@ impl GemmShape {
     pub fn b(&self) -> &RowMajor { &self.b }
     pub fn c(&self) -> &RowMajor { &self.c }
 }
+
+/// A packed FP32 product with an inner dimension of three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatmulShape {
+    left: RowMajor,
+    right: RowMajor,
+    output: RowMajor,
+}
+
+impl MatmulShape {
+    /// Checks signed 32-bit row and column dimensions, element counts, and FP32 byte counts.
+    /// Either outer dimension may be zero.
+    pub fn new(rows: usize, columns: usize) -> Result<Self, ShapeError> {
+        descriptor("rows", rows)?;
+        descriptor("columns", columns)?;
+        Ok(Self {
+            left: RowMajor::new::<f32>("left", rows, 3)?,
+            right: RowMajor::new::<f32>("right", 3, columns)?,
+            output: RowMajor::new::<f32>("output", rows, columns)?,
+        })
+    }
+
+    /// The rows-by-three input.
+    pub fn left(&self) -> &RowMajor { &self.left }
+
+    /// The three-by-columns input.
+    pub fn right(&self) -> &RowMajor { &self.right }
+
+    /// The rows-by-columns result.
+    pub fn output(&self) -> &RowMajor { &self.output }
+}

@@ -600,6 +600,7 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Fits) (k : Nat) (hk
     · intro a h
       exact inv.others a fun b' hb' h1 => h b' hb' ((hlast b').mpr h1)
     · exact ⟨rfl, rfl, b, i, hb, hi, rfl, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl, small_toNat _ (by omega), hhalf⟩))⟩
+  | @atomGlobal instr addr change f a at_ does leads => exact (hgoes.fine at_ does).elim
 
 /-- What a thread that waits knows. -/
 theorem Local.waiting {l : Launch} {m : Nat → UInt32} {b i phase n : Nat} {t : Thread} (h : Local l m b i phase t)
