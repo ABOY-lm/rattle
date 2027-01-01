@@ -381,7 +381,7 @@ A trait takes those of the types in its methods' headers in the same way, and th
 
 A derived `PartialEq`, `Eq`, `PartialOrd`, `Ord` or `Hash` gets its ghost members, its laws and its method's proof from its fields' impls. core's `specs/Derive/Shapes.antt` says what a comparison returns.
 
-The `==` of `Option`, `Result`, `Poll` and `ControlFlow` ends if the payloads that it compares do, so two values of different variants ask nothing of them (`src/functions/contents.rt`).
+The `==` of an `Option`, a `Result`, a `Poll` or a `ControlFlow` ends if the payloads that it compares do. So comparing with `None` asks nothing of the payload's `==`. It may still panic wherever a payload's `==` may.
 
 A type with an `impl Model` has its fields read back from the model. By default a struct's model is taken for its one field, for a record with its fields' names, or for a tuple if they have none. A `PhantomData` doesn't count. For any other model, and for an enum, `specs/Lib.antt` has an `abbrev pub NAME-fields`, such as `m-Id-fields` for `m::Id`; see `tests/prover/derives/models`. If either reads the fields wrongly, the derived methods are left with goals. A model that forgets a field can't work, since a comparison's result has to depend only on the two models.
 
