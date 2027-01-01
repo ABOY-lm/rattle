@@ -939,29 +939,44 @@ impl Search<'_, '_, '_> {
 
     /// Model value of an instantiated linear term `n` without adding `n` to the graph yet.
     fn linear_value(&mut self, n: N) -> Option<Int> {
-        if self.is_added(n) && self.is_a_number(n) {
-            return Some(self.value(n));
+        // A loop, since an instance can be nested as deep as the terms it is made of. Each shared part is read once.
+        let (mut todo, mut found) = (vec![n], Map::<N, Int>::default());
+        while let Some(&at) = todo.last() {
+            let known = if self.is_added(at) && self.is_a_number(at) {
+                Some(self.value(at))
+            } else {
+                self.numeral(at).cloned()
+            };
+            let value = if let Some(known) = known {
+                known
+            } else {
+                let is_suc = matches!(self.head(at), Head::Suc);
+                let of = self.operation(at);
+                let parts = match of {
+                    _ if is_suc => 1,
+                    Some(K::Pred) => 1,
+                    Some(K::Add | K::Sub) => 2,
+                    _ => return None,
+                };
+                let missing = (0..parts)
+                    .map(|k| self.kid(at, k))
+                    .find(|part| !found.contains_key(part));
+                if let Some(part) = missing {
+                    todo.push(part);
+                    continue;
+                }
+                let first = &found[&self.kid(at, 0)];
+                match of {
+                    _ if is_suc => first + &Int::ONE,
+                    Some(K::Add) => first + &found[&self.kid(at, 1)],
+                    Some(K::Sub) => at_least_zero(first - &found[&self.kid(at, 1)]),
+                    _ => at_least_zero(first - &Int::ONE),
+                }
+            };
+            found.insert(at, value);
+            todo.pop();
         }
-        if let Some(v) = self.numeral(n) {
-            return Some(v.clone());
-        }
-        if matches!(self.head(n), Head::Suc) {
-            return Some(&self.linear_value(self.kid(n, 0))? + &Int::ONE);
-        }
-        match self.operation(n) {
-            Some(K::Add) => {
-                Some(&self.linear_value(self.kid(n, 0))? + &self.linear_value(self.kid(n, 1))?)
-            }
-            Some(K::Sub) => {
-                let d = &self.linear_value(self.kid(n, 0))? - &self.linear_value(self.kid(n, 1))?;
-                Some(if d.is_neg() { Int::ZERO } else { d })
-            }
-            Some(K::Pred) => {
-                let d = &self.linear_value(self.kid(n, 0))? - &Int::ONE;
-                Some(if d.is_neg() { Int::ZERO } else { d })
-            }
-            _ => None,
-        }
+        found.remove(&n)
     }
 
     /// A field of a variable of the lemma, perhaps applied, which computes once a record stands for the variable.
@@ -1039,6 +1054,15 @@ impl Search<'_, '_, '_> {
         }
         let (v, ty) = (self.tc.m.replaced(self.shown(p), &by), self.type_of(t));
         Some(self.read(v, ty))
+    }
+}
+
+/// The difference of two natural numbers, which stops at zero.
+fn at_least_zero(difference: Int) -> Int {
+    if difference.is_neg() {
+        Int::ZERO
+    } else {
+        difference
     }
 }
 
