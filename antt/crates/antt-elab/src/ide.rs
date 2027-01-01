@@ -1364,7 +1364,9 @@ fn analyze_in(
                     .sides
                     .as_ref()
                     .and_then(|sides| sides.expected.as_ref())
-                    .and_then(|part| match part {
+                    // (no `use` line of the message stands in a hover)
+                    .map(Part::with_whole_paths)
+                    .and_then(|part| match &part {
                         Part::Term(t) | Part::Clipped(t, _) => {
                             Some(crate::message::antt_syntax::term(t))
                         }
@@ -3079,7 +3081,7 @@ impl Analysis for SurfaceAnalysis {
                 .is_some_and(|r| r.occurrence.start <= offset && offset < r.occurrence.end)
             && !self
                 .node_at(offset)
-                .is_some_and(|(s, _)| s.start > span.start && s.end < span.end)
+                .is_some_and(|(s, _)| s != *span && s.start >= span.start && s.end <= span.end)
         {
             let declared = gs
                 .iter()

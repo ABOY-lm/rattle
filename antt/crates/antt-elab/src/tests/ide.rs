@@ -6524,6 +6524,42 @@ fn a_full_arena_while_an_import_s_cache_file_loads_stops_the_analysis_with_one_d
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Where a step is refused and no name stands, the hover shows the type that the step was checked against. A part of the step keeps its own type, also one that
+/// ends where the step does.
+#[test]
+fn a_hover_at_a_refused_step_leaves_its_parts_their_own_types() {
+    let src = "data ℕ : Type 0 where\n  zero : ℕ\n  suc : ℕ → ℕ\n\ndata Color : Type 0 where\n  red : Color\n\nf : ℕ → ℕ\nf n = n\n\nwrong : Color\nwrong = f  (suc zero)\n";
+    let a = analyze(src);
+    let declared = |ctx, sub| a.hover(off(src, ctx, sub)).map(|h| h.declared);
+    assert_eq!(declared(" (suc zero)", " (").as_deref(), Some("⊢ Color"));
+    let part = declared(" (suc zero)", "(").expect("the part's type");
+    assert!(part.contains('ℕ') && !part.contains("Color"), "{part}");
+}
+
+/// The hover at a refused step has no room for `use` lines, so it writes a name that is not in scope with its path.
+#[test]
+fn a_hover_at_a_refused_step_writes_whole_paths() {
+    let dir = std::env::temp_dir().join(format!("antt-ide-step-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("antt-project.json"), r#"{"name":"lib"}"#).unwrap();
+    std::fs::write(dir.join("src/Lib.antt"), "mod A\nmod B\n").unwrap();
+    std::fs::write(
+        dir.join("src/A.antt"),
+        "pub data T : Type 0 where\n  t : T\n",
+    )
+    .unwrap();
+    let path = dir.join("src/B.antt");
+    let src = "h : lib.A.T\nh = (λ x. x)  (Type 0)\n\nk : lib.A.T\nk = Type 0\n";
+    std::fs::write(&path, src).unwrap();
+    let a = antt_terms::with_large_stack(move |stack| {
+        crate::ide::analyze_path(&path, src, stack, None)
+    });
+    let shown = a.hover(off(src, "k = Type 0", "Type")).expect("a goal");
+    assert_eq!(shown.declared, "⊢ lib.A.T", "{:?}", a.diagnostics());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A hover shows a field's implicit arguments as a goal does. (A build with debug assertions also holds each
 /// hover's text to a fresh print of the same type.)
 #[test]
