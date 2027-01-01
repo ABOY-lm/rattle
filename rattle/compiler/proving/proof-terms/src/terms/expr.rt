@@ -346,7 +346,7 @@ impl Exprs {
         self.add(Node::Given(self.common(name), value, body))
     }
 
-    /// Makes a function that ignores its argument and returns `body`.
+    /// Makes a function that ignores its argument and returns `body`; `body` must not contain a free `the("unused")`.
     pub(crate) fn constantly<'a>(&'a self, body: Expr<'a>) -> Expr<'a> {
         self.lambda(self.common("unused"), body)
     }
@@ -361,7 +361,7 @@ impl Exprs {
         self.add(Node::Pi(binder, domain, codomain))
     }
 
-    /// Makes a non-dependent function type from `domain` to `codomain`.
+    /// Makes a non-dependent function type from `domain` to `codomain`; `codomain` must not contain a free `the("unused")`.
     pub(crate) fn arrow<'a>(&'a self, domain: Expr<'a>, codomain: Expr<'a>) -> Expr<'a> {
         self.pi(self.common("unused"), domain, codomain)
     }
@@ -376,7 +376,7 @@ impl Exprs {
         self.lambda(self.common("i"), body)
     }
 
-    /// Applies a path `equation` to the current end index `i`, giving one end of a path built by `along`.
+    /// Applies the path `equation` to the bound index `i`, giving its point at `i`; use inside a body passed to `along`.
     pub(crate) fn on<'a>(&'a self, equation: Expr<'a>) -> Expr<'a> {
         self.apply(equation, &[self.the("i")])
     }
