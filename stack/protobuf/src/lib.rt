@@ -5,7 +5,13 @@
 //! Protocol Buffers messages as bytes, with no I/O.
 
 #[doc(hidden)]
+pub mod field;
+mod message;
+#[doc(hidden)]
 pub mod wire;
+
+#[doc(hidden)]
+pub use message::valid_numbers;
 
 /// Limits shared by all parts of one decoded message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
