@@ -3,6 +3,7 @@
 //! GTK 3 windows with WebKitGTK 4.1 views. GTK objects and the Rust program stay on the main thread.
 
 mod gtk;
+mod native_menu;
 pub mod panel;
 mod request;
 #[cfg(test)]
@@ -36,6 +37,7 @@ struct Running {
     program: RefCell<Box<dyn Program>>,
     windows: RefCell<Vec<Shown>>,
     panels: RefCell<panel::Panels>,
+    menus: RefCell<native_menu::Menus>,
     x11: bool,
     stopping: Cell<bool>,
     panic: Cell<Option<Panic>>,
@@ -47,6 +49,8 @@ struct Shown {
     number: u64,
     window: Ptr,
     view: Ptr,
+    layout: Ptr,
+    accelerators: Ptr,
     visible: bool,
     loaded: bool,
     size: Option<(c_int, c_int)>,
@@ -153,7 +157,7 @@ pub fn run(app: &App<'_>, program: Box<dyn Program>) -> Result<(), Error> {
     }
     let run = Rc::new(Running {
         api, context, main_loop: MainLoop::new(api), url, follow: app.follow, program: RefCell::new(program),
-        windows: RefCell::new(Vec::new()), panels: RefCell::default(), x11: is_x11(api), stopping: Cell::new(false), panic: Cell::new(None),
+        windows: RefCell::new(Vec::new()), panels: RefCell::default(), menus: RefCell::default(), x11: is_x11(api), stopping: Cell::new(false), panic: Cell::new(None),
     });
     ACTIVE.set(Some(run.clone()));
     let guard = Active;
@@ -296,12 +300,21 @@ impl Running {
     }
 
     fn apply(&self) {
+        native_menu::discard_popup(self);
         while !self.stopping.get() {
             let next = self.program.borrow_mut().next();
             let Some((number, action)) = next else { break };
             // Shortcuts belong to the program, not to a window, and there are none on Linux yet.
             if let Act::Hold(hotkey) = &action {
                 self.program.borrow_mut().refused(hotkey.number, hotkey::Refusal::Failed);
+                continue;
+            }
+            if let Act::Bar(menus) = action {
+                native_menu::set_bar(self, menus);
+                continue;
+            }
+            if let Act::Choose(item) = action {
+                native_menu::choose(self, number, item);
                 continue;
             }
             if let Act::Open(config) = action {
@@ -323,6 +336,7 @@ impl Running {
                 Act::Close => self.close(window),
                 Act::Script(code) => if let Ok(code) = CString::new(code) { self.script(view, code.as_c_str()); },
                 Act::Dark(dark) => self.appearance(shown, dark),
+                Act::Popup(menu) if shown.visible => native_menu::popup(self, shown, &menu),
                 _ => self.change(shown, &action),
             }
         }
@@ -348,10 +362,15 @@ impl Running {
         unsafe {
             let window = (api.window_new)(0); // GTK_WINDOW_TOPLEVEL.
             let view = (api.view_new)(self.context.ptr);
-            self.windows.borrow_mut().push(Shown {
-                number, window, view, visible: config.visible, loaded: false, size: None, position: None,
-            });
-            (api.window_size)(window, side(config.size.0), side(config.size.1));
+            let layout = (api.box_new)(1, 0); // GTK_ORIENTATION_VERTICAL.
+            let accelerators = (api.accel_group)();
+            (api.accel_attach)(window, accelerators);
+            (api.unref)(accelerators); // The window now owns its reference.
+            let shown = Shown {
+                number, window, view, layout, accelerators, visible: config.visible, loaded: false,
+                size: None, position: None,
+            };
+            self.windows.borrow_mut().push(shown);
             (api.widget_minimum)(view, minimum(config.min_size.0), minimum(config.min_size.1));
             (api.window_title)(window, title.as_ptr());
             (api.window_resizable)(window, config.resizable as c_int);
@@ -374,8 +393,13 @@ impl Running {
                     transmute::<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int, Callback>(moved), null_mut(), None, 0);
             }
             request::connect_policy(api, view);
-            (api.add)(window, view);
+            (api.add)(window, layout);
+            (api.box_pack)(layout, view, 1, 1, 0);
+            native_menu::connect_input(api, view);
+            native_menu::add_bar(self, shown);
+            (api.window_size)(window, side(config.size.0), side(config.size.1) + native_menu::height(self, number));
             (api.show)(view);
+            (api.show)(layout);
             if config.visible {
                 (api.show)(window);
             }
@@ -432,7 +456,9 @@ impl Running {
         // numeric arguments, and the GTK event handlers may run without a borrow of the window list.
         unsafe {
             match action {
-                Act::Size(width, height) => (api.window_resize)(window, side(*width), side(*height)),
+                Act::Size(width, height) => {
+                    (api.window_resize)(window, side(*width), side(*height) + native_menu::height(self, shown.number));
+                }
                 Act::Position(x, y) if self.x11 && x.is_finite() && y.is_finite() => {
                     let (left, top) = primary_origin(api);
                     (api.window_move)(window, place(*x).saturating_add(left), place(*y).saturating_add(top));
@@ -452,6 +478,7 @@ impl Running {
     fn close(&self, window: Ptr) {
         if let Some(number) = self.number_for_window(window) {
             panel::dismiss_now(self, number);
+            native_menu::closed(self, number);
             // SAFETY: the window has a live record. GTK's destroy signal removes that record.
             unsafe { (self.api.destroy)(window) };
         }
@@ -488,6 +515,7 @@ unsafe extern "C" fn closed(window: Ptr, _: Ptr) {
         if let Some(number) = run.number_for_window(window) {
             run.windows.borrow_mut().retain(|shown| shown.window != window);
             panel::dismiss(number);
+            native_menu::closed(&run, number);
             if !run.stopping.get() {
                 run.tell(number, Happened::Closed);
             }

@@ -17,8 +17,8 @@ pub(super) type Ptr = *mut c_void;
 pub(super) struct Rectangle {
     pub(super) x: c_int,
     pub(super) y: c_int,
-    _width: c_int,
-    _height: c_int,
+    pub(super) width: c_int,
+    pub(super) height: c_int,
 }
 
 type Destroy = unsafe extern "C" fn(Ptr);
@@ -102,6 +102,8 @@ api! {
     widget_minimum: c"gtk_widget_set_size_request" (Ptr, c_int, c_int) -> ();
     widget_width: c"gtk_widget_get_allocated_width" (Ptr) -> c_int;
     widget_height: c"gtk_widget_get_allocated_height" (Ptr) -> c_int;
+    widget_window: c"gtk_widget_get_window" (Ptr) -> Ptr;
+    translate: c"gtk_widget_translate_coordinates" (Ptr, Ptr, c_int, c_int, *mut c_int, *mut c_int) -> c_int;
     display: c"gdk_display_get_default" () -> Ptr;
     primary_monitor: c"gdk_display_get_primary_monitor" (Ptr) -> Ptr;
     monitor_geometry: c"gdk_monitor_get_geometry" (Ptr, *mut Rectangle) -> ();
@@ -115,6 +117,35 @@ api! {
     sandbox_set: c"webkit_web_context_set_sandbox_enabled" (Ptr, c_int) -> ();
     sandbox_get: c"webkit_web_context_get_sandbox_enabled" (Ptr) -> c_int;
     register_scheme: c"webkit_web_context_register_uri_scheme" (Ptr, *const c_char, SchemeRequest, Ptr, Option<Destroy>) -> ();
+    box_new: c"gtk_box_new" (c_int, c_int) -> Ptr;
+    box_pack: c"gtk_box_pack_start" (Ptr, Ptr, c_int, c_int, c_uint) -> ();
+    box_reorder: c"gtk_box_reorder_child" (Ptr, Ptr, c_int) -> ();
+    preferred_height: c"gtk_widget_get_preferred_height" (Ptr, *mut c_int, *mut c_int) -> ();
+    ref_sink: c"g_object_ref_sink" (Ptr) -> Ptr;
+    menu_bar: c"gtk_menu_bar_new" () -> Ptr;
+    menu_new: c"gtk_menu_new" () -> Ptr;
+    menu_item: c"gtk_menu_item_new_with_label" (*const c_char) -> Ptr;
+    menu_check: c"gtk_check_menu_item_new_with_label" (*const c_char) -> Ptr;
+    check_set: c"gtk_check_menu_item_set_active" (Ptr, c_int) -> ();
+    menu_separator: c"gtk_separator_menu_item_new" () -> Ptr;
+    menu_append: c"gtk_menu_shell_append" (Ptr, Ptr) -> ();
+    menu_submenu: c"gtk_menu_item_set_submenu" (Ptr, Ptr) -> ();
+    menu_sensitive: c"gtk_widget_set_sensitive" (Ptr, c_int) -> ();
+    menu_activate: c"gtk_menu_item_activate" (Ptr) -> ();
+    menu_popup: c"gtk_menu_popup_at_pointer" (Ptr, Ptr) -> ();
+    menu_popup_at_rect: c"gtk_menu_popup_at_rect" (Ptr, Ptr, *const Rectangle, c_int, c_int, Ptr) -> ();
+    accel_group: c"gtk_accel_group_new" () -> Ptr;
+    accel_attach: c"gtk_window_add_accel_group" (Ptr, Ptr) -> ();
+    accelerator: c"gtk_widget_add_accelerator" (Ptr, *const c_char, Ptr, c_uint, c_int, c_int) -> ();
+    unicode_key: c"gdk_unicode_to_keyval" (c_uint) -> c_uint;
+    event_type: c"gdk_event_get_event_type" (Ptr) -> c_int;
+    event_window: c"gdk_event_get_window" (Ptr) -> Ptr;
+    event_copy: c"gdk_event_copy" (Ptr) -> Ptr;
+    event_free: c"gdk_event_free" (Ptr) -> ();
+    signal_block: c"g_signal_handler_block" (Ptr, c_ulong) -> ();
+    signal_unblock: c"g_signal_handler_unblock" (Ptr, c_ulong) -> ();
+    edit: c"webkit_web_view_execute_editing_command" (Ptr, *const c_char) -> ();
+
     view_new: c"webkit_web_view_new_with_context" (Ptr) -> Ptr;
     load_uri: c"webkit_web_view_load_uri" (Ptr, *const c_char) -> ();
     zoom: c"webkit_web_view_set_zoom_level" (Ptr, f64) -> ();
