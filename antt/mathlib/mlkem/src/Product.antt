@@ -51,11 +51,11 @@ in_ring = ⟦ mk modulus ⟧
 -- ---- Values are sums
 
 mod _ {ℓ} {A : Type ℓ} ⦃cA : Coded A⦄ ⦃rA : CommRing A⦄ where
-  total : (n : ℕ) → (ℕ → A) → A
+  unfoldable pub total : (n : ℕ) → (ℕ → A) → A
   total zero t = 𝟘
   total (suc n) t = total n t + t n
 
-  total_is : (n : ℕ) (t : ℕ → A) → ∑∈ (range n) t ≡ total n t
+  pub total_is : (n : ℕ) (t : ℕ → A) → ∑∈ (range n) t ≡ total n t
   unfolding total
   total_is zero t = sum-range-zero t
   total_is (suc n) t =
@@ -102,10 +102,10 @@ mod _ (c : Z_q → Z_q [X]) (keeps : Keeps c) where
 
 -- ---- The theorem
 
-coefficient : Z_q → Z_q [X]
+unfoldable pub coefficient : Z_q → Z_q [X]
 coefficient a = 𝐂 a
 
-keeps : Keeps coefficient
+pub keeps : Keeps coefficient
 unfolding coefficient
 keeps = record {
   zero' = C_0;
@@ -115,7 +115,7 @@ keeps = record {
   opposite = λ a. C-neg;
 }
 
-whole : (f : Array Z_q) → value coefficient keeps X 7 (block 7 0 f) ≡ polynomial f
+pub whole : (f : Array Z_q) → value coefficient keeps X 7 (block 7 0 f) ≡ polynomial f
 unfolding polynomial total term coefficient
 whole f =
     let v = value coefficient keeps X 7 (block 7 0 f) in

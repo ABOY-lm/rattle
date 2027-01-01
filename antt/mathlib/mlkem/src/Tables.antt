@@ -27,14 +27,14 @@ mod _ (p : ℕ) where
   reduced : (n : ℕ) → ℕ↑ {R = ZMod p} (N.◌%◌ n p) ≡ ℕ↑ n
   reduced n = ap ℕ↑ (let e : N.◌%◌ n p ≡ n % p = simp nat_arith in e) ∙ ZMod.nat_cast-mod n p
 
-  plus : (m n : ℕ) → ℕ↑ {R = ZMod p} (N.◌+◌ m n) ≡ ℕ↑ m + ℕ↑ n
+  pub plus : (m n : ℕ) → ℕ↑ {R = ZMod p} (N.◌+◌ m n) ≡ ℕ↑ m + ℕ↑ n
   plus m n = ap ℕ↑ (omega nat_arith) ∙ Nat.cast-add m n
 
   times : (m n : ℕ) → ℕ↑ {R = ZMod p} (N.◌*◌ m n) ≡ ℕ↑ m * ℕ↑ n
   times m n = ap ℕ↑ (simp nat_arith) ∙ Nat.cast-mul m n
 
   -- p - r is the opposite of r, for r below p.
-  opposite : (r : ℕ) → r N.≤ p → ℕ↑ {R = ZMod p} (N.◌-◌ p r) ≡ - ℕ↑ r
+  pub opposite : (r : ℕ) → r N.≤ p → ℕ↑ {R = ZMod p} (N.◌-◌ p r) ≡ - ℕ↑ r
   opposite r h =
       let e : ℕ↑ {R = ZMod p} (N.◌-◌ p r) + ℕ↑ r ≡ 𝟘 =
         sym (plus (N.◌-◌ p r) r) ∙ ap ℕ↑ (omega h) ∙ ZMod.nat_cast_self p in

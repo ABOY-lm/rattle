@@ -1,5 +1,9 @@
 mod Checks
+pub mod Decryption
+pub mod Encryption
 pub mod Fips203
+pub mod Hats
+pub mod Inverse
 pub mod Loops
 pub mod Product
 pub mod Tables

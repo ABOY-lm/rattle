@@ -132,7 +132,7 @@ mod _ {ℓ} {R A : Type ℓ} ⦃cR : Coded R⦄ ⦃rR : CommRing R⦄ ⦃cA : Co
       ap₂ (λ s t. s + power x d * t) (linear f p q is d l l') (linear f p q is d h h')
       ∙ by_ring (reify terms) tt
 
-  sum_value : (d : ℕ) (f g : Block R d) → value d (both ◌+◌ d f g) ≡ value d f + value d g
+  pub sum_value : (d : ℕ) (f g : Block R d) → value d (both ◌+◌ d f g) ≡ value d f + value d g
   sum_value d f g =
       linear ◌+◌ 𝟙 𝟙 (λ a b. keeps.plus a b ∙ by_ring (reify terms) tt) d f g
       ∙ by_ring (reify terms) tt
