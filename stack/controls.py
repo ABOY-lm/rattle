@@ -17993,7 +17993,7 @@ CONTROLS = [
      "clouds::azure_reads_the_token_of_the_machine"),
     ("cloud-jobs", "cloud-jobs/src/azure.rt",
      "(\"x-ms-version\", VERSION)", "(\"x-ms-versions\", VERSION)",
-     ("clouds::a_job_is_deleted_only_after_it_succeeded", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_whose_machine_stops_comes_back", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back", "clouds::a_job_delivered_twice_runs_once", "clouds::no_job_is_hidden_for_longer_than_the_service_allows", "clouds::a_refusal_is_an_error_without_the_job_or_a_key", "clouds::a_service_that_does_not_wait_is_asked_again", "clouds::a_token_that_is_refused_is_replaced_once", "clouds::azure_asks_for_what_was_meant")),
+     ("clouds::a_job_is_deleted_only_after_it_succeeded", "clouds::a_job_that_fails_comes_back_after_a_wait_that_doubles", "clouds::a_job_whose_machine_stops_comes_back", "clouds::a_job_that_kept_itself_hidden_is_deleted_or_comes_back", "clouds::a_job_delivered_twice_runs_once", "clouds::no_job_is_hidden_for_longer_than_the_service_allows", "clouds::a_refusal_is_an_error_without_the_job_or_a_key", "clouds::a_service_that_does_not_wait_is_asked_again", "clouds::a_token_that_is_refused_is_replaced_once", "clouds::azure_asks_for_what_was_meant", "clouds::a_failed_job_tells_the_shorter_wait_that_azure_was_told", "clouds::azure_hides_no_job_until_after_it_is_dropped")),
     ("cloud-jobs", "cloud-jobs/src/oracle.rt",
      "hold.clamp(Duration::from_secs(1), MAX_HIDDEN)", "hold.max(Duration::from_secs(1))",
      "clouds::no_job_is_hidden_for_longer_than_the_service_allows"),
