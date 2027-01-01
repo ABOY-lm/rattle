@@ -195,23 +195,6 @@ pub fn evaluate(tokens: Vec<Token>, header: Header) -> (Option<Value>, Header) {
 }
 
 impl Header {
-    /// Whether `kind` holds the struct or union `target` by value, through arrays, typedefs and the fields of
-    /// other structs. C refuses that, but the preprocessor's output is not checked until the end.
-    fn holds(&self, kind: &Type, target: usize, seen: &mut BTreeSet<usize>) -> bool {
-        match self.resolve(kind) {
-            Type::Array(of, _) => self.holds(of, target, seen),
-            Type::Tag(index) if *index == target => true,
-            Type::Tag(index) => {
-                seen.insert(*index)
-                    && match &self.tags[*index].body {
-                        Body::Fields(fields) => fields.iter().any(|(_, field)| self.holds(field, target, seen)),
-                        _ => false,
-                    }
-            }
-            _ => false,
-        }
-    }
-
     /// How many structs and unions deep `kind` holds one in another.
     fn nesting(&self, kind: &Type) -> usize {
         match self.resolve(kind) {
@@ -553,13 +536,10 @@ impl Parser {
             };
             let mut depth = 0;
             if let Body::Fields(fields) = &body {
-                // The layout, the writing and the checks walk a struct's fields by recursion, so a struct
-                // that holds itself, or holds others without end, is refused here and none of them loops.
-                let holds_itself = fields.iter().any(|(_, field)| self.header.holds(field, index, &mut BTreeSet::new()));
+                // The layout, the writing and the checks walk a struct's fields by recursion. None of them loops:
+                // `fields` refuses a field whose struct isn't defined yet, as the one that is read now isn't.
                 depth = 1 + fields.iter().map(|(_, field)| self.header.nesting(field)).max().unwrap_or(0);
-                if holds_itself {
-                    body = Body::Refused("a field that holds the struct itself".to_string());
-                } else if depth > MAX_DEPTH {
+                if depth > MAX_DEPTH {
                     body = Body::Refused("structs inside structs more deeply than it reads".to_string());
                 }
             }
