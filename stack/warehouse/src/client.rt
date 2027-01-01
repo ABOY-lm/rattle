@@ -109,7 +109,8 @@ pub(crate) fn safe_address(address: &str) -> Result<String, Error> {
     if !url.is_private() {
         return Err(Error::BadName("a token goes out over https only"));
     }
-    if url.target != "/" {
+    // A fragment is not in `target`, but what is put behind the address would become a part of it.
+    if url.target != "/" || address.contains('#') {
         return Err(Error::BadName("the address has a path"));
     }
     Ok(address.trim_end_matches('/').to_string())

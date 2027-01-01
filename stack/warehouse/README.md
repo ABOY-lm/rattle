@@ -21,7 +21,7 @@ let key = std::fs::read_to_string(path)?;
 let tokens = Arc::new(Tokens::of_key_file_for(&key, scope, Some(roots.clone()))?);
 let warehouse = Warehouse::new("my-project", tokens, Options { tls: Some(roots), ..Options::default() })?;
 
-let row = Row { id: Some("order-17".into()), columns: vec![("id".into(), Value::Int(17)), ("city".into(), Value::Text(city))] };
+let row = Row { id: Some("order-17".into()), columns: vec![("id".into(), Value::Int(17)), ("city".into(), Value::Text(city.clone()))] };
 for refused in warehouse.load("shop", "orders", &[row])?.refused {
     log(refused.row, refused.problems);
 }
@@ -58,6 +58,7 @@ Rows go in requests of at most 500 rows and 5 000 000 bytes: this crate's own ch
 | What happened | What you get |
 |---|---|
 | The service did not take a row | It is in `refused`, with its place in what you gave, the column and the service's reason in one word |
+| The service took none of the rows, since one of them does not fit the table | The good ones, of which it says `stopped`, are sent again without the bad one |
 | A row cannot be sent: a name that no column has, a column twice, more than a request holds | It is in `refused` as well, with one of `badColumnName`, `repeatedColumn`, `mixedList`, `outOfRange`, `tooDeep`, `tooLarge`, `badId` |
 | A request failed | `Stopped`: the rows before `next` are settled, `in_doubt` rows from there may be in the table or not, and the rest was not sent |
 
@@ -70,7 +71,7 @@ Nothing is sent again but a request whose token was refused, which the service d
 ```rust
 let shop = Redshift::new(Place::Workgroup("shop"), "dev", "eu-central-1", Keys::from_env()?, roots)?;
 
-let row = Row { id: None, columns: vec![("id".into(), Value::Int(17)), ("city".into(), Value::Text(city))] };
+let row = Row { id: None, columns: vec![("id".into(), Value::Int(17)), ("city".into(), Value::Text(city.clone()))] };
 let loaded = shop.load("public", "orders", &[row])?;
 
 let statement = Statement::new("SELECT id FROM orders WHERE city = :city").with("city", Value::Text(city));
@@ -108,7 +109,7 @@ The service does not say why in one word, so a row that failed for another reaso
 let key = std::fs::read_to_string(path)?;
 let shop = Snowflake::new("MYORG-SHOP", "APP", &key, roots)?.in_database("SHOP")?.with_warehouse("SMALL")?.as_role("APP")?;
 
-let row = Row { id: None, columns: vec![("ID".into(), Value::Int(17)), ("CITY".into(), Value::Text(city))] };
+let row = Row { id: None, columns: vec![("ID".into(), Value::Int(17)), ("CITY".into(), Value::Text(city.clone()))] };
 let loaded = shop.load("PUBLIC", "ORDERS", &[row])?;
 
 let statement = Statement::new("SELECT id FROM public.orders WHERE city = ?").with(Value::Text(city));

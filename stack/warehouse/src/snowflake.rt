@@ -8,10 +8,11 @@
 use crate::client::{decoded, safe_address, word};
 use crate::load::{Loaded, Row, Stopped};
 use crate::redshift::{is_plain, number, refusal};
-use crate::value::{base64, is_name, object, string, utc, Column, Type, Value};
+use crate::value::{is_name, object, string, utc, Column, Type, Value};
 use crate::Error;
 use ::client::request::Request;
 use ::client::{Options, Response, Roots};
+use aws::base64;
 use crypto::rsa::{Hash, PublicKey};
 use crypto::rsa_sign::PrivateKey;
 use google_storage::{Token, Tokens};
@@ -344,7 +345,7 @@ fn fingerprint(key: &PublicKey) -> String {
     let (modulus, exponent) = key.components();
     let numbers = [integer(&modulus), integer(&exponent)].concat();
     let bits = [vec![0], der(0x30, &numbers)].concat();
-    base64(&crypto::sha256(&der(0x30, &[RSA.to_vec(), der(0x03, &bits)].concat())))
+    base64::encode(&crypto::sha256(&der(0x30, &[RSA.to_vec(), der(0x03, &bits)].concat())))
 }
 
 /// A number above zero, which has a zero byte in front where its first bit would say that it is below.
@@ -385,7 +386,8 @@ impl Statement {
         self
     }
 
-    /// How long to wait for the statement to end, instead of a minute.
+    /// How long to wait for the statement to end, instead of a minute. It is asked once more when that time
+    /// is over, and like any request this one may take as long as the connection allows.
     pub fn wait(mut self, time: Duration) -> Statement {
         self.wait = time;
         self

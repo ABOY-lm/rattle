@@ -403,6 +403,18 @@ fn an_answer_of_another_job_is_not_followed() {
 }
 
 #[test]
+fn names_of_pages_that_go_round_are_an_error() {
+    let page = |rest: &str| done(&format!(r#"{SCHEMA},"rows":[]{rest}"#));
+    let fake = Fake::new(vec![page(r#","pageToken":"a""#), page(r#","pageToken":"b""#), page(r#","pageToken":"a""#), page("")]);
+    let warehouse = fake.warehouse();
+    let mut answer = warehouse.query(&people()).unwrap();
+    assert_eq!(answer.next_page(), Ok(Some(vec![])));
+    assert_eq!(answer.next_page(), Err(Error::Unreadable));
+    assert_eq!(answer.next_page(), Ok(Some(vec![])));
+    assert_eq!(answer.next_page(), Ok(None));
+}
+
+#[test]
 fn a_statement_says_how_many_rows_it_changed() {
     let fake = Fake::new(vec![done(r#""numDmlAffectedRows":"3","totalRows":"3","errors":[{"reason":"stopped","message":"x"},{"reason":"a b"}]"#)]);
     let warehouse = fake.warehouse();
@@ -475,6 +487,14 @@ fn a_load_goes_in_batches() {
         assert_eq!(ids(&sent), requests);
     }
 
+    // The commas between three rows count too.
+    let fake = Fake::new(vec![taken("")]);
+    fake.warehouse().load("shop", "people", &people_to_load(3)).unwrap();
+    let most = fake.requests()[0].body.len() - 1;
+    let fake = Fake::new(vec![taken(""), taken("")]);
+    fake.warehouse().in_batches_of(500, most).load("shop", "people", &people_to_load(3)).unwrap();
+    assert_eq!(ids(&fake.requests()), [vec!["row-0", "row-1"], vec!["row-2"]]);
+
     // No rows are no request.
     assert_eq!(nobody().load("shop", "people", &[]), Ok(Loaded::default()));
 }
@@ -483,7 +503,7 @@ fn a_load_goes_in_batches() {
 fn a_row_that_cannot_be_sent_stops_no_other() {
     let row = |columns: Vec<(&str, Value)>| Row { id: None, columns: columns.into_iter().map(|(n, v)| (n.to_string(), v)).collect() };
     let mut deep = Value::Int(1);
-    for _ in 0..15 {
+    for _ in 0..16 {
         deep = Value::Record(vec![("a".into(), deep)]);
     }
     let Value::Record(just) = deep.clone() else { panic!() };
@@ -519,6 +539,31 @@ fn a_row_that_cannot_be_sent_stops_no_other() {
     let fake = Fake::new(vec![taken(r#"{"index":0,"errors":[{"reason":"invalid"}]}"#)]);
     let loaded = fake.warehouse().load("shop", "people", &[person(0), row(vec![("", Value::Null)])]).unwrap();
     assert_eq!(loaded.refused, [refused(0, "", "invalid"), refused(1, "", "badColumnName")]);
+}
+
+#[test]
+fn rows_that_a_bad_one_stopped_are_sent_again() {
+    let stopped = |place: usize| format!(r#"{{"index":{place},"errors":[{{"reason":"stopped"}}]}}"#);
+    let bad = r#"{"index":1,"errors":[{"reason":"invalid"}]}"#;
+    let first = || taken(&[stopped(0), bad.to_string(), stopped(2), stopped(3)].join(","));
+    let rows = people_to_load(4);
+    let fake = Fake::new(vec![first(), taken("")]);
+    assert_eq!(fake.warehouse().load("shop", "people", &rows), Ok(Loaded { inserted: 3, refused: vec![refused(1, "", "invalid")] }));
+    let sent: Vec<usize> = fake.requests().iter().map(|request| request.body.matches(r#""json""#).count()).collect();
+    assert_eq!(sent, [4, 3]);
+
+    // If nothing is said to be bad, they would only be stopped again.
+    let fake = Fake::new(vec![taken(&stopped(1))]);
+    assert_eq!(fake.warehouse().load("shop", "people", &rows), Ok(Loaded { inserted: 3, refused: vec![refused(1, "", "stopped")] }));
+    assert_eq!(fake.requests().len(), 1);
+
+    // All four are looked at again, and some may be in the table already.
+    let some = taken(&[stopped(0), bad.to_string()].join(","));
+    for (first, second, in_doubt) in [(first(), 404, 0), (first(), 503, 4), (some, 404, 4)] {
+        let fake = Fake::new(vec![first, refusal(second, "a")]);
+        let end = fake.warehouse().load("shop", "people", &rows).unwrap_err();
+        assert_eq!((end.loaded, end.next, end.in_doubt), (Loaded::default(), 0, in_doubt), "{second}");
+    }
 }
 
 #[test]
@@ -616,7 +661,7 @@ fn a_token_goes_to_this_machine_or_over_tls() {
     for address in ["https://example.org", "https://example.org/", "http://localhost:1", "http://127.0.0.1:1", "http://[::1]:1"] {
         assert_eq!(at(address), None, "{address}");
     }
-    for address in ["http://example.org", "http://localhost.example.org", "http://10.0.0.1", "https://example.org/a", "ftp://localhost", ""] {
+    for address in ["http://example.org", "http://localhost.example.org", "http://10.0.0.1", "https://example.org/a", "https://example.org#a", "https://example.org/#", "ftp://localhost", ""] {
         assert!(matches!(at(address), Some(Error::BadName(_))), "{address}");
     }
 }

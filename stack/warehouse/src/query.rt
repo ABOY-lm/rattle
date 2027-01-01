@@ -9,6 +9,7 @@ use crate::client::{is_location, word, Warehouse};
 use crate::value::{cells, columns, is_name, object, string, Column, Value};
 use crate::Error;
 use json::Value as Json;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// A statement in GoogleSQL, and what it needs.
@@ -39,7 +40,8 @@ impl Query {
         self
     }
 
-    /// How long to wait for the statement to end, instead of a minute.
+    /// How long to wait for the statement to end, instead of a minute. It is asked once more when that time
+    /// is over, and like any request this one may take as long as the connection allows.
     pub fn wait(mut self, time: Duration) -> Query {
         self.wait = time;
         self
@@ -54,7 +56,7 @@ impl Query {
     /// The request that starts the query.
     fn body(&self, location: Option<&str>, wait: u64) -> Result<String, Error> {
         let mut parameters: Vec<Json> = Vec::with_capacity(self.parameters.len());
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         for (name, value) in &self.parameters {
             if !is_name(name, 128) {
                 return Err(Error::BadParameter("not the name of a parameter"));
@@ -96,6 +98,8 @@ pub struct Answer<'a> {
     first: Option<Vec<Vec<Value>>>,
     /// Names the next page.
     next: Option<String>,
+    /// The names of all pages until then.
+    named: HashSet<String>,
 }
 
 /// Where the service keeps the answer.
@@ -141,6 +145,7 @@ impl Warehouse {
             seen: 0,
             first: None,
             next: None,
+            named: HashSet::new(),
         };
         read.first = Some(read.take(&answer)?).filter(|rows| !rows.is_empty());
         Ok(read)
@@ -230,8 +235,8 @@ impl Answer<'_> {
             Some(token) => Some(token.as_str().ok_or(Error::Unreadable)?.to_string()).filter(|token| !token.is_empty()),
             None => None,
         };
-        // The page that it names would be this one again, without an end.
-        if next.is_some() && next == self.next {
+        // The pages from the one that it names on would come again, without an end.
+        if next.as_ref().is_some_and(|next| self.named.contains(next)) {
             return Err(Error::Unreadable);
         }
         let seen = self.seen.saturating_add(rows.len() as u64);
@@ -241,6 +246,7 @@ impl Answer<'_> {
                 return Err(Error::Incomplete);
             }
         }
+        self.named.extend(next.clone());
         (self.seen, self.next) = (seen, next);
         Ok(rows)
     }

@@ -145,6 +145,13 @@ fn pages_that_do_not_add_up_are_an_error() {
         assert_eq!(answer.next_page(), Ok(Some(read(2..3))));
         assert_eq!(answer.next_page(), Ok(None));
     }
+    // Names of pages that go round.
+    let named = |name: &str| page(0..0, &format!(r#","NextToken":"{name}""#));
+    let fake = ended(vec![named("a"), named("b"), named("a")]);
+    let redshift = of(&fake);
+    let mut answer = redshift.query(&people()).unwrap();
+    while answer.next_page().is_ok_and(|rows| rows.is_some_and(|rows| rows.is_empty())) {}
+    assert_eq!(fake.requests().len(), 5);
 }
 
 #[test]

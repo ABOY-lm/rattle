@@ -11,6 +11,7 @@ use crate::Error;
 use ::client::Roots;
 use aws::{Api, Keys};
 use json::Value as Json;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -129,7 +130,7 @@ impl Redshift {
         }
         let rows = number(&end, "ResultRows")?;
         let mut answer =
-            Answer { redshift: self, id, columns: Vec::new(), total: None, changed: None, seen: 0, first: None, next: None };
+            Answer { redshift: self, id, columns: Vec::new(), total: None, changed: None, seen: 0, first: None, next: None, named: HashSet::new() };
         match end.get("HasResultSet") {
             Some(Json::Bool(true)) => {
                 let page = answer.page(None)?;
@@ -281,7 +282,8 @@ impl Statement {
         self
     }
 
-    /// How long to wait for the statement to end, instead of a minute.
+    /// How long to wait for the statement to end, instead of a minute. It is asked once more when that time
+    /// is over, and like any request this one may take as long as the connection allows.
     pub fn wait(mut self, time: Duration) -> Statement {
         self.wait = time;
         self
@@ -289,7 +291,7 @@ impl Statement {
 
     /// The values of the statement in the form of the service.
     fn parameters(&self) -> Result<Vec<Json>, Error> {
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         let one = |(name, value): &(String, Value)| {
             if !is_name(name, 128) {
                 return Err(Error::BadParameter("not the name of a parameter"));
@@ -322,6 +324,8 @@ pub struct Answer<'a> {
     first: Option<Vec<Vec<Value>>>,
     /// Names the next page.
     next: Option<String>,
+    /// The names of all pages until then.
+    named: HashSet<String>,
 }
 
 impl Answer<'_> {
@@ -368,14 +372,15 @@ impl Answer<'_> {
             Some(Json::Null) | None => None,
             Some(token) => Some(token.as_str().ok_or(Error::Unreadable)?.to_string()).filter(|token| !token.is_empty()),
         };
-        // The page that it names would be this one again, without an end.
-        if next.is_some() && next == self.next {
+        // The pages from the one that it names on would come again, without an end.
+        if next.as_ref().is_some_and(|next| self.named.contains(next)) {
             return Err(Error::Unreadable);
         }
         let seen = self.seen.saturating_add(rows.len() as u64);
         if self.total.is_some_and(|total| seen > total || (next.is_none() && seen != total)) {
             return Err(Error::Incomplete);
         }
+        self.named.extend(next.clone());
         (self.seen, self.next) = (seen, next);
         Ok(rows)
     }
@@ -401,7 +406,7 @@ impl Insert {
             return Err("noColumns");
         }
         let (mut names, mut values, mut parameters) = (Vec::new(), Vec::new(), Vec::new());
-        let mut known = std::collections::HashSet::new();
+        let mut known = HashSet::new();
         for (number, (name, value)) in row.columns.iter().enumerate() {
             if !is_name(name, 127) {
                 return Err("badColumnName");

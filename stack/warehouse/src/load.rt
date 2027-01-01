@@ -82,15 +82,22 @@ impl Loaded {
 
 /// The rows of one request.
 struct Batch {
-    body: String,
-    /// The place of each in what the caller gave.
-    rows: Vec<usize>,
+    /// The place of each in what the caller gave, and its text.
+    rows: Vec<(usize, String)>,
+    /// The bytes of the request.
+    size: usize,
 }
 
 impl Batch {
     /// A request with no row in it yet.
     fn new() -> Batch {
-        Batch { body: HEAD.to_string(), rows: Vec::new() }
+        Batch { rows: Vec::new(), size: HEAD.len() + TAIL.len() }
+    }
+
+    /// Adds a row, and the comma before it.
+    fn push(&mut self, place: usize, text: String) {
+        self.size += text.len() + usize::from(!self.rows.is_empty());
+        self.rows.push((place, text));
     }
 }
 
@@ -115,15 +122,11 @@ impl Warehouse {
                     continue;
                 }
             };
-            let full = batch.rows.len() >= self.most_rows || batch.body.len() + 1 + text.len() + TAIL.len() > self.most_bytes;
+            let full = batch.rows.len() >= self.most_rows || batch.size + 1 + text.len() > self.most_bytes;
             if full && !batch.rows.is_empty() {
                 self.insert(&url, std::mem::replace(&mut batch, Batch::new()), &mut loaded)?;
             }
-            if !batch.rows.is_empty() {
-                batch.body.push(',');
-            }
-            batch.body.push_str(&text);
-            batch.rows.push(place);
+            batch.push(place, text);
         }
         if !batch.rows.is_empty() {
             self.insert(&url, batch, &mut loaded)?;
@@ -146,22 +149,47 @@ impl Warehouse {
     }
 
     /// Sends one request, and counts its rows as loaded or as refused.
-    fn insert(&self, url: &str, mut batch: Batch, loaded: &mut Loaded) -> Result<(), Stopped> {
-        batch.body.push_str(TAIL);
-        let answer = self.send(url, Some(&batch.body)).and_then(|answer| refusals(&answer, &batch.rows).ok_or(Error::Unreadable));
-        match answer {
-            Ok(refused) => {
-                loaded.inserted += batch.rows.len() - refused.len();
-                loaded.refused.extend(refused);
-                Ok(())
+    ///
+    /// For some faults the service takes none of the rows, and says `stopped` of each good one: those go again without
+    /// the bad ones.
+    fn insert(&self, url: &str, batch: Batch, loaded: &mut Loaded) -> Result<(), Stopped> {
+        let Batch { mut rows, .. } = batch;
+        let before = loaded.inserted;
+        let first = rows.first().map_or(0, |(place, _)| *place);
+        let end = rows.last().map_or(first, |(last, _)| last + 1);
+        loop {
+            let places: Vec<usize> = rows.iter().map(|(place, _)| *place).collect();
+            let texts: Vec<&str> = rows.iter().map(|(_, text)| &**text).collect();
+            let body = [HEAD, &texts.join(","), TAIL].concat();
+            let answer = self.send(url, Some(&body)).and_then(|answer| refusals(&answer, &places).ok_or(Error::Unreadable));
+            let refused = match answer {
+                Ok(refused) => refused,
+                Err(error) => {
+                    let unknown = matches!(error, Error::Connection(_) | Error::Unreadable | Error::Service(500.., _));
+                    // Rows from `first` on that an earlier round did put there are not settled for the caller.
+                    let some = loaded.inserted > before;
+                    loaded.inserted = before;
+                    return Err(loaded.stop(first, if unknown || some { end - first } else { 0 }, error));
+                }
+            };
+            loaded.inserted += places.len() - refused.len();
+            let (good, bad): (Vec<Refused>, Vec<Refused>) = refused.into_iter().partition(Refused::only_stopped);
+            // Without a bad row among them, they would only be stopped again.
+            if good.is_empty() || bad.is_empty() {
+                loaded.refused.extend(good);
+                loaded.refused.extend(bad);
+                return Ok(());
             }
-            Err(error) => {
-                let next = batch.rows.first().copied().unwrap_or(0);
-                let end = batch.rows.last().map_or(next, |last| last + 1);
-                let unknown = matches!(error, Error::Connection(_) | Error::Unreadable | Error::Service(500.., _));
-                Err(loaded.stop(next, if unknown { end - next } else { 0 }, error))
-            }
+            loaded.refused.extend(bad);
+            rows.retain(|(place, _)| good.iter().any(|refused| refused.row == *place));
         }
+    }
+}
+
+impl Refused {
+    /// Whether nothing is wrong with the row but that another one in its request was bad.
+    fn only_stopped(&self) -> bool {
+        !self.problems.is_empty() && self.problems.iter().all(|problem| problem.reason == "stopped")
     }
 }
 
@@ -175,7 +203,7 @@ impl Row {
             }
             fields.push(("insertId", string(id)));
         }
-        fields.push(("json", record(&self.columns, 1)?));
+        fields.push(("json", record(&self.columns, 0)?));
         let text = json::encode(&object(fields));
         if HEAD.len() + text.len() + TAIL.len() > most { Err("tooLarge") } else { Ok(text) }
     }

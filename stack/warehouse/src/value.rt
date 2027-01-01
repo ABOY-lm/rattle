@@ -5,10 +5,10 @@
 
 //! What a cell of the warehouse holds, and how it is written and read in JSON.
 
+use aws::base64;
 use datetime::zone::Offset;
 use datetime::DateTime;
 use json::Value as Json;
-use session::base64url;
 
 /// How deep records may be in records: the most that a table can have.
 const MOST_DEEP: usize = 15;
@@ -135,7 +135,7 @@ impl Value {
             Value::Float(number) if number.is_nan() => "NaN".to_string(),
             Value::Float(number) if number.is_infinite() => if *number > 0.0 { "Infinity" } else { "-Infinity" }.to_string(),
             Value::Float(number) => format!("{number:?}"),
-            Value::Bytes(bytes) => base64(bytes),
+            Value::Bytes(bytes) => base64::encode(bytes),
             Value::Timestamp(micros) => timestamp(*micros)?,
             Value::Text(text) | Value::Numeric(text) | Value::BigNumeric(text) | Value::Date(text) | Value::Time(text)
             | Value::DateTime(text) | Value::Json(text) | Value::Other(text) => text.clone(),
@@ -270,7 +270,7 @@ fn single(column: &Column, cell: &Json) -> Option<Value> {
         Type::Int => Value::Int(text.parse().ok()?),
         Type::Float => Value::Float(text.parse().ok()?),
         Type::Timestamp => Value::Timestamp(text.parse().ok()?),
-        Type::Bytes => Value::Bytes(from_base64(text)?),
+        Type::Bytes => Value::Bytes(base64::decode(text)?),
         Type::Text => Value::Text(owned()),
         Type::Numeric => Value::Numeric(owned()),
         Type::BigNumeric => Value::BigNumeric(owned()),
@@ -301,22 +301,4 @@ fn timestamp(micros: i64) -> Option<String> {
 pub(crate) fn utc(seconds: i64, nanos: u32) -> Option<String> {
     let time = DateTime::from_unix(seconds, nanos, Offset::east(0)?)?;
     (1..=9999).contains(&time.date().year()).then(|| time.rfc3339())
-}
-
-/// The base64 with `+`, `/` and padding, which the service uses.
-pub(crate) fn base64(bytes: &[u8]) -> String {
-    let mut text = base64url::encode(bytes).replace('-', "+").replace('_', "/");
-    while !text.len().is_multiple_of(4) {
-        text.push('=');
-    }
-    text
-}
-
-/// The bytes that `text` writes in base64, read strictly.
-fn from_base64(text: &str) -> Option<Vec<u8>> {
-    let digits = text.trim_end_matches('=');
-    if !text.len().is_multiple_of(4) || text.len() - digits.len() > 2 || text.contains(['-', '_']) {
-        return None;
-    }
-    base64url::decode(&digits.replace('+', "-").replace('/', "_")).ok()
 }
