@@ -770,7 +770,7 @@ impl<S: Read + Write> Session<'_, S> {
             self.send_body(stream, &[], true)?;
             return Ok(());
         };
-        let fields = catch_unwind(AssertUnwindSafe(trailers)).ok().and_then(trailer_fields);
+        let fields = catch_unwind(AssertUnwindSafe(|| trailers())).ok().and_then(trailer_fields);
         let Some(fields) = fields else {
             self.conn.reset(stream, ErrorCode::INTERNAL_ERROR);
             return self.flush();
@@ -827,8 +827,8 @@ const CONNECTION_FIELDS: [&str; 5] = ["connection", "keep-alive", "proxy-connect
 fn trailer_fields(fields: Vec<(String, String)>) -> Option<Vec<Header>> {
     fields.into_iter().map(|(name, value)| {
         Response::check_header(&name, &value).ok()?;
-        let name = name.to_ascii_lowercase();
-        if CONNECTION_FIELDS.contains(&name.as_str()) || matches!(name.as_str(),
+        let lower = name.to_ascii_lowercase();
+        if CONNECTION_FIELDS.contains(&lower.as_str()) || matches!(lower.as_str(),
             "content-length" | "host" | "trailer" | "te" |
             "authorization" | "proxy-authorization" | "www-authenticate" | "proxy-authenticate" | "cookie" | "set-cookie" |
             "content-encoding" | "content-type" | "content-range" | "content-language" | "content-location" | "content-disposition" |
@@ -837,7 +837,7 @@ fn trailer_fields(fields: Vec<(String, String)>) -> Option<Vec<Header>> {
         ) {
             return None;
         }
-        Some(Header::new(name.as_bytes(), value.as_bytes()))
+        Some(Header::new(lower.as_bytes(), value.as_bytes()))
     }).collect()
 }
 

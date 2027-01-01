@@ -682,7 +682,7 @@ fn trailers_follow_whole_streamed_and_empty_bodies_in_ending_headers() {
         "empty-stream" => Response::streaming(200, std::iter::empty()).with_trailers(Vec::new),
         _ => unreachable!(),
     });
-    let out = Client::new().get(1, "/whole").get(3, "/streamed").get(5, "/empty").get(7, "/empty-stream").answer(&router);
+    let out = Client::new().get(1, "/whole").get(3, "/streamed").get(5, "/empty").get(7, "/empty-stream").run(&router, 7);
     assert!(matches!(out.stream_frames(1).as_slice(), [
         Frame::Headers { end_stream: false, .. }, Frame::Data { end_stream: false, .. }, Frame::Headers { end_stream: true, .. },
     ]));
@@ -714,7 +714,8 @@ fn trailers_follow_whole_streamed_and_empty_bodies_in_ending_headers() {
 #[test]
 fn responses_without_trailers_end_in_the_same_frames_as_before() {
     let (_, router) = counted();
-    let out = Client::new().get(1, "/hi").get(3, "/chunks").get(5, "/nocontent").answer(&router);
+    let router = router.route("GET", "/empty", Box::new(|_: &Call| Response::new(200)) as Handler);
+    let out = Client::new().get(1, "/hi").get(3, "/chunks").get(5, "/nocontent").get(7, "/empty").run(&router, 7);
     assert!(matches!(out.stream_frames(1).as_slice(), [
         Frame::Headers { end_stream: false, .. }, Frame::Data { end_stream: true, data, .. },
     ] if data == b"hi"));
@@ -723,6 +724,7 @@ fn responses_without_trailers_end_in_the_same_frames_as_before() {
         Frame::Data { end_stream: false, data: second, .. }, Frame::Data { end_stream: true, data: end, .. },
     ] if first == b"ab" && second == b"cd" && end.is_empty()));
     assert!(matches!(out.stream_frames(5).as_slice(), [Frame::Headers { end_stream: true, .. }]));
+    assert!(matches!(out.stream_frames(7).as_slice(), [Frame::Headers { end_stream: true, .. }]));
 }
 
 #[test]
@@ -744,7 +746,7 @@ fn failed_or_wrong_length_bodies_never_compute_trailers() {
             Vec::new()
         })
     });
-    let out = Client::new().get(1, "/cut").get(3, "/short").get(5, "/long").get(7, "/first").answer(&router);
+    let out = Client::new().get(1, "/cut").get(3, "/short").get(5, "/long").get(7, "/first").run(&router, 7);
     for (stream, body) in [(1, "ab"), (3, "ab"), (5, "")] {
         let reply = out.on(stream);
         assert_eq!((reply.status, reply.ended, reply.reset), (200, false, Some(ErrorCode::INTERNAL_ERROR)));
@@ -775,12 +777,15 @@ fn head_and_bodyless_statuses_never_compute_trailers_or_read_pieces() {
     });
     let out = Client::new()
         .headers(1, &[(":method", "HEAD"), (":scheme", "http"), (":path", "/200"), (":authority", "a")], true)
-        .get(3, "/204").get(5, "/205").get(7, "/304").answer(&router);
+        .get(3, "/204").get(5, "/205").get(7, "/304").run(&router, 7);
     for (stream, status) in [(1, 200), (3, 204), (5, 205), (7, 304)] {
         assert_eq!(out.on(stream).status, status);
         assert!(matches!(out.stream_frames(stream).as_slice(), [Frame::Headers { end_stream: true, .. }]));
     }
     assert_eq!(out.on(1).field("content-length"), Some("2"));
+    for stream in [3, 5, 7] {
+        assert_eq!(out.on(stream).field("content-length"), None);
+    }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
@@ -802,7 +807,7 @@ fn bad_trailers_reset_the_stream_after_its_head_and_body() {
             let bad = bad.clone();
             Response::text(200, "ab").with_trailers(move || vec![("x-valid".into(), "ok".into()), (bad, value.into())])
         });
-        let out = Client::new().get(1, "/bad").answer(&router);
+        let out = Client::new().get(1, "/bad").run(&router, 7);
         assert!(matches!(out.stream_frames(1).as_slice(), [
             Frame::Headers { end_stream: false, .. }, Frame::Data { end_stream: false, .. },
             Frame::RstStream { code: ErrorCode::INTERNAL_ERROR, .. },
@@ -838,6 +843,9 @@ fn http_1_responses_with_trailers_have_the_same_wire_bytes() {
             let mut pipe = Pipe { step: 7, input: Cursor::new(b"GET /test HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n".to_vec()), output: Vec::new() };
             handle(&mut pipe, &router).unwrap();
             assert!(pipe.output.starts_with(b"HTTP/1.1 200 OK\r\n"));
+            let date_lines: Vec<_> = pipe.output.split(|byte| *byte == b'\n').take_while(|line| *line != b"\r")
+                .filter(|line| line.starts_with(b"Date:")).collect();
+            assert_eq!(date_lines, vec![b"Date: Thu, 01 Jan 1970 00:00:00 GMT\r".as_slice()]);
             pipe.output
         };
         assert_eq!(answer(true), answer(false), "{kind}");
