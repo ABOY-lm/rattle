@@ -17,14 +17,14 @@
 //! of the role) the snapshot is taken by the first statement, the lock
 //! itself, before the wait, and a second process would not see what the
 //! first one wrote. The table is taken only from this role, the database's
-//! owner or a superuser (`postgres::migrate::trusted_table`), before it is
+//! owner or a superuser (`postgres::migrate::trusted_table`), and locked, before it is
 //! read and again before it is written. Statements that PostgreSQL refuses inside a transaction
 //! (`CREATE INDEX CONCURRENTLY`, for one) cannot be a migration.
 
 use db::engine::Output;
 use db::store::Database;
 use db::value::Value;
-use postgres::migrate::{lock_trusted_table, trusted_table};
+use postgres::migrate::{lock_trusted_table, lock_trusted_table_to_read};
 
 use crate::run::{Applied, Backend, TABLE};
 
@@ -34,6 +34,8 @@ pub const LOCK_KEY: i64 = 0x7261_7474_6c65_6d67;
 
 /// How a step of `postgres` begins. Not left to the database's default: see the top of this file.
 const BEGIN_POSTGRES: &str = "BEGIN ISOLATION LEVEL READ COMMITTED";
+/// The same for reading the records when no transaction is open.
+const BEGIN_POSTGRES_READ: &str = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY";
 
 fn bad(what: &str) -> String {
     format!("the table {TABLE} has a bad {what}")
@@ -102,6 +104,22 @@ impl Backend for Database {
     }
 }
 
+/// The records in the table, inside a transaction that is open; none if there is no table.
+fn read_applied(conn: &mut postgres::Connection) -> Result<Vec<Applied>, String> {
+    let shown = |e: postgres::Error| e.to_string();
+    let Some(table) = lock_trusted_table_to_read(conn, TABLE).map_err(shown)? else { return Ok(Vec::new()) };
+    let rows = conn.query(&format!("SELECT version, name, checksum, applied_at FROM {table} ORDER BY version"), &[]).map_err(shown)?;
+    let mut out = Vec::new();
+    for row in &rows {
+        let version = row.get_i64(0).map_err(shown)?.and_then(|v| u64::try_from(v).ok()).ok_or_else(|| bad("version"))?;
+        let name = row.get_text(1).map_err(shown)?.ok_or_else(|| bad("name"))?;
+        let checksum = row.get_text(2).map_err(shown)?.ok_or_else(|| bad("checksum"))?;
+        let applied_at = row.get_i64(3).map_err(shown)?.ok_or_else(|| bad("time"))?;
+        out.push(Applied { version, name: name.to_string(), checksum: checksum.to_string(), applied_at });
+    }
+    Ok(out)
+}
+
 impl Backend for postgres::Connection {
     fn in_transaction(&self) -> bool {
         self.tx_status() != postgres::TxStatus::Idle
@@ -129,18 +147,14 @@ impl Backend for postgres::Connection {
     }
 
     fn applied(&mut self) -> Result<Vec<Applied>, String> {
-        let shown = |e: postgres::Error| e.to_string();
-        let Some(table) = trusted_table(self, TABLE).map_err(shown)? else { return Ok(Vec::new()) };
-        let rows = self.query(&format!("SELECT version, name, checksum, applied_at FROM {table} ORDER BY version"), &[]).map_err(shown)?;
-        let mut out = Vec::new();
-        for row in &rows {
-            let version = row.get_i64(0).map_err(shown)?.and_then(|v| u64::try_from(v).ok()).ok_or_else(|| bad("version"))?;
-            let name = row.get_text(1).map_err(shown)?.ok_or_else(|| bad("name"))?;
-            let checksum = row.get_text(2).map_err(shown)?.ok_or_else(|| bad("checksum"))?;
-            let applied_at = row.get_i64(3).map_err(shown)?.ok_or_else(|| bad("time"))?;
-            out.push(Applied { version, name: name.to_string(), checksum: checksum.to_string(), applied_at });
+        // `apply` asks inside its own transaction, `status` in none, and the lock needs one. It writes nothing.
+        if Backend::in_transaction(self) {
+            return read_applied(self);
         }
-        Ok(out)
+        self.execute(BEGIN_POSTGRES_READ, &[]).map_err(|e| e.to_string())?;
+        let rows = read_applied(self);
+        let ended = Backend::rollback(self);
+        rows.and_then(|rows| ended.map(|()| rows))
     }
 
     fn record(&mut self, applied: &Applied) -> Result<(), String> {

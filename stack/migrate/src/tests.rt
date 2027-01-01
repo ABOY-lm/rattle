@@ -563,7 +563,9 @@ fn a_postgres_table_of_another_role_is_neither_read_nor_written() {
         let (port, server) = recording_server(fault);
         let config = postgres::Config::new("127.0.0.1", port, "alice").database("shop");
         let mut conn = postgres::Connection::connect(&config, &postgres::Options::default()).unwrap();
-        let (applied, recorded) = (conn.applied(), conn.record(&record));
+        // The first in no transaction, as `status` does it; the other two in one that is open.
+        let (applied, recorded, again) = (conn.applied(), conn.record(&record), conn.applied());
+        assert_eq!(applied, again);
         drop(conn);
         let seen = server.join().unwrap();
         (applied, recorded, seen.into_iter().map(|sql| sql.split(" (").next().unwrap().to_string()).collect::<Vec<_>>())
@@ -573,19 +575,26 @@ fn a_postgres_table_of_another_role_is_neither_read_nor_written() {
     let (applied, recorded, seen) = run(Some("belongs to the role mallory"));
     assert!(applied.unwrap_err().contains("the table public.schema_migrations belongs to the role mallory"));
     assert!(recorded.unwrap_err().contains("belongs to the role mallory"));
-    assert_eq!(seen, [look, level, look]);
+    let (begin, end) = ("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY", "ROLLBACK");
+    assert_eq!(seen, [begin, level, look, end, level, look, level, look]);
     // One that is this role's own: read, and locked before it is written, by its full name.
     let (applied, recorded, seen) = run(None);
     assert_eq!((applied, recorded), (Ok(Vec::new()), Ok(())));
-    assert_eq!(seen, [
+    let read = [
+        level,
+        look,
+        "LOCK TABLE public.schema_migrations IN ACCESS SHARE MODE",
         look,
         "SELECT version, name, checksum, applied_at FROM public.schema_migrations ORDER BY version",
+    ];
+    let write = [
         level,
         look,
         "LOCK TABLE public.schema_migrations IN ROW EXCLUSIVE MODE",
         look,
         "INSERT INTO public.schema_migrations",
-    ]);
+    ];
+    assert_eq!(seen, [&[begin][..], &read, &[end], &write, &read].concat());
 }
 
 /// What a role that may create tables in the schema can do before, or beside, the role that migrates. On a real
@@ -813,6 +822,29 @@ fn postgres_runs_no_code_of_a_role_that_shadows_or_races() {
             wrong.push(format!("{library} trigger while waiting: {result:?}, code of another role ran: {ran:?}"));
         }
         run(&mut admin, &["DROP TABLE public.schema_migrations"]);
+        // The owner of the schema puts a table of its own in the place of the trusted one, between the look and the read.
+        let mut v = open("migrate_test_v", "v", "migrate_shadow");
+        assert_eq!(go(&mut v, &[], &[]), Ok(0));
+        run(&mut admin, &["ALTER SCHEMA public OWNER TO migrate_test_w"]);
+        run(&mut w, &[
+            "BEGIN",
+            "DROP TABLE public.schema_migrations",
+            "CREATE TABLE public.schema_migrations (version bigint, name pg_catalog.text, sql_sha256 pg_catalog.text, checksum pg_catalog.text, applied_at bigint)",
+            "GRANT SELECT ON public.schema_migrations TO migrate_test_v",
+        ]);
+        let result = std::thread::scope(|scope| {
+            let migrating = scope.spawn(|| go(&mut v, &[users], &mine));
+            while admin.query("SELECT 1 FROM pg_locks WHERE locktype = 'relation' AND NOT granted", &[]).unwrap().get(0).is_none() {
+                assert!(!migrating.is_finished(), "the migration did not wait");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            run(&mut w, &["COMMIT"]);
+            migrating.join().unwrap()
+        });
+        if !result.as_ref().is_err_and(|e| e.contains("belongs to the role migrate_test_w")) {
+            wrong.push(format!("{library} table swapped while waiting: {result:?}"));
+        }
+        run(&mut admin, &["DROP TABLE public.schema_migrations", "ALTER SCHEMA public OWNER TO CURRENT_USER"]);
     }
     // The exported lock refuses a transaction whose look after the lock would be stale.
     let mut v = open("migrate_test_v", "v", "migrate_shadow");

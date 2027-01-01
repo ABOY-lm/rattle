@@ -92,6 +92,10 @@ enforcement:
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder
   - test:.github/scripts/test_stack_controls.py::test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code
   - gate:.github/scripts/ci_controls.py
+  a-table-trusted-before-its-lock-and-read-after-it:
+  - test:stack/postgres/src/migrate_tests.rt::a_table_put_in_the_place_of_the_trusted_one_is_refused_before_a_row_of_it_is_read
+  - test:stack/migrate/src/tests.rt::a_postgres_table_of_another_role_is_neither_read_nor_written
+  - gate:stack/controls.py
   a-taken-change-tested-without-its-dependants:
   - test:stack/db/src/tests.rt::a_change_that_is_in_the_file_is_not_rolled_back
   - gate:stack/controls.py
@@ -735,6 +739,10 @@ lessons:
     cause: 'stack/controls.py starts each test program in a process group of its own, so the signal that stopped the run never reached them. Two test programs of a run of 23 Dec 2026 still ran four days later, and each stopped run left its copies of stack/ in the temporary folder'
     prevention: 'A tool that starts programs in groups of their own ends every one of those groups itself when it is told to stop (SIGTERM, SIGINT, SIGHUP), starts nothing more, and leaves through the code that takes its temporary folder away'
     guards: [.github/scripts/test_stack_controls.py StopsTestsThatRunAway in the repo checks job]
+  a-table-trusted-before-its-lock-and-read-after-it:
+    cause: 'The migrations looked at the owner of their table and read its rows in a later statement, without a lock, so the owner of the schema could put another table in its place in between. The first repair locked the table also where no transaction was open, and PostgreSQL refuses that. The scripted servers said yes to everything, and only the run against a real server failed.'
+    prevention: 'A look whose answer a later statement relies on holds a lock over both, and looks again after the lock. A scripted test names every statement in order, the BEGIN and the end of its transaction too. A change of what is sent to a server runs against a real one before it is pushed.'
+    guards: ['stack/postgres/src/migrate_tests.rt', 'stack/migrate/src/tests.rt, which runs against a real server too when MIGRATE_POSTGRES names one', 'planted bugs in stack/controls.py']
   a-taken-change-tested-without-its-dependants:
     cause: 'Commits for stack/ were tested with the crates that they change and not with the crates that use those. The new Date header of server broke the tests of serverless, and a review found that db could report a change as rolled back that was already in its file.'
     prevention: 'After a pick, the tests of every crate that depends on a changed one run too, and the planted bugs of the changed files. A function that can fail after it changed the file says so in its error, and the memory follows the file.'

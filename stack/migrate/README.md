@@ -21,7 +21,7 @@ The same calls take a `postgres::Connection`.
 |---|---|
 | `Migration` | A version (1 up to `i64::MAX`), a name and the SQL text. A `&'static [Migration]`, so an app can `include_str!` its files |
 | `apply`, `apply_at` | Makes the table, checks the list against it, runs what is missing, in order. Returns the versions it ran. `apply_at` takes the time to record (seconds since 1970); `apply` reads the clock |
-| `status` | `Status { current, pending }` and every refusal `apply` would give, with no write (not even the table) |
+| `status` | `Status { current, pending }` and every refusal `apply` would give, with no write (not even the table). On PostgreSQL an open transaction must be `READ COMMITTED` |
 | `checksum` | SHA-256 of the SQL in hex, with `\r\n` read as `\n` |
 | `statements` | The SQL split at `;` outside quotes and comments |
 | `Backend` | What a database must do (begin with a lock, commit, roll back, make the table, read and write its rows, run a statement). `Database` and `Connection` have it |

@@ -186,13 +186,29 @@ mod tests {
             self.looks_at_its_table(asked, None, status);
         }
 
-        /// What comes before a record is written.
         /// The question for the isolation level, answered with `level`.
         fn says_its_isolation(&mut self, level: &str) {
             assert_eq!(self.query().0, "SELECT pg_catalog.current_setting('transaction_isolation')");
             self.answer(&[("current_setting", 25)], &[vec![Some(level.as_bytes())]], "SELECT 1", b'T');
         }
 
+        /// What comes before the records are read. What comes after them is `ends_its_read`.
+        fn locks_its_table_to_read(&mut self) {
+            assert_eq!(self.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
+            self.answer(&[], &[], "BEGIN", b'T');
+            self.says_its_isolation("read committed");
+            self.finds_its_table("schema_migrations", b'T');
+            assert_eq!(self.query().0, "LOCK TABLE public.schema_migrations IN ACCESS SHARE MODE");
+            self.answer(&[], &[], "LOCK TABLE", b'T');
+            self.finds_its_table("public.schema_migrations", b'T');
+        }
+
+        fn ends_its_read(&mut self) {
+            assert_eq!(self.query().0, "COMMIT");
+            self.answer(&[], &[], "COMMIT", b'I');
+        }
+
+        /// What comes before a record is written.
         fn locks_its_table(&mut self) {
             self.says_its_isolation("read committed");
             self.finds_its_table("public.schema_migrations", b'T');
@@ -364,12 +380,13 @@ mod tests {
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"), "{sql}");
             assert!(values.is_empty());
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             // What is already applied: nothing.
             let (sql, values) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             assert!(values.is_empty());
-            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
+            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'T');
+            p.ends_its_read();
             // Migration 1, each statement in one transaction with its record.
             assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
@@ -437,7 +454,7 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             // Both are already applied: nothing to run.
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
@@ -448,8 +465,9 @@ mod tests {
                     vec![Some(&b"2"[..]), Some(&b"create_posts"[..]), Some(sql_hash(sql2).as_bytes())],
                 ],
                 "SELECT 2",
-                b'I',
+                b'T',
             );
+            p.ends_its_read();
             // Nothing to apply: straight to the unlock.
             let (sql, values) = p.query();
             assert_eq!(sql, "SELECT pg_catalog.pg_advisory_unlock($1::pg_catalog.int8)");
@@ -480,7 +498,7 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             // Only version 1 is applied.
@@ -488,8 +506,9 @@ mod tests {
                 &[("version", 20), ("name", 25), ("sql_sha256", 25)],
                 &[vec![Some(&b"1"[..]), Some(&b"create_users"[..]), Some(sql_hash(sql1).as_bytes())]],
                 "SELECT 1",
-                b'I',
+                b'T',
             );
+            p.ends_its_read();
             // Only migration 2 runs.
             assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
@@ -528,7 +547,12 @@ mod tests {
             p.takes_the_advisory_lock();
             assert!(p.query().0.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.looks_at_its_table("schema_migrations", Some("belongs to the role mallory"), b'I');
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
+            p.answer(&[], &[], "BEGIN", b'T');
+            p.says_its_isolation("read committed");
+            p.looks_at_its_table("schema_migrations", Some("belongs to the role mallory"), b'T');
+            assert_eq!(p.query().0, "ROLLBACK");
+            p.answer(&[], &[], "ROLLBACK", b'I');
             p.gives_the_advisory_lock_back();
             assert_eq!(p.msg().0, b'X');
         });
@@ -543,6 +567,34 @@ mod tests {
     }
 
     #[test]
+    fn a_table_put_in_the_place_of_the_trusted_one_is_refused_before_a_row_of_it_is_read() {
+        let migrations = [Migration { version: 1, name: "a", sql: "CREATE TABLE a (id BIGINT)" }];
+        let fake = Fake::start(move |p| {
+            p.trust_login();
+            p.takes_the_advisory_lock();
+            assert!(p.query().0.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
+            p.answer(&[], &[], "CREATE TABLE", b'I');
+            assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
+            p.answer(&[], &[], "BEGIN", b'T');
+            p.says_its_isolation("read committed");
+            p.finds_its_table("schema_migrations", b'T');
+            assert_eq!(p.query().0, "LOCK TABLE public.schema_migrations IN ACCESS SHARE MODE");
+            p.answer(&[], &[], "LOCK TABLE", b'T');
+            // The owner of the schema changed it between the look and the lock.
+            p.looks_at_its_table("public.schema_migrations", Some("belongs to the role mallory"), b'T');
+            assert_eq!(p.query().0, "ROLLBACK");
+            p.answer(&[], &[], "ROLLBACK", b'I');
+            p.gives_the_advisory_lock_back();
+            assert_eq!(p.msg().0, b'X');
+        });
+        let mut conn = connect(&fake);
+        let error = migrate(&mut conn, &migrations).unwrap_err();
+        assert!(matches!(&error, Error::Untrusted(text) if text.contains("mallory")), "{error}");
+        drop(conn);
+        fake.finish();
+    }
+
+    #[test]
     fn a_trigger_that_comes_while_a_migration_runs_is_refused_before_the_record() {
         let migrations = [Migration { version: 1, name: "a", sql: "CREATE TABLE a (id BIGINT)" }];
         let fake = Fake::start(move |p| {
@@ -550,9 +602,10 @@ mod tests {
             p.takes_the_advisory_lock();
             assert!(p.query().0.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             assert_eq!(p.query().0, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
-            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
+            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'T');
+            p.ends_its_read();
             assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
             assert_eq!(p.query().0, "CREATE TABLE a (id BIGINT)");
@@ -588,7 +641,7 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             // The stored hash is of the changed text, not the list's text.
@@ -596,8 +649,9 @@ mod tests {
                 &[("version", 20), ("name", 25), ("sql_sha256", 25)],
                 &[vec![Some(&b"1"[..]), Some(&b"create_users"[..]), Some(sql_hash(changed).as_bytes())]],
                 "SELECT 1",
-                b'I',
+                b'T',
             );
+            p.ends_its_read();
             // The lock is still released, then Terminate.
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT pg_catalog.pg_advisory_unlock($1::pg_catalog.int8)");
@@ -622,7 +676,7 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             // Version 2 is in the database but not in the list.
@@ -630,8 +684,9 @@ mod tests {
                 &[("version", 20), ("name", 25), ("sql_sha256", 25)],
                 &[vec![Some(&b"2"[..]), Some(&b"unknown"[..]), Some(sql_hash("SELECT 2").as_bytes())]],
                 "SELECT 1",
-                b'I',
+                b'T',
             );
+            p.ends_its_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT pg_catalog.pg_advisory_unlock($1::pg_catalog.int8)");
             p.answer(&[("pg_advisory_unlock", 25)], &[vec![Some(&b"t"[..])]], "SELECT 1", b'I');
@@ -658,7 +713,7 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
             // Version 2 is applied and version 1 is not: nothing runs.
@@ -666,8 +721,9 @@ mod tests {
                 &[("version", 20), ("name", 25), ("sql_sha256", 25)],
                 &[vec![Some(&b"2"[..]), Some(&b"b"[..]), Some(sql_hash("SELECT 2").as_bytes())]],
                 "SELECT 1",
-                b'I',
+                b'T',
             );
+            p.ends_its_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT pg_catalog.pg_advisory_unlock($1::pg_catalog.int8)");
             p.answer(&[("pg_advisory_unlock", 25)], &[vec![Some(&b"t"[..])]], "SELECT 1", b'I');
@@ -692,10 +748,11 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
-            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
+            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'T');
+            p.ends_its_read();
             // The migration fails: the transaction rolls back, the lock is released.
             assert_eq!(p.query().0, "BEGIN ISOLATION LEVEL READ COMMITTED");
             p.answer(&[], &[], "BEGIN", b'T');
@@ -726,10 +783,11 @@ mod tests {
             let (sql, _) = p.query();
             assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS schema_migrations"));
             p.answer(&[], &[], "CREATE TABLE", b'I');
-            p.finds_its_table("schema_migrations", b'I');
+            p.locks_its_table_to_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT version, name, sql_sha256 FROM public.schema_migrations ORDER BY version");
-            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'I');
+            p.answer(&[("version", 20), ("name", 25), ("sql_sha256", 25)], &[], "SELECT 0", b'T');
+            p.ends_its_read();
             let (sql, _) = p.query();
             assert_eq!(sql, "SELECT pg_catalog.pg_advisory_unlock($1::pg_catalog.int8)");
             p.answer(&[("pg_advisory_unlock", 25)], &[vec![Some(&b"t"[..])]], "SELECT 1", b'I');
