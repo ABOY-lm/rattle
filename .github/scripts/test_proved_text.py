@@ -17,6 +17,8 @@ ghost { from std.List use [] };
 #[total]
 pub fn double(x: u32) -> u32
     requires { x < 10 }
+    total_if { ⊤ }
+    panics_only_if { 10 ≤ x }
     ensures {
         result = x + x
     }
@@ -34,6 +36,25 @@ pub trait Shown {
     fn show(&self) -> u32
         ensures { result ≡ shown self.now };
 }
+
+/// A number and what is known of it.
+#[keyed_by(Shown)]
+pub struct Kept<S: Shown> {
+    of: S,
+    ghost small: { 0 < 1 },
+}
+
+/// What a contract sees of it.
+impl<S: Shown> Model for Kept<S> {
+    ghost Value = { Nat };
+    ghost Kept = { λ of. 0 };
+}
+
+impl Model for u8 {
+    ghost Value = { Nat };
+}
+
+pub const LAST: u32 = 1;
 """
 SHIPPED = """// BEGIN x/src/a.rt, without its clauses.
 /// Doubles.
@@ -45,6 +66,13 @@ pub fn double(x: u32) -> u32 {
 pub trait Shown {
     fn show(&self) -> u32;
 }
+
+/// A number and what is known of it.
+pub struct Kept<S: Shown> {
+    of: S,
+}
+
+pub const LAST: u32 = 1;
 
 // END x/src/a.rt
 """
@@ -75,7 +103,7 @@ class ProvedTextTests(unittest.TestCase):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))
 
     def test_a_missing_line_fails(self):
-        self.assertIn("8 lines between the marks", self.wrong(SHIPPED.replace("u32;\n}\n", "u32;\n"))[0])
+        self.assertIn("14 lines between the marks", self.wrong(SHIPPED.replace("pub const LAST: u32 = 1;\n", ""))[0])
 
     def test_a_missing_end_or_file_fails(self):
         self.assertIn("no line '// END", self.wrong(SHIPPED.replace("// END", "// end"))[0])

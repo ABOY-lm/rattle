@@ -744,6 +744,13 @@ CONTROLS = [
     ("scripts/proved_text.py", '        if a != b and a.replace(OWN, "pub fn ", 1) != b:\n', "        if False:\n",
      "test_proved_text", ("test_a_changed_line_is_named", "test_a_shipped_file_of_rattle_is_read_too",
                           "test_the_shipped_function_may_be_private_to_its_crate")),
+    # A clause or a model, which only a proof reads, counts as shipped text.
+    ("scripts/proved_text.py", '"requires ", "ensures ", "total_if ", "panics_only_if "', '"requires ", "ensures "',
+     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
+                          "test_a_missing_line_fails", "test_a_changed_line_is_named",
+                          "test_a_shipped_file_of_rattle_is_read_too")),
+    ("scripts/proved_text.py", "MODEL.match(text)", "False",
+     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate")),
     # A function of one crate only, whose proved text is public, counts as changed.
     ("scripts/proved_text.py", ' and a.replace(OWN, "pub fn ", 1) != b', "",
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),

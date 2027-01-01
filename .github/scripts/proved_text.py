@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BEGIN = re.compile(r"// BEGIN (\S+\.rt)\b.*")
 LABEL = re.compile(r"'[a-z_]+: (?=(?:for|while|loop)\b)")
 ONLY_PROVED = ("#[total]", "#[never_panics]")
+CLAUSES = ("requires ", "ensures ", "total_if ", "panics_only_if ")
+# What a contract sees of a type. Nothing that runs is in it.
+MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
 # The proved crate must export a function that the shipped one keeps to itself.
 OWN = "pub(crate) fn "
@@ -28,12 +31,12 @@ def is_header(line):
 
 
 def without_clauses(rt):
-    """The lines of rt without its header, its contracts, its ghost members and the names of its loops."""
+    """The lines of rt without its header, its contracts, its ghost members, its models and the names of its loops."""
     out, depth, after_clause, after_ghost, header = [], 0, False, False, True
     for line in rt.splitlines():
         header = header and is_header(line)
         text = line.strip()
-        if header or text in ONLY_PROVED:
+        if header or text in ONLY_PROVED or text.startswith("#[keyed_by("):
             continue
         braces = line.count("{") - line.count("}")
         if after_ghost and depth == 0 and not text:
@@ -44,7 +47,11 @@ def without_clauses(rt):
             after_clause = depth == 0 and not after_ghost
         elif text.startswith("ghost "):
             depth, after_ghost = braces, True
-        elif text.startswith(("requires ", "ensures ")):
+        elif MODEL.match(text):
+            while out and out[-1].lstrip().startswith("///"):
+                out.pop()
+            depth, after_ghost = braces, True
+        elif text.startswith(CLAUSES):
             depth = braces
             after_clause = depth == 0
             if text.endswith("};"):  # the last clause of a trait's method
