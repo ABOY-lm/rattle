@@ -64,7 +64,7 @@ Rows go in requests of at most 500 rows and 5 000 000 bytes: this crate's own ch
 
 The service's sentence about a bad row is left out, since it may hold the value.
 
-Only two things are sent again: a request whose token was refused, which the service did not act on, and the good rows that it stopped because of a bad one, as the table says. To go on after `Stopped`, load the rows from `next` on. A row with an `id` that arrives twice within about a minute is mostly kept once. The service does not promise it, so rows that must not be there twice need a check of your own.
+Only two things are sent again: a request whose token was refused, which the service did not act on, and the good rows that it stopped because of a bad one, as the table says. After `Stopped`, the `in_doubt` rows from `next` on may be in the table already. Look which of them are there, or make sure that a second copy does no harm, before you load them again; the rows after them were not sent. A row with an `id` that arrives twice within about a minute is mostly kept once. The service does not promise it, so rows that must not be there twice need the look.
 
 ## Amazon Redshift
 
