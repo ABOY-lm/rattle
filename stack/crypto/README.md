@@ -145,7 +145,7 @@ What the proof does not say, as for SHA-256:
 
 - **What the streaming hashers do past their limits.** `sha512`, `sha384`, `hash512`, `compress512` and the three
   `new` end and never panic (`#[total]`). `update` and `finish` end, and their contracts name the only cases
-  in which they can panic: a state whose buffer is filled past its 128 bytes, which none is that holds a
+  in which they can panic: a state whose buffer is filled to its 128 bytes (`finish`) or past them, which none is that holds a
   message, and a message so long that its count of bytes reaches 2^128 (`update`) or its count of bits does
   (`finish`, at 2^125 bytes).
 - **Nothing about time.** Constant time is out of scope (#1037).
@@ -706,8 +706,10 @@ finds the number and takes 50, with which the program ends when the test passed,
 page use it (`STACK_OUT` is an absolute path):
 
     asked() {
-      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)" ||
-        [ $? -eq 50 ]
+      local ended=0
+      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)" || ended=$?
+      # 0 says that no test ran.
+      if [ "$ended" -eq 0 ]; then return 1; elif [ "$ended" -ne 50 ]; then return "$ended"; fi
     }
 
     python3 stack/crypto/outside.py 3000 7 > cases.txt

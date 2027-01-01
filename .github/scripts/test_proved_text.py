@@ -113,6 +113,10 @@ class ProvedTextTests(unittest.TestCase):
             lines = ["pub fn f() -> u32 {", f"    let mut {name} = 1;", f"    {name} += 1;", f"    {name}", "}"]
             self.assertEqual(P.without_clauses("\n".join(lines)), lines)
 
+    def test_what_follows_an_attribute_on_its_line_is_kept(self):
+        line = "#[keyed_by(Shown)] pub struct Kept { of: S }"
+        self.assertEqual(P.without_clauses("#[keyed_by(Shown)]\n" + line), [line])
+
     def test_a_changed_line_is_named(self):
         self.assertIn("a.rs:5: differs", str(self.wrong(SHIPPED.replace("    x + x", "    x * 2"))))
 

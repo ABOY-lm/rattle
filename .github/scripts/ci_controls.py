@@ -771,6 +771,8 @@ CONTROLS = [
     ("scripts/proved_text.py", """if '"' in CLOSED.sub("", line)""", "if False",
      "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
     # A function of one crate only, whose proved text is public, counts as changed.
+    ("scripts/proved_text.py", "KEYED.fullmatch(text)", "KEYED.match(text)",
+     "test_proved_text", "test_what_follows_an_attribute_on_its_line_is_kept"),
     ("scripts/proved_text.py", ' and declared(a) != b', "",
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
     # The words of a declaration are passed over in the middle of a line too, such as in a text of the program.

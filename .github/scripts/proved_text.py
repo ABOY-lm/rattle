@@ -21,6 +21,8 @@ CLAUSE = re.compile(r"(?:requires|ensures|total_if|panics_only_if) (?:\w+ )?(?:\
 # What a contract sees of a type. Nothing that runs is in it.
 MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
+# An attribute with its whole line. What follows one on its line runs, and stays.
+KEYED = re.compile(r"#\[keyed_by\([^()\]]*\)\]")
 # The proved crate must export an item that the shipped one keeps to itself.
 OWN = re.compile(r"(\s*)pub\(crate\) (?=(?:const |unsafe )*(?:fn|struct|trait|type|const) )")
 # What may hold a quotation mark without opening a text: a whole text, a character, a comment.
@@ -39,7 +41,7 @@ def without_clauses(rt):
     for line in rt.splitlines():
         header = header and is_header(line)
         text = line.strip()
-        if header or text in ONLY_PROVED or text.startswith("#[keyed_by("):
+        if header or text in ONLY_PROVED or KEYED.fullmatch(text):
             continue
         braces = line.count("{") - line.count("}")
         if after_ghost and depth == 0 and not text:
