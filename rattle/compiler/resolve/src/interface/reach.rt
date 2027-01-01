@@ -600,7 +600,7 @@ fn show_name(names: &Names, root: ItemId, name: &str, found: &mut Found) {
     }
 }
 
-/// Pushes the origin and target ids of forms whose home is `home`, when `home` owns forms.
+/// If `home` is the origin of some form, pushes the origin and target ids of each form whose home is `home`.
 fn push_forms(definitions: &Definitions, home: ItemId, ids: &mut Vec<ItemId>) {
     if !definitions.forms.is_origin(home) {
         return;
@@ -684,7 +684,7 @@ pub(super) fn paths_among(
     paths
 }
 
-/// Collects parent paths of reached items whose parent module is not itself reached.
+/// Collects parent paths of reached items whose parent path is not itself reached.
 fn hidden_parents(ids: &Reached, items: &[(SortKey, Item)]) -> Vec<Name> {
     let (mut parents, mut last) = (Vec::new(), "");
     for (_, item) in items {
