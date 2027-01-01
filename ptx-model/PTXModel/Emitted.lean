@@ -247,11 +247,16 @@ def labelsOf : List String → Nat → List (String × Nat)
   | l :: rest, n =>
     if l.endsWith ":" then ((l.dropEnd 1).toString, n) :: labelsOf rest n else labelsOf rest (n + 1)
 
-/-- The types of a kernel's parameters, as it declares them: `u64` for `.param .u64 vector_add_param_0,`. -/
+/-- The types of a kernel's parameters, as it declares them: `u64` for `.param .u64 vector_add_param_0,`.
+A launch passes its arguments by position, and the instructions read them by name. So a parameter whose name doesn't
+have its own position is given as its whole line instead, which is no type. -/
 def parameterTypes (text entry : String) : List String :=
   let lines := (text.splitOn "\n").map fun l => l.trimAscii.toString
   let declared := (lines.dropWhile (· != s!".visible .entry {entry}(")).drop 1 |>.takeWhile (· != ")")
-  declared.map fun l => ((l.splitOn " ").getD 1 "").drop 1 |>.toString
+  declared.zipIdx.map fun (line, i) =>
+    let type := ((line.splitOn " ").getD 1 "").drop 1 |>.toString
+    let comma := if i + 1 == declared.length then "" else ","
+    if line == s!".param .{type} {entry}_param_{i}{comma}" then type else line
 
 /-- The bytes of the thread's own memory, as a kernel declares it: `.local .align 8 .b8 values[24];`, or 0 when it
 declares none. `none` for any other declaration of such memory. -/
