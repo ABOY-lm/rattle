@@ -298,7 +298,7 @@ What the proof does not say, beyond what the SHA-256 proof leaves out (it says n
 time, and trusts both compilers):
 
 - **Step 1 is not in the code.** RFC 8018 refuses a dkLen over (2^32 − 1) × hLen ("derived key too
-  long"). The code does not check it, so of an `out` over 128 GiB the contract says only that
+  long"). The code does not check it, so of an `out` over that length (32 bytes less than 128 GiB) the contract says only that
   the function ends, perhaps in a panic (the number of the block no longer fits). For every other `out` it ends
   and never panics.
 - **The second vector of RFC 7914 is not computed from the spec.** It has c = 80000, and evaluating the
@@ -748,10 +748,16 @@ big-number implementation written in the test. Each test that matters has a
 planted bug in `stack/controls.py`.
 
 Another implementation, on request (not part of the normal run). With the
-`openssl` command line (3.x) and the test binary that `test.sh` builds:
+`openssl` command line (3.x) and the test program that `test.sh` builds. That program runs one test, by
+the number that `log/crypto.list` gives it, also one that is ignored otherwise. This function of the shell
+finds the number, and the commands of this page use it (`STACK_OUT` is an absolute path):
+
+    asked() {
+      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)"
+    }
 
     python3 stack/crypto/outside.py 3000 7 > cases.txt
-    RATTLE_CRYPTO_CASES=cases.txt $STACK_OUT/crypto-tests --ignored
+    RATTLE_CRYPTO_CASES=cases.txt asked aead::tests::cases_from_another
 
 `outside.py` makes the cases with OpenSSL's own ChaCha20 and Poly1305, joined by
 the construction of RFC 8439 section 2.8, so the result does not come from this
@@ -817,7 +823,7 @@ the source, the commit and the license.
 Another implementation, on request, with the Python package `cryptography` (OpenSSL's AES-GCM):
 
     python3 stack/crypto/outside.py gcm 600 3 > g.txt
-    RATTLE_GCM_CASES=g.txt $STACK_OUT/crypto-tests --ignored gcm::tests::cases
+    RATTLE_GCM_CASES=g.txt asked gcm::tests::cases_from_another
 
 What was run for this change: 600 valid cases (0 to 70,000 bytes, additional data of 0 to 100 bytes, both
 key sizes) and 150 copies with one flipped bit; all agree.
@@ -827,8 +833,9 @@ key sizes) and 150 copies with one flipped bit; all agree.
 Not measured yet with Rattle's own compiler. Expect it to be several times slower than ChaCha20-Poly1305, since
 there is no SIMD. `gcm::tests::speed` measures the three:
 
-    STACK_OUT=out stack/test.sh crypto
-    out/crypto-tests --ignored gcm::tests::speed --nocapture
+    export STACK_OUT=$PWD/stack/out
+    stack/test.sh crypto
+    asked gcm::tests::speed    # the function is in the section about ChaCha20-Poly1305
 
 ## X25519 (RFC 7748)
 
@@ -869,13 +876,13 @@ bounds of the module doc checked on every output; the final reduction on all
 encodings of the small-order points, with the top bit of `u` clear and set,
 refused; two shared secrets with a zero first or last byte, which must not be
 refused; and the clamp and the top bit of `u`, bit by bit. The 1,000,000-iteration
-case of the RFC is an ignored test (`--ignored rfc7748_one_million`, 36 seconds
+case of the RFC is an ignored test (`asked rfc7748_one_million`, 36 seconds
 built with `-O`); it passed. Every planted bug for it is in `stack/controls.py`.
 
 Another implementation, on request, the same way as for the AEAD:
 
     python3 stack/crypto/outside.py x25519 3000 1 > x.txt   # seed 1; 2 for the second run
-    RATTLE_X25519_CASES=x.txt $STACK_OUT/crypto-tests --ignored x25519::tests::cases_from_another
+    RATTLE_X25519_CASES=x.txt asked x25519::tests::cases_from_another
 
 `outside.py` makes the cases with OpenSSL's own `pkey` and `pkeyutl -derive` (3.x
 command line, no Python package, no network), so the result does not come from
@@ -1007,11 +1014,11 @@ Another implementation, on request (not part of the normal run), with the test
 binary that `test.sh` builds and `pip install cryptography` (OpenSSL 3.2 or later):
 
     python3 stack/crypto/outside.py p256-random 12000 1 > e.txt
-    RATTLE_P256_CASES=e.txt RATTLE_P256_SIGNED=signed.txt $STACK_OUT/crypto-tests --ignored p256::tests::cases
+    RATTLE_P256_CASES=e.txt RATTLE_P256_SIGNED=signed.txt asked p256::tests::cases_from_another
     python3 stack/crypto/outside.py p256-verify signed.txt
     python3 stack/crypto/outside.py p256-wycheproof ecdsa_secp256r1_sha256_test.json der > w.txt
     python3 stack/crypto/outside.py p256-wycheproof ecdsa_secp256r1_sha256_p1363_test.json p1363 >> w.txt
-    RATTLE_P256_WYCHEPROOF=w.txt $STACK_OUT/crypto-tests --ignored wycheproof
+    RATTLE_P256_WYCHEPROOF=w.txt asked p256::tests::wycheproof
 
 (The two Wycheproof files are in `testvectors_v1` of C2SP/wycheproof.) The run for
 this change: 48 000 random keys and messages in four seeds (the keys 1, 2, `n - 1`, `n - 2`,
@@ -1081,7 +1088,7 @@ Another implementation, on request. `openssl` cannot be started from a test (Rat
 `process::Command`), so a script makes the cases and the test reads them:
 
     python3 stack/crypto/outside_ecdh.py 500 > cases.txt     # says why and writes nothing if there is no openssl
-    RATTLE_P256_ECDH_CASES=cases.txt $STACK_OUT/crypto-tests ecdh_p256::tests::openssl_cases_from_a_new_run --nocapture
+    RATTLE_P256_ECDH_CASES=cases.txt asked ecdh_p256::tests::openssl_cases_from_a_new_run
 
 Without the variable that test prints "skipped" and the reason, and passes.
 
