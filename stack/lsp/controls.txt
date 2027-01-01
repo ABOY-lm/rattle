@@ -1,0 +1,5 @@
+# A change that came at the end of the copy still starts the command on the old text.
+("lsp", "lsp/src/check.rt",
+ "    if stop.load(Ordering::Relaxed) {\n",
+ "    if stop.load(Ordering::Relaxed) && false {\n",
+ "a_change_at_the_end_of_the_copy_starts_no_command"),
