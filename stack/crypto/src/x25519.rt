@@ -1076,8 +1076,3 @@ mod tests {
         ),
     ];
 }
-
-/// The code as it was before it was changed to be proved, to compare with.
-#[cfg(test)]
-#[path = "x25519_old.rt"]
-mod old;

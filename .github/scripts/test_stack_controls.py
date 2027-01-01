@@ -635,11 +635,9 @@ class Sources(unittest.TestCase):
         missing = []
         for path in sorted(root.glob("**/src/**/*.r[st]")):
             folder = path.parent if path.stem in ("lib", "main", "mod") else path.with_suffix("")
-            text = re.sub(r'r(#+)".*?"\1', "", path.read_text(), flags=re.S)
-            for given, name in re.findall(r'^(?:#\[path = "([^"\n]+)"\]\n)?mod (\w+);', text, re.M):
+            for name in re.findall(r"^mod (\w+);", re.sub(r'r(#+)".*?"\1', "", path.read_text(), flags=re.S), re.M):
                 # (beside the file as well: a file that is named by a #[path] looks there)
                 places = [near / (name + end) for near in (folder, path.parent) for end in (".rs", ".rt", "/mod.rs")]
-                places = [path.parent / given] if given else places
                 if not any(place.is_file() for place in places):
                     missing.append(f"{path.relative_to(root)}: mod {name}")
         return missing
@@ -648,9 +646,8 @@ class Sources(unittest.TestCase):
         self.assertEqual(self.missing_modules(STACK), [])
         with tempfile.TemporaryDirectory() as work:
             Path(work, "src").mkdir()
-            Path(work, "src/tests.rs").write_text('use a;\n\nmod shop;\n#[path = "kept.rt"]\nmod old;\n#[path = "gone.rt"]\nmod kept;\n')
-            Path(work, "src/kept.rt").write_text("")
-            self.assertEqual(self.missing_modules(Path(work)), ["src/tests.rs: mod shop", "src/tests.rs: mod kept"])
+            Path(work, "src/tests.rs").write_text("use a;\n\nmod shop;\n")
+            self.assertEqual(self.missing_modules(Path(work)), ["src/tests.rs: mod shop"])
 
     def skipping(self, stack):
         """The tests that pass without a word to the run where a program doesn't start, as no program does with Rattle yet."""

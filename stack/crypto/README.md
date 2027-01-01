@@ -743,8 +743,9 @@ first thing to try when this is too slow.
 ## X25519 (RFC 7748)
 
 Step 4 of [the HTTPS plan](../../rfcs/0398-https.md): the key exchange that TLS
-1.3 will use. Plain Rattle code, `std` only, no `unsafe`. Tested and not proved, and no
-outside review. Each side makes a fresh secret of 32 random bytes (the caller
+1.3 will use. Plain Rattle code, `std` only, no `unsafe`. The raw function is
+[proved](#x25519-is-proved); `public_key`, `shared_secret` and its zero check are tested.
+No outside review. Each side makes a fresh secret of 32 random bytes (the caller
 supplies them; the plan's `random` module is step 2), sends `public_key(secret)`,
 and gets the same 32 bytes from `shared_secret` with the other's public key.
 
@@ -777,9 +778,7 @@ bounds of the module doc checked on every output; the final reduction on all
 32,768 combinations of edge limbs; `u` from p up to 2^255 - 1; all seven
 encodings of the small-order points, with the top bit of `u` clear and set,
 refused; two shared secrets with a zero first or last byte, which must not be
-refused; the clamp and the top bit of `u`, bit by bit; and `x25519` against the
-code as it was before it was proved (`src/x25519_old.rt`), on values around p and
-2^255, the points of small order and 100,000 random inputs. The 1,000,000-iteration
+refused; and the clamp and the top bit of `u`, bit by bit. The 1,000,000-iteration
 case of the RFC is an ignored test (`--ignored rfc7748_one_million`, 36 seconds
 built with `-O`); it passed. Every planted bug for it is in `stack/controls.py`.
 
@@ -992,7 +991,7 @@ Without the variable that test prints "skipped" and the reason, and passes.
 A specification in AnTT and a proof that this code equals it come later, as the
 plan says (`rfcs/0398-https.md`, steps 1 and 10). Until then the word for this
 crate is "tested", except for SHA-256, SHA-384, SHA-512, HMAC-SHA-256, HKDF-SHA-256, PBKDF2-HMAC-SHA-256,
-ChaCha20 and Poly1305, which are proved (see above).
+ChaCha20, Poly1305 and the raw function of X25519, which are proved (see above).
 
 ## Random bytes
 
