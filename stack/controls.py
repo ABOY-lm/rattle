@@ -1002,7 +1002,7 @@ CONTROLS = [
      "let needs = most.min(track.cap.unwrap_or(i64::MAX));", "let needs = most;",
      ("grid::fit_content_caps_growth_but_allows_a_larger_minimum", "grid::inherited_fit_content_keeps_its_font")),
     ("ui-native", "ui-native/src/grid.rt",
-     "let limit = track.limit.or(track.cap);", "let limit = track.limit;",
+     "(at, track.limit.map_or(i64::MAX,", "(at, track.limit.or(track.cap).map_or(i64::MAX,",
      "grid::fit_content_caps_growth_but_allows_a_larger_minimum"),
     ("ui-native", "ui-native/src/grid.rt",
      "if content && !tracks.iter().any(Sizing::content_min) { break; }", "if content { break; }",

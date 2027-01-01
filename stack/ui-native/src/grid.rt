@@ -819,8 +819,8 @@ fn widen(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, flexi
     } else {
         let mut limited: Vec<(usize, i64)> = takers.iter().map(|&at: &usize| {
             let track = &tracks[at];
-            let limit = track.limit.or(track.cap);
-            (at, limit.map_or(i64::MAX, |limit: i64| (limit - track.base).max(0)))
+            // In Chrome the cap of `fit-content()` is no limit here.
+            (at, track.limit.map_or(i64::MAX, |limit: i64| (limit - track.base).max(0)))
         }).collect();
         let left = deal(missing, &mut limited, &mut more);
         // Past the growth limits prefer tracks with intrinsic maxima, if there are any.

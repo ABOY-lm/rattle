@@ -543,7 +543,7 @@ fn fit_content_caps_growth_but_allows_a_larger_minimum() {
     }
     check("height:50px;grid-template-rows:fit-content(5px) 10px",
           &["height:15px", ""], &[[0, 0, 100, 15], [0, 15, 100, 10]]);
-    for (width, first) in [(48, 20), (80, 50)] {
+    for (width, first) in [(48, 24), (80, 50)] {
         let root = node("main", "display:grid;grid-template-columns:fit-content(20px) minmax(auto, 30px)", vec![
             node("div", "grid-column:span 2;height:1px", vec![node("div", &format!("width:{width}px"), vec![])]),
             node("div", "grid-column:2;height:1px", vec![]),
