@@ -7,6 +7,7 @@ use crate::collect::Kind;
 use crate::collect::options::is_option;
 use crate::error::Outcome;
 use crate::resolver::{declares_form, refuse_form};
+use crate::scope::no_arguments;
 use crate::{Error, Feature, ForeignError};
 use base::Span;
 use syntax::escapes::bytes_of;
@@ -324,6 +325,17 @@ pub(crate) fn paths<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Vec<P
         }
     }
     Ok(paths)
+}
+
+/// The paths in each `#[derive(..)]` or `#[derive_where(..)]`. None of them takes generic arguments.
+pub(crate) fn derive_paths<'s>(attributes: Attributes<'s>, name: &str) -> Outcome<Vec<Path<'s>>> {
+    let found = paths(attributes, name)?;
+    for path in &found {
+        for index in 0..path.segments().len() {
+            no_arguments(path.segments().element(index))?;
+        }
+    }
+    Ok(found)
 }
 
 /// What the `repr`s say.
