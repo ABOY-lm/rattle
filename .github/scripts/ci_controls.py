@@ -381,6 +381,13 @@ CONTROLS = [
     # A new control is not seen as a change, so the pull request that brings it never runs it.
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
+    # A name that goes from the list of host images is not seen, so no program without its image is tested.
+    ("scripts/stack_scope.py", "set(lists[0][0].split()) ^ set(lists[1][0].split())",
+     "set(lists[1][0].split()) - set(lists[0][0].split())",
+     "test_stack_scope", ("test_only_the_changed_names_of_the_host_images_count", "test_the_real_files_can_be_compared")),
+    # A change to rattle.sh beside a new name in the list no longer counts, so a broken runner runs for one crate only.
+    ("scripts/stack_scope.py", ' or HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new):', ":",
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
     # A file moved out of a crate counts only at its new path, so the old crate's controls are skipped.
     (ANTT, 'files=$(git diff --name-only --no-renames "$BASE" "$tree")', 'files=$(git diff --name-only "$BASE" "$tree")',
      "test_ci_queue", "test_a_file_moved_out_of_a_crate_still_counts_there"),

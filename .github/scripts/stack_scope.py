@@ -13,7 +13,8 @@ So a pull request runs the controls of the changed crates and every crate that
 depends on them, on one runner for every PER_PART of them (at least one).
 Nearly every such change also adds its own controls to controls.py. When that
 file or test.sh differs from BASE only in its rows, the crates of those rows
-join in (controls.py: that crate; test.sh: that crate and its dependents). Any
+join in (controls.py: that crate; test.sh: that crate and its dependents). The
+same goes for rattle.sh when only the names in its HOST_IMAGE differ. Any
 other change to a shared file in stack/ runs everything. A push to main is
 judged the same way, by what main changed since its last green run; after a red
 run, and in the whole run that main-whole.yml asks for once a day, every control
@@ -61,12 +62,18 @@ BROWSER = "browser-wasm32"
 # Folders with a browser test and no crate.
 NO_CRATE = {"playground"}
 CRATES_BLOCK = re.compile(r"^CRATES=\(\n(.*?)^\)", re.M | re.S)
+# The names of the crates whose programs rattle.sh links with a host image.
+HOST_IMAGE = re.compile(r'^HOST_IMAGE="([\w ]*)"$', re.M)
+
+
+def crate_rows(test_sh):
+    """[(folder, name, names it depends on)] from test.sh's CRATES."""
+    return re.findall(r'^\s*"([\w-]+):(\w+):([\w,]*)"', CRATES_BLOCK.search(test_sh)[1], re.M)
 
 
 def crates(test_sh):
     """{folder: {folders it depends on}} from test.sh's CRATES."""
-    block = CRATES_BLOCK.search(test_sh)[1]
-    rows = re.findall(r'^\s*"([\w-]+):(\w+):([\w,]*)"', block, re.M)
+    rows = crate_rows(test_sh)
     folder_of = {name: folder for folder, name, _ in rows}
     return {folder: {folder_of[d] for d in deps.split(",") if d} for folder, _, deps in rows}
 
@@ -124,6 +131,16 @@ def changed_crates(old, new):
     return {row[1] for row in rows} if all(rows) else None
 
 
+def changed_images(old, new, test_sh):
+    """The crates that only one of two texts of rattle.sh links with a host image; None when anything else differs."""
+    lists = [HOST_IMAGE.findall(text) for text in (old, new)]
+    if [len(found) for found in lists] != [1, 1] or HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new):
+        return None
+    folder_of = {name: folder for folder, name, _ in crate_rows(test_sh)}
+    differ = set(lists[0][0].split()) ^ set(lists[1][0].split())
+    return {folder_of[name] for name in differ} if differ <= set(folder_of) else None
+
+
 def text_at(commit, name):
     return subprocess.run(["git", "show", f"{commit}:{name}"], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8")
 
@@ -131,13 +148,19 @@ def text_at(commit, name):
 def compare(base, files, new=None):
     """What the shared files changed from the commit `base` to `new` (the files here when None):
     {file: crates, or None for everything}."""
+    def now(name):
+        return text_at(new, name) if new else (ROOT / name).read_text(encoding="utf-8")
+
+    def images(old, text):
+        return changed_images(old, text, now("stack/test.sh"))
+
     out = {}
-    for name, differ in (("stack/controls.py", changed_controls), ("stack/test.sh", changed_crates)):
+    for name, differ in (("stack/controls.py", changed_controls), ("stack/test.sh", changed_crates),
+                         ("stack/rattle.sh", images)):
         if name not in files:
             continue
         try:
-            now = text_at(new, name) if new else (ROOT / name).read_text(encoding="utf-8")
-            out[name] = differ(text_at(base, name), now)
+            out[name] = differ(text_at(base, name), now(name))
         except Exception as e:  # a text that cannot be read or compared: run everything
             print(f"stack_scope.py: {name} cannot be compared with {base}: {e}", file=sys.stderr)
             out[name] = None
