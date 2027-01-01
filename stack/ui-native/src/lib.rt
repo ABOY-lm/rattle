@@ -405,7 +405,13 @@ impl Prepared<'_> {
 fn measure(tree: &mut [Prepared<'_>]) {
     for index in (0..tree.len()).rev() {
         let mut size = [Some(0i64); 2];
-        if tree[index].style.arranges() && !tree[index].children.is_empty() {
+        let style = tree[index].style;
+        if style.arranges() && tree[index].children.is_empty() {
+            // The written tracks of a grid take room without items too.
+            for axis in 0..2 {
+                if style.is_grid() && !style.grid.is_bare(axis) { size[axis] = None; }
+            }
+        } else if style.arranges() {
             // A nested flex or grid container needs definite contributions from
             // its own styles before its parent's line can use its intrinsic size.
             size = [None; 2];
