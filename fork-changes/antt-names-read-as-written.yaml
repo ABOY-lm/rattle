@@ -31,3 +31,4 @@ files:
   - {"path": "antt/tools/sketch-sweep/sweep.py", "change": "edited", "why": "The cases of its own ask for the dearer steps in the table of words too, in place of a block that repeated them."}
   - {"path": "antt/crates/antt-elab/src/session/texts.rs", "change": "edited", "why": "A file that is asked for in other capitals than the disk has is refused"}
   - {"path": "antt/docs/elaborator/codes/NoModule.md", "change": "edited", "why": "The new finding about such a file"}
+  - {"path": "antt/crates/antt-elab/src/matter/no_module.rs", "change": "edited", "why": "The new finding about a file that is asked for in other capitals"}
