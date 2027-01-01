@@ -379,6 +379,7 @@ fn a_semicolon_inside_a_statement_does_not_end_it() {
         "CREATE RULE r AS ON DELETE TO a DO ALSO (DELETE FROM b WHERE x = old.x; DELETE FROM c WHERE x = old.x;)",
         "CREATE FUNCTION f() RETURNS boolean\n    BEGIN ATOMIC\n        SELECT 1;\n        SELECT false;\n    END",
         "create or replace function f(x int) returns boolean begin atomic ;;select case when x % 2 = 0 then true else false end; end",
+        "CREATE FUNCTION\"f\"() RETURNS int BEGIN ATOMIC SELECT 1; END",
         "CREATE PROCEDURE p(x int)BEGIN ATOMIC INSERT INTO t VALUES (CASE x WHEN 1 THEN 2 END); SELECT 'END;'; END",
     ] {
         assert_eq!(statements(&format!("{sql}; SELECT 1;")).unwrap(), [sql, "SELECT 1"]);

@@ -134,7 +134,8 @@ pub fn statements(sql: &str) -> Result<Vec<String>, String> {
 /// Whether an `ATOMIC` after `before` starts the body of a function: `before`
 /// is `CREATE [OR REPLACE] FUNCTION` or `PROCEDURE`, up to and with `BEGIN`.
 fn begins_body(before: &str) -> bool {
-    let mut words = before.split_ascii_whitespace().map(str::to_ascii_lowercase);
+    // Not split at blanks: `FUNCTION"f"()` needs none.
+    let mut words = before.split(|c| !is_word(c)).filter(|word| !word.is_empty()).map(str::to_ascii_lowercase);
     let mut next = || words.next().unwrap_or_default();
     let create = next() == "create";
     let mut kind = next();

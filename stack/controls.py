@@ -9594,6 +9594,9 @@ CONTROLS = [
     ("migrate", "migrate/src/split.rt",
      "} else if is(\"case\") {", "} else if false {",
      "a_semicolon_inside_a_statement_does_not_end_it"),
+    ("migrate", "migrate/src/split.rt",
+     "before.split(|c| !is_word(c)).filter(|word| !word.is_empty())", "before.split_ascii_whitespace()",
+     "a_semicolon_inside_a_statement_does_not_end_it"),
     # migrate: which strings PostgreSQL joins
     ("migrate", "migrate/src/split.rt",
      "block_comment = true;", "block_comment = false;",
