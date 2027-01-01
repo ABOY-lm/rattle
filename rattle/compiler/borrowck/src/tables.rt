@@ -364,6 +364,8 @@ impl Tables {
         self.flows.next_id()
     }
 
+    /// Replaces the flow `id`. The origins' lists run through the flows, so the caller has to keep `from`, `to` and
+    /// the links.
     #[inline]
     pub fn set_flow(&mut self, id: FlowId, row: Flow)
         requires id { HasFlow self.old id }
@@ -373,6 +375,7 @@ impl Tables {
         self.flows.set(id, row);
     }
 
+    /// The region at `id`. A list of regions is a range of such ids.
     #[inline]
     pub fn region(&self, id: RegionId) -> Region
         requires { HasRegion self.now id }
@@ -381,6 +384,7 @@ impl Tables {
         self.regions.get(id)
     }
 
+    /// Appends a region and gives its id. Regions that are pushed in a row make one list.
     #[inline]
     pub fn push_region(&mut self, row: Region) -> RegionId
         requires { IsRegion self.old row }
@@ -393,6 +397,7 @@ impl Tables {
         self.regions.push(row)
     }
 
+    /// The id that the next region will get, where a list that is about to be built starts.
     #[inline]
     pub fn next_region(&self) -> RegionId
         ensures { result ≡ self.now.regions }
@@ -400,6 +405,7 @@ impl Tables {
         self.regions.next_id()
     }
 
+    /// The list of the regions from `start` to the last.
     #[inline]
     pub fn regions_since(&self, start: RegionId) -> Regions
         requires { start ≤ self.now.regions }
@@ -408,6 +414,7 @@ impl Tables {
         self.regions.since(start)
     }
 
+    /// The argument `id`: what a generic parameter stands for at one use, or what a bound fixes.
     #[inline]
     pub fn argument(&self, id: ArgumentId) -> Argument
         requires { HasArgument self.now id }
@@ -417,6 +424,7 @@ impl Tables {
         self.arguments.get(id)
     }
 
+    /// Appends an argument and gives its id. The arguments of an instance have ids in a row.
     #[inline]
     pub fn push_argument(&mut self, row: Argument) -> ArgumentId
         requires { IsArgument self.old row }
@@ -429,6 +437,7 @@ impl Tables {
         self.arguments.push(row)
     }
 
+    /// The id that the next argument will get, where a list of arguments that is about to be built starts.
     #[inline]
     pub fn next_argument(&self) -> ArgumentId
         ensures id { result ≡ self.now.arguments }
@@ -449,6 +458,8 @@ impl Tables {
         self.arguments.set(id, row);
     }
 
+    /// Makes the argument `id` a type with these regions. Its role has to be plain, as in a list from
+    /// `reserve_arguments`.
     #[inline]
     pub fn set_type(&mut self, id: ArgumentId, regions: Regions)
         requires id { HasArgument self.old id }
@@ -470,6 +481,7 @@ impl Tables {
         self.arguments.set(id, Argument::Witness(evidence));
     }
 
+    /// The arguments from `start` to the last.
     #[inline]
     pub fn arguments_since(&self, start: ArgumentId) -> IdRange<key::Argument>
         requires { start ≤ self.now.arguments }
