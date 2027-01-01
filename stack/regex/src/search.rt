@@ -1,0 +1,112 @@
+// Copyright 2027 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! Runs all ways through a program side by side.
+//!
+//! Two ways that are at the same step at the same place in the text go on alike, so only the preferred one is kept.
+//! That bounds the work for each character by the number of steps.
+//! It also ends a way that comes back to a step without having read anything.
+
+use crate::Match;
+use crate::program::{Program, Step};
+
+/// The ways that are at one place in the text, the preferred ones first.
+struct Ways {
+    /// The step that each is at, and where its match started.
+    list: Vec<(usize, usize)>,
+    /// For each step, the last round in which a way came by.
+    seen: Vec<usize>,
+    round: usize,
+}
+
+impl Ways {
+    /// No ways through a program of this many steps.
+    fn new(steps: usize) -> Ways {
+        Ways { list: Vec::new(), seen: vec![0; steps], round: 1 }
+    }
+
+    /// Forgets all ways.
+    fn clear(&mut self) {
+        self.list.clear();
+        self.round += 1;
+    }
+}
+
+/// One search with a program.
+pub(crate) struct Search<'a> {
+    program: &'a Program,
+    /// The steps still to follow in `follow`, the preferred one last.
+    waiting: Vec<usize>,
+    /// How many steps were looked at.
+    pub(crate) work: usize,
+}
+
+impl<'a> Search<'a> {
+    /// A search that hasn't started.
+    pub(crate) fn new(program: &'a Program) -> Search<'a> {
+        Search { program, waiting: Vec::new(), work: 0 }
+    }
+
+    /// Adds every way from a step on that gets to a character or to the end of the pattern without reading.
+    fn follow(&mut self, ways: &mut Ways, step: usize, start: usize, at: usize, end: usize) {
+        self.waiting.push(step);
+        while let Some(step) = self.waiting.pop() {
+            self.work += 1;
+            if ways.seen[step] == ways.round {
+                continue;
+            }
+            ways.seen[step] = ways.round;
+            match self.program.steps[step] {
+                Step::One(_) | Step::Done => ways.list.push((step, start)),
+                Step::Start if at == 0 => self.waiting.push(step + 1),
+                Step::End if at == end => self.waiting.push(step + 1),
+                Step::Start | Step::End => {}
+                Step::Jump(to) => self.waiting.push(to),
+                Step::Split(first, second) => {
+                    self.waiting.push(second);
+                    self.waiting.push(first);
+                }
+            }
+        }
+    }
+
+    /// The first match in the text, or with `any` the first that is noticed.
+    pub(crate) fn run(&mut self, text: &str, any: bool) -> Option<Match> {
+        let steps = self.program.steps.len();
+        let (mut now, mut then) = (Ways::new(steps), Ways::new(steps));
+        let mut found = None;
+        let mut at = 0;
+        let mut rest = text.chars();
+        loop {
+            // A match may start here too, unless there is one that starts earlier.
+            if found.is_none() {
+                self.follow(&mut now, 0, at, at, text.len());
+            }
+            let next = rest.next();
+            let after = at + next.map_or(0, char::len_utf8);
+            for &(step, start) in &now.list {
+                self.work += 1;
+                match self.program.steps[step] {
+                    Step::One(set) => {
+                        if next.is_some_and(|next: char| self.program.sets[set].has(next)) {
+                            self.follow(&mut then, step + 1, start, after, text.len());
+                        }
+                    }
+                    _ => {
+                        found = Some(Match { start, end: at });
+                        // The ways after this one are less preferred.
+                        break;
+                    }
+                }
+            }
+            if next.is_none() || (found.is_some() && (any || then.list.is_empty())) {
+                return found;
+            }
+            std::mem::swap(&mut now, &mut then);
+            then.clear();
+            at = after;
+        }
+    }
+}

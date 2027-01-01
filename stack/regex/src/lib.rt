@@ -1,0 +1,77 @@
+// Copyright 2027 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+//! Regular expressions whose search takes time linear in the text, whatever the pattern.
+//!
+//! `parser` reads a pattern into a tree, `program` turns the tree into a list of steps, and `search` runs every
+//! possible way through the steps side by side, one character at a time. No way is ever tried a second time, so there
+//! is no pattern that makes a search explode.
+
+mod parser;
+mod program;
+mod search;
+
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+
+/// How many steps a pattern may have with `Regex::new`.
+pub const MAX_STEPS: usize = 10_000;
+
+/// How deep groups may be nested.
+pub const MAX_DEPTH: usize = 200;
+
+/// Why a pattern was refused, and at which byte of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub at: usize,
+    pub why: &'static str,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{} (at byte {} of the pattern)", self.why, self.at)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Where a match is, as byte offsets into the text. Both lie between characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Match {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A pattern that is ready to search with.
+#[derive(Clone, Debug)]
+pub struct Regex {
+    program: program::Program,
+}
+
+impl Regex {
+    /// Reads a pattern of at most `MAX_STEPS` steps.
+    pub fn new(pattern: &str) -> Result<Regex, Refused> {
+        Regex::with_steps(pattern, MAX_STEPS)
+    }
+
+    /// Reads a pattern of at most `most` steps. A search takes at most about as many operations as the pattern has
+    /// steps for each character, and a repetition such as `a{100}` has the steps of `a` 100 times.
+    pub fn with_steps(pattern: &str, most: usize) -> Result<Regex, Refused> {
+        Ok(Regex { program: program::Program::new(parser::parse(pattern)?, most)? })
+    }
+
+    /// Whether the pattern matches anywhere in the text.
+    pub fn is_match(&self, text: &str) -> bool {
+        search::Search::new(&self.program).run(text, true).is_some()
+    }
+
+    /// The first match in the text. Of several that start there, it is the one that prefers the earlier alternative
+    /// of `a|b`, one more round of `a*`, and one round fewer of `a*?`.
+    pub fn find(&self, text: &str) -> Option<Match> {
+        search::Search::new(&self.program).run(text, false)
+    }
+}
