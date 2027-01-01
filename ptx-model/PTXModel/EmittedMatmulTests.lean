@@ -9,6 +9,16 @@ meta import PTXModel.EmittedMatmulRaceProof
 
 namespace PTXModel.Emitted.Matmul
 
+/-- The listing with the declarations of its two input matrices in the other order. -/
+private def swapped : String :=
+  ((((include_str "../emitted/matmul.ptx").replace ".param .u64 matmul_param_0," ".param .u64 first,").replace
+    ".param .u64 matmul_param_1," ".param .u64 matmul_param_0,").replace ".param .u64 first," ".param .u64 matmul_param_1,")
+
+-- The instructions stay the same, so only the declared names tell the two apart.
+#guard read swapped "matmul" = some code
+#guard parameterTypes swapped "matmul" =
+  [".param .u64 matmul_param_1,", ".param .u64 matmul_param_0,", "u64", "u32", "u32"]
+
 open Elementwise (Config)
 
 /-- Both shapes have a padded grid, so every run takes both early exits as well as the store path. -/
