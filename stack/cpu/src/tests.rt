@@ -1,6 +1,9 @@
 // Copyright 2027 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#![dialect(Rust)]
+
+
 use crate::ffi::{
     AttrCreate, ConvDescCreate, Destroy, EffectiveCpuIsa, EngineCreate, ExecArg, Execute, Handle, Library,
     MemoryCreate, MemoryDescCreate, MemoryDescSize, PrimitiveCreate, SetMathMode, Sgemm, Status, StreamCreate, Wait,

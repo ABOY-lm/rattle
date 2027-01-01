@@ -1,6 +1,9 @@
 // Copyright 2027 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#![dialect(Rust)]
+
+
 use crate::ffi::{self, ConvolutionApi, Destroy, ExecArg, Handle, Library, Status};
 use crate::{CpuIsa, Error};
 use gpu_core::{Conv2dShape, GemmShape};

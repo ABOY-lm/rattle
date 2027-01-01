@@ -1,6 +1,9 @@
 // Copyright 2027 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#![dialect(Rust)]
+#![conditional]
+
 use crate::Error;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 
