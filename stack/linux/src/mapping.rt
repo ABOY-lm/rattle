@@ -14,11 +14,17 @@ use std::os::fd::AsRawFd;
 use std::ptr;
 
 unsafe extern "C" {
+    /// Maps pages, at an address of Linux's choice if `at` is null, or gives -1.
     fn mmap(at: *mut c_void, size: usize, access: c_int, flags: c_int, file: c_int, offset: i64) -> *mut c_void;
+    /// Gives pages back.
     fn munmap(at: *mut c_void, size: usize) -> c_int;
+    /// Changes the access of pages.
     fn mprotect(at: *mut c_void, size: usize, access: c_int) -> c_int;
+    /// Writes changed pages of a shared mapping to its file.
     fn msync(at: *mut c_void, size: usize, flags: c_int) -> c_int;
+    /// A number of the system, such as the size of a page.
     fn sysconf(name: c_int) -> c_long;
+    /// Where this thread's `errno` is.
     fn __errno_location() -> *mut c_int;
 }
 
@@ -36,6 +42,7 @@ fn last_error() -> io::Error {
     io::Error::from_raw_os_error(unsafe { *__errno_location() })
 }
 
+/// The error for an argument that can't be right.
 fn invalid(why: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, why)
 }
@@ -56,6 +63,7 @@ pub enum Access {
 }
 
 impl Access {
+    /// The `PROT_` bits.
     fn flags(self) -> c_int {
         match self {
             Access::None => 0,
@@ -119,6 +127,7 @@ impl Mapping {
         Mapping::map(file.as_raw_fd(), offset, len, access, flags)
     }
 
+    /// Maps the pages that hold `len` bytes from `offset` on. `file` is -1 for memory without one.
     fn map(file: c_int, offset: u64, len: usize, access: Access, flags: c_int) -> io::Result<Mapping> {
         if len == 0 {
             return Err(invalid("a mapping can't be empty"));
