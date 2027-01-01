@@ -20,7 +20,18 @@ const MAX_COMPARISONS: usize = 20_000_000;
 
 /// A lower or upper limit of a track.
 #[derive(Clone, Copy)]
-enum Breadth { Length(Length), Auto, Flex(i64) }
+enum Breadth { Length(Length), Auto, Flex(i64), MinContent, MaxContent, Fit(Length) }
+
+impl Breadth {
+    fn content_error(self) -> Option<&'static str> {
+        match self {
+            Self::MinContent => Some("min-content needs a known grid item size"),
+            Self::MaxContent => Some("max-content needs a known grid item size"),
+            Self::Fit(_) => Some("fit-content() needs a known grid item size"),
+            _ => None,
+        }
+    }
+}
 
 /// A track as it is written: `minmax()` has two limits, and a single value stands for both.
 #[derive(Clone, Copy)]
@@ -74,12 +85,17 @@ fn words(text: &str) -> Vec<&str> {
 }
 
 impl Track {
-    /// Reads a length, `auto`, a share of the free space, or `minmax()` of these.
+    /// Reads a track sizing function. Only a whole track can use `fit-content()`.
     fn parse(word: &str) -> Option<Self> {
         let lower = word.to_ascii_lowercase();
         let word = lower.as_str();
         let least = |text: &str| -> Option<Breadth> {
-            if text == "auto" { Some(Breadth::Auto) } else { Some(Breadth::Length(Length::parse(text, false)?)) }
+            Some(match text {
+                "auto" => Breadth::Auto,
+                "min-content" => Breadth::MinContent,
+                "max-content" => Breadth::MaxContent,
+                _ => Breadth::Length(Length::parse(text, false)?),
+            })
         };
         let most = |text: &str| -> Option<Breadth> {
             let Some(number) = text.strip_suffix("fr") else { return least(text); };
@@ -89,6 +105,10 @@ impl Track {
         if let Some(limits) = inside(word, "minmax") {
             let (min, max) = limits.split_once(',')?;
             return Some(Self { min: least(min.trim_matches(space))?, max: most(max.trim_matches(space))? });
+        }
+        if let Some(cap) = inside(word, "fit-content") {
+            let cap = Length::parse(cap.trim_matches(space), false)?;
+            return Some(Self { min: Breadth::Auto, max: Breadth::Fit(cap) });
         }
         let max = most(word)?;
         Some(Self { min: if matches!(max, Breadth::Flex(_)) { Breadth::Auto } else { max }, max })
@@ -102,6 +122,7 @@ impl Track {
         let limit = |breadth: Breadth| -> Option<Breadth> {
             Some(match breadth {
                 Breadth::Length(value) => Breadth::Length(value.computed(font, BASE_FONT)?),
+                Breadth::Fit(value) => Breadth::Fit(value.computed(font, BASE_FONT)?),
                 other => other,
             })
         };
@@ -653,7 +674,15 @@ fn place(wishes: &[[Wish; 2]], written: [i32; 2], flow: Flow) -> Result<(Vec<Cel
 
 /// A track while its size is looked for. No limit means that it may grow without end.
 #[derive(Clone, Copy)]
-struct Sizing { base: i64, limit: Option<i64>, auto_min: bool, auto_max: bool, most: Option<i64>, flex: Option<i64> }
+struct Sizing {
+    base: i64,
+    limit: Option<i64>,
+    min: Breadth,
+    max: Breadth,
+    most: Option<i64>,
+    flex: Option<i64>,
+    cap: Option<i64>,
+}
 
 impl Sizing {
     /// Starts with the lengths of a track. A percentage needs the size of the container.
@@ -668,9 +697,25 @@ impl Sizing {
         let min = fixed(track.min)?;
         let most = fixed(track.max)?;
         let base = min.unwrap_or(0);
-        Ok(Self { base, limit: most.map(|most: i64| most.max(base)), most,
-                  auto_min: min.is_none(), auto_max: matches!(track.max, Breadth::Auto),
+        let cap = match track.max {
+            Breadth::Fit(Length::Percent(_)) if available.is_none() =>
+                return Err((None, "percentage fit-content() in a grid without a height")),
+            Breadth::Fit(value) => length(Some(value), available).ok_or((None, "fit-content() outside the layout range"))?,
+            _ => None,
+        };
+        Ok(Self { base, limit: most.map(|most: i64| most.max(base)), min: track.min, max: track.max, most, cap,
                   flex: if let Breadth::Flex(factor) = track.max { Some(factor) } else { None } })
+    }
+
+    fn content_min(&self) -> bool { matches!(self.min, Breadth::MinContent | Breadth::MaxContent) }
+
+    fn intrinsic_min(&self) -> bool { matches!(self.min, Breadth::Auto) || self.content_min() }
+
+    fn intrinsic_max(&self) -> bool { !matches!(self.max, Breadth::Length(_) | Breadth::Flex(_)) }
+
+    /// The fit-content cap limits growth above the base, including growth from spanning items.
+    fn cap_room(&self) -> i64 {
+        self.cap.map_or(i64::MAX, |cap: i64| (cap - self.limit.unwrap_or(self.base)).max(0))
     }
 }
 
@@ -687,7 +732,8 @@ fn automatic_minimum(child: &Prepared<'_>, axis: usize, preferred: Option<i64>, 
                      extra: i64) -> Option<i64> {
     // CSS Grid 6.6.
     let flexible = tracks.iter().any(|track: &Sizing| track.flex.is_some());
-    if !tracks.iter().any(|track: &Sizing| track.auto_min) || (tracks.len() > 1 && flexible) { return Some(0); }
+    if !tracks.iter().any(|track: &Sizing| matches!(track.min, Breadth::Auto))
+        || (tracks.len() > 1 && flexible) { return Some(0); }
     let content = preferred.or(child.intrinsic[axis])?;
     let mut room = gap * (tracks.len() as i64 - 1) - extra;
     for track in tracks {
@@ -704,8 +750,8 @@ fn outside(child: &Prepared<'_>, axis: usize, width: Px) -> Option<i64> {
     Some(child.style.inset(width)?[axis] + sides[0].unwrap_or(0) + sides[1].unwrap_or(0))
 }
 
-/// Measures what an item asks of the tracks it covers, at the least and at the most. Without text inside, the
-/// narrowest and the widest content are the same.
+/// Returns the minimum contribution and the content contribution. The supported textless boxes have the
+/// same min-content and max-content sizes. A preferred size or the measured content can supply that size.
 fn contribution(child: &Prepared<'_>, axis: usize, width: Option<Px>, tracks: &[Sizing], gap: i64) -> Option<[i64; 2]> {
     let style = child.style;
     if width.is_none() && style.has_relative_sides() { return None; }
@@ -724,7 +770,7 @@ fn contribution(child: &Prepared<'_>, axis: usize, width: Option<Px>, tracks: &[
 fn spread(tracks: &mut [Sizing], mut free: i64, stretch: bool) {
     let room = |track: &Sizing| track.limit.unwrap_or(track.base) - track.base;
     let mut takers: Vec<usize> = (0..tracks.len()).filter(|&at: &usize| {
-        if stretch { tracks[at].auto_max } else { room(&tracks[at]) > 0 }
+        if stretch { matches!(tracks[at].max, Breadth::Auto) } else { room(&tracks[at]) > 0 }
     }).collect();
     if !stretch { takers.sort_by_key(|&at: &usize| room(&tracks[at])); }
     for (done, &at) in takers.iter().enumerate() {
@@ -748,11 +794,13 @@ fn deal(mut space: i64, takers: &mut [(usize, i64)], more: &mut [i64]) -> i64 {
     space
 }
 
-/// Spreads what an item misses over the tracks with an automatic minimum, and notes in `all` what each needs.
-fn widen(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, flexible: bool, all: &mut [i64]) {
+/// Spreads a minimum contribution, then a content contribution, over the tracks that take it.
+fn widen(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, flexible: bool, content: bool,
+         all: &mut [i64]) {
     // CSS Grid 11.5.1.
     let takers: Vec<usize> = covered.filter(|&at: &usize| {
-        tracks[at].auto_min && tracks[at].flex.is_some() == flexible
+        let track = &tracks[at];
+        (if content { track.content_min() } else { track.intrinsic_min() }) && track.flex.is_some() == flexible
     }).collect();
     if missing <= 0 || takers.is_empty() { return; }
     let mut more = vec![0; tracks.len()];
@@ -766,27 +814,33 @@ fn widen(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, flexi
         }
     } else {
         let mut limited: Vec<(usize, i64)> = takers.iter().map(|&at: &usize| {
-            (at, tracks[at].limit.map_or(i64::MAX, |limit: i64| limit - tracks[at].base))
+            let track = &tracks[at];
+            let limit = track.limit.or(track.cap);
+            (at, limit.map_or(i64::MAX, |limit: i64| (limit - track.base).max(0)))
         }).collect();
         let left = deal(missing, &mut limited, &mut more);
-        // Past the limits only automatic ones grow on, if there are any.
-        let open = takers.iter().any(|&at: &usize| tracks[at].auto_max);
-        let mut others: Vec<(usize, i64)> = takers.iter().filter(|&&at: &&usize| tracks[at].auto_max || !open)
+        // Past the growth limits prefer tracks with intrinsic maxima, if there are any.
+        let open = takers.iter().any(|&at: &usize| tracks[at].intrinsic_max());
+        let mut others: Vec<(usize, i64)> = takers.iter().filter(|&&at: &&usize| tracks[at].intrinsic_max() || !open)
             .map(|&at: &usize| (at, i64::MAX)).collect();
         deal(left, &mut others, &mut more);
     }
     for (all, more) in all.iter_mut().zip(more) { *all = (*all).max(more); }
 }
 
-/// Spreads what an item misses over the limits of automatic tracks. Those that have none yet take all of it.
+/// Spreads missing content over intrinsic growth limits, starting with those that were infinite.
 fn raise(tracks: &[Sizing], covered: std::ops::Range<usize>, missing: i64, all: &mut [i64]) {
-    let takers: Vec<usize> = covered.filter(|&at: &usize| tracks[at].auto_max).collect();
+    let takers: Vec<usize> = covered.filter(|&at: &usize| tracks[at].intrinsic_max()).collect();
     if missing <= 0 || takers.is_empty() { return; }
     let open = takers.iter().any(|&at: &usize| tracks[at].limit.is_none());
     let mut more = vec![0; tracks.len()];
-    let mut takers: Vec<(usize, i64)> = takers.into_iter().filter(|&at: &usize| tracks[at].limit.is_none() || !open)
-        .map(|at: usize| (at, i64::MAX)).collect();
-    deal(missing, &mut takers, &mut more);
+    let mut first: Vec<(usize, i64)> = takers.iter().copied().filter(|&at: &usize| tracks[at].limit.is_none() || !open)
+        .map(|at: usize| (at, tracks[at].cap_room())).collect();
+    let left = deal(missing, &mut first, &mut more);
+    if open && left > 0 {
+        let mut rest: Vec<(usize, i64)> = takers.iter().map(|&at: &usize| (at, tracks[at].cap_room() - more[at])).collect();
+        deal(left, &mut rest, &mut more);
+    }
     for (all, more) in all.iter_mut().zip(more) { *all = (*all).max(more); }
 }
 
@@ -858,18 +912,33 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
     let gap = room.gap;
     let ask = |item: &Item, tracks: &[Sizing], at: usize| -> Result<[i64; 2], PlanError> {
         let width = widths.map(|widths: &[Px]| widths[at]);
-        contribution(&tree[item.child], axis, width, &tracks[item.tracks[axis].clone()], gap)
-            .ok_or((Some(item.slot), "a grid item whose own size is not known"))
+        let child = &tree[item.child];
+        let covered = &tracks[item.tracks[axis].clone()];
+        let content_error = covered.iter().find_map(|track: &Sizing| {
+            track.min.content_error().or(track.max.content_error())
+        });
+        if let Some(message) = content_error {
+            // Percentage min/max sizes can make the two intrinsic contributions differ.
+            if child.style.flex.intrinsic_bounds(axis).is_none() { return Err((Some(item.slot), message)); }
+        }
+        contribution(child, axis, width, covered, gap)
+            .ok_or((Some(item.slot), content_error.unwrap_or("a grid item whose own size is not known")))
     };
-    let automatic = |item: &Item, tracks: &[Sizing]| {
-        tracks[item.tracks[axis].clone()].iter().any(|track: &Sizing| track.auto_min || track.auto_max)
+    let intrinsic = |item: &Item, tracks: &[Sizing]| {
+        tracks[item.tracks[axis].clone()].iter().any(|track: &Sizing| track.intrinsic_min() || track.intrinsic_max())
     };
     for (at, item) in items.iter().enumerate() {
-        if item.tracks[axis].len() != 1 || !automatic(item, tracks) { continue; }
+        if item.tracks[axis].len() != 1 || !intrinsic(item, tracks) { continue; }
         let [least, most] = ask(item, tracks, at)?;
         let track = &mut tracks[item.tracks[axis].start];
-        if track.auto_min { track.base = track.base.max(least); }
-        if track.auto_max { track.limit = Some(track.limit.unwrap_or(0).max(most)); }
+        if track.intrinsic_min() {
+            let needs = if track.content_min() { most } else { least };
+            track.base = track.base.max(needs);
+        }
+        if track.intrinsic_max() {
+            let needs = most.min(track.cap.unwrap_or(i64::MAX));
+            track.limit = Some(track.limit.unwrap_or(0).max(needs));
+        }
     }
     for track in tracks.iter_mut() {
         if let Some(limit) = track.limit { track.limit = Some(limit.max(track.base)); }
@@ -879,7 +948,7 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         tracks[item.tracks[axis].clone()].iter().any(|track: &Sizing| track.flex.is_some())
     };
     let mut wide: Vec<usize> = (0..items.len()).filter(|&at: &usize| {
-        items[at].tracks[axis].len() > 1 && automatic(&items[at], tracks)
+        items[at].tracks[axis].len() > 1 && intrinsic(&items[at], tracks)
     }).collect();
     let group = |at: usize, tracks: &[Sizing]| (flexible(&items[at], tracks), items[at].tracks[axis].len());
     wide.sort_by_key(|&at: &usize| group(at, tracks));
@@ -892,19 +961,27 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
         let held: Vec<i64> = tracks.iter().map(|track: &Sizing| track.base).collect();
         if kind.0 {
             for track in tracks.iter_mut() {
-                if track.flex.is_some() && track.auto_min { track.base = 0; }
+                if track.flex.is_some() && track.intrinsic_min() { track.base = 0; }
             }
         }
         // Items of one group don't see what the others add. Each track gets the most that one of them asks for.
-        let mut more = vec![0; tracks.len()];
-        for &at in &wide[next..end] {
-            let covered = items[at].tracks[axis].clone();
-            let [least, _] = ask(&items[at], tracks, at)?;
-            let missing = least - total(&tracks[covered.clone()], gap);
-            widen(tracks, covered, missing, kind.0, &mut more);
+        // The min-content and max-content passes for intrinsic minima collapse into one for textless boxes.
+        for content in [false, true] {
+            if content && !tracks.iter().any(Sizing::content_min) { break; }
+            let mut more = vec![0; tracks.len()];
+            for &at in &wide[next..end] {
+                let covered = items[at].tracks[axis].clone();
+                if content && !tracks[covered.clone()].iter().any(Sizing::content_min) { continue; }
+                let needs = ask(&items[at], tracks, at)?[usize::from(content)];
+                let missing = needs - total(&tracks[covered.clone()], gap);
+                widen(tracks, covered, missing, kind.0, content, &mut more);
+            }
+            for (track, more) in tracks.iter_mut().zip(more) {
+                track.base += more;
+            }
         }
-        for (track, (more, held)) in tracks.iter_mut().zip(more.iter().zip(&held)) {
-            track.base = (track.base + *more).max(*held);
+        for (track, held) in tracks.iter_mut().zip(held) {
+            track.base = track.base.max(held);
             track.limit = track.limit.map(|limit: i64| limit.max(track.base));
         }
         if !kind.0 {
@@ -919,7 +996,7 @@ fn size_tracks(tracks: &mut [Sizing], items: &[Item], tree: &[Prepared<'_>], axi
             for &at in &wide[next..end] {
                 for index in items[at].tracks[axis].clone() {
                     let track = &mut tracks[index];
-                    if track.auto_max { track.limit = Some(track.limit.unwrap_or(track.base) + more[index]); }
+                    if track.intrinsic_max() { track.limit = Some(track.limit.unwrap_or(track.base) + more[index]); }
                     more[index] = 0;
                 }
             }

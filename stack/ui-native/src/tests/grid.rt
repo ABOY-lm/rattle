@@ -453,12 +453,113 @@ fn a_wide_item_widens_tracks_as_in_chrome() {
 }
 
 #[test]
+fn content_tracks_use_their_content_without_stretching() {
+    check("grid-template-columns:repeat(1, MIN-CONTENT max-content);grid-template-rows:max-content;gap:3px 5px",
+          &["width:20px;height:7px;margin-right:4px;padding:1px", "width:30px;height:9px", "grid-column:2;height:1px"],
+          &[[0, 0, 22, 9], [31, 0, 30, 9], [31, 12, 30, 1]]);
+    check("height:50px;grid-template-rows:max-content min-content", &["height:7px", "height:9px"],
+          &[[0, 0, 100, 7], [0, 7, 100, 9]]);
+    check("grid-template-columns:20px;grid-auto-columns:max-content;grid-auto-rows:min-content",
+          &["grid-column:2;width:30px;height:10px", "grid-column:2;height:5px"],
+          &[[20, 0, 30, 10], [20, 10, 30, 5]]);
+}
+
+#[test]
+fn content_minima_can_pass_fixed_limits_and_content_maxima_can_shrink() {
+    for keyword in ["min-content", "max-content"] {
+        let root = node("main", &format!("display:grid;grid-template-columns:minmax({keyword}, 10px) 20px"), vec![
+            node("div", "height:1px", vec![node("div", "width:30px", vec![])]), node("div", "", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(30, 0, 20, 1));
+    }
+    check("width:40px;grid-template-columns:minmax(0, max-content) minmax(0, min-content)",
+          &["width:50px;height:1px", "width:10px"], &[[0, 0, 50, 1], [30, 0, 10, 1]]);
+    check("grid-template-columns:repeat(auto-fill, minmax(max-content, 20px));grid-auto-rows:1px",
+          &["", "", "", "", "", ""],
+          &[[0, 0, 20, 1], [20, 0, 20, 1], [40, 0, 20, 1], [60, 0, 20, 1], [80, 0, 20, 1], [0, 1, 20, 1]]);
+}
+
+#[test]
+fn spanning_content_minima_grow_for_a_textless_block() {
+    let root = node("main", "display:grid;grid-template-columns:min-content max-content;column-gap:4px", vec![
+        node("div", "grid-column:span 2;height:1px", vec![node("div", "width:100px", vec![])]),
+        node("div", "grid-column:2;height:1px", vec![]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 100, 1));
+    assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(52, 1, 48, 1));
+
+    check("width:60px;grid-template-columns:minmax(min-content, 0.1fr) minmax(max-content, 0.3fr)",
+          &["grid-column:span 2;width:100px;height:1px", "grid-column:2;height:1px"],
+          &[[0, 0, 100, 1], [25, 1, 75, 1]]);
+}
+
+#[test]
+fn spanning_content_maxima_grow_and_fit_content_passes_on_space_above_its_cap() {
+    for (first, at, width) in [("minmax(0, min-content)", 70, 10), ("fit-content(20px)", 24, 56)] {
+        let root = node("main", &format!("display:grid;column-gap:4px;grid-template-columns:{first} minmax(0, max-content)"), vec![
+            node("div", "grid-column:span 2;min-width:0;height:1px", vec![node("div", "width:80px", vec![])]),
+            node("div", "grid-column:2;min-width:10px;height:1px", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[0]).unwrap()), rect(0, 0, 80, 1));
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(at, 1, width, 1));
+    }
+}
+
+#[test]
+fn fit_content_caps_growth_but_allows_a_larger_minimum() {
+    for (size, expected) in [("min-width:0", 20), ("min-width:auto", 60)] {
+        let root = node("main", "display:grid;grid-template-columns:fit-content( 20% ) 10px", vec![
+            node("div", size, vec![node("div", "width:60px;height:1px", vec![])]), node("div", "", vec![]),
+        ]);
+        let boxes = layout(&page(&root)).unwrap();
+        assert_eq!(boxes.border_box(boxes.find(&[1]).unwrap()), rect(expected, 0, 10, 1));
+    }
+    check("height:50px;grid-template-rows:fit-content(5px) 10px",
+          &["height:15px", ""], &[[0, 0, 100, 15], [0, 15, 100, 10]]);
+}
+
+#[test]
+fn inherited_fit_content_keeps_its_font() {
+    let root = node("main", "display:grid;font-size:10px;grid-template-columns:fit-content(2em)", vec![
+        node("div", "display:grid;grid-template-columns:inherit;font-size:20px;width:80px;height:1px", vec![
+            node("div", "min-width:0", vec![node("div", "width:60px", vec![])]),
+        ]),
+    ]);
+    let boxes = layout(&page(&root)).unwrap();
+    assert_eq!(boxes.border_box(boxes.find(&[0, 0]).unwrap()), rect(0, 0, 20, 1));
+}
+
+#[test]
+fn unsupported_intrinsic_measurements_name_the_track_function() {
+    for (track, name) in [("min-content", "min-content"), ("max-content", "max-content"), ("fit-content(10px)", "fit-content()")] {
+        let css = format!("grid-template-columns:{track}");
+        let expected = (Kind::Declaration, "grid".to_string(), format!("{name} needs a known grid item size"));
+        assert_eq!(refused(&css, "display:grid;grid-template-columns:1px"), expected);
+        assert_eq!(refused(&css, "min-width:50%"), expected);
+    }
+    let root = node("main", "display:grid;grid-template-columns:min-content", vec![
+        node("div", "", vec![Element::text("two words")]),
+    ]);
+    let error = layout(&page(&root)).unwrap_err();
+    assert_eq!(error.diagnostics()[0].kind, Kind::Text);
+    assert_eq!(error.diagnostics()[0].name, "#text");
+}
+
+#[test]
 fn what_a_grid_cannot_do_is_refused_by_name() {
     for (property, value) in [
         ("grid-template-columns", "side 10px"), ("grid-template-columns", "repeat(auto-fill, 1fr)"),
         ("grid-template-columns", "auto repeat(auto-fill, 10px)"), ("grid-auto-columns", "repeat(2, 10px)"),
         ("grid-template-columns", "repeat(auto-fill, 10px) repeat(auto-fit, 10px)"),
-        ("grid-template-columns", "minmax(1fr, 10px)"), ("grid-template-columns", "min-content"),
+        ("grid-template-columns", "minmax(1fr, 10px)"),
+        ("grid-template-columns", "minmax(fit-content(2px), 10px)"),
+        ("grid-template-columns", "minmax(0, fit-content(2px))"),
+        ("grid-template-columns", "fit-content(auto)"), ("grid-template-columns", "fit-content(-1px)"),
+        ("grid-template-columns", "repeat(auto-fit, fit-content(2px))"),
+        ("grid-template-columns", "repeat(auto-fill, min-content)"),
         ("grid-template-columns", "repeat(1001, 1px)"), ("grid-template-columns", "repeat(0, 1px)"),
         ("grid-auto-rows", "none"), ("grid-auto-flow", "row column"),
         ("grid-column", "0"), ("grid-column", "1 / 2 / 3"),
@@ -476,6 +577,7 @@ fn what_a_grid_cannot_do_is_refused_by_name() {
     }
     for (css, child, message) in [
         ("grid-template-rows:10%", "", "a percentage track in a grid without a height"),
+        ("grid-template-rows:fit-content(10%)", "", "percentage fit-content() in a grid without a height"),
         ("row-gap:10%", "", "a percentage gap in a grid without a height"),
         ("", "grid-row:1000 / span 1000", "more than 1000 grid tracks"),
         ("width:2000px;grid-template-columns:repeat(auto-fill, 0px)", "", "more than 1000 grid tracks"),
