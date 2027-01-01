@@ -110,7 +110,8 @@ impl Library {
     }
 
     /// Whether there is an item at `position` and it has this path. It hardly ever decodes the item. For a
-    /// broken file, this can differ from what [`Self::path`] says.
+    /// broken file, this can differ from what [`Self::path`] says, and one with more rows than ids can give
+    /// `true` past the last item.
     pub fn has_path(&self, position: usize, path: &[u8]) -> bool {
         self.items.has_path(position, path) == Some(true)
     }
