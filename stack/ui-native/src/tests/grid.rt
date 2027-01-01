@@ -274,7 +274,8 @@ fn rows_repeat_up_to_the_largest_or_at_least_to_the_smallest_height() {
 #[test]
 fn an_empty_nested_grid_with_tracks_needs_a_size() {
     let outer = |css: &str| node("main", "display:grid", vec![node("div", &format!("display:grid;{css}"), vec![])]);
-    for css in ["grid-template-rows:20px", "grid-template-rows:repeat(auto-fill, 20px)"] {
+    for css in ["grid-template-rows:20px", "grid-template-rows:repeat(auto-fill, 20px)",
+                "grid-template-areas:'side' 'page';row-gap:20px"] {
         assert!(layout(&page(&outer(css))).is_err(), "{css}");
         let root = outer(&format!("{css};height:30px"));
         let boxes = layout(&page(&root)).unwrap();

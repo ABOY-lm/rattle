@@ -462,7 +462,8 @@ impl<'a> Properties<'a> {
 
     /// Whether a grid takes no room on this axis while it has no items, since no tracks are written there.
     pub(super) fn is_bare(self, axis: usize) -> bool {
-        self.template[axis].tracks().is_some_and(|written| written.list.is_empty() && written.filler.is_none())
+        self.areas.eq_ignore_ascii_case("none")
+            && self.template[axis].tracks().is_some_and(|written| written.list.is_empty() && written.filler.is_none())
     }
 
     /// Whether the items are justified. On blocks that is another feature.
