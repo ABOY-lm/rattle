@@ -17,6 +17,7 @@ files:
   - {"path": "antt/crates/antt-elab/src/tests/grw.rs", "change": "edited", "why": "Name the instance argument explicitly in of_the_class axioms for Layer 1 (#1612)"}
   - {"path": "antt/crates/antt/tests/small_texts/found.txt", "change": "edited", "why": "Mark axiom a1 with tactic assumption as rejected tactic-in-axiom-statement (#1612)"}
   - {"path": "antt/crates/antt/tests/small_texts/mixed.txt", "change": "edited", "why": "Mark axiom a1 with tactic assumption as rejected tactic-in-axiom-statement (#1612)"}
+  - {"path": "antt/crates/antt/tests/small_texts/wider.txt", "change": "edited", "why": "Pass explicit ⦃o = o⦄ to ord_list in instance axiom law_list for Layer 1 (#1612)"}
   - {"path": "antt/docs/elaborator/codes/ImplicitRequired.md", "change": "edited", "why": "Regenerated code catalog row for instance-search-in-axiom-statement (#1612)"}
   - {"path": "antt/docs/elaborator/codes/Scope-t-z.md", "change": "edited", "why": "Regenerated code catalog rows for tactic-in-axiom-statement and unfold-in-axiom-statement (#1612)"}
   - {"path": "antt/docs/elaborator/s4-bidirectional-rules.md", "change": "edited", "why": "Note Layer 1 axiom-statement restrictions in R4.9.6 (#1612)"}
