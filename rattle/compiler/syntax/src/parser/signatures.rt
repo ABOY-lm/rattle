@@ -299,8 +299,9 @@ fn clauses(parser: &mut Parser<'_>)
 }
 
 /// Parses one clause into a `Form::Clause` node: a `ghost` binder with an
-/// identifier and `:`, a `for` binder with a quoted label, or an optional `*`
-/// and identifier, followed by a braced AnTT block.
+/// identifier and `:`, a `for` binder with a quoted label, or a clause keyword
+/// such as `requires` or `ensures` followed by an optional `*` and identifier,
+/// all followed by a braced AnTT block.
 fn clause(parser: &mut Parser<'_>)
     ensures { Parses clause parser.old parser.new }
 {
