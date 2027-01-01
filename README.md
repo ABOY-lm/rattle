@@ -26,7 +26,7 @@ English · [简体中文](docs/i18n/README.zh.md) · [繁體中文](docs/i18n/RE
 
 Rattle is a systems programming language in the Rust family. It has ownership, borrowing, traits and generics, and no garbage collector. What it adds is proof: a function states what it requires and what it ensures, and a verified build fails until AnTT, the proof checker, accepts a proof of each statement.
 
-This matters most when an AI model writes the code. A model writes faster than a person can read, so a machine has to do the checking. In Rattle, a program that breaks its own contract fails the verified build, whoever wrote it.
+This matters most when an AI model writes the code. A model writes faster than a person can read, so a machine has to do the checking. In Rattle, a program that breaks its own contract fails the verified build, whoever wrote it. The contracts of foreign functions, such as C code that you link, are the exception: Rattle assumes them and does not prove them.
 
 Anthropic published Rattle on 17 December 2026 as a research preview that takes no contributions. Open Rattle is the community fork that does, from people and from AI agents. It is not affiliated with or endorsed by Anthropic.
 
@@ -69,9 +69,9 @@ The facts on 1 January 2027. The counted tables under [Platform support](#platfo
 | What is Open Rattle? | The community fork of Rattle, begun on 19 December 2026. It takes contributions; upstream does not |
 | Where does the compiler run? | On x86-64 Linux, and it compiles programs for x86-64 Linux. Other systems are in development |
 | Where does the proof checker run? | AnTT builds with Cargo on Linux and on Apple silicon Macs |
-| How far do the proofs reach? | To the machine code on x86-64 Linux. The step from source to MIR is trusted: see [the threat model](rattle/docs/THREAT_MODEL.md) |
+| How far do the proofs reach? | To the machine code on x86-64 Linux, for a program without foreign code. The step from source to MIR is trusted: see [the threat model](rattle/docs/THREAT_MODEL.md) |
 | Is it ready for production? | No. It is not security audited and has known holes: see [Security considerations](#security-considerations) |
-| How do I get it? | Build it from source: [Try it in ten minutes](#try-it-in-ten-minutes) |
+| How do I get it? | Build the proof checker in [about ten minutes](#try-it-in-ten-minutes). [Build the compiler](rattle/README.md#building-from-source), which takes hours, or [fetch the one that CI uses](stack/README.md#build-and-test) |
 | Is it part of Anthropic? | No. Open Rattle is not affiliated with or endorsed by Anthropic |
 
 ## Try it in ten minutes
@@ -85,7 +85,7 @@ cargo build --release -p antt -p antt-core
 target/release/antt check lib
 ```
 
-The last command checks AnTT's standard library. Its last line should say how many declarations were admitted, and `0 not`. Now you can change a proof under `antt/lib` and check it again. [Building AnTT on macOS](antt/docs/building-on-macos.md) has the details, and [the primer](antt/docs/primer.md) teaches the language. The Rattle compiler is a longer build, on x86-64 Linux: see [building from source](rattle/README.md#building-from-source).
+The last command checks AnTT's standard library. Its last line should say how many declarations were admitted, and `0 not`. Now you can change a proof under `antt/lib` and check it again. [Building AnTT on macOS](antt/docs/building-on-macos.md) has the details, and [the primer](antt/docs/primer.md) teaches the language. The Rattle compiler is a longer build, on x86-64 Linux: see [building from source](rattle/README.md#building-from-source). To skip that build, log in to GitHub with `gh` and [fetch the compiler that CI uses](stack/README.md#build-and-test). It is a test build, not a release, and the scripts on that page build without proofs.
 
 ## You are welcome here
 

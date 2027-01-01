@@ -11,9 +11,9 @@ The goal is one modular language for front end and back end on every current pla
 - Open Rattle began on 19 December 2026 as the fork that takes contributions. Its repository is github.com/openrattleorg/rattle.
 - A Rattle function states what it requires and what it ensures. A verified build fails until AnTT accepts a proof of each statement.
 - The compiler runs on x86-64 Linux and compiles for x86-64 Linux. AnTT also builds on Apple silicon Macs. Other systems are in development.
-- The proofs reach the machine code on x86-64 Linux. The step from source to MIR is trusted, and the model of the processor and of Linux is tested, not proved.
+- For a program without foreign code, the proofs reach the machine code on x86-64 Linux. The contracts of foreign functions are assumed, not proved. The step from source to MIR is trusted, and the model of the processor and of Linux is tested, not proved.
 - Rattle is not ready for production: it is not security audited and has known holes.
-- Rattle is built from source. AnTT builds with Cargo in about ten minutes; the compiler takes four to six hours on 12 cores.
+- There is no installer yet. AnTT builds with Cargo in about ten minutes. The compiler takes four to six hours on 12 cores to build; with a GitHub login, `python3 -B .github/scripts/rattle_compiler.py fetch NEW_FOLDER` fetches the x86-64 Linux test build that CI uses instead. It is not a release.
 
 ## For people deciding whether to contribute
 Many people hold back because they are afraid of getting something wrong in public. They don't need to here.

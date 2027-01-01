@@ -45,7 +45,7 @@
   <div class="wrap">
     <h1>How to try Rattle today</h1>
     <p class="note">Published 2027-01-02. Updated 2027-01-02.</p>
-<p><strong>You try Rattle today by building it from source.</strong> The proof checker, AnTT, builds in about ten minutes on Linux or on an Apple silicon Mac. The full compiler builds on x86-64 Linux and takes hours. This page says what each path needs, on 2 January 2027.</p>
+<p><strong>You can try Rattle today, but there is no installer yet.</strong> The proof checker, AnTT, builds in about ten minutes on Linux or on an Apple silicon Mac. The full compiler builds on x86-64 Linux and takes hours, or you fetch a test build of it in a few minutes. This page says what each path needs, on 2 January 2027.</p>
 <h2>What can I run, and on what?</h2>
 <table><thead><tr><th>You want to</th><th>You need</th><th>Time</th></tr></thead><tbody>
 <tr><td>Check proofs with AnTT</td><td>Linux or an Apple silicon Mac, Git and rustup</td><td>About ten minutes</td></tr>
@@ -72,15 +72,18 @@ plus_zero : (n : Nat) → plus n zero ≡ n
 unfolding plus
 plus_zero zero = refl
 plus_zero (suc n) = ap suc (plus_zero n)</code></pre>
-<p>Run <code>antt check src</code> in the project folder. AnTT prints how many declarations it admitted and how many it rejected. Replace a part of the proof with <code>?</code> and run <code>antt check --allow-holes</code>, and it prints what is known at that place and what is still owed.</p>
+<p>Run <code>antt check src</code> in the project folder. AnTT prints how many declarations it admitted and how many it rejected. Replace a part of the proof with <code>?</code> and run <code>antt check --allow-holes src/Lib.antt</code>, and it prints what is known at that place and what is still owed.</p>
 <h2>Step 3: read a Rattle program with its proof</h2>
 <p>You can read Rattle code before you build the compiler. <a href="/articles/what-is-rattle/">What is Rattle?</a> explains one function with its contract and its proof. <a href="https://github.com/openrattleorg/rattle/blob/main/rattle/docs/GUIDE.md">The guide</a> covers the language, and <a href="https://github.com/openrattleorg/rattle/blob/main/rattle/docs/RUST_TO_RATTLE.md">the cheat sheet for Rust programmers</a> lists what differs from Rust on one page.</p>
-<h2>Step 4: build the compiler</h2>
-<p>This needs x86-64 Linux. Add the musl target to your toolchain as <a href="https://github.com/openrattleorg/rattle/blob/main/rattle/README.md#building-from-source">Building from source</a> shows. Then run this from the <code>rattle</code> folder of the repository:</p>
+<h2>Step 4: get the compiler</h2>
+<p>The compiler runs on x86-64 Linux. The short way is the test build that the project's own checks use. It needs <code>gh</code>, GitHub's command line tool, with a login. Run this from the top folder of the repository:</p>
+<pre><code>python3 -B .github/scripts/rattle_compiler.py fetch NEW_FOLDER</code></pre>
+<p>It puts the compiler in <code>NEW_FOLDER/package</code>. This is not a release, and you trust the project's build machines with it. <a href="https://github.com/openrattleorg/rattle/blob/main/stack/README.md#build-and-test">The stack's page</a> shows how its scripts use it, without proofs.</p>
+<p>The long way is to build it yourself, also on x86-64 Linux. Add the musl target to your toolchain as <a href="https://github.com/openrattleorg/rattle/blob/main/rattle/README.md#building-from-source">Building from source</a> shows. Then run this from the <code>rattle</code> folder of the repository:</p>
 <pre><code>./bootstrap.sh</code></pre>
 <p>The script builds AnTT, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times. It checks that the last two builds match byte for byte. The result is <code>build/rattle</code>. A healthy run can be silent for an hour. The same page lists everything the build needs.</p>
 <h2>Step 5: prove and run a program</h2>
-<p>With the compiler built and Bazelisk installed as <code>bazel</code>, this proves a program that copies its input, and runs it:</p>
+<p>With the compiler built from source and Bazelisk installed as <code>bazel</code>, this proves a program that copies its input, and runs it:</p>
 <pre><code>echo hello | bazel run //tests/programs/cat</code></pre>
 <p>The first build checks the logic and the standard library, which takes about five minutes on 12 cores. A build fails unless every proof checks.</p>
 <h2>Can I build without proofs?</h2>
@@ -88,7 +91,7 @@ plus_zero (suc n) = ap suc (plus_zero n)</code></pre>
 <h2>Can an AI model do this for me?</h2>
 <p>It can help. The repository has <a href="https://github.com/openrattleorg/rattle/tree/main/skills">skills</a> for writing Rattle and AnTT in the Agent Skills format, and <a href="https://github.com/openrattleorg/rattle/blob/main/AGENTS.md">AGENTS.md</a> holds the steps for an agent that contributes. Rattle and AnTT are new, so a model may not know them yet: give it the skills first.</p>
 <h2>Is there a download or an installer?</h2>
-<p>Not on 2 January 2027. Building from source is the way to get Rattle today.</p>
+<p>There was no installer and no release on 2 January 2027. You build Rattle from source, or fetch the test build of step 4.</p>
 <h2>Where do I ask when something fails?</h2>
 <p>Open <a href="https://github.com/openrattleorg/rattle/issues/new">an issue</a> or ask on <a href="https://discord.gg/gbQxNXMdR2">Discord</a>. A one-line report helps.</p>
     <h2>More articles</h2>

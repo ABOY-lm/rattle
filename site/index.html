@@ -227,7 +227,7 @@
           "name": "How do I install Rattle?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "You build it from source. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The full compiler builds on x86-64 Linux, which takes four to six hours on 12 cores."
+            "text": "There is no installer yet. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The compiler runs on x86-64 Linux. Building it from source takes four to six hours on 12 cores. With a GitHub login you can instead fetch the test build that the project's own checks use, in a few minutes."
           }
         },
         {
@@ -525,7 +525,7 @@ target/release/antt check lib   # checks the whole standard library</code></pre>
       <tr><td><strong>How is Rattle different from Rust?</strong></td><td>Rattle follows Rust's syntax, ownership and borrowing, and adds contracts and machine-checked proofs. Rust's compiler checks memory safety. A verified Rattle build also checks that each function does what its contract says.</td></tr>
       <tr><td><strong>What is AnTT?</strong></td><td>AnTT is the proof assistant in which Rattle's contracts and proofs are written. It implements a cubical type theory, and its small kernel rechecks every proof term.</td></tr>
       <tr><td><strong>Is Rattle ready for production?</strong></td><td>No. Rattle is a research preview: it is not security audited and it has known holes. Use it to learn, to experiment and to help build it.</td></tr>
-      <tr><td><strong>How do I install Rattle?</strong></td><td>You build it from source. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The full compiler builds on x86-64 Linux, which takes four to six hours on 12 cores.</td></tr>
+      <tr><td><strong>How do I install Rattle?</strong></td><td>There is no installer yet. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The compiler runs on x86-64 Linux. Building it from source takes four to six hours on 12 cores. With a GitHub login you can instead fetch the test build that the project's own checks use, in a few minutes.</td></tr>
       <tr><td><strong>Is Rattle a programming language for AI coding?</strong></td><td>Yes. An AI can write code quickly, and Rattle's proof checker tells it when the code is wrong, so AI-written programs can be checked by machine instead of trusted. Open Rattle welcomes contributions written with AI agents.</td></tr>
       <tr><td><strong>What platforms does Open Rattle support?</strong></td><td>Open Rattle targets Linux (x86-64, ARM64 and RISC-V), macOS on Apple silicon, Windows (x86-64 and ARM64), iOS, Android and the web through WebAssembly. Today the full compiler runs on x86-64 Linux and the AnTT proof checker also runs on Apple silicon; the other targets are in development, and the platform support grid on this page counts how much of each is done.</td></tr>
       <tr><td><strong>Can I write front end and back end in Rattle?</strong></td><td>That is the goal: one AI-friendly language for front end, back end and cloud on every platform, checked by proofs like Rust's compiler checks memory safety. It stays modular, so you use only the packages you need. The front end, back end and cloud libraries are all in development, and the grid on this page counts how many of each one's features are done.</td></tr>

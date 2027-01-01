@@ -1719,7 +1719,7 @@ No. Rattle is a research preview: it is not security audited and it has known ho
 
 ### How do I install Rattle?
 
-You build it from source. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The full compiler builds on x86-64 Linux, which takes four to six hours on 12 cores.
+There is no installer yet. The AnTT proof checker builds with Cargo in about ten minutes on Linux or on an Apple silicon Mac. The compiler runs on x86-64 Linux. Building it from source takes four to six hours on 12 cores. With a GitHub login you can instead fetch the test build that the project's own checks use, in a few minutes.
 
 ### Is Rattle a programming language for AI coding?
 
