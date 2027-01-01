@@ -6,7 +6,7 @@ pub use foreign::panel_types::*;
 
 use super::gtk::{Api, Callback, Ptr};
 use super::{Object, Running, active, callback, wake};
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int, c_ulong};
 use std::mem::transmute;
 use std::ptr::{null, null_mut};
 
@@ -16,13 +16,22 @@ const FOLDER: c_int = 2;
 const ACCEPT: c_int = -3;
 
 /// Owns the GTK chooser reference and destroys the chooser when it is dropped.
-struct Dialog(Object);
+struct Dialog {
+    object: Object,
+    response: c_ulong,
+}
 
 impl Drop for Dialog {
     fn drop(&mut self) {
-        // SAFETY: this owns the sole application reference. Destroy hides the chooser and releases its
-        // window resources. Object subsequently releases our reference.
-        unsafe { (self.0.api.dialog_destroy)(self.0.ptr) };
+        let Object { ptr, api } = self.object;
+        // SAFETY: the dialog and its handler are live. GTK may retain the object after destroy.
+        // Disconnect while we still own a reference, then hide the dialog and release its resources.
+        unsafe {
+            if self.response != 0 {
+                (api.disconnect)(ptr, self.response);
+            }
+            (api.dialog_destroy)(ptr);
+        }
     }
 }
 
@@ -69,7 +78,7 @@ fn make(run: &Running, parent: Ptr, panel: &Panel<'_>) -> Dialog {
     // owned reference. NULL labels select GTK defaults. No dialog is shown or run here.
     unsafe {
         let ptr = (api.chooser_new)(title, parent, action, null(), null());
-        let dialog = Dialog(Object { ptr, api });
+        let object = Object { ptr, api };
         (api.dialog_modal)(ptr, 1);
         match panel.kind {
             Kind::Open { many, .. } => (api.chooser_multiple)(ptr, many as c_int),
@@ -98,9 +107,9 @@ fn make(run: &Running, parent: Ptr, panel: &Panel<'_>) -> Dialog {
             // GTK sinks the GtkFileFilter's floating reference.
             (api.chooser_filter)(ptr, filter);
         }
-        (api.connect)(ptr, c"response".as_ptr(),
+        let response = (api.connect)(ptr, c"response".as_ptr(),
             transmute::<unsafe extern "C" fn(Ptr, c_int, Ptr), Callback>(answered), null_mut(), None, 0);
-        dialog
+        Dialog { object, response }
     }
 }
 
@@ -139,7 +148,7 @@ pub(super) fn dispatch(run: &Running) {
         let mut panels = run.panels.borrow_mut();
         let Some(open) = panels.pending.as_mut().filter(|open| !open.started) else { return };
         open.started = true;
-        (open.dialog.0.ptr, open.visible)
+        (open.dialog.object.ptr, open.visible)
     };
     if start.1 {
         // SAFETY: the pending panel owns this GtkNativeDialog and no state borrow spans show.
@@ -158,7 +167,7 @@ unsafe extern "C" fn answered(dialog: Ptr, response: c_int, _: Ptr) {
 
 /// Takes the pending answer once and delivers the selected paths or a cancellation.
 fn finish(run: &Running, dialog: Ptr, response: c_int) {
-    let open = run.panels.borrow_mut().pending.take_if(|open| open.dialog.0.ptr == dialog);
+    let open = run.panels.borrow_mut().pending.take_if(|open| open.dialog.object.ptr == dialog);
     if let Some(open) = open {
         callback(run, (), || {
             if run.stopping.get() {
@@ -198,4 +207,42 @@ fn filenames(api: &Api, dialog: Ptr) -> Vec<String> {
     // SAFETY: every list node and its data are ours. GLib frees each string, then the nodes.
     unsafe { (api.list_free)(files, api.free) };
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static TEARDOWN: RefCell<Vec<(usize, c_ulong)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Records the chooser and its response-handler ID.
+    unsafe extern "C" fn disconnect(dialog: Ptr, handler: c_ulong) {
+        TEARDOWN.with_borrow_mut(|calls| calls.push((dialog as usize, handler)));
+    }
+
+    /// Records native destruction while GTK may still hold a reference.
+    unsafe extern "C" fn destroy(dialog: Ptr) {
+        TEARDOWN.with_borrow_mut(|calls| calls.push((dialog as usize, 0)));
+    }
+
+    /// Records release of the application's reference.
+    unsafe extern "C" fn unref(dialog: Ptr) {
+        TEARDOWN.with_borrow_mut(|calls| calls.push((dialog as usize, 1)));
+    }
+
+    /// Checks that a retired chooser cannot deliver responses during or after its destruction.
+    #[test]
+    fn a_retired_panel_disconnects_before_destroy() {
+        let mut api = Api::stub();
+        api.disconnect = disconnect;
+        api.dialog_destroy = destroy;
+        api.unref = unref;
+        let api = Box::leak(Box::new(api));
+        TEARDOWN.with_borrow_mut(Vec::clear);
+        drop(Dialog { object: Object { api, ptr: 42usize as Ptr }, response: 7 });
+        TEARDOWN.with_borrow(|calls| assert_eq!(calls.as_slice(), &[(42, 7), (42, 0), (42, 1)]));
+    }
 }

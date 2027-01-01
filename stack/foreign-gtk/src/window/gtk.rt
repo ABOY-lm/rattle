@@ -167,6 +167,7 @@ api! {
 
     unref: c"g_object_unref" (Ptr) -> ();
     connect: c"g_signal_connect_data" (Ptr, *const c_char, Callback, Ptr, Option<ClosureNotify>, c_int) -> c_ulong;
+    disconnect: c"g_signal_handler_disconnect" (Ptr, c_ulong) -> ();
     idle_add: c"g_idle_add_full" (c_int, Source, Ptr, Option<Destroy>) -> c_uint;
     source_remove: c"g_source_remove" (c_uint) -> c_int;
 }
