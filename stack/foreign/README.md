@@ -17,9 +17,9 @@ in `test.sh`, uses no other crate, and has no dependency.
 | `platform` (macOS only) | `badge(label)`, `declared(key)`, `media_status(media)`, `ask_media(media)` | The Dock icon's label, whether `Info.plist` has a reason, and the permission for the camera and the microphone. `ask_media` is refused without that reason |
 | `panel` (macOS only) | `show(window, panel, answer) -> Result<(), NotShown>`, `dismiss(window)` | A panel for opening or saving a file, over a window of `webview`. `answer` is called once with the paths, none if the user cancelled, or dropped by `dismiss` |
 
-On Linux only `program` is there. The window itself is in [`foreign-gtk`](../foreign-gtk/README.md): Rattle links every
+On Linux this crate supplies `program` and shared panel types. The window and GTK panels are in [`foreign-gtk`](../foreign-gtk/README.md): Rattle links every
 function of a crate, so a `dlopen` here would make each program that uses `crypto` need the system's C library.
-On any other system the crate is empty.
+Other systems without a panel backend supply an `Unsupported` result from `panel::show`.
 
 `ProcessPrng` is declared with `#[link(name = "bcryptprimitives", kind = "raw-dylib")]`, so the compiler writes the import
 itself: no import library, no build script, no dependency. It is what Rust's own `std` takes its random keys from.
@@ -51,4 +51,4 @@ about a second screen and check nothing without one. All leave WebView2's files 
 `stack/test.sh foreign`: a window off the main thread is refused, and what it was given is dropped, and a picture of an
 impossible size is refused; the window itself is tested by `stack/ui-desktop/test.py`. Outside an app `platform` finds no
 reason and asks nothing, and leaves the Dock icon alone without a window; `stack/ui-desktop/native.py` uses it in an app.
-On Linux the crate has no function, so its test binary has no tests. Nothing here is proved.
+On Linux the crate makes no native calls and its test binary has no tests. Nothing here is proved.
