@@ -678,8 +678,10 @@ fn enter_follows_a_link_and_opens_a_summary() {
         let mut attrs = attrs.to_vec();
         attrs.extend([("autofocus", ""), ("data-on-click", "k")]);
         let mut session = one(vec![el(tag, &attrs, vec![t("x")])]);
-        press(&mut session, &["Enter", " "]);
-        assert_eq!(session.state().log.len(), keys, "{tag}");
+        press(&mut session, &["Enter"]);
+        assert_eq!(session.state().log.len(), keys.min(1), "{tag}: Enter");
+        press(&mut session, &[" "]);
+        assert_eq!(session.state().log.len(), keys, "{tag}: Enter and the space bar");
     }
 }
 

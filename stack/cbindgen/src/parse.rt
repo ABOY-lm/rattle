@@ -313,7 +313,12 @@ impl<'a> Reader<'a> {
         let mut start = *self;
         let found = self.ty();
         match self.lost {
-            Some("") => start.unread(),
+            // What is in a slice isn't read, and a pointer to it still has two words.
+            Some("") if matches!(found, Type::Slice(_)) => found,
+            Some("") => {
+                start.end = self.at;
+                start.unread()
+            }
             Some(reason) => Type::Other(reason.to_string()),
             None => found,
         }
@@ -336,7 +341,6 @@ impl<'a> Reader<'a> {
         if self.eat_sign('!') {
             return Type::Never;
         }
-        let start = *self;
         if let Some(mut inside) = self.group('(') {
             if inside.at == inside.end {
                 return Type::Unit;
@@ -344,16 +348,21 @@ impl<'a> Reader<'a> {
             let whole = inside;
             let found = inside.ty();
             if inside.lost.is_some() {
-                *self = start;
-                return self.unread();
+                // Its bracket says where it ends, so what follows is still read.
+                self.lost = Some("");
+                return found;
             }
             return if inside.at == inside.end { found } else { Type::Other(format!("the tuple `({})`", text_of(whole.rest()))) };
         }
         if let Some(mut inside) = self.group('[') {
+            let whole = inside;
             let element = inside.ty();
             if inside.lost.is_some() {
-                *self = start;
-                return self.unread();
+                self.lost = Some("");
+                // A pointer to a slice has two words, whatever is in it; one to an array has one.
+                let mut length = whole;
+                length.until(';');
+                return if length.at == length.end { Type::Slice(Box::new(element)) } else { element };
             }
             if inside.eat_sign(';') {
                 return Type::Array(Box::new(element), inside.rest().to_vec());

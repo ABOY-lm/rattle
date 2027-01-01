@@ -67,6 +67,16 @@ crate::upload_fn! {
     }
 }
 
+/// The length of each part that had to wait for the one before.
+static WAITED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// `hand` calls this while `piece` waits.
+pub(super) fn waits(piece: &super::Piece) {
+    if let super::Piece::Bytes(bytes) = piece {
+        WAITED.lock().unwrap().push(bytes.len());
+    }
+}
+
 /// Set once `patient` may read.
 static GO: AtomicBool = AtomicBool::new(false);
 
@@ -335,6 +345,8 @@ fn a_refused_thread_is_an_answer_and_not_the_end_of_the_server() {
 
 #[test]
 fn a_start_does_not_wait_for_a_part_of_another_upload() {
+    // No other test sends a part of this length.
+    const LATE: usize = 4099;
     serving(|t| {
         let bytes = "application/octet-stream";
         let start = |t: &HttpTransport| {
@@ -348,18 +360,21 @@ fn a_start_does_not_wait_for_a_part_of_another_upload() {
         let second = std::thread::spawn({
             let (t, id, answered) = (HttpTransport::new(&t.base), id.clone(), answered.clone());
             move || {
-                let reply = post(&t, "patient", bytes, b"b", &[("rpc-upload", &id), ("rpc-offset", "1")]);
+                let reply = post(&t, "patient", bytes, &[b'b'; LATE], &[("rpc-upload", &id), ("rpc-offset", "1")]);
                 answered.store(true, Ordering::SeqCst);
                 reply.status
             }
         });
-        std::thread::sleep(IDLE / 6);
+        while !WAITED.lock().unwrap().contains(&LATE) {
+            assert!(!answered.load(Ordering::SeqCst), "the second part did not wait");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert_ne!(start(t), id);
         assert!(!answered.load(Ordering::SeqCst), "the start waited for the part of another upload");
         GO.store(true, Ordering::SeqCst);
         assert_eq!(second.join().unwrap(), 200);
-        let end = post(t, "patient", bytes, b"", &[("rpc-upload", &id), ("rpc-end", "2")]);
-        assert_eq!(crate::read_answer::<u64, String>(crate::Format::Json, &end.body), Ok(2));
+        let end = post(t, "patient", bytes, b"", &[("rpc-upload", &id), ("rpc-end", &(1 + LATE).to_string())]);
+        assert_eq!(crate::read_answer::<u64, String>(crate::Format::Json, &end.body), Ok(1 + LATE as u64));
     });
 }
 
@@ -372,15 +387,21 @@ fn ask(route: &crate::Route, content_type: &str, body: &[u8], fields: &[(&str, &
 
 #[test]
 fn uploads_left_alone_make_room_for_new_ones() {
-    let route = text::route();
-    let start = || ask(&route, "application/json", b"[]", &[("rpc-upload", "start")]);
-    for n in 0..MAX_UPLOADS {
-        assert_eq!(start().status, 200, "upload {n}");
-    }
-    let full = start();
+    let start = |route: &crate::Route| ask(route, "application/json", b"[]", &[("rpc-upload", "start")]);
+    // On a busy machine the first may be let go before the last is there: then it says nothing.
+    let (route, full) = loop {
+        let (route, begun) = (text::route(), std::time::Instant::now());
+        for n in 0..MAX_UPLOADS {
+            assert_eq!(start(&route).status, 200, "upload {n}");
+        }
+        let full = start(&route);
+        if begun.elapsed() < IDLE * 2 {
+            break (route, full);
+        }
+    };
     assert_eq!((full.status, full.body.as_slice()), (503, &b"too many uploads at once"[..]));
     std::thread::sleep(IDLE * 2 + Duration::from_millis(50));
-    assert_eq!(start().status, 200, "an upload nobody goes on with kept its place");
+    assert_eq!(start(&route).status, 200, "an upload nobody goes on with kept its place");
 }
 
 #[test]

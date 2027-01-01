@@ -485,10 +485,11 @@ fn the_transport_keeps_a_cookie_as_its_field_says() {
     let address = listener.local_addr().unwrap();
     let server = server::Server::new(listener).unwrap();
     let stopper = server.stopper();
-    let sent: Arc<std::sync::Mutex<Vec<Option<String>>>> = Arc::default();
+    let sent: Arc<std::sync::Mutex<Vec<Vec<String>>>> = Arc::default();
     let (seen, next) = (sent.clone(), AtomicUsize::new(0));
     let handler: server::Handler = Box::new(move |call: &Call| {
-        seen.lock().unwrap().push(call.request.header("cookie").map(str::to_string));
+        let cookies = call.request.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("cookie"));
+        seen.lock().unwrap().push(cookies.map(|(_, value)| value.to_string()).collect());
         Response::text(200, "").header("SET-COOKIE", STEPS[next.fetch_add(1, Ordering::SeqCst)].0).unwrap()
     });
     let serving = std::thread::spawn(move || server.serve(Router::new().route("POST", "/c", handler)));
@@ -502,7 +503,8 @@ fn the_transport_keeps_a_cookie_as_its_field_says() {
     serving.join().unwrap().unwrap();
     // What was kept is sent on the next call, in one field; none when there is none.
     let sent = sent.lock().unwrap();
-    assert_eq!((sent[0].as_deref(), sent[1].as_deref(), sent[2].as_deref()), (None, Some("a=1"), Some("a=1; b=2")));
+    assert_eq!(sent[0], Vec::<String>::new());
+    assert_eq!((&sent[1][..], &sent[2][..]), (&["a=1".to_string()][..], &["a=1; b=2".to_string()][..]));
 }
 
 #[test]

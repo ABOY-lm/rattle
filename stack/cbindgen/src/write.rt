@@ -98,8 +98,10 @@ pub struct Written {
 struct Writer<'a> {
     all: &'a Crate,
     bodies: BTreeMap<usize, Body>,
-    /// The items whose fields are being settled.
+    /// The aliases and transparent structs that are being followed.
     open: Vec<usize>,
+    /// The items whose fields are being settled.
+    filling: Vec<usize>,
 }
 
 fn unsaid<T>(reason: &str) -> Result<T, No> {
@@ -338,10 +340,12 @@ impl<'a> Writer<'a> {
         if let Some(body) = self.bodies.get(&index) {
             return body.clone();
         }
-        if self.open.contains(&index) {
+        if self.filling.contains(&index) {
             return Body::Opaque(Some("itself".to_string()));
         }
-        self.open.push(index);
+        self.filling.push(index);
+        // A field may name the alias again that led here: that is a pointer back, and no circle of aliases.
+        let open = std::mem::take(&mut self.open);
         let all = self.all;
         let (item, module) = &all.items[index];
         let body = match &item.kind {
@@ -357,7 +361,8 @@ impl<'a> Writer<'a> {
             Kind::Union if item.repr == ["C"] => Body::Opaque(Some("a union's fields".to_string())),
             _ => Body::Opaque(None),
         };
-        self.open.pop();
+        self.open = open;
+        self.filling.pop();
         self.bodies.insert(index, body.clone());
         body
     }
@@ -656,7 +661,7 @@ fn place_name(name: &str, types: &BTreeSet<String>) -> String {
 }
 
 pub fn header(all: &Crate, title: &str) -> Written {
-    let mut writer = Writer { all, bodies: BTreeMap::new(), open: Vec::new() };
+    let mut writer = Writer { all, bodies: BTreeMap::new(), open: Vec::new(), filling: Vec::new() };
     let mut functions = Vec::new();
     let mut left_out = Vec::new();
     for (export, module) in &all.exports {

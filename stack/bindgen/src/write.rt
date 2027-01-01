@@ -39,6 +39,24 @@ fn rattle_name(name: &str) -> String {
     if KEYWORDS.contains(&name.as_str()) || TAKEN.contains(&name.as_str()) || name == "_" { format!("{name}_") } else { name }
 }
 
+/// The names of a struct's fields or of a function's parameters. A word that Rattle keeps gets a `_`,
+/// and one more where another of them has that name.
+fn distinct(names: &[Option<&str>]) -> Vec<Option<String>> {
+    let mut taken: BTreeSet<String> = names.iter().flatten().filter(|name| !KEYWORDS.contains(name)).map(|name| name.to_string()).collect();
+    names.iter().map(|name| {
+        let name = (*name)?;
+        let mut written = name.replace('$', "_");
+        if KEYWORDS.contains(&written.as_str()) || written == "_" {
+            written.push('_');
+        }
+        while written != name && taken.contains(&written) {
+            written.push('_');
+        }
+        taken.insert(written.clone());
+        Some(written)
+    }).collect()
+}
+
 /// A typedef that already has its meaning in Rattle: `typedef uint8_t u8;`, and the ones that `parse` knows.
 fn is_builtin(name: &str) -> bool {
     matches!(name, "bool" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" | "f32" | "f64")
@@ -304,9 +322,10 @@ impl<'a> Writer<'a> {
         } else {
             text.push_str(&format!("pub struct {name} {{\n"));
             let mut unnamed = 0;
-            for (field, kind) in fields {
-                let field = match field {
-                    Some(field) => rattle_name(field),
+            let names = distinct(&fields.iter().map(|(name, _)| name.as_deref()).collect::<Vec<_>>());
+            for ((_, kind), name) in fields.iter().zip(names) {
+                let field = match name {
+                    Some(field) => field,
                     None => {
                         unnamed += 1;
                         format!("__bindgen_anon_{unnamed}")
@@ -359,9 +378,10 @@ impl<'a> Writer<'a> {
             text.push_str(&format!("    #[link_name = \"{}\"]\n", symbol));
         }
         let mut parameters = Vec::new();
-        for (at, (parameter, kind)) in function.signature.parameters.iter().enumerate() {
-            let parameter = match parameter {
-                Some(parameter) => rattle_name(parameter),
+        let names = distinct(&function.signature.parameters.iter().map(|(name, _)| name.as_deref()).collect::<Vec<_>>());
+        for (at, ((_, kind), name)) in function.signature.parameters.iter().zip(names).enumerate() {
+            let parameter = match name {
+                Some(parameter) => parameter,
                 None => format!("arg{}", at + 1),
             };
             parameters.push(format!("{parameter}: {}", self.kind(kind)));

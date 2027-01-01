@@ -324,7 +324,7 @@ fn keys(view: &Element) -> Vec<Option<&str>> {
 }
 
 #[test]
-fn the_key_of_the_call_names_a_child_whatever_key_its_own_output_has() {
+fn children_whose_outputs_share_a_key_go_by_the_keys_of_their_calls() {
     fn rows(_: &(), cx: &mut Scope) -> Element {
         let rows = ["one", "two"].map(|name| cx.child(Some(name), keyed_root, name));
         let badge = cx.child(Some("three"), badge, BadgeProps { label: "three".into() });

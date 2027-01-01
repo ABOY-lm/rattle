@@ -898,6 +898,15 @@ fn a_type_that_is_not_read_hides_no_later_field_or_parameter() {
         ",
     );
     assert!(text.contains("typedef struct Late Late;") && !text.contains("struct Late {"), "{text}");
+    // A bracket says where a type ends that is not read, so the fields after it are still there.
+    let text = header("#[repr(C)] pub struct S { prefix: u8, #[cfg(test)] cache: (<Pair as Clone>::It), #[cfg(test)] all: [<Pair as Clone>::It; 2], value: u64 }
+        #[unsafe(no_mangle)] extern \"C\" fn f(a: S) {}");
+    assert!(text.contains("uint8_t prefix;\n") && text.contains("uint64_t value;\n"), "{text}");
+    // And a pointer to a slice has two words, whatever it is a slice of.
+    for (alias, signature) in [("type It = [<Pair as Clone>::It];", "(a: *const It)"), ("#[repr(C)] struct It { a: u8, b: [<Pair as Clone>::It] }", "(a: &It)")] {
+        let written = header_of(&[("src/lib.rt", &format!("{alias} #[unsafe(no_mangle)] extern \"C\" fn f{signature} {{}}"))]);
+        assert_eq!(written.functions, 0, "{}", written.header);
+    }
 }
 
 #[test]
@@ -914,6 +923,15 @@ fn a_struct_that_points_to_itself_is_read_once() {
     );
     has(&text, "Calls *(*open)(Calls *arg1, Calls *arg2, Calls *arg3);");
     has(&text, "void f(const Calls *a, void *b);");
+    // An alias of a struct, or what is transparent around it, may be named again inside the struct.
+    for (around, by) in [("type Around = Node;", "Node"), ("#[repr(transparent)] pub struct Around(Node);", "Node")] {
+        for exports in [&["f(a: Around)", "g(a: Node)"], &["g(a: Node)", "f(a: Around)"]] {
+            let all: String = exports.iter().map(|one| format!("#[unsafe(no_mangle)] extern \"C\" fn {one} {{}}\n")).collect();
+            let text = header(&format!("{around} #[repr(C)] pub struct Node {{ next: *const Around, value: u32 }} {all}"));
+            has(&text, "const Node *next;");
+            has(&text, &format!("void f({by} a);"));
+        }
+    }
 }
 
 #[test]
@@ -1262,7 +1280,7 @@ fn a_crate_is_named_after_its_folder() {
     let folder = folder("my-crate");
     let name = folder.file_name().unwrap().to_string_lossy().replace('-', "_");
     let first = format!("/* Written by cbindgen from the crate `{name}`. Don't change it by hand. */\n");
-    assert!(run::generate(&folder).err().unwrap_or_default().contains("no src/lib.rt or src/lib.rt"));
+    assert!(run::generate(&folder).err().unwrap_or_default().contains("no src/lib.rt or src/main.rt"));
     for root in ["main.rt", "lib.rt"] {
         let root = folder.join("src").join(root);
         fs::write(&root, "#[unsafe(no_mangle)] extern \"C\" fn one() {}").unwrap();

@@ -358,6 +358,7 @@ fn each_state_is_read_from_its_own_attribute() {
     let of = |attrs: &[(&str, &str)]| {
         let states = tree(&el("input", &[&[("type", "checkbox")][..], attrs].concat(), vec![])).states;
         let on = [states.disabled, states.required, states.invalid, states.checked == Some(Checked::True)];
+        assert!(matches!(states.checked, Some(Checked::True | Checked::False)), "{attrs:?}: {:?}", states.checked);
         (on, states.expanded, states.selected)
     };
     let off = [false; 4];

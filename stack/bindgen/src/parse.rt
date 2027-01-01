@@ -675,6 +675,10 @@ impl Parser {
         let mut pointers = 0;
         loop {
             self.attributes(&mut attributes)?;
+            // After the `*` of a pointer to a function, it is that function which never returns.
+            if matches!(&kind, Type::Pointer { to, .. } if matches!(self.header.resolve(to), Type::Function(_))) {
+                attributes.noreturn = false;
+            }
             if self.take("*") {
                 pointers += 1;
                 if pointers > MAX_SUFFIXES {

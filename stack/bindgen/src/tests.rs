@@ -658,6 +658,8 @@ fn declarations_of_one_function_are_put_together() {
     for never in ["[[noreturn]] void f(void);", "__declspec(noreturn) void f(void);", "void f(void) __attribute__((__noreturn__));", "[[_Noreturn]] void f(void);", "void (f)(void) __attribute__((noreturn));"] {
         assert_eq!(lines(never, "pub fn"), ["pub fn f() -> !;"], "{never}");
     }
+    // One after the star of a pointer to a function is of that function, and not of the one that answers it.
+    has("void (* __attribute__((noreturn)) f(void))(void);", "pub fn f() -> Option<extern \"C\" fn()>;");
     // An attribute's arguments are not attributes.
     has("void f(void) __attribute__((section(\"x\"), access(noreturn, aligned)));", "pub fn f();");
     // Without the macro of macOS, a label is the symbol as it is.
@@ -1026,4 +1028,12 @@ fn only_a_reader_that_has_gone_is_no_error() {
             assert!(full.starts_with("can't write to standard output: "), "full after {left} bytes: {full}");
         }
     }
+}
+
+#[test]
+fn names_in_a_struct_or_in_brackets_stay_apart() {
+    let fields = lines("struct S { int c_short; int c_short_; int type; int type_; int type__; }; void f(struct S *s);", "pub ");
+    let fields: Vec<&str> = fields.iter().map(|line| line.as_str()).filter(|line| line.contains(": c_int")).collect();
+    assert_eq!(fields, ["pub c_short: c_int,", "pub c_short_: c_int,", "pub type___: c_int,", "pub type_: c_int,", "pub type__: c_int,"]);
+    has("void f(int type, int type_, int u8);", "pub fn f(type__: c_int, type_: c_int, u8: c_int);");
 }
