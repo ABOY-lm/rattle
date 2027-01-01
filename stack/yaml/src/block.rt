@@ -80,11 +80,15 @@ pub(crate) fn read(text: &str) -> Result<Value, Refused> {
         }) {
             return Err(Refused { line: index + 1, column: at + 1, why: "raw control character" });
         }
-        let body = line.trim_start_matches(' ');
+        let body = line.trim_start_matches([' ', '\t']);
         let indent = line.len() - body.len();
         let at = Line { text: body.trim_end_matches([' ', '\t']), number: index + 1, indent };
-        if body.starts_with('\t') {
-            return Err(at.error("tab in indentation"));
+        // Whitespace before a blank or comment-only line is separation, not indentation.
+        if at.empty()? {
+            continue;
+        }
+        if let Some(tab) = line[..indent].find('\t') {
+            return Err(Refused { line: index + 1, column: tab + 1, why: "tab in indentation" });
         }
         if at.boundary() {
             let tail = at.after(3);
@@ -92,9 +96,7 @@ pub(crate) fn read(text: &str) -> Result<Value, Refused> {
                 return Err(tail.error("content after document marker"));
             }
         }
-        if !at.empty()? {
-            lines.push(at);
-        }
+        lines.push(at);
     }
     Reader { lines, at: 0 }.document()
 }

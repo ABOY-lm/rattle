@@ -76,6 +76,47 @@ fn tabs_may_separate_scalars_but_not_indent_compact_collections() {
 }
 
 #[test]
+fn blank_lines_can_contain_tabs() {
+    for source in ["\t", " \t \t\n\t\r\n"] {
+        assert_eq!(parse(source), Ok(Value::Null), "{source:?}");
+    }
+    assert_eq!(parse("root:\n \t\n  child: 2\n\t \r\n"), Ok(object(vec![
+        ("root", object(vec![("child", Value::Integer(2))])),
+    ])));
+}
+
+#[test]
+fn comment_only_lines_can_start_with_tabs() {
+    assert_eq!(parse("\t# comment\r\n \t  # another\n"), Ok(Value::Null));
+    assert_eq!(parse("---\nitems:\n \t# before\n  - one\n\t # between\n  - two\n...\n \t # after"),
+        Ok(object(vec![("items", Value::Sequence(vec![text("one"), text("two")]))])));
+}
+
+#[test]
+fn tabs_before_content_still_fail_at_the_first_tab() {
+    for (source, line, column) in [
+        ("\ta: 1", 1, 1), ("a:\n  \tb: 2", 2, 3), (" \t - x", 1, 2),
+        (" \t---", 1, 2), ("\t'x'", 1, 1), (" \t\tplain", 1, 2),
+    ] {
+        assert_eq!(parse(source), Err(Refused { line, column, why: "tab in indentation" }), "{source:?}");
+    }
+}
+
+#[test]
+fn comment_lines_with_tabs_still_reject_byte_order_marks() {
+    assert_eq!(parse("a: 1\n \t#é\u{feff}"), Err(Refused {
+        line: 2, column: 6, why: "unexpected byte order mark",
+    }));
+    assert_eq!(parse("\u{feff}\t# comment\ntrue"), Ok(Value::Bool(true)));
+}
+
+#[test]
+fn ignored_lines_with_tabs_still_reject_raw_controls() {
+    assert_eq!(parse("\t\0\n"), Err(Refused { line: 1, column: 2, why: "raw control character" }));
+    assert_eq!(parse("a: 1\n\t#é\u{7}"), Err(Refused { line: 2, column: 5, why: "raw control character" }));
+}
+
+#[test]
 fn byte_order_marks_are_allowed_only_at_start_or_in_quotes() {
     assert_eq!(parse("a: 1\n\u{feff}a: 2"), Err(Refused {
         line: 2, column: 1, why: "unexpected byte order mark",
