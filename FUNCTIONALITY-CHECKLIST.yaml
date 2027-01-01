@@ -3822,8 +3822,8 @@ rows:
     test_file: stack/ui-web/test_rich_text.py
     test_name: hostile_paste
     issue: 1458
-    reason: "stack/ui-primitives/src/rich_text.rt holds the document: blocks, bold, italic, links, undo by the word and the reading of pasted HTML. stack/ui-web/rich-text.js takes the typing. test_rich_text.py checks typing, undo, pasting hostile HTML and an input method in Chrome, and the same in Firefox and WebKitGTK with made-up composition events. Safari and phones are not tested."
-    achieved_at: 2026-12-31
+    reason: "stack/ui-primitives/src/rich_text.rt holds the document: blocks, bold, italic, links, undo by the word and the reading of pasted HTML. stack/ui-web/rich-text.js takes the typing. `test_rich_text.py native` checks typing, undo, pasting hostile HTML and an input method in Chrome, with the editor as a Linux program. The tests of the page with the editor in Wasm, in Chrome, Firefox and WebKitGTK, wait until Rattle builds for the browser. Safari and phones are not tested."
+    achieved_at: 2027-01-01
   - id: ui-charts
     area: frontend
     feature: "Chart components"
