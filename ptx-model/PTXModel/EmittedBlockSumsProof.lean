@@ -211,7 +211,7 @@ theorem level_zero (l : Launch) (m : Nat → UInt32) (b k j : Nat) (hk : l.threa
   have he := hstay (j - k)
   rw [show k + (j - k) = j by omega] at he
   rw [he, hk]
-  simpa [ReductionAlgebra.fold, l.algebra.leftIdentity, level] using hs
+  simpa [ReductionAlgebra.fold, l.algebra.leftIdentity, level, hk] using hs
 
 /-! ## One thread -/
 
@@ -496,7 +496,7 @@ theorem goes_plain (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (plain : l
   rotate_left 19
   by_cases hc : index = 0
   all_goals simp [Goes, code, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
+    Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
   all_goals try simp [moves_iff, local_iff, Here, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
     Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
   all_goals first
@@ -553,10 +553,8 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
     intro hge
     obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hge
     have hge : 49 ≤ d + 61 := by omega
-    have hadd : d + 61 - 5 - 0 = d + 56 := by omega
-    have hselect : d + 61 - 5 - 4 = d + 52 := by omega
     cases hj : l.kernel.join <;>
-      simpa [Here, counted, HereCounted, HerePlain, Nat.add_comm 61 d, hge, hj, Join32.extra, hadd, hselect] using hhere
+      simp [Here, counted, HereCounted, HerePlain, Nat.add_comm 61 d, hge, hj, Join32.extra] at hhere
   obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -587,18 +585,18 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
   all_goals try obtain ⟨q, rfl, hq, hr, hhere⟩ := hhere
   all_goals try obtain ⟨q, rfl, hq, hr⟩ := hhere
   all_goals try simp only [Nat.add_sub_cancel] at hc
-  all_goals simp [Goes, Reduction32.code, Join32.instructions, Join32.outputPred, Join32.extra, Select32.executes,
-    step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
-    Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, hwords, *]
+  all_goals simp [Goes, Reduction32.code, Join32.instructions, Join32.outputPred, Join32.extra,
+    ↓Select32.executes, step, plus, Thread.value, Thread.gets32, Launch.runGrid, Fine, wrote,
+    Launch.waitPc, Launch.exitPc, Launch.offset, Launch.extra, *]
   all_goals try simp [moves_iff, local_iff, Here, HereCounted, HerePlain, rank, set, BitVec.ofNat_mul, BitVec.ofNat_add,
     Join32.outputPred, Join32.extra, Launch.tidPc, Launch.basePc, Launch.waitPc, Launch.exitPc, Launch.offset,
-    Launch.extra, hwords, *]
+    Launch.extra, *]
   all_goals first
     | exact ⟨0, by simp, by omega, Or.inl (by omega)⟩
     | exact ⟨index, rfl, hi, rfl, Or.inl rfl⟩
     | exact ⟨index + half l q, by rw [BitVec.ofNat_add], half_add_lt l q index hhere.1, rfl, Or.inr (by omega)⟩
     | (simp [level, Launch.algebra, Reduction32.algebra, Join32.combine, *]; done)
-    | (simp [level, Launch.seed, hwords, *]; done)
+    | (simp [level, Launch.seed, *]; done)
     | have := half_add_lt l q index hhere.1
       rw [Nat.mod_eq_of_lt (by omega : index + half l q < 2 ^ 32), BitVec.ofNat_add]
       done
@@ -607,6 +605,7 @@ theorem goes_counted (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (n : Nat
     | omega
     | simpa only [UInt32.ofNat_add, UInt32.ofNat_mul] using hcompare
     | (simp [level, Launch.seed, Launch.algebra, Reduction32.algebra, hwords, counted, Nat.not_lt.mpr hhere.2]; done)
+    | exact (hc trivial).elim
 
 theorem goes (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (b i phase : Nat)
     (hb : b < l.blocks) (hi : i < l.threads) (t : Thread) (h : Local l m b i phase t)
@@ -809,7 +808,7 @@ theorem turn_inv (l : Launch) (m : Nat → UInt32) (fits : l.Ready) (k : Nat) (h
       by_cases h : b' = b
       · subst b'
         refine ⟨?_, c.event b 0 .global (l.out.toNat + b * 4) .write, by simp, rfl, rfl, ?_⟩
-        · simp only [if_pos rfl, hv]
+        · simp only [hv]
           exact level_zero l m b k _ hk hzero
         · exact small_toNat _ (by omega)
       · simp only [hpast b' h] at h1
@@ -900,7 +899,7 @@ theorem release_inv (l : Launch) (m : Nat → UInt32) (c : World) (inv : Inv l m
     · subst b'
       obtain ⟨h1, h2, h3, h4⟩ := hwait i hi
       have old := inv.thread b i hb hi
-      simp only [if_pos rfl]
+      simp only
       refine ⟨old.block, old.index, old.inp, old.out, old.tid, old.base, old.length, Or.inl rfl, old.done, ?_⟩
       cases hl : l.length <;>
         simp [Launch.tidPc, hl] at h3 <;>
@@ -1187,7 +1186,8 @@ private theorem fold_pad (op : ReductionAlgebra UInt32) (n k : Nat) (h : n ≤ k
   induction k with
   | zero =>
     have hn : n = 0 := by omega
-    simp [hn]
+    subst n
+    rfl
   | succ k ih =>
     by_cases hn : n = k + 1
     · subst n
@@ -1243,7 +1243,7 @@ theorem sum_u32 (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt3
     have zero : 0 < l.threads := Nat.two_pow_pos k
     have terminal := (inv.thread b 0 hb zero).done (done b 0 hb zero)
     refine ⟨(inv.stored b hb terminal).2, ((post done).1 b hb).trans ?_⟩
-    simpa only [fold_sum] using total_eq_slice Reduction32.sum inp out blocks (2 ^ k) length m b
+    exact (total_eq_slice Reduction32.sum inp out blocks (2 ^ k) length m b).trans (fold_sum _ _)
 
 /-- A schedule prefix of a counted reduction can always be extended to a completed execution. -/
 theorem Reduction32.finishes (op : Reduction32) (inp out : BitVec 64) (blocks k length : Nat) (m : Nat → UInt32)
@@ -1316,9 +1316,9 @@ def reductionHost (threads : Nat) (wide : 1 < threads) (pass : Nat → (Nat → 
     (n : Nat) (values : Nat → UInt32) : UInt32 :=
   let blocks := reductionBlocks threads n
   let next := pass n values
-  if h : blocks = 1 then next 0 else reductionHost threads wide pass blocks next
+  if _h : blocks = 1 then next 0 else reductionHost threads wide pass blocks next
 termination_by n
-decreasing_by exact blocks_shrink wide h
+decreasing_by exact blocks_shrink wide _h
 
 /-- A pass is realized by a completed execution of the emitted kernel for these input cells. -/
 def Reduction32.Pass (op : Reduction32) (inp out : BitVec 64) (threads : Nat)
@@ -1399,8 +1399,7 @@ theorem Reduction32.host_exists (op : Reduction32) (inp out : BitVec 64) (k leng
     obtain ⟨steps, path, done⟩ := Classical.choose_spec (reaches n h v)
     refine ⟨ready n h, initial v, Classical.choose (reaches n h v), steps, ?_, path, done, ?_⟩
     · intro i _
-      have cell : (inp.toNat + i * 4 - inp.toNat) / 4 = i := by omega
-      simp [initial, cell]
+      simp [initial]
     · intro b _
       simp [pass, h]
   exact ⟨pass, runs, fun v => op.host inp out k length wide pass v runs⟩

@@ -59,7 +59,8 @@ structure Select32 where
   prefersRight : UInt32 → UInt32 → Bool
   compare : Instr
   executes (env : Env) (t : Thread) :
-    step env t compare = some (.next { t with pc := t.pc + 1,
+    step env t compare = some (.next { t with
+      pc := t.pc + 1
       p := set t.p 3 (prefersRight (t.r 10) (t.r 12)) })
 
 inductive Join32 where
@@ -136,7 +137,7 @@ def Reduction32.matchesEntry (op : Reduction32) (entry : String) : Bool :=
 #guard Reduction32.sum.matchesEntry "sum_u32"
 
 /-- Choosing the lesser of two injective integer keys gives an associative and commutative join. -/
-private def selectionReduction (s : Select32) (padding : Nat) (key : UInt32 → Int)
+def selectionReduction (s : Select32) (padding : Nat) (key : UInt32 → Int)
     (same : ∀ a b, key a = key b → a = b)
     (prefers : ∀ a b, s.prefersRight a b = decide (key b < key a))
     (upper : ∀ a, key a ≤ key (UInt32.ofNat padding)) : Reduction32 where
@@ -154,14 +155,14 @@ private def selectionReduction (s : Select32) (padding : Nat) (key : UInt32 → 
     have no : ¬ key (UInt32.ofNat padding) < key a := by omega
     simp [Join32.combine, prefers, no]
 
-private def unsignedKey (a : UInt32) : Int := a.toNat
+def unsignedKey (a : UInt32) : Int := a.toNat
 
-private theorem unsignedKey_inj (a b : UInt32) (h : unsignedKey a = unsignedKey b) : a = b := by
+theorem unsignedKey_inj (a b : UInt32) (h : unsignedKey a = unsignedKey b) : a = b := by
   apply UInt32.toNat_inj.mp
   unfold unsignedKey at h
   omega
 
-private theorem unsignedKey_lt (a b : UInt32) : a < b ↔ unsignedKey a < unsignedKey b := by
+theorem unsignedKey_lt (a b : UInt32) : a < b ↔ unsignedKey a < unsignedKey b := by
   rw [UInt32.lt_iff_toNat_lt]
   unfold unsignedKey
   omega
@@ -194,16 +195,16 @@ def greatestU32 : Reduction32 :=
 
 #guard greatestU32.matchesEntry "greatest_u32"
 
-private def signedKey (a : UInt32) : Int := a.toInt32.toInt
+def signedKey (a : UInt32) : Int := a.toInt32.toInt
 
-private theorem signedKey_inj (a b : UInt32) (h : signedKey a = signedKey b) : a = b := by
+theorem signedKey_inj (a b : UInt32) (h : signedKey a = signedKey b) : a = b := by
   have same : a.toInt32 = b.toInt32 := Int32.toInt_inj.mp h
   simpa using congrArg Int32.toUInt32 same
 
-private theorem signedKey_lt (a b : UInt32) : a.toInt32 < b.toInt32 ↔ signedKey a < signedKey b := by
+theorem signedKey_lt (a b : UInt32) : a.toInt32 < b.toInt32 ↔ signedKey a < signedKey b := by
   simp only [Int32.lt_iff_toInt_lt, signedKey]
 
-private theorem signedKey_bounds (a : UInt32) : -2147483648 ≤ signedKey a ∧ signedKey a ≤ 2147483647 := by
+theorem signedKey_bounds (a : UInt32) : -2147483648 ≤ signedKey a ∧ signedKey a ≤ 2147483647 := by
   have bound : a.toBitVec.toNat < 2 ^ 32 := a.toBitVec.toFin.isLt
   change -2147483648 ≤ a.toBitVec.toInt ∧ a.toBitVec.toInt ≤ 2147483647
   unfold BitVec.toInt

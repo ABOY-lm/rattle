@@ -218,7 +218,7 @@ and preserves the input and other global cells under the stated buffer and index
 tests' block count and feeding back each completed launch's outputs gives the whole-array reduction, including
 the operation's identity for an empty input. This covers signed and unsigned minimum, maximum, and wrapping
 sum. The stack uses the `sum_u32` entry for both integer sums. Each covered entry has an instruction check
-against `emitted/reductions.ptx`.
+against `emitted/reductions.ptx`. The float reductions have runs, not theorems.
 
 The model is stricter than PTX in two places. A thread that ends while
 others of its block wait at a barrier is an error, and so is reading shared memory that no thread of the block wrote.
