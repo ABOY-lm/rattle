@@ -774,10 +774,15 @@ def global_shortcuts(work, env):
             finished(other, ["shortcut run returned"])
     with openbox(), linux_app([*command, "--queue"], env) as owner:
         def says(line):
-            readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
-            assert readable, f"the shortcut queue fixture did not say {line!r}"
-            said = owner.stdout.readline()
-            assert said == line + "\n", (said, line)
+            # Two lines can come at once. Take no more than one from the pipe, so that select still sees the other.
+            said = b""
+            while not said.endswith(b"\n"):
+                readable, _, _ = select.select([owner.stdout], [], [], TIMEOUT)
+                assert readable, f"the shortcut queue fixture did not say {line!r}"
+                byte = os.read(owner.stdout.fileno(), 1)
+                assert byte, f"the shortcut queue fixture ended before {line!r}"
+                said += byte
+            assert said.decode() == line + "\n", (said, line)
 
         def answer(line):
             owner.stdin.write(line + "\n")
