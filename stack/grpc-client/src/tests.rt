@@ -1,6 +1,8 @@
 // Copyright 2027 Open Rattle contributors
 // SPDX-License-Identifier: Apache-2.0
 
+mod certificates;
+
 use super::*;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -452,7 +454,8 @@ fn eof_before_status_ends_the_call_and_the_connection() {
         peer.http.send_headers(stream, &grpc::answer_head(&Metadata::new()), false).unwrap();
         peer.flush();
     }, &Options::default());
-    assert_eq!(call(&mut client, b"").unwrap_err().status.code, Code::Unknown);
+    let lost = call(&mut client, b"").unwrap_err().status;
+    assert_eq!((lost.code, lost.message.as_str()), (Code::Unavailable, "the connection ended before the answer was complete"));
     assert!(client.is_over());
     assert_eq!(call(&mut client, b"").unwrap_err().status.code, Code::Unavailable);
     server.join().unwrap();
@@ -628,56 +631,24 @@ fn incoming_header_blocks_are_bounded() {
     server.join().unwrap();
 }
 
-// As in https's tests, make a short-lived P-256 root and leaf with openssl.
-// The leaf is for localhost, with no IP address in its subjectAltName.
-struct Pki(std::path::PathBuf);
-
-impl Pki {
-    fn new() -> Pki {
-        use std::hash::BuildHasher;
-        let random = std::collections::hash_map::RandomState::new().hash_one(std::process::id());
-        let dir = std::env::temp_dir().join(format!("grpc-client-{random:016x}"));
-        std::fs::create_dir(&dir).unwrap();
-        let pki = Pki(dir);
-        std::fs::write(pki.0.join("ext.cnf"), "subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n").unwrap();
-        pki.run(&["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-            "-keyout", "ca-key.pem", "-out", "ca.pem", "-days", "2", "-subj", "/CN=Test CA",
-            "-addext", "basicConstraints=critical,CA:TRUE"]);
-        pki.run(&["req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-            "-keyout", "key.pem", "-out", "leaf.csr", "-subj", "/CN=localhost"]);
-        pki.run(&["x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca-key.pem",
-            "-CAcreateserial", "-out", "leaf.pem", "-days", "2", "-extfile", "ext.cnf"]);
-        pki
-    }
-
-    fn run(&self, args: &[&str]) {
-        let result = std::process::Command::new("openssl").args(args).current_dir(&self.0).output().unwrap();
-        assert!(result.status.success(), "openssl {args:?}: {}", String::from_utf8_lossy(&result.stderr));
-    }
-
-    fn certificates(&self, file: &str) -> Vec<Vec<u8>> {
-        tls::pem::certificates(&std::fs::read_to_string(self.0.join(file)).unwrap()).unwrap()
-    }
-
-    fn options(&self) -> Options {
-        let root = self.certificates("ca.pem");
-        Options { tls: Some(Arc::new(Roots::from_der([root[0].as_slice()]).unwrap())), ..Options::default() }
-    }
-
-    fn server(&self, alpn: &[&[u8]]) -> tls::connection::ServerConfig {
-        let mut chain = self.certificates("leaf.pem");
-        chain.extend(self.certificates("ca.pem"));
-        let key = tls::pem::p256_key(&std::fs::read_to_string(self.0.join("key.pem")).unwrap()).unwrap();
-        let mut config = tls::connection::ServerConfig::new(chain, Box::new(tls::connection::EcdsaP256(key)));
-        config.alpn = alpn.iter().map(|name: &&[u8]| name.to_vec()).collect();
-        config
-    }
+/// The one certificate of a PEM text.
+fn certificate(text: &str) -> Vec<u8> {
+    tls::pem::certificates(text).unwrap().remove(0)
 }
 
-impl Drop for Pki {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// Options that trust the root of the tests and nothing else.
+fn trusting() -> Options {
+    let root = certificate(certificates::ROOT);
+    Options { tls: Some(Arc::new(Roots::from_der([root.as_slice()]).unwrap())), ..Options::default() }
+}
+
+/// A server with the certificate for `localhost` that speaks the protocols of `alpn`.
+fn server_config(alpn: &[&[u8]]) -> tls::connection::ServerConfig {
+    let chain = vec![certificate(certificates::LEAF), certificate(certificates::ROOT)];
+    let key = tls::pem::p256_key(certificates::LEAF_KEY).unwrap();
+    let mut config = tls::connection::ServerConfig::new(chain, Box::new(tls::connection::EcdsaP256(key)));
+    config.alpn = alpn.iter().map(|name: &&[u8]| name.to_vec()).collect();
+    config
 }
 
 struct TlsPeer {
@@ -746,10 +717,9 @@ impl Write for TlsPeer {
 
 #[test]
 fn a_trusted_h2_server_can_answer_over_tls() {
-    let pki = Pki::new();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let config = pki.server(&[b"http/1.1", b"h2"]);
+    let config = server_config(&[b"http/1.1", b"h2"]);
     let server = thread::spawn(move || {
         let wire = TlsPeer::accept(listener, config).unwrap();
         assert_eq!(wire.conn.alpn(), Some(b"h2".as_slice()));
@@ -759,7 +729,7 @@ fn a_trusted_h2_server_can_answer_over_tls() {
         peer.answer(stream, &Metadata::new(), &[b"tls"], &Metadata::new());
         peer.until_eof();
     });
-    let mut client = Client::connect(&format!("https://localhost:{port}"), &pki.options()).unwrap();
+    let mut client = Client::connect(&format!("https://localhost:{port}"), &trusting()).unwrap();
     assert_eq!(call(&mut client, b"secure").unwrap().message, b"tls");
     drop(client);
     server.join().unwrap();
@@ -767,18 +737,17 @@ fn a_trusted_h2_server_can_answer_over_tls() {
 
 #[test]
 fn tls_without_h2_sends_no_http2_preface() {
-    let pki = Pki::new();
     for protocols in [&[][..], &[b"http/1.1".as_slice()][..]] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let config = pki.server(protocols);
+        let config = server_config(protocols);
         let server = thread::spawn(move || {
             if let Ok(mut peer) = TlsPeer::accept(listener, config) {
                 let mut byte = [0; 1];
                 assert_eq!(peer.read(&mut byte).unwrap(), 0);
             }
         });
-        let error = Client::connect(&format!("https://localhost:{port}"), &pki.options()).err();
+        let error = Client::connect(&format!("https://localhost:{port}"), &trusting()).err();
         assert!(matches!(error, Some(ConnectError::Alpn | ConnectError::Tls(_))), "{error:?}");
         server.join().unwrap();
     }
@@ -786,14 +755,13 @@ fn tls_without_h2_sends_no_http2_preface() {
 
 #[test]
 fn tls_checks_the_host_of_the_url() {
-    let pki = Pki::new();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let config = pki.server(&[b"h2"]);
+    let config = server_config(&[b"h2"]);
     let server = thread::spawn(move || {
         assert!(TlsPeer::accept(listener, config).is_err());
     });
-    let error = Client::connect(&format!("https://{address}"), &pki.options()).err();
+    let error = Client::connect(&format!("https://{address}"), &trusting()).err();
     assert!(matches!(error, Some(ConnectError::Tls(_))), "{error:?}");
     server.join().unwrap();
 }

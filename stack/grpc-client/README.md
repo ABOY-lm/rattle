@@ -30,7 +30,6 @@ A success has response metadata, exactly one message and trailers. A failure
 has one gRPC status and any trailers accepted for that status. `is_over()`
 reports when the connection is known to take no more calls. After GOAWAY
 or a connection failure, make a fresh connection for any later call. The client
-never reconnects or retries automatically. A call that lost its answer may
-already have had an effect.
-
-The loopback TLS tests generate short-lived certificates with `openssl`.
+never reconnects or retries automatically. `Unavailable` covers both a request
+that the server never took and a connection that broke before the answer, as
+gRPC defines it. So a call that ended with it may already have had an effect.

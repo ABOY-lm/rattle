@@ -280,7 +280,7 @@ impl Client {
         if error.kind() == io::ErrorKind::InvalidData {
             Failure::new(Code::Internal, "the connection broke the protocol")
         } else {
-            Failure::new(Code::Unknown, "the connection ended before the answer was complete")
+            Failure::new(Code::Unavailable, "the connection ended before the answer was complete")
         }
     }
 }
