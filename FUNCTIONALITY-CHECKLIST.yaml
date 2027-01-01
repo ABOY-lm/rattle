@@ -3663,6 +3663,16 @@ rows:
     test_file: stack/ui-primitives/src/tests/combobox.rt
     test_name: typing_filters_by_any_part_and_enter_chooses_the_active_match
     achieved_at: 2026-12-23
+  - id: ui-command-palette
+    area: frontend
+    feature: "Search and run commands from a keyboard-accessible dialog"
+    rust: "Rust UI libraries: command palette component"
+    openrattle: "Yes"
+    origin: fork
+    evidence: [stack/ui-primitives/src/command_palette.rt, stack/ui-primitives/examples/command_palette.rt]
+    test_file: stack/ui-primitives/src/tests/command_palette.rt
+    test_name: typing_filters_groups_and_arrows_skip_disabled_matches_then_enter_runs
+    achieved_at: 2027-01-01
   - id: ui-number-field
     area: frontend
     feature: "Number field with step buttons"
@@ -5003,7 +5013,7 @@ rows:
     rust: "rayon"
     openrattle: "No"
     issue: 2328
-    reason: "stack/parallel has ordered map and filter over scoped workers that take one another's chunks; sum and sort are not here yet."
+    reason: "stack/parallel has ordered map and filter and stable sorting over scoped workers. Sum and a persistent work-stealing pool are not here yet."
   - id: lib-kafka
     area: backend
     feature: "A Kafka client"
@@ -5054,6 +5064,10 @@ rows:
     area: library
     feature: "Writing PDF files"
     rust: "printpdf, krilla"
-    openrattle: "No"
+    openrattle: "Yes"
+    origin: fork
     issue: 2335
-    reason: "No crate yet."
+    evidence: [stack/pdf/src/lib.rt, stack/pdf/README.md]
+    test_file: stack/pdf/src/tests.rt
+    test_name: the_same_pages_and_marks_write_the_same_bytes
+    achieved_at: 2027-01-01

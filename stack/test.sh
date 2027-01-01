@@ -32,6 +32,7 @@ CRATES=(
   "json:json:"
   "graphql:graphql:"
   "csv:csv:"
+  "pdf:pdf:"
   "toml:toml:"
   "protobuf:protobuf:"
   "regex:regex:"
