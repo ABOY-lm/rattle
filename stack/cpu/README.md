@@ -3,10 +3,12 @@
 Matrix products and convolutions on the processor with oneDNN, which is opened when it is needed and never linked.
 
 Run packed FP32 convolution and matrix multiplication on Linux x86-64
-through oneDNN. Each operation opens the system's `libdnnl.so.3` on
-demand. Install a trusted copy of that library where the system loader
-can find it. The crate returns named errors for an unsupported platform,
-an unavailable library, a missing export or a failed oneDNN call.
+through oneDNN. The first operation opens the system's `libdnnl.so.3`,
+and the library then stays loaded for the life of the process, since its
+helper threads can outlast a call. Install a trusted copy of it where
+the system loader can find it. The crate returns named errors for an
+unsupported platform, an unavailable library, a missing export or a
+failed oneDNN call.
 
 ```rust
 use gpu_core::{Conv2dShape, GemmShape};

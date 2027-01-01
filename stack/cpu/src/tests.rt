@@ -7,6 +7,7 @@
 use crate::ffi::{
     AttrCreate, ConvDescCreate, Destroy, EffectiveCpuIsa, EngineCreate, ExecArg, Execute, Handle, Library,
     MemoryCreate, MemoryDescCreate, MemoryDescSize, PrimitiveCreate, SetMathMode, Sgemm, Status, StreamCreate, Wait,
+    keep_first,
 };
 use crate::linux::{check_buffer, convolve_with, effective_cpu_isa_with, sgemm_with};
 use crate::{Error, convolve, effective_cpu_isa, sgemm};
@@ -15,6 +16,7 @@ use gpu_core::{Conv2dShape, GemmShape};
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicPtr;
 
 const CASE: ConvCase = ConvCase {
     input: [2, 2, 6, 9], filter: [3, 2, 2, 3], pad: [1, 2], stride: [2, 3], dilation: [2, 1],
@@ -374,6 +376,14 @@ fn loader_names_the_missing_library_and_symbol() {
     let shape = GemmShape::new(1, 1, 1).unwrap();
     assert_eq!(sgemm_with(missing_symbols, &shape, &[1.0], &[1.0], &mut [0.0]),
                Err(Error::MissingSymbol("dnnl_sgemm")));
+}
+
+#[test]
+fn a_found_library_is_kept_and_a_missing_one_is_looked_for_again() {
+    let kept = AtomicPtr::new(null_mut());
+    assert!(keep_first(&kept, null_mut).is_null());
+    assert_eq!(keep_first(&kept, || 1usize as Handle) as usize, 1);
+    assert_eq!(keep_first(&kept, || panic!("the library was opened twice")) as usize, 1);
 }
 
 fn unexpected_open() -> Result<Library, Error> {

@@ -6,6 +6,8 @@
 
 use crate::Error;
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 // oneDNN's opaque mutable and const object pointers.
 pub(super) type Handle = *mut c_void;
@@ -59,8 +61,6 @@ unsafe extern "C" {
     fn dlopen(name: *const c_char, flags: c_int) -> Handle;
     /// The address of an exported name, or null.
     fn dlsym(library: Handle, name: *const c_char) -> Handle;
-    /// Gives one reference back. The code may be unloaded with the last one.
-    fn dlclose(library: Handle) -> c_int;
 }
 
 const RTLD_NOW: c_int = 2;
@@ -79,11 +79,22 @@ unsafe fn find(library: Handle, name: &str) -> Handle {
     unsafe { dlsym(library, terminated.as_ptr().cast()) }
 }
 
-/// Gives back the reference that `open_named` took. No address from `find` may be used after it.
-unsafe fn close(library: Handle) {
-    // SAFETY: the caller owns the loader reference.
-    unsafe { dlclose(library) };
+/// The first handle that the loader gave. oneDNN's helper threads can outlast the call that started them, and closing
+/// the library could unload the code they run. So this reference is never given back.
+static KEPT: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+/// Takes the kept handle, or opens the library and keeps what it gets. A library that is missing is looked for again.
+pub(super) fn keep_first(kept: &AtomicPtr<c_void>, open: impl FnOnce() -> Handle) -> Handle {
+    let known = kept.load(Ordering::Acquire);
+    if !known.is_null() { return known; }
+    // Two threads may both get here. Each then holds a reference for good, so both handles stay valid.
+    let handle = open();
+    if !handle.is_null() { kept.store(handle, Ordering::Release); }
+    handle
 }
+
+/// Leaves the library open.
+unsafe fn leave_open(_: Handle) {}
 
 /// An open library. The addresses that come from it are good for as long as it lives.
 pub(super) struct Library {
@@ -93,10 +104,10 @@ pub(super) struct Library {
 }
 
 impl Library {
-    /// Opens the system's oneDNN.
+    /// Opens the system's oneDNN at the first use, for the life of the process.
     pub(super) fn open() -> Result<Self, Error> {
-        // SAFETY: the three functions use one kind of loader reference.
-        unsafe { Self::open_with(open_named, find, close) }
+        // SAFETY: `find` takes the loader's handles, and the kept one is never closed.
+        unsafe { Self::open_with(|name| keep_first(&KEPT, || open_named(name)), find, leave_open) }
     }
 
     /// The callbacks must implement the same ownership and symbol ABI as the loader.
