@@ -515,7 +515,7 @@ impl Flow {
     }
 
     /// Records a drop for each part released with `whole` that is not `Empty`, flagging it when
-    /// its fullness is `Either`, and then marks each such part may-be-empty.
+    /// its fullness is `Either`, and marks every such part, empty or not, as may-be-empty.
     fn release(&mut self, position: usize, span: Span, whole: Place)
         ensures { self.new ≡ self.old }
     {
@@ -574,9 +574,10 @@ impl Flow {
     }
 
     /// Opens an opener statement and returns its handle, or `None` for any other statement.
-    /// A branch starts a choice from the current state and a switch from an unreached one; an
-    /// `await` suspends the live values, empties its future, writes its destination, and saves
-    /// the state after it while restoring the state before it.
+    /// A branch and a switch start a choice from the current state; after a switch nothing is
+    /// reached until its first arm begins. An `await` suspends the live values, empties its
+    /// future, writes its destination, and saves the state after it while restoring the state
+    /// before it.
     #[inline(always)]
     fn open(&mut self, draft: &Draft, parts: &[Place], op: Op) -> Option<Open>
         requires { HasOp draft.now op }
