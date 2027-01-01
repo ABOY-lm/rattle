@@ -453,8 +453,8 @@ pub(crate) fn starts_word(byte: u8) -> bool {
 }
 
 /// The macro fragment specifier that `name` denotes, including the
-/// edition aliases `expr_2021` and `pat_param`; `MalformedRules` for an
-/// unknown name.
+/// `expr_2021` and `pat_param` names, which map to `Expr` and `PatParam`;
+/// `MalformedRules` for an unknown name.
 pub(crate) fn fragment_named(name: &str) -> Result<Fragment, Error> {
     Ok(match name {
         "block" => Fragment::Block,
