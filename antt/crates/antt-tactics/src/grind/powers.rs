@@ -354,16 +354,15 @@ impl Search<'_, '_, '_> {
                 if !target_bound.is_pos() {
                     continue;
                 }
-                let Some((exp, pow_val)) = floor_log(&cb, &target_bound) else {
+                let tried = (u, m, u64::MAX ^ (self.way.depth.0 << 2 | 3));
+                if self.products.held_apart.contains(&tried) {
                     continue;
-                };
+                }
+                let (exp, pow_val) = self.floor_log(&cb, &target_bound);
                 if self.value(j) > Int::from(exp) {
                     continue;
                 }
-                let tag = u64::MAX ^ (self.way.depth.0 << 2 | 3);
-                if !self.products.held_apart.insert((u, m, tag)) {
-                    continue;
-                }
+                self.products.held_apart.insert(tried);
                 let k_term = self.numeral_term(&Int::from(exp));
                 let target = self.numeral_term(&pow_val);
                 if self.prove_pow_le(base, j, target, k_term, false)? {
@@ -466,18 +465,19 @@ impl Search<'_, '_, '_> {
         }
         Ok(false)
     }
-}
 
-/// Largest `(k, base ^ k)` such that `base ^ k ≤ bound`, for `base ≥ 2` and `bound ≥ 1`.
-fn floor_log(base: &Int, bound: &Int) -> Option<(i128, Int)> {
-    let mut k = 0i128;
-    let mut cur = Int::ONE;
-    loop {
-        let next = &cur * base;
-        if &next > bound || next.bits() > BITS as u32 {
-            return Some((k, cur));
+    /// Largest `(k, base ^ k)` such that `base ^ k ≤ bound`, for `base ≥ 2` and `bound ≥ 1`. Each step is paid for.
+    fn floor_log(&mut self, base: &Int, bound: &Int) -> (i128, Int) {
+        let mut k = 0i128;
+        let mut cur = Int::ONE;
+        loop {
+            self.toil(1);
+            let next = self.times(&cur, base);
+            if &next > bound || next.bits() > BITS as u32 {
+                return (k, cur);
+            }
+            cur = next;
+            k += 1;
         }
-        cur = next;
-        k += 1;
     }
 }

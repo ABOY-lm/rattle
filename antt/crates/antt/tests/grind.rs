@@ -2491,7 +2491,11 @@ chain f h = grind arith steps 10
     );
     let (_, code, words) = &said["chain"];
     assert_eq!(code, "grind-count-met", "{words}");
-    assert!(words.contains("took no instance of `h`"), "{words}");
+    // (the line under a refusal says it too, so its place in the words counts)
+    let inline =
+        "so the goal may hold; the first search took no instance of `h` (if the goal needs one";
+    assert!(words.contains(inline), "{words}");
+    assert_eq!(words.matches("took no instance of").count(), 1, "{words}");
 }
 
 /// What does not unfold is named in a row and at a count, also behind an abbreviation and in a field.
@@ -13855,4 +13859,23 @@ g_false i n h = grind (arith, bump_step)
         assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
     }
     assert_eq!(said["g_false"].0, "rejected", "{}", said["g_false"].2);
+}
+
+/// A rule `(P x y → ⊥) → x ≡ y` is taken at a denial of the context, and where its end itself is wanted: the facts may deny `P` for
+/// all values at once.
+#[test]
+fn a_rule_with_a_denied_premise_still_serves_by_its_end() {
+    let said = report(
+        "denial-and-end",
+        "mod _ (A : Type 0) (P : A → A → Type 0) (tight : (x y : A) → (P x y → ⊥) → x ≡ y) where
+  as_an_end : ((x y : A) → P x y → ⊥) → (a b : A) → a ≡ b
+  as_an_end never a b = grind (tight)
+
+  at_a_denial : (a b : A) → (P a b → ⊥) → a ≡ b
+  at_a_denial a b h = grind (tight)
+",
+    );
+    for name in ["as_an_end", "at_a_denial"] {
+        assert_eq!(said[name].0, "admitted", "{name}: {}", said[name].2);
+    }
 }

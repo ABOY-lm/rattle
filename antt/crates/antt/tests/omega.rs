@@ -4047,7 +4047,7 @@ bad2 a b h = omega arith
     assert!(said.contains("2 rejected"), "{said}");
 }
 
-/// A comparison that `omega` reads by itself is still there as it was written: a listed rule turns it, and a listed lemma has it as a premise.
+/// A comparison that `omega` reads by itself is still there as it was written: a listed rule turns it, or ends in it, and a listed lemma has it as a premise.
 #[test]
 fn a_comparison_stays_at_hand_for_the_list() {
     let text = "\
@@ -4065,6 +4065,9 @@ premise f a bound h = omega (arith, bound)
 
 denied : (f : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → ¬ (leb n 10 ≡ true) → f n ≤ 3) → ¬ (leb a 10 ≡ true) → f a ≤ a
 denied f a bound h = omega (arith, bound)
+
+ended : (f g : ℕ → ℕ) (a : ℕ) → ((n : ℕ) → f n ≤ 3 → leb (f n) (g n) ≡ true) → f a ≤ 2 → leb (f a) (g a) ≡ true
+ended f g a via h = omega (arith, via)
 ";
     let out = run("check", "compare-at-hand", None, text);
     assert!(

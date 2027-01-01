@@ -144,11 +144,12 @@ impl Call<'_, '_, '_> {
         let plan = if let Some(it) = self.statement(cx, ty) {
             self.place.statement[1] += usize::from(whole);
             Plan::Stated(it)
+        } else if let Some((rule, premise)) = self.backward(cx, ty, whole) {
+            // (a listed rule that ends in a comparison goes before the built-in reading of one)
+            self.place.statement[1] += 1;
+            Plan::Turned(rule, self.look(cx, premise, false)?)
         } else if let Some((rule, premise)) = self.turn_compare_backward(cx, ty) {
             self.place.statement[1] += usize::from(whole);
-            Plan::Turned(rule, self.look(cx, premise, false)?)
-        } else if let Some((rule, premise)) = self.backward(cx, ty, whole) {
-            self.place.statement[1] += 1;
             Plan::Turned(rule, self.look(cx, premise, false)?)
         } else {
             let head = self.tc.m.force(ty);

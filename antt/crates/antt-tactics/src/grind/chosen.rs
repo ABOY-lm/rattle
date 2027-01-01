@@ -580,18 +580,18 @@ impl Search<'_, '_, '_> {
         keys
     }
 
-    /// Classifies a lemma into its turning role (shared with `omega`): forward denial rule, backward non-number equation rule, or
-    /// key/atom lemma. Computed once when the lemma is read.
+    /// Classifies a lemma into its turning role (shared with `omega`): forward denial rule, which a non-number equation at its end
+    /// makes a backward one too, backward non-number equation rule, or key/atom lemma. Computed once when the lemma is read.
     pub(super) fn role_of(&mut self, it: &Lemma) -> TurnRole<St, (N, N)> {
-        if let Some(pattern) = self.denial_premise(it) {
-            TurnRole::Forward {
+        let target = self.ends_in_an_equation(it);
+        match (self.denial_premise(it), target) {
+            (Some(pattern), target) => TurnRole::Forward {
                 pattern,
                 denied: true,
-            }
-        } else if let Some((a, b)) = self.ends_in_an_equation(it) {
-            TurnRole::Backward((a, b))
-        } else {
-            TurnRole::AtAtoms
+                target,
+            },
+            (None, Some(target)) => TurnRole::Backward(target),
+            (None, None) => TurnRole::AtAtoms,
         }
     }
 

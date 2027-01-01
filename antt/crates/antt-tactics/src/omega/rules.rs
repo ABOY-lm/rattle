@@ -178,7 +178,11 @@ impl Call<'_, '_, '_> {
                 && !self.statements_in(cx, (proof, last)).is_empty();
             if !read && !at_hand && self.is_read(cx, result, false, &mut { PARTS }) {
                 if let Some((pattern, denied)) = self.unread(cx, &it, last, true) {
-                    it.role = TurnRole::Forward { pattern, denied };
+                    it.role = TurnRole::Forward {
+                        pattern,
+                        denied,
+                        target: None,
+                    };
                 }
             } else if read
                 && self.statement(cx, result).is_none()
@@ -548,7 +552,9 @@ impl Call<'_, '_, '_> {
     /// The rule at all but its last argument, if its unread side converts with the type then.
     fn turned(&mut self, cx: Cx, rule: &Lemma, ty: Val) -> Option<Rc<Applied>> {
         let (pattern, forward, denied) = match rule.role {
-            TurnRole::Forward { pattern, denied } => (pattern, true, denied),
+            TurnRole::Forward {
+                pattern, denied, ..
+            } => (pattern, true, denied),
             TurnRole::Backward(pattern) => (pattern, false, false),
             TurnRole::AtAtoms => return None,
         };

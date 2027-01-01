@@ -29,7 +29,12 @@ pub(crate) mod roles {
         #[default]
         AtAtoms,
         /// Turns an unread premise (`denied == false`) or a denial `¬ P` (`denied == true`) forward.
-        Forward { pattern: P, denied: bool },
+        /// `target`: what such a rule also turns backward, if its end is a goal that the facts alone do not reach.
+        Forward {
+            pattern: P,
+            denied: bool,
+            target: Option<T>,
+        },
         /// Turns an unread or extensionality goal backward into its premises.
         Backward(T),
     }
@@ -40,7 +45,7 @@ pub(crate) mod roles {
         }
 
         pub fn is_backward(&self) -> bool {
-            matches!(self, Self::Backward(_))
+            self.backward().is_some()
         }
 
         pub fn is_turning(&self) -> bool {
@@ -52,6 +57,7 @@ pub(crate) mod roles {
                 Self::Forward {
                     pattern,
                     denied: true,
+                    ..
                 } => Some(pattern),
                 _ => None,
             }
@@ -60,7 +66,8 @@ pub(crate) mod roles {
         pub fn backward(&self) -> Option<&T> {
             match self {
                 Self::Backward(target) => Some(target),
-                _ => None,
+                Self::Forward { target, .. } => target.as_ref(),
+                Self::AtAtoms => None,
             }
         }
     }

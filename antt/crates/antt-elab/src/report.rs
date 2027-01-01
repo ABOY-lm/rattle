@@ -1665,17 +1665,7 @@ fn differ<'s>(
     // (a side that stands for a term not written out within the step limit cannot be compared as
     // printed; say which side it is, with the head of the other side, rather than nothing)
     if [one.1, other.1].contains(&crate::elab::NOT_SHOWN) {
-        let head = |text: &str| -> String {
-            let mut end = text.len().min(80);
-            while end > 0 && !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            let mut head = text[..end].to_string();
-            if end < text.len() {
-                head.push_str("…");
-            }
-            head
-        };
+        let head = |text: &str| crate::message::antt_syntax::clipped(text, 80);
         let (hidden, shown) = match (
             one.1 == crate::elab::NOT_SHOWN,
             other.1 == crate::elab::NOT_SHOWN,

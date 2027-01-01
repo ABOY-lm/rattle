@@ -47,6 +47,9 @@ enforcement:
   - test:.github/scripts/test_landing_proofs.py::test_the_locks_are_those_of_the_model
   a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
   - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
+  a-new-way-that-hid-the-old-one:
+  - test:antt/crates/antt/tests/grind.rs::a_rule_with_a_denied_premise_still_serves_by_its_end
+  - test:antt/crates/antt/tests/omega.rs::a_comparison_stays_at_hand_for_the_list
   a-not-yet-sentence-outlived-its-issue:
   - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
@@ -665,6 +668,10 @@ lessons:
     cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
     prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
     guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
+  a-new-way-that-hid-the-old-one:
+    cause: 'A taken change gave grind and omega new ways to close a goal, and each was asked before an older one that it then hid. A rule with a denied premise was no longer taken where its end was wanted, and omega read a comparison by itself before it looked at the listed rule that ends in one. Both goals closed on main and no longer on the branch, and every test was green, since the tests were of the new ways only. CodeRabbit read it in the source on 31 Dec 2026.'
+    prevention: 'A new way to close a goal stands beside the older ones or behind them. Whoever adds one writes a goal for each way that it goes before, and runs it with the checker of main too. A remark about a lost proof is tried with both checkers first. Of four such remarks on that change two were true, and the other two could not be shown in forty tries.'
+    guards: [antt/crates/antt/tests/grind.rs a_rule_with_a_denied_premise_still_serves_by_its_end, antt/crates/antt/tests/omega.rs a_comparison_stays_at_hand_for_the_list]
   a-not-yet-sentence-outlived-its-issue:
     cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
     prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
