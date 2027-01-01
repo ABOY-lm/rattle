@@ -565,8 +565,8 @@ impl Draft {
     }
 
     /// Creates a fresh, empty scope and opens it at `span`, returning the new scope. The new
-    /// scope is its own keeper at first; `set_keeper` can replace that keeper, and an extended
-    /// temporary keeps a different recorded scope.
+    /// scope is its own keeper at first; `set_keeper` can replace that keeper. An extended
+    /// temporary goes in the scope recorded for it instead.
     pub fn open_scope(&mut self, span: Span) -> ScopeId
         ensures has { result < self.new.scopes }
         ensures opens { Opens self.old self.new }
