@@ -599,9 +599,6 @@ fn batches_round_trip_and_only_complete_batches_survive() {
         assert_eq!(decode_batches(&bytes[..cut], 3), Ok(vec![]));
         assert_eq!(decode_batches(&combined[..BATCH.len() + cut], 6), Ok(vec![batch()]));
     }
-    let mut empty = batch();
-    empty.records.clear();
-    assert_eq!(decode_batches(&encode_batch(&empty).unwrap(), 1), Ok(vec![empty]));
 }
 
 fn fix_crc(bytes: &mut [u8]) {
@@ -763,4 +760,29 @@ fn fetch_bad_batches_spend_the_same_response_budget() {
     assert_eq!(reply.topics[0].partitions[1].batches, Ok(Some(vec![batch()])));
     limits.elements -= 1;
     assert_eq!(decode_response::<FetchRequest>(&payload, CORRELATION, &limits), Err(Error::ElementLimit));
+}
+
+/// A producer cannot send an empty batch, but a compacted log can contain one.
+#[test]
+fn batch_encoding_requires_records() {
+    let empty = RecordBatch { records: vec![], ..batch() };
+    assert_eq!(encode_batch(&empty), Err(Error::InvalidLength));
+    let mut bytes = BATCH[..61].to_vec();
+    bytes[8..12].copy_from_slice(&49i32.to_be_bytes());
+    bytes[57..61].copy_from_slice(&0i32.to_be_bytes());
+    fix_crc(&mut bytes);
+    assert_eq!(decode_batches(&bytes, 1), Ok(vec![empty]));
+}
+
+/// The last offset must be nonnegative and the next offset must be representable.
+#[test]
+fn batch_encoding_checks_the_whole_offset_range() {
+    let negative = RecordBatch { last_offset_delta: -1, records: vec![], ..batch() };
+    assert_eq!(encode_batch(&negative), Err(Error::RecordOffset));
+    let overflow = RecordBatch { base_offset: i64::MAX - 3, ..batch() };
+    assert_eq!(encode_batch(&overflow), Err(Error::RecordOffset));
+    let mut bytes = BATCH.to_vec();
+    bytes[23..27].copy_from_slice(&(-1i32).to_be_bytes());
+    fix_crc(&mut bytes);
+    assert_eq!(decode_batches(&bytes, 3), Err(Error::RecordOffset));
 }

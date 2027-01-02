@@ -78,8 +78,15 @@ impl RecordBatch {
     }
 }
 
-/// Encode one batch with no compression and no producer identity.
+/// Encode one nonempty batch with no compression and no producer identity.
 pub fn encode_batch(batch: &RecordBatch) -> Result<Vec<u8>, Error> {
+    if batch.last_offset_delta < 0 {
+        return Err(Error::RecordOffset);
+    }
+    if batch.records.is_empty() {
+        return Err(Error::InvalidLength);
+    }
+    batch.next_offset()?;
     let mut payload = Writer::new();
     let mut attributes = 0i16;
     if batch.timestamp_type == TimestampType::LogAppendTime {
