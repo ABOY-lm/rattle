@@ -52,7 +52,7 @@ READS = {
     "test_build_site": ("tools/maintainer/deploy-site.sh",),
     "test_check": ("*",),
     "test_check_branch": ("AGENTS.md",),
-    "test_ci_controls": ("AGENTS.md", "CONTRIBUTING.yaml", "GC.yaml", "MAINTAINERS", "MISTAKES.yaml", "docs/templates/", "ptx-model/emitted/matmul.ptx",
+    "test_ci_controls": ("AGENTS.md", "CONTRIBUTING.yaml", "GC.yaml", "LICENSE", "MAINTAINERS", "MISTAKES.yaml", "docs/templates/", "ptx-model/emitted/matmul.ptx",
                          "ptx-model/emitted/reductions.ptx", "rattle/tests/checks/", "stack/", "tools/"),
     "test_ci_queue": ("GC.yaml",),
     "test_ci_slots": ("GC.yaml", "MAINTAINERS"),
