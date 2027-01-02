@@ -2774,7 +2774,7 @@ CONTROLS = [
     ("grpc-client", "grpc-client/src/lib.rt",
      "self.http.reset(stream, ErrorCode::CANCEL);", "self.http.reset(stream, ErrorCode::NO_ERROR);",
      "an_expired_open_stream_sends_cancel_and_leaves_the_connection_usable"),
-    ("grpc-client", "grpc-client/src/transport.rt",
+    ("grpc-client", "client/src/transport.rt",
      "let left = time_left(deadline)?;", "let left = Duration::from_secs(1);",
      "an_expired_write_emits_no_bytes"),
     ("grpc-client", "grpc-client/src/lib.rt",
@@ -2863,10 +2863,10 @@ CONTROLS = [
      "if let Err(error) = time_left(deadline) {",
      ("ready_idle_control_frames_are_handled_before_a_new_request", "idle_eof_refuses_the_next_call_before_sending_any_request")),
     ("grpc-client", "grpc-client/src/transport.rt",
-     "        let config = if url.secure { Some(secure_config(url, options)?) } else { None };\n"
-     "        let socket = connect_to(url, deadline).map_err(ConnectError::io)?;",
-     "        let socket = connect_to(url, deadline).map_err(ConnectError::io)?;\n"
-     "        let config = if url.secure { Some(secure_config(url, options)?) } else { None };",
+     "    let config = if url.secure { Some(secure_config(url, options)?) } else { None };\n"
+     "    let socket = connect_tcp(&url.host, url.port, deadline).map_err(ConnectError::io)?;",
+     "    let socket = connect_tcp(&url.host, url.port, deadline).map_err(ConnectError::io)?;\n"
+     "    let config = if url.secure { Some(secure_config(url, options)?) } else { None };",
      "https_requires_roots_before_a_socket_is_opened"),
     ("grpc-client", "grpc-client/src/transport.rt",
      'config.alpn = vec![b"h2".to_vec()];', 'config.alpn = vec![b"h2".to_vec(), b"http/1.1".to_vec()];',
