@@ -156,6 +156,26 @@ mod _ (paths : Paths) (now : System) where
       from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
         (cond (eqb (get_or arguments 2 0) 0) (rename_path from_path to_path) none)
 
+  -- The flags are 0, so it removes no folder.
+  abbrev pub unlink_from : (arguments : List ℕ) → Bytes → Effect
+  unlink_from arguments path =
+      from_here [ get_or arguments 0 0 ]
+        (cond (eqb (get_or arguments 1 0) 0) (unlink_path path) none)
+
+  -- It changes no name and no byte. With a flag, an empty path may mean a descriptor.
+  abbrev pub look_from : (arguments : List ℕ) → Effect
+  look_from arguments =
+      from_here [ get_or arguments 0 0 ]
+        (cond (eqb (get_or arguments 1 0) 0) (some ([], now.handles)) none)
+
+  -- Nor do these. The model has no mode and no owner, so it doesn't say which of them a crash leaves. They flush
+  -- nothing.
+  abbrev pub is_about_a_file : (name : String) → Bool
+  is_about_a_file name = is_call "fstat" name || is_call "fchmod" name || is_call "fchown" name
+
+  abbrev pub keep : (descriptor : ℕ) → Effect
+  keep descriptor = elim (now.handles descriptor) [ some _ ↦ some ([], now.handles) | none ↦ none ]
+
   abbrev pub succeeds :
       (name : String) (arguments : List ℕ) (sent : List Bytes) (result : ℕ) → Effect
   succeeds name arguments sent result =
@@ -171,10 +191,14 @@ mod _ (paths : Paths) (now : System) where
                     cond (is_call "unlink" name) (unlink_path bytes) (
                       cond (is_call "openat" name) (open_from arguments result bytes) (
                         cond (is_call "renameat2" name)
-                          (rename_from arguments bytes (get_or sent 1 [])) none)))))))))
+                          (rename_from arguments bytes (get_or sent 1 []))
+                          (cond (is_call "unlinkat" name) (unlink_from arguments bytes) (
+                            cond (is_call "newfstatat" name) (look_from arguments)
+                              (cond (is_about_a_file name) (keep first) none))))))))))))
 
   -- These do nothing when they fail. After EIO (5) that isn't sure: POSIX makes that exception for
-  -- `rename`. From another folder, or with a flag of `renameat2`, nothing is claimed here either.
+  -- `rename`. Of a call that `succeeds` wouldn't know, such as one from another folder, nothing is claimed
+  -- here either.
   abbrev pub fails : (name : String) (arguments : List ℕ) (error : ℕ) → Effect
   fails name arguments error =
       let nothing : Effect = some ([], now.handles) in
@@ -184,7 +208,8 @@ mod _ (paths : Paths) (now : System) where
             cond (is_call "renameat2" name)
               (from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
                 (cond (eqb (get_or arguments 2 0) 0) nothing none))
-              none)))
+              (cond (is_call "unlinkat" name || is_call "newfstatat" name) (look_from arguments)
+                (cond (is_about_a_file name) (keep (get_or arguments 0 0)) none)))))
 
   -- `close` frees its number even if it fails, and flushes nothing.
   abbrev pub effect : Exchange → Effect

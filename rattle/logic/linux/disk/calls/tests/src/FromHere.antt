@@ -100,3 +100,63 @@ pub a_failed_rename_is_unknown :
     asked [ record (called "renameat2" [ here, here, 0 ] [ [ 2 ], [ 1 ] ] 0) { result = negsuc 4 } ]
     ≡ none
 a_failed_rename_is_unknown = refl
+
+-- ---- `unlinkat` and `newfstatat`
+
+pub removes_as_unlink : (paths : Paths) (now : System) (path : Bytes) (result : ℕ)
+    → effect paths now (called "unlinkat" [ here, 0 ] [ path ] result)
+      ≡ effect paths now (called "unlink" [] [ path ] result)
+removes_as_unlink _ _ _ _ = refl
+
+pub a_removal_from_another_is_unknown : asked [ called "unlinkat" [ 5, 0 ] [ [ 2 ] ] 0 ] ≡ none
+a_removal_from_another_is_unknown = refl
+
+-- AT_REMOVEDIR
+pub a_removal_of_a_folder_is_unknown :
+    asked [ called "unlinkat" [ here, 0x200 ] [ [ 2 ] ] 0 ] ≡ none
+a_removal_of_a_folder_is_unknown = refl
+
+-- ENOENT does nothing. After EIO nothing is claimed.
+pub a_refused_removal_does_nothing :
+    asked [ record (called "unlinkat" [ here, 0 ] [ [ 2 ] ] 0) { result = negsuc 1 } ] ≡ some []
+a_refused_removal_does_nothing = refl
+
+pub a_failed_removal_is_unknown :
+    asked [ record (called "unlinkat" [ here, 0 ] [ [ 2 ] ] 0) { result = negsuc 4 } ] ≡ none
+a_failed_removal_is_unknown = refl
+
+pub a_look_by_path_does_nothing : asked [ called "newfstatat" [ here, 0 ] [ [ 2 ] ] 0 ] ≡ some []
+a_look_by_path_does_nothing = refl
+
+pub a_look_from_another_is_unknown : asked [ called "newfstatat" [ 5, 0 ] [ [ 2 ] ] 0 ] ≡ none
+a_look_from_another_is_unknown = refl
+
+-- AT_EMPTY_PATH
+pub a_look_with_a_flag_is_unknown :
+    asked [ called "newfstatat" [ here, 0x1000 ] [ [ 2 ] ] 0 ] ≡ none
+a_look_with_a_flag_is_unknown = refl
+
+pub a_refused_look_does_nothing :
+    asked [ record (called "newfstatat" [ here, 0 ] [ [ 2 ] ] 0) { result = negsuc 1 } ] ≡ some []
+a_refused_look_does_nothing = refl
+
+pub a_failed_look_is_unknown :
+    asked [ record (called "newfstatat" [ here, 0 ] [ [ 2 ] ] 0) { result = negsuc 4 } ] ≡ none
+a_failed_look_is_unknown = refl
+
+-- The same if they fail: EBADF, and EINVAL.
+pub a_refused_removal_from_another_is_unknown :
+    asked [ record (called "unlinkat" [ 5, 0 ] [ [ 2 ] ] 0) { result = negsuc 8 } ] ≡ none
+a_refused_removal_from_another_is_unknown = refl
+
+pub a_refused_removal_with_a_flag_is_unknown :
+    asked [ record (called "unlinkat" [ here, 1 ] [ [ 2 ] ] 0) { result = negsuc 21 } ] ≡ none
+a_refused_removal_with_a_flag_is_unknown = refl
+
+pub a_refused_look_from_another_is_unknown :
+    asked [ record (called "newfstatat" [ 5, 0 ] [ [ 2 ] ] 0) { result = negsuc 8 } ] ≡ none
+a_refused_look_from_another_is_unknown = refl
+
+pub a_refused_look_with_a_flag_is_unknown :
+    asked [ record (called "newfstatat" [ here, 1 ] [ [ 2 ] ] 0) { result = negsuc 21 } ] ≡ none
+a_refused_look_with_a_flag_is_unknown = refl

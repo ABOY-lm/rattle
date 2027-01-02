@@ -3,6 +3,8 @@
 
 -- Which descriptor an `fsync` gets matters, and what isn't described is refused.
 
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
 from RattleDenotation.Platform use Exchange
 from RattleDisk.Disk use Bytes, read
 from RattleDisk.Lemmas use crash_with_none
@@ -130,3 +132,72 @@ a_file_renamed = refl
 
 pub another_call : ask paths now [ called "truncate" [ 0 ] [ [ 1 ] ] 0 ] ≡ none
 another_call = refl
+
+-- ---- The calls about a file's mode and owner
+
+-- They change no byte, and the one before them is lost all the same.
+pub a_mode_flushes_nothing :
+    left_after [ write_it, called "fchmod" [ 3, 0o600 ] [] 0 ] ≡ some (some [ 7 ])
+unfolding crash_with_none replicate
+a_mode_flushes_nothing = refl
+
+pub an_owner_flushes_nothing :
+    left_after [ write_it, called "fchown" [ 3, 0xffffffff, 0 ] [] 0 ] ≡ some (some [ 7 ])
+unfolding crash_with_none replicate
+an_owner_flushes_nothing = refl
+
+pub a_look_flushes_nothing : left_after [ write_it, called "fstat" [ 3 ] [] 0 ] ≡ some (some [ 7 ])
+unfolding crash_with_none replicate
+a_look_flushes_nothing = refl
+
+-- So the flush may come after them.
+pub a_flush_after_them :
+    left_after [ write_it, called "fchown" [ 3, 0xffffffff, 0 ] [] 0,
+      called "fchmod" [ 3, 0o600 ] [] 0, called "fsync" [ 3 ] [] 0 ]
+    ≡ some (some [ 8 ])
+unfolding crash_with_none replicate
+a_flush_after_them = refl
+
+pub a_mode_of_what_isnt_open_is_unknown : left_after [ called "fchmod" [ 5, 0o600 ] [] 0 ] ≡ none
+a_mode_of_what_isnt_open_is_unknown = refl
+
+-- EPERM leaves the file as it was. After EIO nothing is claimed.
+abbrev fails_with : (name : String) (error : ℕ) → Exchange
+fails_with name error = record (called name [ 3, 0, 0 ] [] 0) { result = negsuc error }
+
+pub a_refused_owner_does_nothing :
+    left_after [ write_it, fails_with "fchown" 0, called "fsync" [ 3 ] [] 0 ] ≡ some (some [ 8 ])
+unfolding crash_with_none replicate
+a_refused_owner_does_nothing = refl
+
+pub a_refused_mode_does_nothing :
+    left_after [ write_it, fails_with "fchmod" 0, called "fsync" [ 3 ] [] 0 ] ≡ some (some [ 8 ])
+unfolding crash_with_none replicate
+a_refused_mode_does_nothing = refl
+
+pub a_refused_status_does_nothing :
+    left_after [ write_it, fails_with "fstat" 0, called "fsync" [ 3 ] [] 0 ] ≡ some (some [ 8 ])
+unfolding crash_with_none replicate
+a_refused_status_does_nothing = refl
+
+pub a_failed_owner_is_unknown : left_after [ fails_with "fchown" 4 ] ≡ none
+a_failed_owner_is_unknown = refl
+
+pub a_failed_mode_is_unknown : left_after [ fails_with "fchmod" 4 ] ≡ none
+a_failed_mode_is_unknown = refl
+
+pub a_failed_status_is_unknown : left_after [ fails_with "fstat" 4 ] ≡ none
+a_failed_status_is_unknown = refl
+
+-- The same calls of a descriptor that isn't open: EBADF.
+abbrev fails_elsewhere : (name : String) → Exchange
+fails_elsewhere name = record (called name [ 5, 0, 0 ] [] 0) { result = negsuc 8 }
+
+pub a_refused_owner_elsewhere_is_unknown : left_after [ fails_elsewhere "fchown" ] ≡ none
+a_refused_owner_elsewhere_is_unknown = refl
+
+pub a_refused_mode_elsewhere_is_unknown : left_after [ fails_elsewhere "fchmod" ] ≡ none
+a_refused_mode_elsewhere_is_unknown = refl
+
+pub a_refused_status_elsewhere_is_unknown : left_after [ fails_elsewhere "fstat" ] ≡ none
+a_refused_status_elsewhere_is_unknown = refl

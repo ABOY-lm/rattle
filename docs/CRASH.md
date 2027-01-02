@@ -31,6 +31,7 @@ The model doesn't cover:
 - the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. Neither `stack/db` nor `stack/jobs` does that, so make the folder, and flush the one above, before the first `Ok` has to count;
 - a `write` or an `fsync` that fails, and any call but `close` that fails with EIO (the model has no answer then, so nothing is claimed);
 - the rename of a folder, or of a file from one folder to another (no answer either);
+- a file's mode and owner. `fchmod`, `fchown`, `fstat` and `newfstatat` change no name and no byte in the model, and flush nothing. So it doesn't say which mode a file has after a crash;
 - a file with two names, a file written by two programs, and calls of two threads that overlap, for the model takes the calls in the order of their answers;
 - bytes that go bad later.
 
@@ -82,7 +83,7 @@ On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs`
 | T1 | A process killed at 24 points while it commits: its tables are then the last ones that it reported, or those with one more row. | `stack/db/src/crash_tests.rs` |
 | T2 | A process killed at 24 points while it adds jobs and compacts: no job that it reported is lost. | `a_kill_loses_no_job_that_was_added` in `stack/jobs/src/durable_tests.rs` |
 | T3 | A log cut at any byte of its last record, or with zeros behind it or in its last record, opens with the records before. | `a_torn_last_record_is_dropped_at_every_truncation`, `a_long_tail_of_zeros_is_cut_off` and `a_last_record_with_any_bytes_zero_is_cut` in `stack/jobs/src/durable_tests.rs` |
-| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. So is a model that answers for an `openat` or a `renameat2` from another folder or after EIO, or for a `renameat2` with a flag. | `tests/planted.py` |
+| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. So is a model that answers for an `openat`, a `renameat2`, an `unlinkat` or a `newfstatat` from another folder or after EIO, or for one of the last three with a flag, and one in which a change of a file's mode flushes the file. | `tests/planted.py` |
 | T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
 | T6 | After a flush that fails, a queue answers no more calls. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
 | T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
@@ -97,6 +98,7 @@ From the repository, with `antt` in `PATH` and the bootstrap's `build/call-table
 ```
 antt check --no-cache rattle/logic/linux/disk/programs/src
 python3 rattle/logic/linux/disk/tests/planted.py model
+python3 rattle/logic/linux/disk/tests/planted.py here
 stack/test.sh db jobs
 ```
 

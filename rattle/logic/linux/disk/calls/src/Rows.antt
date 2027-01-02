@@ -105,3 +105,59 @@ pub unlink_shows : (size : ℕ) (path : Pointer)
     → shown "unlink" [ ptr path, word (suc size) ]
       ≡ some (record { arguments = []; sent = [ some_bytes path (suc size) ]; filled = [] })
 unlink_shows size path = rw (one_each size, isnt_empty size) refl
+
+-- ---- The calls that take a folder's descriptor, and those about a file's mode and owner
+
+pub openat_shows : (folder flags mode size : ℕ) (path : Pointer)
+    → shown "openat" [ half folder, ptr path, half flags, half mode, word (suc size) ]
+      ≡ some (record {
+        arguments = [ folder, flags, mode ];
+        sent = [ some_bytes path (suc size) ];
+        filled = [];
+      })
+openat_shows folder flags mode size path = rw (one_each size, isnt_empty size) refl
+
+pub renameat2_shows :
+    (from_folder to_folder flags from_size to_size : ℕ) (from_path to_path : Pointer)
+    → shown "renameat2" [ half from_folder, ptr from_path, half to_folder, ptr to_path, half flags,
+        word (suc from_size), word (suc to_size) ]
+      ≡ some (record {
+        arguments = [ from_folder, to_folder, flags ];
+        sent = [ some_bytes from_path (suc from_size), some_bytes to_path (suc to_size) ];
+        filled = [];
+      })
+renameat2_shows from_folder to_folder flags from_size to_size from_path to_path =
+    rw (one_each from_size, isnt_empty from_size, one_each to_size, isnt_empty to_size) refl
+
+pub unlinkat_shows : (folder flags size : ℕ) (path : Pointer)
+    → shown "unlinkat" [ half folder, ptr path, half flags, word (suc size) ]
+      ≡ some (record {
+        arguments = [ folder, flags ];
+        sent = [ some_bytes path (suc size) ];
+        filled = [];
+      })
+unlinkat_shows folder flags size path = rw (one_each size, isnt_empty size) refl
+
+pub newfstatat_shows : (folder flags size : ℕ) (path status : Pointer)
+    → shown "newfstatat" [ half folder, ptr path, ptr status, half flags, word (suc size) ]
+      ≡ some (record {
+        arguments = [ folder, flags ];
+        sent = [ some_bytes path (suc size) ];
+        filled = [ some_bytes status 144 ];
+      })
+newfstatat_shows folder flags size path status = rw (one_each size, isnt_empty size) refl
+
+pub fstat_shows : (descriptor : ℕ) (status : Pointer)
+    → shown "fstat" [ half descriptor, ptr status ]
+      ≡ some (record { arguments = [ descriptor ]; sent = []; filled = [ some_bytes status 144 ] })
+fstat_shows descriptor status = refl
+
+pub fchmod_shows : (descriptor mode : ℕ)
+    → shown "fchmod" [ half descriptor, half mode ]
+      ≡ some (record { arguments = [ descriptor, mode ]; sent = []; filled = [] })
+fchmod_shows descriptor mode = refl
+
+pub fchown_shows : (descriptor owner group : ℕ)
+    → shown "fchown" [ half descriptor, half owner, half group ]
+      ≡ some (record { arguments = [ descriptor, owner, group ]; sent = []; filled = [] })
+fchown_shows descriptor owner group = refl
