@@ -21,14 +21,14 @@ from RattleDisk.Disk use
     Action, AfterCrash, Bytes, Disk, Name, act, create, created, file_at, rename, run, same,
     settled, sync_file, sync_folder, write
 from RattleDisk.Replace use
-    Holds, OldOrNew, Writing, after_create, after_sync, after_write, holds_after_a_crash,
-    new_after_the_folder, old_or_new_after_the_rename
+    Holds, OldOrNew, Writing, after_create, after_sync, after_write, eqb_itself,
+    holds_after_a_crash, new_after_the_folder, old_or_new_after_the_rename
 from RattleDiskCalls.Effect use
     Asked, Effect, Handle, Handles, Paths, System, ask, asked_first, effect, open_in, with_handle
 from RattleDiskCalls.Program use ask_both, behind
 from RattleGuarantees.Calls use is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ
-from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Bool use eqb, eqb-eq-false_iff
 from native.List use drop, length, length-append, length-take_of_le, take, take-append-drop
 from std.Bool use Bool, cond, false, not, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -44,9 +44,6 @@ next now it = record { disk = run now.disk it.0; handles = it.1 }
 
 none_isnt_some : {A : Type 0} {it : A} → none ≡ some it → ⊥
 none_isnt_some e = subst (λ o. elim o [ none ↦ Unit {0} | some _ ↦ ⊥ ]) e tt
-
-itself : (n : ℕ) → eqb n n ≡ true
-itself n = (eqb-eq-true_iff n n).1 refl
 
 pub one_more_write : (d : ℕ) (left : Bytes) (writes : List Exchange) (last : Exchange) (k : ℕ)
     → AreWrites d left writes
@@ -467,7 +464,7 @@ mod _ (paths : Paths) where
                   at = 0;
                   so_far = [];
                   whole = refl;
-                  handle = rw (itself d) refl;
+                  handle = rw (eqb_itself d) refl;
                   is_at = refl;
                   partly =
                       after_create name partial places.apart places.apart_too folder now.disk
@@ -520,7 +517,7 @@ mod _ (paths : Paths) where
                       append_assoc half.so_far (take k left) (drop k left)
                       ∙ ap (λ l. half.so_far ++ l) (take-append-drop k left)
                       ∙ half.whole;
-                  handle = rw (itself d) refl;
+                  handle = rw (eqb_itself d) refl;
                   is_at = omega only (half.is_at, length-append half.so_far (take k left),
                       length-take_of_le k left fits);
                   partly =
@@ -583,7 +580,7 @@ mod _ (paths : Paths) where
             let ready = found.3 in
             does now call (At h1 (h2 ++ [ call ]) h3) ([ rename folder partial name ], now.handles)
               (as_known now call _ (pos code) is gave
-                ∙ rw (places.draft_is_no_folder, places.draft_is, places.target_is, itself folder)
+                ∙ rw (places.draft_is_no_folder, places.draft_is, places.target_is, eqb_itself folder)
                     refl)
               (renamed found.1 is_over found.0
                 (λ _.
@@ -622,7 +619,7 @@ mod _ (paths : Paths) where
               (as_known now call _ (pos d) is gave ∙ rw places.here_is refl)
               (in_folder d found.0 found.1
                 (record { opening = call; are_all = one; is = is; gave = gave })
-                (rw (itself d) refl) found.2 found.3)
+                (rw (eqb_itself d) refl) found.2 found.3)
         go (negsuc n) gave =
             fails_then now call (At h1 h2 (h3 ++ [ call ])) (eqb (suc n) 5)
               (as_known now call _ (negsuc n) is gave)
@@ -671,7 +668,7 @@ mod _ (paths : Paths) where
         stage_after {0} _ calls [ call ]
         ∙ ap (λ stage. stage_from stage [ call ]) is
         ∙ (λ i. stage_from (open_as d) [ record call { request = sym is_close i } ])
-        ∙ rw (itself d) refl
+        ∙ rw (eqb_itself d) refl
 
     close_does : (now : System) (call : Exchange) (d : ℕ)
         → IsClose d call
