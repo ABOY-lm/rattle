@@ -618,7 +618,8 @@ pub struct Trail {
 }
 
 impl Trail {
-    /// Creates a trail for walking implied bounds, limited by the maximum implied-bounds depth from `items`.
+    /// Creates a trail for walking implied bounds, allowing at most `items`' maximum number of
+    /// non-marker bounds to be visited across the whole walk.
     pub fn new(items: ClosedItems<'_>) -> Self {
         Trail {
             traits: Vec::new(),
