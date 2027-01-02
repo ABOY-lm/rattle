@@ -5,15 +5,16 @@ random bytes from the operating system and constant-time compare for Rattle.
 
 ## Read this first
 
-This is plain Rattle code in the Rust dialect, **tested**, and only twelve of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
+This is plain Rattle code in the Rust dialect, **tested**, and only thirteen of its parts are **proved**: SHA-256, SHA-384, SHA-512, then
 HMAC-SHA-256 on top of SHA-256, HKDF-SHA-256 and PBKDF2-HMAC-SHA-256 on top of that HMAC, the ChaCha20 cipher, Poly1305, and the
-ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two, X25519, and AES-128-GCM and AES-256-GCM (see [SHA-256 is proved](#sha-256-is-proved),
+ChaCha20-Poly1305 AEAD with the constant-time compare that join the last two, X25519, AES-128-GCM and AES-256-GCM, and the Montgomery arithmetic under P-256 (see [SHA-256 is proved](#sha-256-is-proved),
 [SHA-512 and SHA-384 are proved](#sha-512-and-sha-384-are-proved), [HMAC-SHA-256 is proved](#hmac-sha-256-is-proved),
 [HKDF-SHA-256 is proved](#hkdf-sha-256-is-proved), [PBKDF2-HMAC-SHA-256 is proved](#pbkdf2-hmac-sha-256-is-proved),
 [ChaCha20 is proved](#chacha20-is-proved), [Poly1305 is proved](#poly1305-is-proved),
 [X25519 is proved](#x25519-is-proved),
-[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved) and
-[AES-GCM is proved](#aes-gcm-is-proved)).
+[ChaCha20-Poly1305 is proved](#chacha20-poly1305-is-proved),
+[AES-GCM is proved](#aes-gcm-is-proved) and
+[The Montgomery arithmetic of P-256 is proved](#the-montgomery-arithmetic-of-p-256-is-proved)).
 No theorem covers anything else, and no
 AnTT specification of the rest exists yet (the plan is `rfcs/0398-https.md`). It has had
 **no outside review**. **Nothing about timing is checked by a machine**: the
@@ -545,6 +546,54 @@ What the contracts leave out:
   `BlockCipher`, and nothing stops another crate from writing one that does not. It is `pub` only in the proved copy, for
   `aesgcm`; the check that compares the two texts reads `pub(crate)` as `pub`.
 
+## The Montgomery arithmetic of P-256 is proved
+
+Rattle proves the arithmetic under the P-256 field and the group order: the Montgomery product, the sum, the
+difference and the final subtraction on four 64-bit limbs, for a modulus `m` of 256 bits. It is
+a crate of its own, `mont/`, which uses only Rattle's `std`:
+
+- `mont/specs/Lib.antt`: `value` is the number that four limbs write, `l0 + l1·2^64 + l2·2^128 + l3·2^192`, and
+  `value5` the number of five limbs, with the fifth one at `2^256`.
+- `mont/src/mont.rt`: the code of `src/mont.rt` (`mac`, `adc`, `sbb`, `add_raw`, `sub_raw`, `mask`, `select`,
+  `final_subtract`, `add`, `sub`, `round` and `mul`), with contracts. Every function is `#[total]`: for what
+  its contract allows, it ends and never panics. `src/mont.rt` has the same text without the contracts between its marks
+  `BEGIN mont/src/mont.rt` and `END mont/src/mont.rt`, and `.github/scripts/proved_text.py` fails if the two differ by
+  anything but the contracts and the header. `Modulus::mul`, `add` and `sub` call these functions.
+  Change both together.
+- `mont/proofs/`: the proofs of the contracts.
+
+| Function | What Rattle proves |
+|---|---|
+| `mac`, `adc` | The two result words, `lo + 2^64·hi`, are `a + b·c + d` and `a + b + carry`; the carry out is 0 or 1 if the carry in was |
+| `sbb` | For a borrow in of 0 or 1, `lo + b + borrow = a + 2^64·hi`, where `hi` is the borrow out, 0 or 1 |
+| `add_raw`, `sub_raw` | The value of the result, plus `2^256` times the carry, is the sum of the values; for the difference, the value of `a` plus `2^256` times the borrow is the value of `b` plus the result |
+| `select(mask, a, b)` | If `mask` is 0 or `2^64 − 1`, the result is `b` or `a`, limb by limb |
+| `final_subtract(x, top, m)` | If `x + 2^256·top < 2m`, the result is `(x + 2^256·top) mod m`, so below `m` |
+| `add(a, b, m)`, `sub(a, b, m)` | If `a` and `b` are below `m`, the result is `(a + b) mod m` and `(a − b) mod m`, so below `m` |
+| `round(t, a, bi, m, n0)` | One step of the product: the result times `2^64` is `t + a·bi + q·m` for a `q` below `2^64`, and it is below `2m` |
+| `mul(a, b, m, n0)` | If `a` is below `m`, the result times `2^256`, modulo `m`, is `a·b` modulo `m`, and the result is below `m` |
+
+For `round` and `mul` the contract needs two facts about `m`, written as `requires`: `m0·n0 + 1` is divisible
+by `2^64` (`n0` is the inverse of `−m0`), and `m + 2^192 < 2^256` (the top limb of `m` is not `2^64 − 1`).
+The modulus of P-256 and the order of its group satisfy both; `Modulus::new` stops on a modulus that does not.
+The module doc of `mont.rt` said that each step stays below `m·2^64`; that bound was too large by `m − 2^64`
+and is now the proved one, `t < 2m`.
+
+Check the proof with:
+
+    cd stack/crypto && bazel build //:mont
+
+`//:mont` stands for `//mont`. It needs the compiler in `rattle/build/rattle`, as for SHA-256.
+
+What the proof does not say:
+
+- **Only these functions.** `pow`, `inv`, the conversions, the bytes, the points of `p256` and ECDSA have no
+  proof yet. `p256`'s own use of `Modulus` is tested, not proved.
+- **Nothing about time.** That the code has no branch and no index that depends on a value is shown by reading the
+  source, not by a theorem, and the compiler may turn a mask into a branch.
+- **Only P-256's moduli are used here.** `Modulus` still takes any odd modulus that satisfies the two
+  facts above; the P-384 field has its own six limbs and is not part of this.
+
 ## What is here
 
 | Module | Function | Notes |
@@ -911,7 +960,8 @@ review, constant time **by construction and not checked by machine**.
   points, including `P + P`, `P + (-P)` and infinity, so no case depends on the
   secret. A scalar is used in 64 windows of 4 bits; each window does 4 doublings and
   one addition, also when the bits are 0, and chooses its table entry by reading all
-  16 and keeping one with a mask.
+  16 and keeping one with a mask. For `G` there are 8 tables, made at first use, so 32 doublings are
+  left of the 256.
 - **Timing.** No branch and no index depends on the key, the nonce or `s`. The loop
   of the nonce branches on a candidate being out of range (probability about
   `2^-32`) and says only that. **Nothing checks this by machine**: the compiler may
@@ -958,6 +1008,13 @@ point of the curve with `y` below 2^224, and none is known: with `y + p` out of 
 the equation fails anyway); and the explicit refusal of the point at infinity in
 `verify` (the arithmetic refuses it too, because `r` is never 0).
 
+Wycheproof's `ecdsa_secp256r1_sha256` files (DER and `r || s`) are in `src/testdata/wycheproof/ecdsa_p256.txt`,
+cut by `wycheproof.py` like the P-384 file: every acceptable case, the first three of each result and set
+of flags, and every case that carries a flag of the edges of `u1 * G + u2 * Q` (`EdgeCaseShamirMultiplication`,
+`PointDuplication`, `ModularInverse`, `SmallRandS`, `ArithmeticError`, `SpecialCaseHash`, `RangeCheck`,
+`EdgeCasePublicKey`, `IntegerOverflow`). Apache-2.0, noted in the file's header. `wycheproof_p256_cut`
+runs it in the normal tests; the whole files still run with `RATTLE_P256_WYCHEPROOF` as below.
+
 Another implementation, on request (not part of the normal run), with the test
 binary that `test.sh` builds and `pip install cryptography` (OpenSSL 3.2 or later):
 
@@ -985,8 +1042,8 @@ with the verifier.
 Not measured yet with Rattle's own compiler. About 5 300 Montgomery products make one signature (64
 windows with 4 doublings and an addition each, the table of 15 points, and two inversions of 256 squarings).
 OpenSSL does it several times faster with a comb on a precomputed table and special-form reductions; a TLS
-server signs once per handshake, so this is enough for now and can be improved later (a fixed-base table for
-`G`, which is no secret, would be the first step).
+server signs once per handshake, so this is enough for now. These numbers are of the code before the tables of
+`G`, which take away about half of the instructions of a signature.
 
 ## ECDH on P-256 (SP 800-56A, RFC 9846)
 
@@ -1009,7 +1066,8 @@ x-coordinate of `d * Q`, leading zeros kept.
   one fixed list of field operations. So the field code is reused as it is. The loop that multiplies by the secret is
   written out in `ecdh_p256.rs`: 64 windows of 4 bits from the top, each with 4 doublings and one addition, also for
   zero bits, and the table entry is chosen by looking at all 16 and keeping one with a mask. A test counts the field
-  operations and requires the same number for scalars of every shape. **Nothing checks timing by machine**: the
+  operations and requires the same number for scalars of every shape. The public key uses the tables of the generator
+  in `p256`, under the same rules. **Nothing checks timing by machine**: the
   compiler may turn a mask into a branch, and constant-time 64-bit multiplication is a property of today's
   processors. The secret is not wiped from memory.
 - **Visibility.** `p256.rs` only changed in what it shows to the crate (`Fe`, `Point` and their functions are
@@ -1044,7 +1102,7 @@ Without the variable that test prints "skipped" and the reason, and passes.
 A specification in AnTT and a proof that this code equals it come later, as the
 plan says (`rfcs/0398-https.md`, steps 1 and 10). Until then the word for this
 crate is "tested", except for SHA-256, SHA-384, SHA-512, HMAC-SHA-256, HKDF-SHA-256, PBKDF2-HMAC-SHA-256,
-ChaCha20, Poly1305, ChaCha20-Poly1305, AES-GCM and the raw function of X25519, which are proved (see above).
+ChaCha20, Poly1305, ChaCha20-Poly1305, AES-GCM, the raw function of X25519 and the Montgomery arithmetic of P-256, which are proved (see above).
 
 ## Random bytes
 
