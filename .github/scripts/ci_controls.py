@@ -1117,6 +1117,18 @@ CONTROLS = [
     # A path that a change ahead gives an owner is judged as if it had none.
     ("workflows/trusted-base.yml", "for f in .github/CODEOWNERS MAINTAINERS; do", "for f in MAINTAINERS; do",
      "test_merge_queue", "test_the_owners_are_those_of_the_change_ahead"),
+    # A pass after a gate run reads every open pull request again, whatever its checks say.
+    ("scripts/automerge_bot.py", "            if quick and G.checks_reasons(", "            if False and G.checks_reasons(",
+     "test_automerge_bot", "test_only_those_with_green_checks_are_read"),
+    # A landing gate that antt code alone needs keeps every other pull request from being judged.
+    ("scripts/automerge_bot.py", 'G.checks_reasons(head_checks(raw["head"]["sha"]), [])', 'G.checks_reasons(head_checks(raw["head"]["sha"]))',
+     "test_automerge_bot", "test_only_those_with_green_checks_are_read"),
+    # A whole pass that was cancelled while it waited counts as done, so the authors are told nothing for hours.
+    ("scripts/automerge_bot.py", 'run["conclusion"] not in ("cancelled", "skipped")', 'True',
+     "test_automerge_bot", "test_a_whole_pass_is_started_when_an_hour_had_none"),
+    # A merge that GitHub names nobody for, as it does for the bot's own, counts as a person's.
+    ("scripts/automerge_bot.py", '.get("__typename") == "User"}', '.get("__typename") != "Bot"}',
+     "test_automerge_bot", "test_only_the_comments_of_what_no_person_merged_are_read"),
     # What the queue merged starts no gate of main and thanks nobody.
     ("scripts/automerge_bot.py", "                owed.append(item)\n", "                pass\n",
      "test_merge_queue", "test_a_merge_of_the_queue_is_owed_until_it_is_thanked"),
