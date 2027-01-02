@@ -82,8 +82,10 @@ CONTROLS = [
     ("scripts/stack_scope.py", " and not OWN_LIST.fullmatch(f)]", "]",
      "test_stack_scope", "test_a_row_beside_a_crate_runs_that_crate_alone_and_opens_no_browser"),
     # A planted bug that watched a rule is taken out, and nobody looks.
-    (G, 'path in SHARED_LISTS or OWN_LIST.fullmatch(path)) and', "path in SHARED_LISTS) and",
-     "test_automerge_gate", "test_a_crates_list_that_loses_a_planted_bug_is_held"),
+    (G, "if loses_a_row(f) if OWN_LIST", "if False if OWN_LIST",
+     "test_automerge_gate", ("test_a_crates_list_is_compared_by_its_rows", "test_a_crates_list_that_loses_a_planted_bug_is_held")),
+    (G, "MemoryError, RecursionError):\n        return True", "MemoryError, RecursionError):\n        return False",
+     "test_automerge_gate", "test_a_crates_list_is_compared_by_its_rows"),
     # A planted bug of the stack may name a test that is gone, and an hour later CI says so.
     ("scripts/ci_controls.py", 'if name.split("::")[-1] ' "not in tests[crate]:", "if not tests[crate]:",
      "test_ci_controls", ("test_a_planted_bug_of_the_stack_names_a_test_of_its_crate", "test_the_rows_beside_a_crate_are_held_to_the_same")),
@@ -1181,7 +1183,7 @@ CONTROLS = [
     (G, '    return packages.get(folder, False) and "tests" not in path.split("/")\n', "    return False\n",
      "test_automerge_gate", "test_a_proved_crate_is_proved_code_wherever_it_lies"),
     # A lesson loses the test that guards it, and nobody looks.
-    (G, "(path in SHARED_LISTS or", "(False or",
+    (G, "else path in SHARED_LISTS and", "else False and",
      "test_automerge_gate", "test_a_lesson_that_loses_its_guard_is_held"),
     # The gate holds only the dot names of git.
     (G, 'low.startswith(".") and path.split("/")[0] != ".github"', 'low.startswith(".git") and low != ".github"',
