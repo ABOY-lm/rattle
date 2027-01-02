@@ -27,7 +27,6 @@ fn broker(script: impl FnOnce(TcpStream) + Send + 'static) -> (BrokerAddress, Jo
     let (listener, address) = listen();
     let handle = thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
-        drop(listener);
         script(socket);
     });
     (address, handle)
