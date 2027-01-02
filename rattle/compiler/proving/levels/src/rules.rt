@@ -572,7 +572,7 @@ fn is_pointer(value: &Option<Value<'_>>) -> bool {
     )
 }
 
-/// Reports whether any nested part within `value` carries level information.
+/// Reports whether `value` or any nested part within it carries level information.
 fn has_levels(value: &Value<'_>) -> bool {
     let mut walk = value.within();
     while let Some(part) = walk.next() {
