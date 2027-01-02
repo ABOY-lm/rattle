@@ -1367,7 +1367,7 @@ lessons:
     prevention: Both documents name every limit of a contributor, and a test compares them with each other and with the code that holds the limit
     guards: [.github/scripts/test_claim.py]
   two-green-changes-were-never-tested-together:
-    cause: '#1986 added a planted bug for the server and another pull request a test that the same bug breaks. Each was green alone, both merged, and main was red from 26 Dec 2026 09:20 UTC until a person repaired it, while the merge bot merged nothing. The merge ran only the quick checks on the tree it makes (green-apart-red-together); the tests that take minutes ran on the pull request alone'
+    cause: '#1986 added a planted bug for the server and another pull request a test that the same bug breaks. Each was green alone, both merged, and main was red from 26 Dec 2026 09:20 UTC until a person repaired it, while the merge bot merged nothing. The merge ran only the quick checks on the tree it makes (green-apart-red-together); the tests that take minutes ran on the pull request alone Once more on 2 Jan 2027: one change gave a function of stack/lsp a third argument, another called it with two, and the crate did not build on main'
     prevention: 'The merge queue: antt.yml and trusted-base.yml run once more on main as it will be with the change and the ones ahead of it, and main moves only when both pass there. The merge bot queues a pull request instead of merging it, whenever the rule is on main'
     guards: [.github/scripts/test_merge_queue.py, .github/scripts/test_ci_queue.py, .github/scripts/ci_controls.py]
   unsafe-code-with-no-owner:
