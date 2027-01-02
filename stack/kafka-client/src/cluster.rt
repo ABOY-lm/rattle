@@ -220,6 +220,8 @@ impl Client {
                 wait(self.options.metadata_retry_wait);
             }
             if retry || !names.is_subset(&self.cached_topics) {
+                // Topics of earlier calls are asked for again, so that calls that take turns keep their leaders.
+                let names = names.union(&self.cached_topics).cloned().collect();
                 if let Err(error) = self.refresh(&names) {
                     for (key, _) in pending {
                         results.insert(key.clone(), Err(before_operation(error.clone())));
@@ -251,6 +253,8 @@ impl Client {
                     }
                     Err(error) => {
                         for selected in group {
+                            // The leader may have moved because its broker is gone.
+                            self.cached_topics.remove(&selected.key.topic);
                             results.insert(selected.key.clone(), Err(error.clone()));
                         }
                     }
@@ -282,7 +286,7 @@ impl Client {
 
     /// Reuses an open connection or makes one on demand.
     fn link(&mut self, address: &BrokerAddress) -> Result<&mut Connection, Error> {
-        if self.connections.get(address).is_some_and(Connection::is_closed) {
+        if self.connections.get_mut(address).is_some_and(Connection::is_stale) {
             self.connections.remove(address);
         }
         match self.connections.entry(address.clone()) {

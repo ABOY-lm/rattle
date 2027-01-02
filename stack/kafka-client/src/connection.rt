@@ -3,7 +3,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use client::transport::{Transport, connect_tcp, time_left};
 use kafka::messages::{
@@ -79,6 +79,18 @@ impl Connection {
     /// Whether the connection has ended or has no request numbers left.
     pub fn is_closed(&self) -> bool {
         self.wire.is_none() || self.correlation.is_none()
+    }
+
+    /// Whether the next request needs a new connection: this one has ended, or
+    /// its broker sent something while nothing was asked. Brokers close
+    /// connections that are idle for long.
+    pub(super) fn is_stale(&mut self) -> bool {
+        if self.is_closed() || self.input.start != self.input.end {
+            return true;
+        }
+        let Some(wire) = self.wire.as_mut() else { return true };
+        let deadline = Instant::now() + Duration::from_secs(1);
+        !matches!(wire.read(&mut [0u8; 1], deadline, true), Ok(None))
     }
 
     /// Compares a request's fixed version with the negotiated range.

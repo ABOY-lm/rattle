@@ -881,3 +881,104 @@ fn a_routing_error_with_an_assigned_offset_does_not_retry_produce() {
     drop(client);
     server.join().unwrap();
 }
+
+/// Answers one connection of a broker that leads partition 0 of topic t: the two lookups if the client
+/// `discovers` the cluster there, and one append, whose offset is the request's number.
+fn leads(socket: &mut TcpStream, bytes: &[u8], discovers: bool) {
+    negotiate(socket);
+    let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+    let brokers = [(1, &mine)];
+    let mut id = 1;
+    if discovers {
+        expect(socket, id, &metadata(&[]));
+        socket.write_all(&metadata_reply(id, &brokers, &[])).unwrap();
+        expect(socket, id + 1, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(id + 1, &brokers, &[(0, 0, 1, 7)])).unwrap();
+        id += 2;
+    }
+    expect(socket, id, &append(1, &[(0, bytes)]));
+    socket.write_all(&appended(id, &[(0, 0, i64::from(id))])).unwrap();
+}
+
+/// A broker may close an idle connection. The next append goes out on a new one and isn't reported as uncertain.
+#[test]
+fn a_connection_closed_while_idle_is_replaced() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let expected = bytes.clone();
+    let (listener, address) = listen();
+    let (closed, wait) = std::sync::mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        leads(&mut socket, &expected, true);
+        drop(socket);
+        closed.send(()).unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        leads(&mut socket, &expected, false);
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes)]);
+    let key = TopicPartition::new("t", 0);
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 3);
+    wait.recv().unwrap();
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 1);
+    drop(client);
+    server.join().unwrap();
+}
+
+/// After a leader's connection fails, the next operation asks where the leader is now.
+#[test]
+fn a_failed_leader_is_looked_up_again() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let (lost, old) = broker(|mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mut byte = [0; 1];
+        socket.read_exact(&mut byte).unwrap();
+    });
+    let expected = bytes.clone();
+    let (address, seed) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine), (2, &lost)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        for (id, leader) in [(2, 2), (3, 1)] {
+            expect(&mut socket, id, &metadata(&["t"]));
+            socket.write_all(&metadata_reply(id, &brokers, &[(0, 0, leader, 7)])).unwrap();
+        }
+        expect(&mut socket, 4, &append(1, &[(0, &expected)]));
+        socket.write_all(&appended(4, &[(0, 0, 50)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes)]);
+    let key = TopicPartition::new("t", 0);
+    assert!(matches!(client.produce(&request, Acks::Leader, 40)[&key], Err(Error::Unknown(Cause::Io(_)))));
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 50);
+    drop(client);
+    seed.join().unwrap();
+    old.join().unwrap();
+}
+
+/// Calls that take turns between topics keep what is known of both.
+#[test]
+fn a_new_topic_keeps_the_leaders_of_the_others() {
+    let (address, seed) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        for (id, names) in [(1, &[][..]), (2, &["t"][..]), (3, &["other", "t"][..])] {
+            expect(&mut socket, id, &metadata(names));
+            socket.write_all(&metadata_reply(id, &[(1, &mine)], &[(0, 3, 1, 7)])).unwrap();
+        }
+        eof(&mut socket);
+    });
+    let options = Options { metadata_retries: 0, ..Options::default() };
+    let mut client = Client::connect(&[address], &options).unwrap();
+    for topic in ["t", "other", "t", "other"] {
+        let key = TopicPartition::new(topic, 0);
+        let found = client.list_offsets(&BTreeMap::from([(key.clone(), Offset::Latest)]));
+        assert_eq!(found[&key], Err(Error::Broker(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION)));
+    }
+    drop(client);
+    seed.join().unwrap();
+}
