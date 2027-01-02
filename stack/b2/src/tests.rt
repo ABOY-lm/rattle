@@ -557,6 +557,15 @@ fn the_largest_file_does_not_limit_what_the_service_says() {
 }
 
 #[test]
+fn a_token_ends_also_where_the_largest_file_is_smaller_than_the_refusal() {
+    let five = data("", "hello");
+    let fake = Fake::new(vec![begin(), no(401, "expired_auth_token"), begin(), five, data("", "hello!")]);
+    let bucket = Bucket::at(&fake.address, "my-bucket", key(), Options { max_body: 5, ..Options::default() }).unwrap();
+    assert_eq!(bucket.get("a").map(|object| object.data), Ok(b"hello".to_vec()));
+    assert!(matches!(bucket.get("a"), Err(Error::Connection(client::Error::TooLarge(_)))));
+}
+
+#[test]
 fn a_key_is_never_printed() {
     assert_eq!(format!("{:?}", key()), "Key(hidden)");
     for (id, secret) in [("", "k"), ("i", ""), ("a:b", "k"), ("a b", "k"), ("a", "k\n"), ("ä", "k"), (&*"x".repeat(201), "k")] {

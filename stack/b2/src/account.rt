@@ -23,6 +23,9 @@ const MAX_TEXT: usize = 16 * 1024;
 /// The largest answer other than a file: 1000 names of 1024 bytes, each with what else the service says of a file.
 const MAX_ANSWER: usize = 16 * 1024 * 1024;
 
+/// The longest refusal that is read where a file was asked for, however small the largest file is.
+const MAX_REFUSAL: usize = 64 * 1024;
+
 const PATH: &str = "/b2api/v4/";
 
 /// The product that asks. The service wants a name on each request.
@@ -99,7 +102,10 @@ impl Account {
     }
 
     /// Sends the request with the token, and once more with a new one if the service says that the first has ended.
+    /// `options.max_body` is the limit of what was asked for. A refusal may be longer, since it says whether the token
+    /// has ended.
     pub fn send(&self, options: &Options, request: &dyn Fn(&Session) -> Result<Request, client::Error>) -> Result<Response, Error> {
+        let reading = Options { max_body: options.max_body.max(MAX_REFUSAL), ..options.clone() };
         for _ in 0..2 {
             let session = match self.session() {
                 // The new token had ended already when it was to find the bucket.
@@ -107,8 +113,11 @@ impl Account {
                 session => session?,
             };
             let request = request(&session).and_then(|r| r.header("Authorization", &session.token)).map_err(Error::Connection)?;
-            let response = client::send(&request, options).map_err(Error::Connection)?;
+            let response = client::send(&request, &reading).map_err(Error::Connection)?;
             if response.status == 200 {
+                if response.body.len() > options.max_body {
+                    return Err(Error::Connection(client::Error::TooLarge("the body")));
+                }
                 return Ok(response);
             }
             if !wants_new_token(&response) {
