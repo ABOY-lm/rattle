@@ -6,7 +6,7 @@ enforcement: {}
 body:
   v0.20.0-rc.2:
     date: 2027-01-02
-    pull_request: 9480
+    pull_request: 9420
     notes: |
       The second test release of the Rattle compiler, for x86-64 Linux, with
       about 500 merged pull requests since the first. Versions below 1.0 make no
