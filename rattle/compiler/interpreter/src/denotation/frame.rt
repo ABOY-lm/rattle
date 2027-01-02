@@ -698,8 +698,8 @@ impl<'a> Frame<'a> {
         stack::run(self, Label(label))
     }
 
-    /// Tries the next unsearched body for the target label, entering it, or
-    /// reports that this statement has no more bodies to search.
+    /// Enters the next unsearched body to look for the target label. If none
+    /// remain, continues searching with the next statement of the current body.
     fn search_next<level l>(&mut self, mut untried: Untried<'a>) -> SkipStep<'a>
         logic l
         ensures { (SearchesNext {l}) self.old untried self.new result }
