@@ -687,7 +687,7 @@ impl Evaluator<'_> {
 
     // Steps that processors have instructions for.
 
-    /// Reads a vector's lanes as 32-bit integers of `ty`, keeping only the low 32 bits of each.
+    /// Reads each lane as a number of type `ty` (`as_number`) and keeps its low 32 bits.
     fn read_numbers<level l>(
         &mut self,
         context: &Context,
@@ -721,8 +721,8 @@ impl Evaluator<'_> {
         Ok(Value::Aggregate(ty, 0, lanes, 0, words.len() as u64))
     }
 
-    /// Runs SHA-256 rounds on a 4-word state vector and a 4-word message vector, returning the new state.
-    /// Returns `WrongType` if the inputs are not the 4-word vectors the SHA-256 step expects.
+    /// Runs four SHA-256 rounds on an 8-word state and four sums, returning the updated 8-word state.
+    /// Each sum is a schedule word plus its round constant; returns `WrongType` if the inputs are not 8 and 4 words.
     fn sha256_rounds<level l>(
         &mut self,
         context: &Context,
@@ -738,8 +738,8 @@ impl Evaluator<'_> {
         self.just_words(&sha256::rounds(&state, &sums).ok_or(Fault::WrongType)?)
     }
 
-    /// Expands a SHA-256 message block into its message-schedule words as a `u32` vector.
-    /// Returns `WrongType` if the input is not the 4-word vector the schedule step expects.
+    /// Expands 16 SHA-256 message words into the next four schedule words as a `u32` vector.
+    /// Returns `WrongType` if the input is not exactly 16 `u32` words.
     fn sha256_schedule<level l>(
         &mut self,
         context: &Context,
