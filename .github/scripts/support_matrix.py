@@ -248,7 +248,7 @@ def marked(name, body):
     return f"<!-- table:{name} -->\n\n{body}\n\n<!-- /table -->"
 
 
-JOINER = "\N{WORD JOINER}"  # between two squares, where a line may break otherwise
+JOINER = "\N{WORD JOINER}"  # after a hyphen, where a line may break otherwise
 LINE = 44  # characters a cell holds on one line before it may break
 
 
@@ -266,30 +266,17 @@ def one_line(text):
     return " ".join(lines)
 
 
-def bar(state, text, icons):
-    """The colour before a README cell: a square for each checkpoint, or five for a longer count, else the state's one.
-
-    The owner, 31 Dec 2026: "i want my color back, green, yellow, etc". GitHub strips every style from a README, so a
-    coloured character is the only colour that text can have. Only a full count is all green, only a zero has no green.
-    """
-    count = re.match(r"(\d+)/(\d+) ", text)
-    if state not in ("yes", "dev") or not count:
-        return icons.get(state, "")
-    done, total = int(count[1]), int(count[2])
-    size = min(total, 5)
-    green = size if done == total else max(min(round(size * done / total), size - 1), min(done, 1))
-    return JOINER.join([icons["yes"]] * green + [icons["dev"]] * (size - green))
-
-
 def markdown(files, name, heads, rows, icons):
     """Put one table into files and return it: real Markdown, so it can be searched, translated and read aloud."""
     if name in files:
         raise ValueError(f"two tables are called {name}")
 
     def cell(state, text, under):
+        # One coloured square for each cell, never a row of them (the owner, 2 Jan 2027: "each status should only have
+        # 1 green or 1 yellow or 1 red"). GitHub strips every style from a README, so a character carries the colour.
         if re.fullmatch(r"\d{4}-\d\d-\d\d", text):  # a date breaks at its hyphens
             text = text.replace("-", "-" + JOINER)
-        words = one_line(" ".join(w for w in (bar(state, text, icons), text, under) if w))
+        words = one_line(" ".join(w for w in (icons.get(state, ""), text, under) if w))
         return prose(words).replace("|", "\\|").replace("\N{NO-BREAK SPACE}", "&nbsp;").replace(JOINER, "&#8288;")
 
     lines = ["| " + " | ".join(cell("", h, "") or " " for h in heads) + " |", "|" + "---|" * len(heads)]

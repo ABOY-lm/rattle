@@ -120,6 +120,8 @@ enforcement:
   - gate:.github/scripts/ci_controls.py
   a-slow-page-held-every-landing:
   - test:.github/scripts/test_land_pr.py::test_the_page_is_published_at_once_or_left_to_the_caller
+  a-status-shown-as-a-row-of-squares:
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_has_one_coloured_square
   a-stop-was-not-seen-in-a-wait:
   - test:.github/scripts/test_stack_controls.py::test_a_signal_that_another_thread_gets_ends_the_run_too
   a-stopped-run-left-its-test-programs:
@@ -481,7 +483,7 @@ enforcement:
   - gate:.github/scripts/support_matrix.py
   - test:.github/scripts/test_support_matrix.py::test_the_site_and_the_readme_hold_text_and_no_drawing
   readme-tables-lost-their-colours-as-text:
-  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_shows_its_share_in_colour
+  - test:.github/scripts/test_support_matrix.py::test_a_readme_cell_has_one_coloured_square
   - test:.github/scripts/test_support_matrix.py::test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines
   reference-copy-stale:
   - test:.github/scripts/test_reference_mounts.py::test_a_new_parser_case_without_its_copy_is_refused
@@ -833,6 +835,10 @@ lessons:
     cause: 'After a merge the landing script published the web page while it still held the lock that lets one landing run at a time. The page''s fork table asks GitHub about every fork, so for eight minutes and more no approved pull request could land (28 Dec 2026)'
     prevention: 'Work that comes after the merge and that no later landing needs runs after the lock is given back. The caller that holds a lock names a file in LAND_SITE_LATER, and publishes when it has let go'
     guards: [.github/scripts/ci_controls.py, '#2138']
+  a-status-shown-as-a-row-of-squares:
+    cause: Each count in the README's tables had up to five squares as a small progress bar, and the fork table ten. A reader saw five yellow squares for one status and could not tell what they meant
+    prevention: A status is one green, one yellow or one red square, and its count says how far it is
+    guards: [.github/scripts/test_support_matrix.py, .github/scripts/test_site_stats.py]
   a-stop-was-not-seen-in-a-wait:
     cause: 'When stack/controls.py is told to stop, it ends the process group of each test program once. A program that a shell of the group was just starting could be missed: it lived on, held the output of the group open, and the run waited for it. A test of this failed now and then and held a pull request that had nothing to do with it. Two repairs were made from reading the code (a signal before a wait without a time limit, a handler that raises an exception), and the test still failed in about 1 of 100 runs. Only a dump of the stacks of a run that hung, with the list of its processes, showed the cause.'
     prevention: 'A process group is ended again and again until its output has closed, and every wait has a time limit after which it asks for a stop. For a failure that comes now and then: first make it happen by running the test many times at once, look at the stacks and the processes of a run that hangs, and repair what they show. The repair counts when the same many runs pass.'
