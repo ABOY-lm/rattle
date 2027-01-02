@@ -475,7 +475,8 @@ impl Writer {
 
 /// Deep-copies `ty` from `from` into `into`, resolving parameter heads through `opened`.
 ///
-/// Returns `None` if any node cannot be copied.
+/// An unmapped parameter becomes `Never` and is recorded in `opened`, so it does not make this
+/// return `None`. Returns `None` if any node cannot be copied.
 fn copy(into: &mut Interner, opened: &mut Opened, from: &Table, ty: Ty) -> Option<Ty>
     requires { InTable from.now ty }
 {
