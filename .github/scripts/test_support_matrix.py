@@ -5,6 +5,7 @@ import json
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 import support_matrix as sm
 
@@ -75,7 +76,9 @@ class SupportMatrix(unittest.TestCase):
             pages = [Path(folder) / name for name in ("en.html", "es.html")]
             for page in pages:
                 page.write_text("\n".join((page.stem, sm.START, sm.END, *sm.ORIGINAL)), encoding="utf-8")
-            self.assertEqual(sm.main(["--page", *map(str, pages), "--as-of", "2027-01-02T09:00:00Z"]), 0)
+            with mock.patch.object(sm, "build", lambda source: data([["yes", "", 0, "8/8 features"], ["dev", "", 0, "0/8 features"]])), \
+                    mock.patch.object(sm, "original", lambda made, fmt: "\n".join((sm.ORIGINAL[0], "both", sm.ORIGINAL[1]))):
+                self.assertEqual(sm.main(["--page", *map(str, pages), "--as-of", "2027-01-02T09:00:00Z"]), 0)
             for page in pages:
                 text = page.read_text(encoding="utf-8")
                 self.assertTrue(text.startswith(page.stem))
