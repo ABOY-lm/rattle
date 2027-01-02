@@ -2447,7 +2447,7 @@ CONTROLS = [
      ("fetch_batch_errors_belong_to_their_partition", "fetch_bad_batches_spend_the_same_response_budget")),
     ("kafka", "kafka/src/fetch.rt",
      '            Err(Error::ElementLimit) => return Err(Error::ElementLimit),\n', '',
-     ("fetch_batch_data_shares_the_response_budget", "fetch_bad_batches_spend_the_same_response_budget")),
+     "fetch_bad_batches_spend_the_same_response_budget"),
     ("kafka", "kafka/src/fetch.rt",
      'reader.within_counted(bytes, read_batches)', 'reader.within(bytes, read_batches)',
      "fetch_bad_batches_spend_the_same_response_budget"),

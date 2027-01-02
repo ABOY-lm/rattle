@@ -675,6 +675,9 @@ fn batch_offsets_and_timestamps_do_not_wrap() {
     let mut record_batch = batch();
     record_batch.base_offset = i64::MAX;
     assert_eq!(encode_batch(&record_batch), Err(Error::RecordOffset));
+    let mut last = record_batch.records[0].clone();
+    last.offset_delta = record_batch.last_offset_delta;
+    assert_eq!(record_batch.offset(&last), Err(Error::RecordOffset));
     let mut bytes = BATCH.to_vec();
     bytes[..8].copy_from_slice(&i64::MAX.to_be_bytes());
     assert_eq!(decode_batches(&bytes, 3), Err(Error::RecordOffset));
