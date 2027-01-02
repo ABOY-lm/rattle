@@ -81,6 +81,7 @@ pub struct Copying {
 }
 
 impl Copying {
+    /// Runs `work` on a thread of its own. The flag that it gets says when to give up.
     pub fn start(work: impl FnOnce(&AtomicBool) -> io::Result<Running> + Send + 'static) -> Copying {
         let stop = Arc::new(AtomicBool::new(false));
         let (until, (say, done)) = (Arc::clone(&stop), mpsc::channel());
