@@ -619,7 +619,8 @@ impl Chooser {
     }
 
     /// Opens a cancellation branch for dropping the coroutine before it
-    /// starts, and saves the current start and context for `end_cancel`.
+    /// starts or while it waits at an `await`, and saves the current start
+    /// and context for `end_cancel`.
     ///
     /// Returns `None` when the coroutine cannot be canceled.
     fn begin_cancel(&mut self, input: &Input<'_>) -> Option<(Start, Context)>
