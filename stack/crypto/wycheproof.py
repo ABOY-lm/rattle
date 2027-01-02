@@ -30,6 +30,8 @@ EDGE_FLAGS = {"EdgeCaseShamirMultiplication", "PointDuplication", "ModularInvers
               "SpecialCaseHash", "RangeCheck", "EdgeCasePublicKey", "IntegerOverflow"}
 URL = "https://github.com/C2SP/wycheproof/blob/%s/testvectors_v1/%s"
 
+ALL_P256 = ["ecdsa_secp256r1_sha256_test.json", "ecdsa_secp256r1_sha256_p1363_test.json"]
+
 # (output file, kind, [source files]) for the small files
 SMALL = [
     ("rsa_pkcs1_v15.txt", "pkcs1", [
@@ -37,12 +39,11 @@ SMALL = [
     ("rsa_pss.txt", "pss", [
         "rsa_pss_2048_sha256_mgf1_32_test.json", "rsa_pss_2048_sha384_mgf1_48_test.json", "rsa_pss_4096_sha512_mgf1_64_test.json"]),
     ("ecdsa_p384.txt", "ecdsa", ["ecdsa_secp384r1_sha256_test.json", "ecdsa_secp384r1_sha384_test.json", "ecdsa_secp384r1_sha512_test.json"]),
-    ("ecdsa_p256.txt", "ecdsa256", ["ecdsa_secp256r1_sha256_test.json", "ecdsa_secp256r1_sha256_p1363_test.json"]),
+    ("ecdsa_p256.txt", "ecdsa256", ALL_P256),
 ]
 ALL_PKCS1 = ["rsa_signature_%d_sha%d_test.json" % (b, h) for b in (2048, 3072, 4096) for h in (256, 384, 512)]
 # An `ecdsa` group line is `group ecdsa HASH 04||x||y` (the key as SEC 1 writes it).
 ALL_ECDSA = ["ecdsa_secp384r1_sha256_test.json", "ecdsa_secp384r1_sha384_test.json", "ecdsa_secp384r1_sha512_test.json"]
-ALL_P256 = ["ecdsa_secp256r1_sha256_test.json", "ecdsa_secp256r1_sha256_p1363_test.json"]
 ALL_PSS = ["rsa_pss_2048_sha256_mgf1_32_test.json", "rsa_pss_2048_sha384_mgf1_48_test.json", "rsa_pss_3072_sha256_mgf1_32_test.json",
            "rsa_pss_4096_sha256_mgf1_32_test.json", "rsa_pss_4096_sha384_mgf1_48_test.json", "rsa_pss_4096_sha512_mgf1_64_test.json"]
 
