@@ -58,6 +58,7 @@ enforcement:
   a-new-way-that-hid-the-old-one:
   - test:antt/crates/antt/tests/grind.rs::a_rule_with_a_denied_premise_still_serves_by_its_end
   - test:antt/crates/antt/tests/omega.rs::a_comparison_stays_at_hand_for_the_list
+  - test:antt/crates/antt/tests/grind.rs::a_listed_lemma_of_numbers_leaves_room_for_the_others
   a-not-yet-sentence-outlived-its-issue:
   - test:.github/scripts/test_plan.py::test_a_sentence_that_waits_on_a_closed_issue_is_found
   - workflow:.github/workflows/plan-drift.yml::Nothing open points at a closed issue (.github/scripts/plan.py)
@@ -400,6 +401,9 @@ enforcement:
   - test:.github/scripts/test_named_scripts.py::test_a_name_with_no_file_fails_and_names_file_and_script
   - test:.github/scripts/test_named_scripts.py::test_a_made_up_name_fails_in_the_real_tree
   - test:.github/scripts/test_named_scripts.py::test_every_scanned_kind_has_a_file
+  names-of-two-fields-became-one:
+  - test:stack/bindgen/src/tests.rs::names_in_a_struct_or_in_brackets_stay_apart
+  - test:stack/cbindgen/src/tests.rt::a_type_that_is_not_read_hides_no_later_field_or_parameter
   new-lessons-all-went-to-the-same-lines:
   - test:.github/scripts/test_mistakes.py::test_keys_out_of_order_are_refused
   - test:.github/scripts/test_mistakes.py::test_a_key_written_twice_is_refused
@@ -590,6 +594,9 @@ enforcement:
   - test:.github/scripts/test_check.py::test_every_folder_of_python_tests_in_stack_has_a_step
   - test:.github/scripts/test_check.py::test_ci_runs_what_check_runs
   - workflow:.github/workflows/antt.yml::The tests of cargo rattle
+  tests-that-only-bazel-runs-ran-nowhere:
+  - test:.github/scripts/test_crate_checks.py::test_what_no_lane_runs_fails_the_run
+  - gate:rattle/tests/checks/run.py
   the-done-mark-came-before-the-work:
   - test:.github/scripts/test_merge_queue.py::test_the_thanks_wait_until_mains_gates_have_started
   - gate:.github/scripts/ci_controls.py
@@ -730,9 +737,9 @@ lessons:
     prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
     guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
   a-new-way-that-hid-the-old-one:
-    cause: 'A taken change gave grind and omega new ways to close a goal, and each was asked before an older one that it then hid. A rule with a denied premise was no longer taken where its end was wanted, and omega read a comparison by itself before it looked at the listed rule that ends in one. Both goals closed on main and no longer on the branch, and every test was green, since the tests were of the new ways only. CodeRabbit read it in the source on 31 Dec 2026.'
-    prevention: 'A new way to close a goal stands beside the older ones or behind them. Whoever adds one writes a goal for each way that it goes before, and runs it with the checker of main too. A remark about a lost proof is tried with both checkers first. Of four such remarks on that change two were true, and the other two could not be shown in forty tries.'
-    guards: [antt/crates/antt/tests/grind.rs a_rule_with_a_denied_premise_still_serves_by_its_end, antt/crates/antt/tests/omega.rs a_comparison_stays_at_hand_for_the_list]
+    cause: 'A taken change gave grind and omega new ways to close a goal, and each was asked before an older one that it then hid. A rule with a denied premise was no longer taken where its end was wanted, and omega read a comparison by itself before it looked at the listed rule that ends in one. Both goals closed on main and no longer on the branch, and every test was green, since the tests were of the new ways only. CodeRabbit read it in the source on 31 Dec 2026. A third one came to light on 1 Jan 2027. Since 19 Dec grind also finds a listed lemma by a number near the one it names, and those finds used up the count of instances before the other lemmas had their turn. Every proof of this repository still passed, and only a project outside it lost one, which was seen when a release candidate was compared with the last release.'
+    prevention: 'A new way to close a goal stands beside the older ones or behind them. Whoever adds one writes a goal for each way that it goes before, and runs it with the checker of main too. A remark about a lost proof is tried with both checkers first. Of four such remarks on that change two were true, and the other two could not be shown in forty tries. A new way to find instances comes in after the older ones, since all of them share one count. A change of a tactic is not shown to be harmless by our own proofs alone, so the projects outside are compared before a release candidate is chosen and not as its last step.'
+    guards: [antt/crates/antt/tests/grind.rs a_rule_with_a_denied_premise_still_serves_by_its_end, antt/crates/antt/tests/omega.rs a_comparison_stays_at_hand_for_the_list, antt/crates/antt/tests/grind.rs a_listed_lemma_of_numbers_leaves_room_for_the_others]
   a-not-yet-sentence-outlived-its-issue:
     cause: 'Documents said that something was still to come and gave an issue as the reason, and nothing read those sentences when the issue closed. On 26 Dec 2026 stack/log still said that stack/ had no random source, 24 crates said that a closed issue tracked them, and CONTRIBUTING.yaml named a closed issue for the landing gate.'
     prevention: 'A README names its issue with the word Issue, which stays true. A sentence that says not yet, until or tracked in and names an issue is read every day against the issues that are closed.'
@@ -1121,6 +1128,10 @@ lessons:
     cause: tools/check.py's docstring and the welcome message for newcomers named pr_box.py and test_check.py while both existed only in waiting pull requests, so main described a rule it did not have and a newcomer was told to run a check that was not there (issue 1379, 23 Dec 2026)
     prevention: A comment, a doc or a bot message names only a script that is in the tree at that commit; an example name is marked as one or listed in EXAMPLES in test_named_scripts.py
     guards: [.github/scripts/test_named_scripts.py]
+  names-of-two-fields-became-one:
+    cause: 'a name that had to change was changed alone, without a look at the names beside it, and a part that could not be read was given up together with all that followed it. The header that came out looked right and did not fit the C'
+    prevention: a name is made different from all others of its struct or its brackets, and a part that is not read ends where its bracket ends
+    guards: [stack/bindgen/src/tests.rs names_in_a_struct_or_in_brackets_stay_apart, stack/cbindgen/src/tests.rt a_type_that_is_not_read_hides_no_later_field_or_parameter]
   new-lessons-all-went-to-the-same-lines:
     cause: 'Every fix adds a lesson to MISTAKES.yaml, and every one was added at the end of its map (mistakes.py --add-stubs did the same), so any two open pull requests with a lesson conflicted in the same lines: 14 of 76 open pull requests on 22 Dec 2026, each needing a hand merge by the one session that lands, and a pull request with a conflict gets no CI run'
     prevention: 'A file that many pull requests add to is kept in a fixed order (here: keys in alphabetical order, checked), so two additions land in different places and git merges them; the landing script resolves what still conflicts with mistakes.py --resolve, which keeps both sides and stops only when both changed one lesson'
@@ -1317,6 +1328,10 @@ lessons:
     cause: stack/cargo-rattle grew to over 500 Python tests while the stack job of the pull request ran only the Rust crates, so a green pull request said nothing about them and only tools/check.py ran them (found 22 Dec 2026)
     prevention: A folder of tests lands with the CI step that runs it; tools/check.py names for each step the CI job that runs the same command, and a test compares the two, so --before-ci can leave out only what CI runs
     guards: [.github/scripts/test_check.py in the repo checks job, the cargo rattle step of the stack job in antt.yml]
+  tests-that-only-bazel-runs-ran-nowhere:
+    cause: 'About 120 tests need Bazel, as they link the proof checker, call foreign code or expect a proof to be found or refused. The job that runs the compiler without Bazel listed them as skipped, and no job ran them, so six changes since 24 Dec 2026 broke one each and landed green. Among them, a renamed source moved the lines that an expected report names, a raised limit made a test ask for what is now allowed, a lemma named a generated module that one check of the specs does not have, and a glob without a file stopped every bazel query over all packages'
+    prevention: 'rattle-programs.yml runs each of them in a job of its own. The other job fails for a test that it has to leave out and that rattle/tests/checks/linked.txt does not name'
+    guards: [rattle/tests/checks/run.py --linked, .github/workflows/rattle-programs.yml job linked, .github/scripts/test_crate_checks.py]
   the-done-mark-came-before-the-work:
     cause: 'The merge bot wrote its thanks on a pull request that the merge queue had landed, which is also its mark that nothing is owed there, and started main''s gates after that. Had a start failed, the next run would have found the mark and main would have gone untested. Found in review of #2042, before it landed (26 Dec 2026)'
     prevention: 'A mark that says a piece of work is done is written last, after everything it stands for, so a failure in between is done again; a test lets the work fail and looks that no mark was left'

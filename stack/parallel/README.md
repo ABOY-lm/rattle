@@ -49,8 +49,9 @@ An overflow does not stop mapping early. For a small slice the work of
 starting threads may cost more than summing on the caller. This is not a
 float sum or a general-purpose fold.
 
-A callback panic does not return a partial result. In the stack's Rattle
-build, it aborts the process with the panic message.
+A callback panic does not return a partial result. By default it aborts a
+program built with Rattle, with the panic message. In one built with
+`--panic unwind`, as the tests here are, the call panics.
 
 This crate does not yet provide lazy iterator adapters or a persistent
 pool. It is tested, not proved. Run `stack/test.sh parallel` and
