@@ -135,6 +135,7 @@ KEPT = {
     "tools/maintainer/landing_guard.py": "part of land-pr.sh, run on a machine with the owner's login before any compiler is built",
     "tools/maintainer/sandboxed.sh": "starts macOS sandbox-exec around repo scripts, the Rattle compiler's build included",
     "antt/mathlib/tools/port/test_workers.py": "tests of check.py and find.py beside it, which are Python of the original project",
+    "rattle/logic/linux/disk/tests/planted.py": "plants errors in copies of AnTT files and runs antt on them, where no Rattle compiler is built, like model_checks.py",
     "win-model/win-load/trace/check_image.py": "writes an .exe as an AnTT project, on any machine and with no compiler there, like win-user/trace",
     "win-model/win-load/trace/record_entry.py": "stops a program under a debugger on a Windows machine that has no compiler, like win-user/trace",
     "rattle/tests/debug_info/gdb.sh": "drives gdb, a program of the system, as lines.sh beside it drives addr2line",
