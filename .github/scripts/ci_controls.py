@@ -1002,7 +1002,8 @@ CONTROLS = [
      "test_support_matrix", "test_a_not_planned_cell_says_so_and_counts_nothing"),
     # A README cell shows a row of squares for one status.
     ("scripts/support_matrix.py", 'for w in (icons.get(state, ""), text', 'for w in (icons.get(state, "") * 2, text',
-     "test_support_matrix", "test_a_readme_cell_has_one_coloured_square"),
+     "test_support_matrix", ("test_a_readme_cell_has_one_coloured_square", "test_each_grid_is_one_table_like_a_spreadsheet",
+                             "test_the_page_and_the_readme_get_text_of_the_same_table")),
     # Our own work is counted as the original Rattle's.
     ("scripts/support_matrix.py", 'r["origin"] == "upstream" for r in done', 'r["origin"] != "" for r in done',
      "test_support_matrix", "test_the_original_rattle_is_counted_by_origin_in_a_table_of_its_own"),
