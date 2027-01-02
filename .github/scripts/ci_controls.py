@@ -280,7 +280,8 @@ CONTROLS = [
                              "test_a_program_that_the_first_end_missed_is_ended_too",
                              "test_a_signal_right_after_a_program_has_started_ends_it_too",
                              "test_a_stop_ends_the_wait_for_a_program_that_it_missed",
-                             "?test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder")),
+                             "?test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder",
+                             "?test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code")),
     ("../stack/controls.py", "results_of([pool.submit(build_clean, work, clean, package)])", "[build_clean(work, clean, package)]",
      "test_stack_controls", ("test_a_signal_that_another_thread_gets_ends_the_run_too",
                              "test_a_signal_right_after_a_program_has_started_ends_it_too")),
@@ -801,7 +802,7 @@ CONTROLS = [
      "elif f.rsplit(\"/\", 1)[-1] == \"Cargo.toml\":",
      "test_source_language", "test_no_new_settings_of_a_rust_tool_come_in"),
     ("scripts/source_language.py", "if folder(f) in plain]", "if folder(f) in ()]",
-     "test_source_language", "test_a_crate_of_plain_rattle_stays_plain"),
+     "test_source_language", ("test_a_crate_of_plain_rattle_stays_plain", "test_a_file_in_the_dialect_that_main_has_excuses_no_other")),
     # A Soundness section that gives no reason passes.
     ("scripts/trusted_base.py", "- NO_REASON else \"\"", "else \"\"",
      "test_trusted_base", "test_a_section_that_gives_no_reason_does_not_count"),
