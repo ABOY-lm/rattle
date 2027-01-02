@@ -762,10 +762,16 @@ CONTROLS = [
     # A pull request that brings another branch up to date is blamed for what main has.
     ("scripts/source_language.py", "    return said(\"merge-base\", \"HEAD\", main) or \"\"\n", "    return \"\"\n",
      "test_source_language", ("test_what_main_already_has_is_not_new_in_another_branch", "test_what_the_change_itself_adds_is_still_refused",
-                              "test_a_change_into_main_gets_no_second_list")),
+                              "test_a_change_into_main_gets_no_second_list", "test_what_both_sides_hid_is_added_up")),
     # Main's hidden tests are counted against it.
-    ("scripts/source_language.py", "max(old_hidden.get(crate, 0), (main_hidden or {}).get(crate, 0))", "old_hidden.get(crate, 0)",
-     "test_source_language", "test_tests_hidden_in_main_are_not_counted_against_the_branch"),
+    ("scripts/source_language.py", "old_hidden.get(crate, 0) + (main_gained or {}).get(crate, 0)", "old_hidden.get(crate, 0)",
+     "test_source_language", ("test_tests_hidden_in_main_are_not_counted_against_the_branch", "test_what_both_sides_hid_is_added_up")),
+    # Only the larger of the two sides counts.
+    ("scripts/source_language.py", "old_hidden.get(crate, 0) + (main_gained or {}).get(crate, 0)", "max(old_hidden.get(crate, 0), (main_gained or {}).get(crate, 0))",
+     "test_source_language", ("test_tests_hidden_in_main_are_not_counted_against_the_branch", "test_what_both_sides_hid_is_added_up")),
+    # An item that the branch and main both have excuses a second one.
+    ("scripts/source_language.py", " - undocumented(path, (parted or {}).get(path, \"\"))", "",
+     "test_source_language", "test_a_bare_item_that_both_have_excuses_no_second_one"),
     # A pull request into main itself is measured with main too.
     ("scripts/source_language.py", " or said(\"merge-base\", \"--is-ancestor\", base, main) is not None:", ":",
      "test_source_language", "test_a_change_into_main_gets_no_second_list"),

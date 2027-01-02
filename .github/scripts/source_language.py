@@ -227,11 +227,11 @@ def list_problems(now_hidden, rattle_sh):
                   "Delete its lines there" for crate in sorted(listed - marked)]
 
 
-def delta_problems(old_files, new_files, old_hidden, new_hidden, main_hidden=None):
-    """What a change makes worse."""
+def delta_problems(old_files, new_files, old_hidden, new_hidden, main_gained=None):
+    """What a change makes worse. What main itself gained since the two parted is not the change's."""
     out, new = [], set(new_files)
     for crate in sorted(new_hidden):
-        was, now = max(old_hidden.get(crate, 0), (main_hidden or {}).get(crate, 0)), new_hidden[crate]
+        was, now = old_hidden.get(crate, 0) + (main_gained or {}).get(crate, 0), new_hidden[crate]
         if now > was:
             out.append(f"hidden-from-rattle: stack/{crate}: {now} lines like {HIDDEN}, and {was} before. What it marks "
                        "is in no build. Write the test so that Rattle runs it too")
@@ -282,14 +282,15 @@ def undocumented(path, text):
     return out
 
 
-def comment_problems(old, new, *others):
+def comment_problems(old, new, upstream=None, main=None, parted=None):
     """Items that a change brings in with no doc comment. Each argument is path -> text of the files it touches; an
-    item that was moved is not new, and the bare items of the others (upstream, and main for a pull request into
-    another branch) may come in."""
+    item that was moved is not new, and upstream's bare items may come in. For a pull request into another branch than
+    main, so may those that main got since the commit where the two parted."""
     had, theirs = collections.Counter(), collections.defaultdict(collections.Counter)
-    for there in others:
-        for path, text in there.items():
-            theirs[path] |= undocumented(path, text)
+    for path, text in (upstream or {}).items():
+        theirs[path] = undocumented(path, text)
+    for path, text in (main or {}).items():
+        theirs[path] += undocumented(path, text) - undocumented(path, (parted or {}).get(path, ""))
     for path, text in old.items():
         had += undocumented(path, text)
     out = []
@@ -394,10 +395,12 @@ def main(argv):
     if base:
         (old_files, old_texts), main_has = tree(base), taken_from_main(base)
         main_files, main_texts = tree(main_has) if main_has else ([], {})
-        problems += delta_problems(old_files, files, hidden(old_texts), hidden(texts), hidden(main_texts))
+        parted = git("merge-base", base, main_has).strip() if main_has else ""
+        gained = collections.Counter(hidden(main_texts)) - collections.Counter(hidden(tree(parted)[1]) if parted else {})
+        problems += delta_problems(old_files, files, hidden(old_texts), hidden(texts), gained)
         problems += comes_back(old_files, files, {*(tree(upstream)[0] if upstream else ()), *main_files})
         problems += dialect_comes_in(old_files, {*marked(base), *(marked(main_has) if main_has else ())}, marked("HEAD"))
-        problems += comment_problems(*changed(base, upstream, main_has))
+        problems += comment_problems(*changed(base, upstream, main_has, parted))
     for line in problems:
         print(f"source_language: {line}", file=sys.stderr)
     if problems:

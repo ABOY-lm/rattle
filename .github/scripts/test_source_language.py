@@ -158,8 +158,37 @@ class UpToDate(unittest.TestCase):
         self.assertEqual(self.news(), ["dialect-comes-in", "no-doc-comment", "other-language-comes-in"])
 
     def test_tests_hidden_in_main_are_not_counted_against_the_branch(self):
-        self.assertEqual(S.delta_problems([], [], {"http": 1}, {"http": 3}, {"http": 3}), [])
-        self.assertEqual(kinds(S.delta_problems([], [], {"http": 1}, {"http": 4}, {"http": 3})), ["hidden-from-rattle"])
+        self.assertEqual(S.delta_problems([], [], {"http": 1}, {"http": 3}, {"http": 2}), [])
+        self.assertEqual(kinds(S.delta_problems([], [], {"http": 1}, {"http": 4}, {"http": 2})), ["hidden-from-rattle"])
+
+    def test_what_both_sides_hid_is_added_up(self):
+        """The branch hid one more and main three, so the two together have six."""
+        mark = f"{S.HIDDEN}\nfn a() {{}}\n"
+        self.git("checkout", "-q", "main")
+        self.commit({"stack/http/src/t.rt": mark * 2, "stack/http/src/u.rt": "// u\n"})
+        self.git("branch", "-f", "port")
+        self.commit({"stack/http/src/t.rt": mark * 5})
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("checkout", "-q", "port")
+        self.commit({"stack/http/src/u.rt": mark})
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("merge", "-q", "-m", "main", "main")
+        self.assertEqual(self.news(), [])
+        self.commit({"stack/http/src/u.rt": mark * 2})
+        self.assertIn("hidden-from-rattle", self.news())
+
+    def test_a_bare_item_that_both_have_excuses_no_second_one(self):
+        bare = "pub fn new() {}\n"
+        both = {"a.rt": bare}
+        inside = "pub mod m {\n    pub fn new() {}\n}\n"
+        self.assertEqual(S.comment_problems(both, both, {}, both, both), [])
+        self.assertEqual(kinds(S.comment_problems(both, {"a.rt": bare + inside}, {}, both, both)), ["no-doc-comment"])
+        self.assertEqual(kinds(S.comment_problems(both, {"a.rt": bare, "b.rt": bare}, {}, both, both)), ["no-doc-comment"])
+
+    def test_bare_items_that_each_side_got_by_itself_may_both_stay(self):
+        bare = "pub fn new() {}\n"
+        inside = "pub mod m {\n    pub fn new() {}\n}\n"
+        self.assertEqual(S.comment_problems({"a.rt": bare}, {"a.rt": bare + inside}, {}, {"a.rt": inside}, {"a.rt": ""}), [])
 
 
 class LeftOut(unittest.TestCase):
