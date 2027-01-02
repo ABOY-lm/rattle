@@ -599,6 +599,9 @@ CONTROLS = [
     # Every claim is read each day, also the ones that somebody wrote on an hour ago.
     ("scripts/stale_claims.py", 'when(issue["updated_at"]) >= NOTICE', 'when(issue["updated_at"]) >= NOTICE * 0',
      "test_stale_claims", "test_only_an_issue_left_alone_is_read"),
+    # What others write on an issue holds a quiet claim for ever.
+    ("scripts/stale_claims.py", "return now.weekday() == 0 or now", "return now",
+     "test_stale_claims", "test_what_others_write_holds_a_quiet_claim_for_a_week_at_most"),
     # The code's limit of claims moves and the documents keep the old one.
     ("scripts/claim.py", "DOCS_LIMIT = 300 ", "DOCS_LIMIT = 30 ",
      "test_claim", "test_the_documents_name_the_limits_that_hold"),

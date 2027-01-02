@@ -132,8 +132,10 @@ def settle(issue, repo, now, call=gh, read=pages, dry=False):
 
 
 def may_be_due(issue, now):
-    """Whether a claim on issue can be due: a reminder and a release both need an issue that was left alone for NOTICE."""
-    return now - when(issue["updated_at"]) >= NOTICE
+    """Whether to read the timeline of issue, one request each: when nobody touched it for NOTICE, and on Mondays always.
+
+    What another person writes there also counts as a change, and must not hold a quiet claim for ever."""
+    return now.weekday() == 0 or now - when(issue["updated_at"]) >= NOTICE
 
 
 def main():
