@@ -440,7 +440,8 @@ impl Loaded {
         unit.load(found)
     }
 
-    /// The unit that shelved a declaration with this id, and its record there. The marks rule out a miss with one test.
+    /// The unit that shelved a declaration with this id, and its record there. A clear mark says with
+    /// one test that it isn't here.
     #[inline]
     fn shelved_declaration(
         &self,
@@ -457,7 +458,8 @@ impl Loaded {
         None
     }
 
-    /// The unit that shelved a function header with this id, and its record there. The marks rule out a miss with one test.
+    /// The unit that shelved a function header with this id, and its record there. A clear mark says with
+    /// one test that it isn't here.
     #[inline]
     fn shelved_header(
         &self,
@@ -550,7 +552,7 @@ impl Outside {
         std::mem::replace(&mut self.symbols, Vec::new())
     }
 
-    /// Adds the symbols these definitions point at, from their relocations and data pointers.
+    /// Adds the symbols that these definitions point at and that `add` takes, from their relocations and data pointers.
     fn add_targets(&mut self, context: &Passes, definitions: &[Definition]) {
         'definitions: for definition in definitions {
             'code: for relocation in definition.contents().relocations() {
