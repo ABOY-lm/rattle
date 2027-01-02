@@ -369,6 +369,13 @@ class Ban(unittest.TestCase):
             self.assertEqual(S.dialect_comes_in(old, [], [f]), [], f)
         self.assertEqual(S.dialect_comes_in(old, [old[0]], [old[0], "rattle/tools/format/src/new.rt"]), [])
 
+    def test_a_file_in_the_dialect_that_main_has_excuses_no_other(self):
+        old, theirs = ["rattle/tools/format/src/main.rt"], "rattle/tools/format/src/theirs.rt"
+        self.assertEqual(S.dialect_comes_in(old, [], [theirs], [theirs]), [])
+        said = S.dialect_comes_in(old, [], [theirs, "rattle/tools/format/src/own.rt"], [theirs])
+        self.assertEqual(len(said), 1)
+        self.assertIn("src/own.rt", said[0])
+
     def test_the_mark_of_the_dialect_is_read_from_a_commit(self):
         before = os.getcwd()
         with tempfile.TemporaryDirectory() as folder:

@@ -772,6 +772,10 @@ CONTROLS = [
     # An item that the branch and main both have excuses a second one.
     ("scripts/source_language.py", " - undocumented(path, (parted or {}).get(path, \"\"))", "",
      "test_source_language", "test_a_bare_item_that_both_have_excuses_no_second_one"),
+    # One file in the Rust dialect that main has opens the crate for others.
+    ("scripts/source_language.py", "had = {folder(f) for f in old_files if f.endswith(\".rs\")} | {folder(f) for f in old_marked}",
+     "had = {folder(f) for f in old_files if f.endswith(\".rs\")} | {folder(f) for f in [*old_marked, *main_marked]}",
+     "test_source_language", "test_a_file_in_the_dialect_that_main_has_excuses_no_other"),
     # An item that upstream and main both have excuses two.
     ("scripts/source_language.py", "theirs[path] |= undocumented", "theirs[path] += undocumented",
      "test_source_language", "test_an_item_that_upstream_and_main_both_have_excuses_one"),

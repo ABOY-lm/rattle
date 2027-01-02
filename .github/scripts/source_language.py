@@ -334,12 +334,12 @@ def folder(path):
     return crate if src and not path.startswith("rattle/tests/") else None
 
 
-def dialect_comes_in(old_files, old_marked, new_marked):
-    """The files that bring the Rust dialect into a crate that had none of it."""
+def dialect_comes_in(old_files, old_marked, new_marked, main_marked=()):
+    """The files that bring the Rust dialect into a crate that had none of it. Those that main has may come in, and excuse no other."""
     had = {folder(f) for f in old_files if f.endswith(".rs")} | {folder(f) for f in old_marked}
     plain = {folder(f) for f in old_files if f.endswith(".rt")} - had - {None}
     return [f"dialect-comes-in: {f}: {folder(f)} is plain Rattle, and the Rust dialect only goes. Write this file in plain Rattle"
-            for f in sorted(set(new_marked) - set(old_marked)) if folder(f) in plain]
+            for f in sorted(set(new_marked) - {*old_marked, *main_marked}) if folder(f) in plain]
 
 
 def git(*args):
@@ -399,7 +399,7 @@ def main(argv):
         gained = collections.Counter(hidden(main_texts)) - collections.Counter(hidden(tree(parted)[1]) if parted else {})
         problems += delta_problems(old_files, files, hidden(old_texts), hidden(texts), gained)
         problems += comes_back(old_files, files, {*(tree(upstream)[0] if upstream else ()), *main_files})
-        problems += dialect_comes_in(old_files, {*marked(base), *(marked(main_has) if main_has else ())}, marked("HEAD"))
+        problems += dialect_comes_in(old_files, marked(base), marked("HEAD"), marked(main_has) if main_has else ())
         problems += comment_problems(*changed(base, upstream, main_has, parted))
     for line in problems:
         print(f"source_language: {line}", file=sys.stderr)
