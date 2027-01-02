@@ -61,7 +61,7 @@ OldOrNew folder name partial old new disk =
 
 -- ---- Places in a disk
 
-eqb_itself : (n : ℕ) → eqb n n ≡ true
+pub eqb_itself : (n : ℕ) → eqb n n ≡ true
 eqb_itself n = (eqb-eq-true_iff n n).1 refl
 
 eqb_apart : {m n : ℕ} → m ≢ n → eqb m n ≡ false

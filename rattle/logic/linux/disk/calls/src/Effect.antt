@@ -7,17 +7,18 @@
 -- It is written from the manual pages. No proof ties it to Linux.
 --
 -- A call that isn't described here has no effect that we know, so the answer is `none`, and never
--- that nothing happened. So are a `write` and an `fsync` that fail, and an `open`, a `rename` or an
--- `unlink` that fails with EIO: after those, what the disk will hold is unclear.
+-- that nothing happened. So are a `write` and an `fsync` that fail, an `open`, a `rename` or an `unlink`
+-- that fails with EIO, and an `open` that fails where it may make the file: after those, what the disk
+-- will hold is unclear.
 
 from Prim.Native.Nat use eq, suc, ℕ, ◌+◌
-from Prim.Native.String use String, compare
+from Prim.Native.String use String
 from RattleDenotation.Platform use Event, Exchange, replied
 from RattleDisk.Disk use
     Action, Bytes, Disk, Name, content, create, created, file_at, rename, run, sync_file,
     sync_folder, truncate, unlink, write
 from RattleIntegers.Integer use negsuc, pos
-from RattleLinux.SystemCalls use has_flag, has_only
+from RattleLinux.SystemCalls use has_flag, has_only, same_name
 from native.Bool use eqb
 from native.List use get_or, length, take
 from std.Bool use Bool, cond, false, true, ◌||◌
@@ -46,7 +47,7 @@ abbrev pub with_handle : Handles → (descriptor : ℕ) → Option Handle → Ha
 with_handle handles n it = λ other. cond (eqb n other) it (handles other)
 
 abbrev pub is_call : (wanted name : String) → Bool
-is_call wanted name = elim (compare wanted name) [ eq ↦ true | _ ↦ false ]
+is_call = same_name
 
 -- What a call asks of the disk, and the descriptors after it.
 abbrev pub Effect : Type 0
@@ -196,6 +197,14 @@ mod _ (paths : Paths) (now : System) where
                             cond (is_call "newfstatat" name) (look_from arguments)
                               (cond (is_about_a_file name) (keep first) none))))))))))))
 
+  -- Linux makes the file before the last checks of an `open`, and leaves it there if one of them refuses. So
+  -- where O_CREAT (0x40) stands only EEXIST (17) for O_EXCL (0x80) says that nothing was made.
+  abbrev pub open_fails : (flags error : ℕ) → Effect
+  open_fails flags error =
+      let nothing : Effect = some ([], now.handles) in
+      cond (has_flag flags 0x40)
+        (cond (has_flag flags 0x80) (cond (eqb error 17) nothing none) none) nothing
+
   -- These do nothing when they fail. After EIO (5) that isn't sure: POSIX makes that exception for
   -- `rename`. Of a call that `succeeds` wouldn't know, such as one from another folder, nothing is claimed
   -- here either.
@@ -203,13 +212,15 @@ mod _ (paths : Paths) (now : System) where
   fails name arguments error =
       let nothing : Effect = some ([], now.handles) in
       cond (eqb error 5) none (
-        cond (is_call "open" name || is_call "rename" name || is_call "unlink" name) nothing (
-          cond (is_call "openat" name) (from_here [ get_or arguments 0 0 ] nothing) (
-            cond (is_call "renameat2" name)
-              (from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
-                (cond (eqb (get_or arguments 2 0) 0) nothing none))
-              (cond (is_call "unlinkat" name || is_call "newfstatat" name) (look_from arguments)
-                (cond (is_about_a_file name) (keep (get_or arguments 0 0)) none)))))
+        cond (is_call "open" name) (open_fails (get_or arguments 0 0) error) (
+          cond (is_call "rename" name || is_call "unlink" name) nothing (
+            cond (is_call "openat" name)
+              (from_here [ get_or arguments 0 0 ] (open_fails (get_or arguments 1 0) error)) (
+              cond (is_call "renameat2" name)
+                (from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
+                  (cond (eqb (get_or arguments 2 0) 0) nothing none))
+                (cond (is_call "unlinkat" name || is_call "newfstatat" name) (look_from arguments)
+                  (cond (is_about_a_file name) (keep (get_or arguments 0 0)) none))))))
 
   -- `close` frees its number even if it fails, and flushes nothing.
   abbrev pub effect : Exchange → Effect

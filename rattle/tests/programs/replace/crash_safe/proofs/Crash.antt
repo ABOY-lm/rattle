@@ -10,7 +10,6 @@ from Rattle.crash_safe.specs use
     IsRenamed, IsSynced, IsWriting, Places, closes, contents, creates, draft, here, left_after,
     opens, renames, syncs, syncs_folder, target, writes
 from Rattle.std.specs.Lemmas.Files use stage_after
-from Rattle.std.specs.Lemmas.Fs use over_if_failed
 from Rattle.std.specs.System.Files use open_as, over, stage_from, stage_in, standard, unopened
 from Rattle.std.specs.System.Fs.Clauses use IsClose, IsCreate, IsOpen, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsSync
@@ -415,12 +414,6 @@ mod _ (paths : Paths) where
 
     -- ---- What each call does
 
-    too_short : {calls : List Exchange} {call : Exchange} → IsFlushed calls → ¬ (calls ≡ [ call ])
-    too_short it e = absurd (
-        omega only (ap length (sym it.are_all ∙ e),
-          length-append (it.before ++ [ it.sync ]) [ it.close ],
-          length-append it.before [ it.sync ]))
-
     unflushed : {calls : List Exchange} (it : IsFlushed calls) {d : ℕ} {bytes : Bytes}
         → ¬ IsWrite d bytes it.sync
     unflushed it = named_else "fsync" it.sync [ it.syncing ] [] (sym it.is_sync.0) refl
@@ -481,17 +474,9 @@ mod _ (paths : Paths) where
                         found.2;
                 }))
         go (negsuc n) gave =
-            fails_then now call (At (h1 ++ [ call ]) h2 h3) (eqb (suc n) 5)
-              (as_known now call _ (negsuc n) is gave)
-              (closed
-                (record {
-                  stage = ap (stage_in 1) one ∙ over_if_failed call is (n, gave);
-                  not_writing = λ d left it.
-                      let same_result : call.result ≡ it.opening.result =
-                        ap answer_of_first (sym one ∙ it.are_all) in
-                      absurd (cc only (gave, same_result, it.gave));
-                })
-                found.0 found.1 found.2 λ it. absurd (too_short it one))
+            -- The file may be there all the same, so the model doesn't say what this call did.
+            says_nothing now call (At (h1 ++ [ call ]) h2 h3)
+              (as_known now call _ (negsuc n) is gave ∙ either_way (eqb (suc n) 5))
 
     write_more : {h1 h2 h3 : List Exchange} (now : System) (call : Exchange) (d : ℕ) (left : Bytes)
         → At h1 h2 h3 now

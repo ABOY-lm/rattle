@@ -10,12 +10,12 @@ from RattleDenotation.Platform use Exchange
 from RattleDisk.Disk use
     Action, Bytes, Name, act, create, created, file_at, rename, run, sync_file, sync_folder, write
 from RattleDisk.Lemmas use run_both
-from RattleDisk.Replace use replace, writes
+from RattleDisk.Replace use eqb_itself, replace, writes
 from RattleDiskCalls.Effect use
     Asked, Effect, Handle, Handles, Paths, System, ask, asked_first, effect, open_in, with_handle
 from RattleIntegers.Integer use pos
 from RattleLinux.SystemCalls use has_flag, has_only
-from native.Bool use eqb, eqb-eq-true_iff
+from native.Bool use eqb
 from native.List use drop, length, length-take_of_le, take, take-append-drop
 from std.Bool use false, true
 from std.List use List, [], append_assoc, flatten, ◌++◌, ◌∷◌
@@ -52,9 +52,6 @@ pieces_and_the_rest left (count ∷ rest) =
     append_assoc (take count left) (flatten (pieces (drop count left) rest)) _
     ∙ ap (λ it. take count left ++ it) (pieces_and_the_rest (drop count left) rest)
     ∙ take-append-drop count left
-
-eqb_itself : (n : ℕ) → eqb n n ≡ true
-eqb_itself n = (eqb-eq-true_iff n n).1 refl
 
 -- Linux writes no more than it is given.
 abbrev pub Fit : (left : Bytes) (counts : List ℕ) → Type 0

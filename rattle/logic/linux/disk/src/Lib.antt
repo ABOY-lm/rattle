@@ -3,7 +3,7 @@
 
 -- Files, folders and what a power cut leaves of them.
 --
--- No contract or verdict assumes it. A theorem that uses it speaks of the model, not of a program.
+-- One program's contract speaks of it, that of `tests/programs/replace/crash_safe`. No theorem of the compiler assumes it.
 
 pub mod Disk
 pub mod Lemmas

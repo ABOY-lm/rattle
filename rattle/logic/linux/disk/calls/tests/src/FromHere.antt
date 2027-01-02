@@ -65,7 +65,7 @@ one_that_replaces_nothing_is_unknown = refl
 
 -- The same if they fail: EBADF, and EINVAL.
 pub a_refusal_in_another_folder_is_unknown :
-    asked [ record (called "openat" [ 5, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 8 } ]
+    asked [ record (called "openat" [ 5, 0x8_0000, 0 ] [ [ 2 ] ] 0) { result = negsuc 8 } ]
     ≡ none
 a_refusal_in_another_folder_is_unknown = refl
 
@@ -80,11 +80,33 @@ pub a_refused_exchange_is_unknown :
     ≡ none
 a_refused_exchange_is_unknown = refl
 
--- EEXIST does nothing. After EIO nothing is claimed.
+-- ENOENT does nothing where no file can be made, and EEXIST where O_EXCL asks for a new one.
 pub a_refused_open_does_nothing :
-    asked [ record (called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 16 } ]
+    asked [ record (called "openat" [ here, 0x8_0000, 0 ] [ [ 2 ] ] 0) { result = negsuc 1 } ]
     ≡ some []
 a_refused_open_does_nothing = refl
+
+pub a_file_that_was_there_is_left_alone :
+    asked [ record (called "openat" [ here, 0x8_01c1, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 16 } ]
+    ≡ some []
+a_file_that_was_there_is_left_alone = refl
+
+-- After EPERM the new file may be there all the same, and without O_EXCL no error says that it isn't. After EIO
+-- nothing is claimed.
+pub a_new_file_that_was_refused_is_unknown :
+    asked [ record (called "openat" [ here, 0x8_01c1, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 0 } ]
+    ≡ none
+a_new_file_that_was_refused_is_unknown = refl
+
+pub a_refused_open_that_makes_files_is_unknown :
+    asked [ record (called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 16 } ]
+    ≡ none
+a_refused_open_that_makes_files_is_unknown = refl
+
+pub open_fails_as_openat : (paths : Paths) (now : System) (flags mode n : ℕ) (path : Bytes)
+    → effect paths now (record (called "openat" [ here, flags, mode ] [ path ] 0) { result = negsuc n })
+      ≡ effect paths now (record (called "open" [ flags, mode ] [ path ] 0) { result = negsuc n })
+open_fails_as_openat _ _ _ _ _ _ = refl
 
 pub a_failed_open_is_unknown :
     asked [ record (called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 4 } ]

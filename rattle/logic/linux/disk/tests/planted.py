@@ -68,6 +68,8 @@ BOTH_HERE = "from_here [ get_or arguments 0 0, get_or arguments 1 0 ]"
 FROM = "from_here [ get_or arguments 0 0 ]"
 UNLINK = "\n        (cond (eqb (get_or arguments 1 0) 0) (unlink_path path) none)"
 LOOK = "\n        (cond (eqb (get_or arguments 1 0) 0) (some ([], now.handles)) none)"
+OPEN_FAILS = "(from_here [ get_or arguments 0 0 ] (open_fails (get_or arguments 1 0) error))"
+MAY_MAKE = "(cond (has_flag flags 0x80) (cond (eqb error 17) nothing none) none)"
 # What `fails` says of each call, the lemma about EIO, the one about another error, and those about calls that the
 # model doesn't know.
 BY_PATH = '|| is_call "newfstatat" name) (look_from arguments)'
@@ -106,16 +108,22 @@ HERE = [
      'cond (eqb error 5) (cond (is_call "openat" name) (some ([], now.handles)) none) ('),
     ("renameat2_that_ends_in_EIO", "a_failed_rename_is_unknown", "cond (eqb error 5) none (",
      'cond (eqb error 5) (cond (is_call "renameat2" name) (some ([], now.handles)) none) ('),
-    ("openat_that_fails_left_out", "a_refused_open_does_nothing",
-     "(from_here [ get_or arguments 0 0 ] nothing)", "none"),
-    ("openat_that_fails_in_any_folder", "a_refusal_in_another_folder_is_unknown",
-     "(from_here [ get_or arguments 0 0 ] nothing)", "nothing"),
+    ("openat_that_fails_left_out", "a_refused_open_does_nothing", OPEN_FAILS, "none"),
+    ("openat_that_fails_in_any_folder", "a_refusal_in_another_folder_is_unknown", OPEN_FAILS,
+     "(open_fails (get_or arguments 1 0) error)"),
+    ("openat_that_fails_with_its_mode", "open_fails_as_openat", OPEN_FAILS,
+     "(from_here [ get_or arguments 0 0 ] (open_fails (get_or arguments 2 0) error))"),
+    ("a_new_file_refused_with_any_error", "a_new_file_that_was_refused_is_unknown", MAY_MAKE,
+     "(cond (has_flag flags 0x80) nothing none)"),
+    ("a_new_file_refused_without_O_EXCL", "a_refused_open_that_makes_files_is_unknown", MAY_MAKE,
+     "(cond (eqb error 17) nothing none)"),
+    ("EEXIST_left_out", "a_file_that_was_there_is_left_alone", MAY_MAKE, "none"),
     ("renameat2_that_fails_left_out", "a_refused_rename_does_nothing",
      "(cond (eqb (get_or arguments 2 0) 0) nothing none)", "none"),
     ("renameat2_that_fails_with_any_flag", "a_refused_exchange_is_unknown",
      "(cond (eqb (get_or arguments 2 0) 0) nothing none)", "nothing"),
-    ("renameat2_that_fails_to_any_folder", "a_refused_rename_to_another_is_unknown", BOTH_HERE + "\n                (cond",
-     "from_here [ get_or arguments 0 0 ]\n                (cond"),
+    ("renameat2_that_fails_to_any_folder", "a_refused_rename_to_another_is_unknown", BOTH_HERE + "\n                  (cond",
+     "from_here [ get_or arguments 0 0 ]\n                  (cond"),
     ("openat_gives_another_descriptor", "opens_as_open", "(open_path (get_or arguments 1 0) result path)",
      "(open_path (get_or arguments 1 0) 7 path)"),
     ("renameat2_that_replaces_nothing", "one_that_replaces_nothing_is_unknown",
@@ -166,6 +174,11 @@ def check(folder):
     return run.returncode, run.stdout + run.stderr
 
 
+def refuses(words, lemma):
+    """Whether an error is about the lemma. A note and a warning name theirs in the same way, and refuse nothing."""
+    return any(f"in `{lemma}`" in line and ": note: " not in line and ": warning: " not in line for line in words.splitlines())
+
+
 def unchanged(libraries, work):
     copy = work / "unchanged/disk"
     lay_out(copy)
@@ -185,13 +198,13 @@ def refused(path, libraries, change, work):
     # A change that is no more than bad syntax shows nothing.
     if path == "src/Disk.antt" and check(file)[0] != 0:
         return False, "the changed model itself is refused"
-    said = ""
+    hit = False
     for library in libraries:
         status, words = check(copy / library)
-        said += words
+        hit = hit or status == 1 and refuses(words, lemma)
         if status not in (0, 1) or ": Parse:" in words or ": Scope:" in words:
             return False, f"antt ended with {status}, not for the lemma"
-    if f"in `{lemma}`" in said:
+    if hit:
         return True, f"`{lemma}` is refused"
     return False, f"`{lemma}` is still accepted"
 
