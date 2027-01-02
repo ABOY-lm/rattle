@@ -295,6 +295,39 @@ fn socket_fragments_keep_correlation() {
     server.join().unwrap();
 }
 
+/// A socket read containing two replies leaves the second for the next request.
+#[test]
+fn joined_socket_answers_are_consumed_one_at_a_time() {
+    let mut replies = metadata_reply(1, &[], &[]);
+    replies.extend_from_slice(&metadata_reply(2, &[], &[]));
+    let joined_len = replies.len();
+    let (address, server) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&replies).unwrap();
+        socket.shutdown(Shutdown::Write).unwrap();
+        expect(&mut socket, 2, &metadata(&[]));
+        eof(&mut socket);
+    });
+    let mut connection = Connection::connect(&address, &Options::default()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let first = connection.exchange(&metadata(&[]), deadline, |wire: &mut Transport, bytes: &mut [u8], until: Instant| {
+        let mut filled = 0;
+        while filled < joined_len {
+            let n = wire.read(&mut bytes[filled..joined_len], until, false)?.unwrap();
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            filled += n;
+        }
+        Ok(filled)
+    }).unwrap();
+    assert!(first.unwrap().topics.is_empty());
+    assert!(connection.request(&metadata(&[])).unwrap().unwrap().topics.is_empty());
+    drop(connection);
+    server.join().unwrap();
+}
+
 /// A reply belonging to a different request ends the socket.
 #[test]
 fn wrong_correlation_ends_the_connection() {
@@ -319,6 +352,18 @@ fn every_incomplete_answer_ends_the_socket() {
     let (address, server) = broker(|socket: TcpStream| { drop(socket); });
     assert!(Connection::connect(&address, &Options::default()).is_err());
     server.join().unwrap();
+
+    let negotiation = versions(VERSIONS, false);
+    for end in 0..negotiation.len() {
+        let piece = negotiation[..end].to_vec();
+        let (address, server) = broker(move |mut socket: TcpStream| {
+            hello(&mut socket);
+            socket.write_all(&piece).unwrap();
+        });
+        assert!(matches!(Connection::connect(&address, &Options::default()),
+            Err(Error::Unknown(Cause::Io(io::ErrorKind::UnexpectedEof)))));
+        server.join().unwrap();
+    }
 
     let answer = metadata_reply(1, &[], &[]);
     for end in 0..answer.len() {
