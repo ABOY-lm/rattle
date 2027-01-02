@@ -28,7 +28,9 @@ each record's deltas into absolute values. Fetch issues full read-uncommitted
 requests, and ListOffsets looks up the earliest, latest or a given timestamp.
 For Produce requests with zero acknowledgments, the broker sends no response.
 
-The tests use hand-written protocol fixtures. No real broker was used.
+The tests compare hand-written examples byte by byte, and decode whole answers
+that were recorded from Apache Kafka 4.1.0: also two errors and a transaction
+that its Java client wrote.
 
 ## Not here yet
 
