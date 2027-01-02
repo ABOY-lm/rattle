@@ -110,7 +110,7 @@ pub fn decode_response<R: Request>(
 }
 
 /// Write a topic name, its partition values and the topic tags.
-fn write_topic<T>(
+pub(crate) fn write_topic<T>(
     writer: &mut Writer,
     topic: &Topic<T>,
     write_partition: impl FnMut(&mut Writer, &T) -> Result<(), Error>,
@@ -122,7 +122,7 @@ fn write_topic<T>(
 }
 
 /// Read a topic's name and partitions within the response budget.
-fn read_topic<T>(
+pub(crate) fn read_topic<T>(
     reader: &mut Reader<'_>,
     partition_min: usize,
     read_partition: impl FnMut(&mut Reader<'_>) -> Result<T, Error>,
