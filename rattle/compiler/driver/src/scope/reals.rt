@@ -520,7 +520,8 @@ impl<'a> Revealing<'a> {
         }
     }
 
-    /// Reveals the item and inserts the result, using `blank` for a lifetime it cannot find. An error says what stayed hidden.
+    /// Reveals the item and inserts the result. `blank` stands for each lifetime that a witness
+    /// leaves out. An error says what stayed hidden.
     fn reveal(&mut self, item: &Item, owner: ItemId, blank: Lifetime) -> Result<(), Unrevealed> {
         let revealed = Revealer::new(&self.items, &self.scope.impls, owner).item(item, blank)?;
         self.items.insert(revealed);
