@@ -5046,7 +5046,9 @@ rows:
     rust: "rdkafka, rskafka"
     openrattle: "No"
     issue: 2329
-    reason: "stack/kafka encodes five request types and decodes their responses and uncompressed record batches. Connections and consumer groups are still pending."
+    reason: "stack/kafka-client connects over TCP or TLS, discovers leaders, and produces, fetches and looks up offsets using stack/kafka. Sign-in, consumer groups, compression and idempotent producers are still pending."
+    done_steps: [protocol codecs, TCP and TLS, leader discovery, produce, fetch, offset lookup]
+    open_steps: [sign-in, consumer groups, compression, idempotent producers]
   - id: lib-graphql
     area: backend
     feature: "A GraphQL server"
