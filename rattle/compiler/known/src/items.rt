@@ -407,7 +407,7 @@ impl<'a> Known<'a> {
 
     /// Whether the item is an async function.
     ///
-    /// Searches only the crate's items, not the local items of a function.
+    /// Searches the items of the crate and of its libraries, not the local items of a function.
     /// Returns `false` if the item is not among them (including an async block's own function) or is not a function.
     pub fn is_async(self, id: ItemId) -> bool {
         match self.items.find(id) {
