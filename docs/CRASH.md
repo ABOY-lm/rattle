@@ -2,7 +2,7 @@
 
 A Rattle contract speaks of the system calls that a program makes. It doesn't say what stays on the disk if the power fails. `rattle/logic/linux/disk` is a model of that, for files and folders on Linux. This page says what the model assumes, what is proved in it, and what is only tested.
 
-The contract of one program uses the model: [`replace/crash_safe`](../rattle/tests/programs/replace/crash_safe), so what it claims is about its own system calls (P12 and P13). The programs of `stack/` in the model are transcripts: their calls were written out by hand from the Rust. So those are proofs about the transcripts, and not about the Rust source. No theorem of the compiler itself rests on the model.
+The contract of one program uses the model: [`replace/crash_safe`](../rattle/tests/programs/replace/crash_safe), so what it claims is about its own system calls (P5 and P6). Nothing here is claimed of `stack/db`, `stack/jobs` or any other library. No theorem of the compiler itself rests on the model.
 
 ## The model
 
@@ -28,7 +28,7 @@ The model doesn't cover:
 - file systems other than ext4 and xfs on a local disk;
 - a disk that says that a flush is done when it isn't;
 - a disk that harms the bytes beside those it is writing. An `append` writes the sector again that holds the last synced bytes, and by A2 they stay as they are. SQLite calls this [powersafe overwrite][psow];
-- the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. Neither `stack/db` nor `stack/jobs` does that, so make the folder, and flush the one above, before the first `Ok` has to count;
+- the name of the folder itself. A folder that was just made can be lost, with all that is in it, until the folder above it is flushed. So make the folder, and flush the one above, before a file in it has to last;
 - a `write` or an `fsync` that fails, and any call but `close` that fails with EIO (the model has no answer then, so nothing is claimed);
 - the rename of a folder, or of a file from one folder to another (no answer either);
 - a file's mode and owner. `fchmod`, `fchown`, `fstat` and `newfstatat` change no name and no byte in the model, and flush nothing. So it doesn't say which mode a file has after a crash;
@@ -45,64 +45,36 @@ Each row names its theorem, below `rattle/logic/linux/disk`.
 | P2 | Once those calls have returned, the new bytes are there after any later crash. | `replace_is_durable` and `holds_after_a_crash` in `src/Replace.antt` | A1 to A7 |
 | P3 | A crash during an `fsync` leaves nothing that a crash before it couldn't. | `flushing_a_file_allows_no_more` and `flushing_a_folder_allows_no_more` in `src/Lemmas.antt` | |
 | P4 | The calls of a trace, with any number of short writes, ask the disk for just the steps of P1. | `replace_asks` in `calls/src/Program.antt` | |
-| P5 | `Database::save` in `stack/db`: after a crash at any point, `open` gives the old tables or the new ones. Once `save` has returned `Ok`, it gives the new ones after any later crash. | `save_is_safe` and `keeps_opens` in `programs/src/Store.antt` | A1 to A7 |
-| P6 | A `save` that stops at a write keeps the old tables. One that fails at the folder, after the rename, leaves the old tables or the new ones. | `a_failed_save_keeps_the_old` and `an_error_at_the_folder` in `programs/src/Store.antt` | A1 to A5, A7 |
-| P7 | `append` in `stack/jobs`: after a crash at any point the synced bytes are whole. Behind them is at most the record on its way, with each byte its own or zero. Once `append` has returned, the record is synced. | `append_is_safe` in `programs/src/Log.antt` | A1 to A5 |
-| P8 | What `open` does to the file, to cut a torn record off or to flush a whole one, leaves just the whole records, synced. A crash during it does no harm. | `cut_is_safe` and `flush_of_a_whole_one_is_safe` in `programs/src/Log.antt` | A1 to A5 |
-| P9 | `compact` is old or new, and new once it has returned. | `compact_is_old_or_new` in `programs/src/Log.antt` | A1 to A7 |
-| P10 | After a crash at any point of `append`, `replay` gives the records that were synced, or those and the new one, and doesn't refuse the file, if no torn body has the checksum of the record (`Detects`, below). That does not hold for most records of more than a few dozen bytes, so for a real record this is a chance of about 2^-32 per way of tearing, and not a proof. | `append_recovers` in `programs/src/Replay.antt` | A1 to A5 |
-| P11 | A record with a wrong checksum and anything after it is refused, and not cut. | `a_wrong_sum_before_more` and `damage_is_refused` in `programs/src/Replay.antt` | |
-| P12 | `replace/crash_safe`, a program: after a crash between any two of its calls, the file has its old bytes or all of the new ones, also if a `write` took only some of them. | `main`'s `always io`, by `power_safe` in its `proofs/Crash.antt` | A1 to A5, A7 |
-| P13 | Once that program has ended with status 0, the file has the new bytes after any later crash. | `main`'s `ensures io`, by `durable` in its `proofs/Crash.antt` | A1 to A7 |
+| P5 | `replace/crash_safe`, a program: after a crash between any two of its calls, the file has its old bytes or all of the new ones, also if a `write` took only some of them. | `main`'s `always io`, by `power_safe` in its `proofs/Crash.antt` | A1 to A5, A7 |
+| P6 | Once that program has ended with status 0, the file has the new bytes after any later crash. | `main`'s `ensures io`, by `durable` in its `proofs/Crash.antt` | A1 to A7 |
 
-P12 and P13 are claims of a verdict, so they hold of the calls that the program makes, and no transcript stands between. They rest on two things that no call shows. What the paths mean is the hypothesis `IfPlaced` of both clauses: that `new` and `out` are two different names in one folder, that `.` is this folder, and that no folder is named `new` (`Places` in its `specs/Lib.antt`). A link in the place of one of them breaks it. And as in P1, the old file and its name are on the disk already, and `new` isn't the same file (`Holds`). The clauses say nothing after a call whose effect the model doesn't know, such as a `write` or an `fsync` that failed. `proofs/Checks.antt` shows that the model knows each call of a run that ends well, that P12 is false of the same calls without the `fsync` of the file, and P13 without that of the folder.
-
-P5 and P6 are about one call of `save`. That a `Database` calls it again after an error that came after the rename, even when its tables are unchanged, is not proved: it is T8.
+P5 and P6 are claims of a verdict, so they hold of the calls that the program makes. They rest on two things that no call shows. What the paths mean is the hypothesis `IfPlaced` of both clauses: that `new` and `out` are two different names in one folder, that `.` is this folder, and that no folder is named `new` (`Places` in its `specs/Lib.antt`). A link in the place of one of them breaks it. And as in P1, the old file and its name are on the disk already, and `new` isn't the same file (`Holds`). The clauses say nothing after a call whose effect the model doesn't know, such as a `write` or an `fsync` that failed. `proofs/Checks.antt` shows that the model knows each call of a run that ends well, that P5 is false of the same calls without the `fsync` of the file, and P6 without that of the folder.
 
 The theorems look at the disk before and after each call, and not during one. A crash during a call is covered all the same: for an `fsync` by the point before it (P3), and for any other call by the point after it, since each byte is then the old one or the new one, the size lies between the two, and a change of names is whole (A3). That last part is read off the model, and no lemma says it.
 
-P5 has premises beyond the rules. The old file and its name are on the disk already (`Keeps old`). That is so after a `save` that returned `Ok`, and when there never was a file. It isn't so for a file that was just copied there, or when a process was killed between the rename and the flush of the folder: `Database::open` flushes nothing, where `Durable::open` flushes the file and the folder. A power cut during the next `save` may then leave something older than what `open` read, or a copy that isn't whole and is refused. `decode` undoes `encode`, which the crate tests. The folder that `save` opens is the one that holds the file: the path's own folder part, or `.` if it has none. And the partial file isn't the database's own file under another name. In P6, for an `fsync` of the folder that fails, the disk is taken as it was when that call came.
+## After a flush that fails
 
-P10 has two premises about the record that was on its way:
-
-- The checksum catches a torn body: no part of the record with the full length has the checksum that stands before it, unless it is the whole record (`Detects`). The checksum is FNV-1a with 32 bits. For a record of more than a few dozen bytes some torn body has the checksum that stands before it: a record of 82 bytes, with a 60-byte payload, has 245 such tears among the 2^40 that were tried. `Detects` is then false for that record, and P10 says nothing about it. For the short ones it can be tried out: of the records with the tags 2 to 5 (`done`, `failed`, the next id, `forget`) and an id up to 2,000,000, it is true for each. What holds for a real record is a chance, about 2^-32 for each way that a crash can tear it, and no proof here covers that.
-- The payload holds no bytes that are a whole record by themselves (`HoldsNone`). If it does, and the crash also tore the record's length, `open` refuses the file. It can't tell such a payload from a record that was synced.
-
-## What `open` gives up
-
-`stack/jobs` cuts a last record that isn't whole. A last record that was synced, and that a bad disk damaged later, looks the same, and is cut too. The only sign of it is the number of bytes that `cut_bytes` gives after `open`. A damaged record with a whole one after it is refused.
-
-After a write or a flush that fails, the queue answers no more calls until it is opened again (T6). The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a queue that is opened again may read a record that isn't on the disk. Records added behind it can then make a later `open` refuse the file, for a hole stands in front of them. To restart the process alone doesn't help, since it is the system that keeps showing those bytes ([Rebello], finding 8). So after such an error open the queue again and call `compact` before anything else: it writes the jobs to a new file and flushes that. PostgreSQL treats a failed `fsync` as fatal ([PgFsync]), and then writes the data again from its log ([Rebello], section 2).
-
-On Windows a folder can't be flushed. There `Ok` from `stack/db` or `stack/jobs` means that the file is flushed and in place, and a power cut may still undo the rename.
+The model says nothing about what is on the disk then. Linux may drop the bytes that it couldn't write and still show them to a reader, so a program that reads the file again may see bytes that aren't on the disk. To restart the process alone doesn't help, since it is the system that keeps showing those bytes ([Rebello], finding 8). So after such an error write the data again, to a new file, and flush that. PostgreSQL treats a failed `fsync` as fatal ([PgFsync]), and then writes the data again from its log ([Rebello], section 2).
 
 ## What is only tested
 
-| Row | What | Where |
-|---|---|---|
-| T1 | A process killed at 24 points while it commits: its tables are then the last ones that it reported, or those with one more row. | `stack/db/src/crash_tests.rs` |
-| T2 | A process killed at 24 points while it adds jobs and compacts: no job that it reported is lost. | `a_kill_loses_no_job_that_was_added` in `stack/jobs/src/durable_tests.rs` |
-| T3 | A log cut at any byte of its last record, or with zeros behind it or in its last record, opens with the records before. | `a_torn_last_record_is_dropped_at_every_truncation`, `a_long_tail_of_zeros_is_cut_off` and `a_last_record_with_any_bytes_zero_is_cut` in `stack/jobs/src/durable_tests.rs` |
-| T4 | Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place, and a `replay` that cuts too much or too little. So is a model that answers for an `openat`, a `renameat2`, an `unlinkat` or a `newfstatat` from another folder or after EIO, or for one of the last three with a flag, and one in which a change of a file's mode flushes the file. | `tests/planted.py` |
-| T5 | A commit whose folder can't be flushed is an error. | `a_commit_whose_folder_cant_be_flushed_is_an_error` in `stack/db/src/crash_tests.rs` |
-| T6 | After a flush that fails, a queue answers no more calls. | `a_failed_flush_ends_the_queue` in `stack/jobs/src/durable_tests.rs` |
-| T7 | A damaged last record is cut and reported, and one before others is refused. | `a_damaged_last_record_is_cut_and_reported` and `a_damaged_length_before_other_records_is_refused` in `stack/jobs/src/durable_tests.rs` |
-| T8 | After a commit that says it may not be durable, the file has the new tables and the handle the old ones. Until a write has gone through whole, every COMMIT, every statement outside BEGIN that changes something, and every ROLLBACK writes its tables, even when nothing changed in memory, and says `Ok` only when that write went through. A ROLLBACK that can't write ends the transaction and gives an error. | `a_commit_after_a_commit_that_may_not_be_durable_writes_the_file`, `a_commit_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_statement_after_one_that_may_not_be_durable_writes_the_file`, `a_statement_that_changes_nothing_writes_over_the_file_when_the_disk_is_back`, `a_rollback_after_a_commit_that_may_not_be_durable_undoes_the_file`, `a_rollback_that_cant_undo_the_file_says_so_and_ends_the_transaction` and `a_write_that_goes_through_ends_the_rewriting` in `stack/db/src/crash_tests.rs` |
+Each rule is needed, and a model in which every write lasts at once is refused. So are programs with a flush left out or in the wrong place. So is a model that answers for an `openat`, a `renameat2`, an `unlinkat` or a `newfstatat` from another folder or after EIO, or for one of the last three with a flag, and one in which a change of a file's mode flushes the file. `tests/planted.py` plants each of these errors, and passes if `antt` then refuses the lemma that it names.
 
-A killed process isn't a power cut: the system keeps what was written, flushed or not. T1 and T2 test the order of the calls, and not the disk. No test here cuts the power, or replays what a real file system wrote.
+No test here cuts the power, or replays what a real file system wrote.
 
 ## To check it
 
-From the repository, with `antt` in `PATH` and the bootstrap's `build/call-table` in place (`calls` and `programs` need it):
+From the repository, with `antt` in `PATH` and the bootstrap's `build/call-table` in place (`calls` needs it):
 
 ```
-antt check --no-cache rattle/logic/linux/disk/programs/src
-python3 rattle/logic/linux/disk/tests/planted.py model
-python3 rattle/logic/linux/disk/tests/planted.py here
-stack/test.sh db jobs
+antt check --no-cache rattle/logic/linux/disk/tests/src
+antt check --no-cache rattle/logic/linux/disk/calls/tests/src
+for errors in model replace calls here; do
+  python3 rattle/logic/linux/disk/tests/planted.py $errors
+done
 ```
 
-Bazel checks the libraries too: `bazel test //logic/linux/disk/...` in `rattle/`.
+The workflow `rattle-programs` does that. Bazel checks the libraries too: `bazel test //logic/linux/disk/...` in `rattle/`.
 
 [fsync]: https://man7.org/linux/man-pages/man2/fsync.2.html
 [ext4]: https://docs.kernel.org/admin-guide/ext4.html

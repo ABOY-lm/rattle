@@ -6,11 +6,10 @@
 
 `model` changes the model. Its first change makes each write durable at once, which would make any
 program safe. The others each drop an assumption, so none is in the model without a use.
-`replace` changes the program that replaces a file, `store` the calls of `Database::save`,
-`log` and `compact` those of the job queue's file, and `replay` how that file is read. `here` lets the
+`replace` changes the program that replaces a file, and `calls` its system calls. `here` lets the
 calls that take a folder's descriptor claim too much, and those about a file's mode and owner.
 
-    planted.py model|replace|store|log|compact|replay|here [ANTT]
+    planted.py model|replace|calls|here [ANTT]
 """
 
 import concurrent.futures
@@ -61,34 +60,9 @@ FLUSH_IT = 'called "fsync" [ descriptor ] [] 0,'
 CLOSE_IT = 'called "close" [ descriptor ] [] 0,'
 RENAME_IT = 'called "rename" [] [ partial_path, path ] 0,'
 ENDING = f"{FLUSH_IT} {CLOSE_IT}\n        {RENAME_IT}"
-STORE = [
+CALLS = [
     ("no_sync_all", "ending_asks", ENDING, f"{CLOSE_IT} {RENAME_IT}"),
     ("rename_before_sync_all", "ending_asks", ENDING, f"{RENAME_IT} {FLUSH_IT} {CLOSE_IT}"),
-]
-LOG = [
-    ("append_without_sync_all", "append_is_safe",
-     "append n synced pieces = writes n (length synced) pieces ++ [ sync_file n ]",
-     "append n synced pieces = writes n (length synced) pieces"),
-    ("cut_of_a_synced_byte", "cut_is_safe", "[ truncate n (length synced), sync_file n ]",
-     "[ truncate n (length synced - 1), sync_file n ]"),
-]
-COMPACT = [
-    ("compact_renames_before_sync_all", "replace_is_old_or_new", TAIL,
-     "[ rename folder partial name, sync_file file, sync_folder folder ]"),
-]
-AT_THE_END = "(cond (eqb (length rest) n) ends damaged)"
-REPLAY = [
-    ("refuses_a_torn_body", "full_length", AT_THE_END, "damaged"),
-    ("refuses_a_torn_length", "long_record", "&& (leb (length rest) max_body && not (holds_a_record rest))",
-     "&& false"),
-    ("cuts_at_the_first_bad_sum", "a_wrong_sum_before_more", AT_THE_END, "ends"),
-    ("cuts_at_the_first_bad_record", "damage_is_refused", "    | damaged ↦ corrupt\n",
-     "    | damaged ↦ done state kept\n"),
-    ("no_complement", "whole_header",
-     "eqb e (255 - a) && (eqb f (255 - b) && (eqb g (255 - c) && eqb h (255 - d)))",
-     "true && (true && (true && true))"),
-    ("keeps_the_torn_tail", "after_a_crash", "    | ends ↦ done state kept\n",
-     "    | ends ↦ done state (kept + length bytes)\n"),
 ]
 BOTH_HERE = "from_here [ get_or arguments 0 0, get_or arguments 1 0 ]"
 FROM = "from_here [ get_or arguments 0 0 ]"
@@ -168,10 +142,7 @@ for call, rule, after_eio, after_another, unknown in FAILURES:
 GROUPS = {
     "model": ("src/Disk.antt", ["src", "tests/src"], MODEL),
     "replace": ("src/Replace.antt", ["src", "tests/src"], REPLACE),
-    "log": ("programs/src/Log.antt", ["programs/src"], LOG),
-    "compact": ("src/Replace.antt", ["src", "programs/src"], COMPACT),
-    "replay": ("programs/src/Replay.antt", ["programs/src"], REPLAY),
-    "store": ("calls/src/Program.antt", ["calls/src", "programs/src"], STORE),
+    "calls": ("calls/src/Program.antt", ["calls/src"], CALLS),
     "here": ("calls/src/Effect.antt", ["calls/src", "calls/tests/src"], HERE),
 }
 
@@ -208,7 +179,7 @@ def refused(path, libraries, change, work):
     lay_out(copy)
     file = copy / path
     text = file.read_text()
-    if text.count(old) == 0 or (text.count(old) > 1 and path != "programs/src/Log.antt"):
+    if text.count(old) != 1:
         return False, f"the rule stands {text.count(old)} times in {path}"
     file.write_text(text.replace(old, new))
     # A change that is no more than bad syntax shows nothing.
