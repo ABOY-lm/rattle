@@ -596,6 +596,12 @@ CONTROLS = [
     # Claims of documentation use up the ten of the other issues.
     ("scripts/claim.py", " and (DOCS in _labels(item)) == docs:", ":",
      "test_claim", "test_documentation_issues_have_a_larger_limit_and_are_counted_apart"),
+    # Every claim is read each day, also the ones that somebody wrote on an hour ago.
+    ("scripts/stale_claims.py", 'when(issue["updated_at"]) >= NOTICE', 'when(issue["updated_at"]) >= NOTICE * 0',
+     "test_stale_claims", "test_only_an_issue_left_alone_is_read"),
+    # The code's limit of claims moves and the documents keep the old one.
+    ("scripts/claim.py", "DOCS_LIMIT = 300 ", "DOCS_LIMIT = 30 ",
+     "test_claim", "test_the_documents_name_the_limits_that_hold"),
     # /claim releases and /release claims.
     ("scripts/claim.py", '    if first == "/claim":\n        return claim(', '    if first == "/release":\n        return claim(',
      "test_claim.Commands", "test_each_command_does_its_own_work_and_other_text_does_none"),

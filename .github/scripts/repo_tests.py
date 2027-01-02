@@ -56,6 +56,7 @@ READS = {
                          "ptx-model/emitted/reductions.ptx", "rattle/tests/checks/", "stack/", "tools/"),
     "test_ci_queue": ("GC.yaml",),
     "test_ci_slots": ("GC.yaml", "MAINTAINERS"),
+    "test_claim": ("AGENTS.md", "CONTRIBUTING.yaml"),
     "test_claude_md": ("CLAUDE.md",),
     "test_codeowners": ("MAINTAINERS",),
     "test_compiler_key": ("*",),
