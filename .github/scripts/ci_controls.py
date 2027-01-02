@@ -19,7 +19,8 @@ whose context moved is an error, never a silent pass. The bug is planted in a
 copy of .github/ in a temporary folder; the test classes that hold the named
 tests run there, and the control is caught only when exactly the named tests
 fail in them and nothing errors. A test of another class that the bug breaks too
-isn't seen. The whole module runs in a copy with no bug first, and has to pass:
+isn't seen. A row that names a class after the module (MODULE.CLASS, or
+MODULE.CLASS.TEST) runs only that. The whole module runs in a copy with no bug first, and has to pass:
 one that fails there, since the copy lacks a file it reads, would seem to catch
 every bug. Any other result (no failure, another test failing, an import error, a crash)
 fails this script. Each bug is a plausible regression, never a raise or a
@@ -225,6 +226,15 @@ CONTROLS = [
     # A test that never ended counts as one that saw the bug, and one that fills the memory runs on unseen (#2062).
     ("../stack/controls.py", " - HOW_A_TEST_FAILS:", " and False:",
      "test_stack_controls", ("test_a_test_that_came_to_no_verdict_catches_no_bug", "test_whatever_else_rattle_sh_says_catches_nothing")),
+    # The stack is built with --panic unwind. A step that is not told so, or a panic that unwinds and is read as another end.
+    ("../stack/rattle.sh", 'every_step=(--library-crates "$libraries" --panic unwind)', 'every_step=(--library-crates "$libraries")',
+     "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
+    # Without it the tests over crypto take three times as long, and the parts of the planted bugs run out of time.
+    ("../stack/rattle.sh", "level=(-O3)", "level=()",
+     "test_stack_programs", "test_a_program_is_built_on_the_named_crates_and_what_they_use"),
+    ("../stack/rattle.sh", "    101 | 132) reason=panicked ;;", "    132) reason=panicked ;;",
+     "test_stack_controls", ("test_a_test_that_came_to_no_verdict_catches_no_bug",
+                             "test_a_test_that_should_panic_may_unwind_or_end_the_program")),
     ("../stack/rattle.sh", "timeout --foreground ", "timeout ",
      "test_stack_controls", "test_a_test_runs_in_the_process_group_of_its_run"),
     # The tests of a crate wait for each other, or a planted bug builds what nothing reads: 24 minutes for a part (#2062).
@@ -586,6 +596,15 @@ CONTROLS = [
     # Claims of documentation use up the ten of the other issues.
     ("scripts/claim.py", " and (DOCS in _labels(item)) == docs:", ":",
      "test_claim", "test_documentation_issues_have_a_larger_limit_and_are_counted_apart"),
+    # Every claim is read each day, also the ones that somebody wrote on an hour ago.
+    ("scripts/stale_claims.py", 'when(issue["updated_at"]) >= NOTICE', 'when(issue["updated_at"]) >= NOTICE * 0',
+     "test_stale_claims", "test_only_an_issue_left_alone_is_read"),
+    # What others write on an issue holds a quiet claim for ever.
+    ("scripts/stale_claims.py", "return now.weekday() == 0 or now", "return now",
+     "test_stale_claims", "test_what_others_write_holds_a_quiet_claim_for_a_week_at_most"),
+    # The code's limit of claims moves and the documents keep the old one.
+    ("scripts/claim.py", "DOCS_LIMIT = 300 ", "DOCS_LIMIT = 30 ",
+     "test_claim", "test_the_documents_name_the_limits_that_hold"),
     # /claim releases and /release claims.
     ("scripts/claim.py", '    if first == "/claim":\n        return claim(', '    if first == "/release":\n        return claim(',
      "test_claim.Commands", "test_each_command_does_its_own_work_and_other_text_does_none"),
@@ -757,12 +776,42 @@ CONTROLS = [
     ("scripts/proved_text.py", '        if a != b and declared(a) != b:\n', "        if False:\n",
      "test_proved_text", ("test_a_changed_line_is_named", "test_a_shipped_file_of_rattle_is_read_too",
                           "test_the_shipped_function_may_be_private_to_its_crate")),
+    # A clause or a model, which only a proof reads, counts as shipped text.
+    ("scripts/proved_text.py", "(?:requires|ensures|total_if|panics_only_if) ", "(?:requires|ensures) ",
+     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
+                          "test_a_missing_line_fails", "test_a_changed_line_is_named",
+                          "test_a_shipped_file_of_rattle_is_read_too")),
+    # A line that changes a variable with the name of a clause is passed over like a contract.
+    ("scripts/proved_text.py", "(?:\\|[^|]*\\| )?\\{", "",
+     "test_proved_text", "test_a_variable_with_the_name_of_a_clause_is_kept"),
+    ("scripts/proved_text.py", "elif MODEL.match(text)", "elif False",
+     "test_proved_text", ("test_the_same_text_passes", "test_the_shipped_function_may_be_private_to_its_crate",
+                          "test_a_brace_in_a_comment_or_a_text_is_no_brace", "test_code_after_a_model_on_its_line_is_kept")),
+    # A line inside a text of the program is passed over like a contract.
+    ("scripts/proved_text.py", """if '"' in bare(line)""", "if False",
+     "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
     # A function of one crate only, whose proved text is public, counts as changed.
+    ("scripts/proved_text.py", "KEYED.fullmatch(text)", "KEYED.match(text)",
+     "test_proved_text", "test_what_follows_an_attribute_on_its_line_is_kept"),
+    ("scripts/proved_text.py", "if rest and (", "if False and (",
+     "test_proved_text", "test_code_after_a_model_on_its_line_is_kept"),
+    ("scripts/proved_text.py", 'code = bare(line)', "code = line",
+     "test_proved_text", "test_a_brace_in_a_comment_or_a_text_is_no_brace"),
+    ("scripts/proved_text.py", " and out and not out[-1].endswith(NO_SIGNATURE)", "",
+     "test_proved_text", "test_a_value_named_like_a_clause_is_kept"),
+    # A raw text with a pair of quotation marks on its first line counts as closed there.
+    ("scripts/proved_text.py", '\'"\' if found[2] is not None else ""', '""',
+     "test_proved_text", "test_a_text_over_several_lines_is_refused_in_both_files"),
+    ("scripts/proved_text.py", r"|/\*.*?\*/", "",
+     "test_proved_text", ("test_a_text_over_several_lines_is_refused_in_both_files", "test_a_brace_in_a_comment_or_a_text_is_no_brace")),
     ("scripts/proved_text.py", ' and declared(a) != b', "",
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
     # The words of a declaration are passed over in the middle of a line too, such as in a text of the program.
-    ("scripts/proved_text.py", 'return f"pub fn {line[len(OWN):]}" if line.startswith(OWN) else line', 'return line.replace(OWN, "pub fn ", 1)',
+    ("scripts/proved_text.py", "OWN.sub(r\"\\1pub \", line, count=1) if OWN.match(line) else line", 'line.replace("pub(crate) ", "pub ")',
      "test_proved_text", "test_the_shipped_function_may_be_private_to_its_crate"),
+    # A method without a body is another text than one whose body is to come.
+    ("scripts/proved_text.py", 'if after_clause and text == "};":', "if False:",
+     "test_proved_text", "test_a_method_without_a_body_keeps_its_semicolon"),
     # Only the Rust files are read, though new ones are .rt files.
     ("scripts/proved_text.py", "**/*.r[st]", "**/*.rs",
      "test_proved_text", "test_a_shipped_file_of_rattle_is_read_too"),
@@ -1756,6 +1805,9 @@ CONTROLS = [
     # A job that is cancelled leaves its scripts running.
     ("../rattle/tests/checks/run.py", "for group in list(RUNNING):", "for group in []:",
      "test_crate_checks", "test_a_run_that_is_stopped_ends_its_scripts_too"),
+    # A test that only Bazel can run is left out, and no lane is asked for it.
+    ("../rattle/tests/checks/run.py", "if linked is not None and test.label not in linked:", "if False:",
+     "test_crate_checks", "test_what_no_lane_runs_fails_the_run"),
     # A compiler that prints more than it should passes an errors_test.
     ("../rattle/tests/checks/run.py", "if run.stderr != expected:", "if expected not in run.stderr:",
      "test_crate_checks", "test_a_message_with_a_line_too_many_fails_the_run"),
@@ -1973,6 +2025,8 @@ WORLD_FILES = (
     "MAINTAINERS",    # pr_box.py asks who is a core maintainer
     "MISTAKES.yaml",  # test_mistakes.py reads the real file
     "AGENTS.md",      # test_check_branch.py reads the rules for maintainers
+    "CONTRIBUTING.yaml",  # test_claim.py compares its limits with those of AGENTS.md
+    "LICENSE",  # test_trusted_base.py asks that its text is the whole of Apache 2.0
     "stack/test.sh", "stack/compiler.sh", "stack/reach.sh", "stack/rattle.sh",  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
     "stack/ui-web/examples/settings.rt",  # test_stack_browser.py plants its bug there
     "tools/check.py",  # test_check.py and test_tracked_binaries.py read it
