@@ -6195,10 +6195,10 @@ class Compiler:
         return "\n".join(parts)
 
 
-def _compiler_in(folder):
-    """The Compiler that `folder` holds, or None."""
+def _compiler_in(folder, library="std"):
+    """The Compiler that `folder` holds, with the standard library in its folder `library`, or None."""
     exe = Path(folder) / compiler_names()[0]
-    std = Path(os.environ.get("RATTLE_STD") or (Path(folder) / "std"))
+    std = Path(os.environ.get("RATTLE_STD") or (Path(folder) / library))
     if exe.is_file() and (std / "std.rti").is_file():
         return Compiler(exe, std)
     return None
@@ -6341,14 +6341,11 @@ def with_unwinding_std(compiler):
     """`compiler` with the standard library for programs that unwind: `std-unwind/` of its package. All
     crates of a program have to agree on what a panic does. A library that $RATTLE_STD names is kept, and
     the compiler refuses it if it was built for the other kind."""
-    if os.environ.get("RATTLE_STD"):
-        return compiler
-    folder = compiler.exe.parent
-    if not (folder / "std-unwind" / "std.rti").is_file():
+    found = _compiler_in(compiler.exe.parent, "std-unwind")
+    if found is None:
         die("--panic unwind needs a standard library that was built with it, and %s has no "
             "`std-unwind/std.rti`: stack/rattle-std.sh of the Rattle repository makes a compiler package "
-            "that has one" % folder)
-    found = Compiler(compiler.exe, folder / "std-unwind")
+            "that has one" % compiler.exe.parent)
     if found.macos:
         found.check_mac()
     return found
