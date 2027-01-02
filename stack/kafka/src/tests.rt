@@ -786,3 +786,13 @@ fn batch_encoding_checks_the_whole_offset_range() {
     fix_crc(&mut bytes);
     assert_eq!(decode_batches(&bytes, 3), Err(Error::RecordOffset));
 }
+
+/// A partition field length must be available in full before batch decoding starts.
+#[test]
+fn fetch_outer_record_field_length_is_fatal() {
+    let mut payload = two_fetch_partitions(BATCH, &[]);
+    let field = payload.len() - 4;
+    assert_eq!(payload[field..], [1, 0, 0, 0]);
+    payload[field] = 5;
+    assert_eq!(decode_response::<FetchRequest>(&payload, CORRELATION, &Limits::default()), Err(Error::Truncated));
+}
