@@ -1346,6 +1346,8 @@ fn a_connection_that_ends_during_an_operation_is_replaced() {
     let request = partitions(&[(0, bytes.clone()), (1, bytes)]);
     for offsets in [[3, 90], [4, 91], [6, 92]] {
         let results = client.produce(&request, Acks::Leader, 40);
+        // Brokers are asked in the order of their addresses, so 127.0.0.1 comes before this one.
+        assert_eq!(client.leader(&TopicPartition::new("t", 1)).unwrap().0.host, "localhost");
         for (id, offset) in [(0, offsets[0]), (1, offsets[1])] {
             assert_eq!(appended_at(&results[&TopicPartition::new("t", id)]), offset);
         }
