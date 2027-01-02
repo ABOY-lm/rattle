@@ -109,7 +109,7 @@ READS = {
     "test_root_yaml": ("docs/templates/project-yaml/check_project_yaml.py",),
     "test_run_tests": ("rattle/bazel/run_tests.sh",),
     "test_sandboxed": ("tools/",),
-    "test_site_faq": ("site/index.html",),
+    "test_site_faq": ("site/faq/index.html", "site/index.html"),
     "test_site_fit": ("*",),
     "test_site_stats": ("AGENTS.md", "PROVIDER-SETUP.yaml", "tools/site-stats/"),
     "test_skill_models": ("skills/optimize/SKILL.md", "skills/redtest/SKILL.md"),

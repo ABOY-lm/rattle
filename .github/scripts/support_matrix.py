@@ -35,7 +35,7 @@ much of the checklist Anthropic's Rattle had, by each row's origin, next to ours
 Usage: support_matrix.py                       fill the tables of the README and its translations
        support_matrix.py --forks FILE          also take the fork table from the stats repository's README.md
        support_matrix.py --check               fail if a marked table has no source
-       support_matrix.py --page FILE --as-of T [--source DIR]   put the tables into a built page
+       support_matrix.py --page FILE... --as-of T [--source DIR]   put the tables into a built page
        support_matrix.py --publish DIR --as-of T                write DIR/tables/*.json
 T is the date of the commit the tables are made from, as 2026-12-22T02:00:00Z.
 """
@@ -679,7 +679,7 @@ def publish(data, folder, as_of):
 def main(argv):
     ask = argparse.ArgumentParser(description="the support tables of the README and the site")
     ask.add_argument("--check", action="store_true")
-    ask.add_argument("--page", type=Path)
+    ask.add_argument("--page", type=Path, nargs="+")
     ask.add_argument("--publish", type=Path)
     ask.add_argument("--forks", type=Path)
     ask.add_argument("--as-of", default="")
@@ -691,15 +691,19 @@ def main(argv):
     if args.publish:
         publish(data, args.publish / "tables", args.as_of)
         return 0
-    path = args.page or ROOT / "README.md"
+    if args.page:
+        support, both = page_block(data, args.as_of), boxed(original(data, "html"), ORIGINAL, "original-table", args.as_of)
+        for page in args.page:
+            page.write_text(splice(splice(page.read_text(encoding="utf-8"), support), both, ORIGINAL), encoding="utf-8")
+        return 0
+    path = ROOT / "README.md"
     old = path.read_text(encoding="utf-8")
     tables = {}
-    new = splice(old, page_block(data, args.as_of) if args.page else render(data, "md", tables))
-    new = splice(new, boxed(original(data, "html"), ORIGINAL, "original-table", args.as_of) if args.page else original(data, "md", tables), ORIGINAL)
-    if args.forks and not args.page:
+    new = splice(splice(old, render(data, "md", tables)), original(data, "md", tables), ORIGINAL)
+    if args.forks:
         tables["forks"] = fork_rows(args.forks.read_text(encoding="utf-8"))
         new = refill(new, tables)
-    others = [] if args.page else sorted(ROOT.glob(TRANSLATED))
+    others = sorted(ROOT.glob(TRANSLATED))
     if args.check:
         # The counts on a README are those of its last refresh: a pull request that finishes a row does not
         # have to rewrite a hundred pages. What it must not leave is a table that nothing fills.

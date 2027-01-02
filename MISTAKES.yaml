@@ -1225,7 +1225,7 @@ lessons:
     guards: [.github/scripts/test_support_matrix.py text-and-no-drawing test in the repo checks job, support_matrix.py --check]
   readme-tables-lost-their-colours-as-text:
     cause: When the README's drawings became Markdown, two of its tables kept no colour, the others one small dot in a cell, and GitHub squeezed every wide column to its longest word, because nobody looked at the page as GitHub shows it
-    prevention: Every count in a README table starts with a bar of coloured squares, words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
+    prevention: Every count in a README table starts with one coloured square (a-status-shown-as-a-row-of-squares), words in a cell are held together so that a wide table scrolls, and a change to these tables is looked at as GitHub renders it before it lands
     guards: [.github/scripts/test_support_matrix.py colour and one-line tests]
   reference-copy-stale:
     cause: '#1061 gave the parser a new case, BeforeBound, but not its copy in rattle/reference/mounts, which generate.sh writes; nothing in CI ran generate.sh --check or built Stage 1 from source, so main could not be built from source for a day, and the macOS port''s first real run found it (22 Dec 2026)'

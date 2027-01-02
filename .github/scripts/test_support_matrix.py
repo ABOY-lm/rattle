@@ -61,14 +61,26 @@ class SupportMatrix(unittest.TestCase):
                                   ("na", "n/a", "- n/a"), ("", "Rattle", "Rattle")):
             shown = sm.markdown({}, "t", ["A"], [[(state, text, "")]], icons)
             self.assertIn("\n| " + want.replace(" ", "&nbsp;") + " |\n", shown)
-        for name, table in real()[3].items():
-            self.assertNotRegex(html.unescape(table), rf"[🟩🟨🟥⬜]{sm.JOINER}?[🟩🟨🟥⬜]", name)
         data, _, _, tables = real()
         files = dict(tables)
         sm.original(data, "md", files)
         for name, table in files.items():
             for line in table.splitlines()[4:-2]:
                 self.assertRegex(line, "[🟩🟨🟥⬜]|" + sm.EMPTY.replace(" ", "&nbsp;"), name)
+                for cell in line.split(" | "):
+                    self.assertLessEqual(len(re.findall("[🟩🟨🟥⬜]", cell)), 1, f"{name}: {cell}")
+
+    def test_each_page_named_gets_both_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pages = [Path(folder) / name for name in ("en.html", "es.html")]
+            for page in pages:
+                page.write_text("\n".join((page.stem, sm.START, sm.END, *sm.ORIGINAL)), encoding="utf-8")
+            self.assertEqual(sm.main(["--page", *map(str, pages), "--as-of", "2027-01-02T09:00:00Z"]), 0)
+            for page in pages:
+                text = page.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith(page.stem))
+                self.assertIn('<div id="tables"', text)
+                self.assertIn('<div id="original-table"', text)
 
     def test_a_wide_readme_table_scrolls_and_its_cells_stay_on_their_lines(self):
         # The owner, 31 Dec 2026: "i allow left right scrolling, put the proper table in?" GitHub scrolls a table only
