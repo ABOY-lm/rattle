@@ -759,6 +759,16 @@ CONTROLS = [
     ("scripts/source_language.py", "block.group(1), re.M)",
      "test_sh, re.M)",
      "test_source_language", "test_the_crates_are_read_from_test_sh"),
+    # A pull request that brings another branch up to date is blamed for what main has.
+    ("scripts/source_language.py", "    return said(\"merge-base\", \"HEAD\", main) or \"\"\n", "    return \"\"\n",
+     "test_source_language", ("test_what_main_already_has_is_not_new_in_another_branch", "test_what_the_change_itself_adds_is_still_refused",
+                              "test_a_change_into_main_gets_no_second_list")),
+    # Main's hidden tests are counted against it.
+    ("scripts/source_language.py", "max(old_hidden.get(crate, 0), (main_hidden or {}).get(crate, 0))", "old_hidden.get(crate, 0)",
+     "test_source_language", "test_tests_hidden_in_main_are_not_counted_against_the_branch"),
+    # A pull request into main itself is measured with main too.
+    ("scripts/source_language.py", " or said(\"merge-base\", \"--is-ancestor\", base, main) is not None:", ":",
+     "test_source_language", "test_a_change_into_main_gets_no_second_list"),
     # A new Rust file comes in.
     ("scripts/source_language.py", "    for f in sorted(set(new_files) - known):\n", "    for f in ():\n",
      "test_source_language", ("test_no_new_rust_file_comes_in", "test_a_rust_file_that_moves_is_new",
