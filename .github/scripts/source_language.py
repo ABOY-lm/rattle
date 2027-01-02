@@ -285,12 +285,12 @@ def undocumented(path, text):
 def comment_problems(old, new, upstream=None, main=None, parted=None):
     """Items that a change brings in with no doc comment. Each argument is path -> text of the files it touches; an
     item that was moved is not new, and upstream's bare items may come in. For a pull request into another branch than
-    main, so may those that main got since the commit where the two parted."""
+    main, so may those that main got since the commit where the two parted; what both have counts once."""
     had, theirs = collections.Counter(), collections.defaultdict(collections.Counter)
     for path, text in (upstream or {}).items():
         theirs[path] = undocumented(path, text)
     for path, text in (main or {}).items():
-        theirs[path] += undocumented(path, text) - undocumented(path, (parted or {}).get(path, ""))
+        theirs[path] |= undocumented(path, text) - undocumented(path, (parted or {}).get(path, ""))
     for path, text in old.items():
         had += undocumented(path, text)
     out = []

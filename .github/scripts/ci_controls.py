@@ -772,6 +772,9 @@ CONTROLS = [
     # An item that the branch and main both have excuses a second one.
     ("scripts/source_language.py", " - undocumented(path, (parted or {}).get(path, \"\"))", "",
      "test_source_language", "test_a_bare_item_that_both_have_excuses_no_second_one"),
+    # An item that upstream and main both have excuses two.
+    ("scripts/source_language.py", "theirs[path] |= undocumented", "theirs[path] += undocumented",
+     "test_source_language", "test_an_item_that_upstream_and_main_both_have_excuses_one"),
     # A pull request into main itself is measured with main too.
     ("scripts/source_language.py", " or said(\"merge-base\", \"--is-ancestor\", base, main) is not None:", ":",
      "test_source_language", "test_a_change_into_main_gets_no_second_list"),

@@ -190,6 +190,12 @@ class UpToDate(unittest.TestCase):
         inside = "pub mod m {\n    pub fn new() {}\n}\n"
         self.assertEqual(S.comment_problems({"a.rt": bare}, {"a.rt": bare + inside}, {}, {"a.rt": inside}, {"a.rt": ""}), [])
 
+    def test_an_item_that_upstream_and_main_both_have_excuses_one(self):
+        bare, inside = "fn a() {}\n", "mod m {\n    fn a() {}\n}\n"
+        both, gained = {"a.rt": bare}, {"a.rt": ""}
+        self.assertEqual(S.comment_problems(gained, both, both, both, gained), [])
+        self.assertEqual(kinds(S.comment_problems(gained, {"a.rt": bare + inside}, both, both, gained)), ["no-doc-comment"])
+
 
 class LeftOut(unittest.TestCase):
     """The list of stack/rattle.sh of what is in no Rattle build, against the marks in the sources."""
