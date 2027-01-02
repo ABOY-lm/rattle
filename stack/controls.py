@@ -23,6 +23,7 @@ Several controls run side by side, each in a copy of its own: one for each
 processor, at most 8, or as many as STACK_JOBS says. The report keeps the
 order of the list.
 """
+import ast
 import concurrent.futures
 import contextlib
 import glob
@@ -24478,6 +24479,27 @@ CONTROLS = [
      "        for field in fields {\n            if let Some(condition) = &field.condition.as_ref().filter(|_| false) {",
      "a_transparent_struct_whose_field_depends_on_the_build_is_left_out"),
 ]
+
+
+def beside_the_crates(stack):
+    """The rows that crates keep beside their code, in stack/NAME/controls.txt: rows as above, in plain text that is read
+    and never run. Two changes of two crates then don't meet in one list."""
+    rows = []
+    for path in sorted(glob.glob(os.path.join(stack, "*", "controls.txt"))):
+        with open(path, encoding="utf-8") as f:
+            own = ast.literal_eval("[\n%s\n]" % f.read())
+        folder = os.path.basename(os.path.dirname(path))
+        for row in own:
+            if not isinstance(row, tuple) or len(row) != 5 or row[0] != folder:
+                raise ValueError("%s/controls.txt has a row that is not one of this crate: %r" % (folder, row))
+            named = (row[4],) if isinstance(row[4], str) else row[4]
+            if not isinstance(named, tuple) or not all(isinstance(text, str) for text in row[:4] + named):
+                raise ValueError("%s/controls.txt has a row with something else than text: %r" % (folder, row))
+        rows += own
+    return rows
+
+
+CONTROLS += beside_the_crates(STACK)
 
 
 def tests_of(control):
