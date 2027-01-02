@@ -6,8 +6,8 @@
 
 from Prim.Native.Nat use ℕ
 from RattleDenotation.Platform use Exchange
-from RattleDisk.Disk use Action
-from RattleDiskCalls.Effect use Paths, ask
+from RattleDisk.Disk use Action, Bytes
+from RattleDiskCalls.Effect use Paths, System, ask, effect
 from RattleDiskCalls.Program use called
 from RattleDiskTests.Losses use start
 from RattleIntegers.Integer use negsuc
@@ -31,15 +31,16 @@ asked calls = elim (ask paths (record { disk = start; handles = λ _. none }) ca
 abbrev here : ℕ
 here = 0xffffff9c
 
-pub opens_as_open :
-    asked [ called "openat" [ here, 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ]
-    ≡ asked [ called "open" [ 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ]
-opens_as_open = refl
+-- For all arguments, and with the descriptors after the call.
+pub opens_as_open : (paths : Paths) (now : System) (flags mode result : ℕ) (path : Bytes)
+    → effect paths now (called "openat" [ here, flags, mode ] [ path ] result)
+      ≡ effect paths now (called "open" [ flags, mode ] [ path ] result)
+opens_as_open _ _ _ _ _ _ = refl
 
-pub renames_as_rename :
-    asked [ called "renameat2" [ here, here, 0 ] [ [ 2 ], [ 1 ] ] 0 ]
-    ≡ asked [ called "rename" [] [ [ 2 ], [ 1 ] ] 0 ]
-renames_as_rename = refl
+pub renames_as_rename : (paths : Paths) (now : System) (from_path to_path : Bytes) (result : ℕ)
+    → effect paths now (called "renameat2" [ here, here, 0 ] [ from_path, to_path ] result)
+      ≡ effect paths now (called "rename" [] [ from_path, to_path ] result)
+renames_as_rename _ _ _ _ _ = refl
 
 pub another_folder_is_unknown : asked [ called "openat" [ 5, 0x8_0341, 0o666 ] [ [ 2 ] ] 3 ] ≡ none
 another_folder_is_unknown = refl
@@ -56,6 +57,28 @@ a_rename_to_another_is_unknown = refl
 pub an_exchange_is_unknown :
     asked [ called "renameat2" [ here, here, 2 ] [ [ 2 ], [ 1 ] ] 0 ] ≡ none
 an_exchange_is_unknown = refl
+
+-- RENAME_NOREPLACE
+pub one_that_replaces_nothing_is_unknown :
+    asked [ called "renameat2" [ here, here, 1 ] [ [ 2 ], [ 1 ] ] 0 ] ≡ none
+one_that_replaces_nothing_is_unknown = refl
+
+-- The same if they fail: EBADF, and EINVAL.
+pub a_refusal_in_another_folder_is_unknown :
+    asked [ record (called "openat" [ 5, 0x8_0341, 0o666 ] [ [ 2 ] ] 0) { result = negsuc 8 } ]
+    ≡ none
+a_refusal_in_another_folder_is_unknown = refl
+
+pub a_refused_rename_to_another_is_unknown :
+    asked [ record (called "renameat2" [ here, 5, 0 ] [ [ 2 ], [ 1 ] ] 0) { result = negsuc 8 } ]
+    ≡ none
+a_refused_rename_to_another_is_unknown = refl
+
+pub a_refused_exchange_is_unknown :
+    asked
+      [ record (called "renameat2" [ here, here, 2 ] [ [ 2 ], [ 1 ] ] 0) { result = negsuc 21 } ]
+    ≡ none
+a_refused_exchange_is_unknown = refl
 
 -- EEXIST does nothing. After EIO nothing is claimed.
 pub a_refused_open_does_nothing :

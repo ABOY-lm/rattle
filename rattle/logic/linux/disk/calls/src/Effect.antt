@@ -174,16 +174,17 @@ mod _ (paths : Paths) (now : System) where
                           (rename_from arguments bytes (get_or sent 1 [])) none)))))))))
 
   -- These do nothing when they fail. After EIO (5) that isn't sure: POSIX makes that exception for
-  -- `rename`.
-  abbrev pub fails : (name : String) (error : ℕ) → Effect
-  fails name error = cond (eqb error 5) none (
-      cond
-        (is_call "open" name
-          || is_call "rename" name
-          || is_call "unlink" name
-          || is_call "openat" name
-          || is_call "renameat2" name)
-        (some ([], now.handles)) none)
+  -- `rename`. From another folder, or with a flag of `renameat2`, nothing is claimed here either.
+  abbrev pub fails : (name : String) (arguments : List ℕ) (error : ℕ) → Effect
+  fails name arguments error =
+      let nothing : Effect = some ([], now.handles) in
+      cond (eqb error 5) none (
+        cond (is_call "open" name || is_call "rename" name || is_call "unlink" name) nothing (
+          cond (is_call "openat" name) (from_here [ get_or arguments 0 0 ] nothing) (
+            cond (is_call "renameat2" name)
+              (from_here [ get_or arguments 0 0, get_or arguments 1 0 ]
+                (cond (eqb (get_or arguments 2 0) 0) nothing none))
+              none)))
 
   -- `close` frees its number even if it fails, and flushes nothing.
   abbrev pub effect : Exchange → Effect
@@ -192,7 +193,7 @@ mod _ (paths : Paths) (now : System) where
         (some ([], with_handle now.handles (get_or call.request.arguments 0 0) none))
         (elim call.result [
           | pos result ↦ succeeds call.request.name call.request.arguments call.request.sent result
-          | negsuc n ↦ fails call.request.name (suc n)
+          | negsuc n ↦ fails call.request.name call.request.arguments (suc n)
         ])
 
 -- ---- A trace
