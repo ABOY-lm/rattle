@@ -14754,7 +14754,7 @@ CONTROLS = [
     ("crypto", "crypto/src/p256.rs",
      "if der.len() < 2 || der[0] != 0x30 || usize::from(der[1]) != der.len() - 2 {",
      "if der.len() < 2 || der[0] != 0x30 {",
-     "signatures_that_are_not_strict_der_are_refused"),
+     ("signatures_that_are_not_strict_der_are_refused", "wycheproof_p256_cut")),
     ("crypto", "crypto/src/p256.rs",
      "    if pos != der.len() {\n        return Err(Error::InvalidEncoding);",
      "    if false {\n        return Err(Error::InvalidEncoding);",
