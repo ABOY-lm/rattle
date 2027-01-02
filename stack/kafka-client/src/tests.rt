@@ -624,7 +624,8 @@ fn closing_after_only_the_request_header_is_unknown() {
         socket.shutdown(Shutdown::Both).unwrap();
     });
     let mut connection = Connection::connect(&address, &Options::default()).unwrap();
-    let request = append(1, &[(0, &vec![0; 500_000])]);
+    let bytes = vec![0; 500_000];
+    let request = append(1, &[(0, &bytes)]);
     assert!(matches!(connection.request(&request), Err(Error::Unknown(Cause::Io(_)))));
     assert!(connection.is_closed());
     server.join().unwrap();
@@ -797,6 +798,41 @@ fn lists_earliest_latest_and_timestamp_offsets() {
         assert_eq!((part.offset, part.leader_epoch), (offset, 7));
     }
     assert_eq!(results[&TopicPartition::new("t", 2)].as_ref().unwrap().timestamp, 4001);
+    drop(client);
+    server.join().unwrap();
+}
+
+/// A leader error after offset assignment allows discovery for a later call, but no resend.
+#[test]
+fn a_routing_error_with_an_assigned_offset_does_not_retry_produce() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let expected = bytes.clone();
+    let (address, server) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        expect(&mut socket, 2, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(2, &brokers, &[(0, 0, 1, 7)])).unwrap();
+        expect(&mut socket, 3, &append(-1, &[(0, &expected)]));
+        socket.write_all(&appended(3, &[(0, 6, 0)])).unwrap();
+        expect(&mut socket, 4, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(4, &brokers, &[(0, 0, 1, 8)])).unwrap();
+        expect(&mut socket, 5, &ListOffsetsRequest { topics: vec![Topic {
+            name: "t".to_owned(),
+            partitions: vec![ListOffsetsPartition { partition: 0, leader_epoch: 8, timestamp: -1 }],
+        }] });
+        socket.write_all(&offset_reply(5, &[(0, -1, 1)])).unwrap();
+        eof(&mut socket);
+    });
+    let options = Options { metadata_retry_wait: Duration::ZERO, ..Options::default() };
+    let mut client = Client::connect(&[address], &options).unwrap();
+    let part = TopicPartition::new("t", 0);
+    let results = client.produce(&partitions(&[(0, bytes)]), Acks::All, 40);
+    assert_eq!(results[&part], Err(Error::Unknown(Cause::Broker(ErrorCode::NOT_LEADER_OR_FOLLOWER))));
+    let offsets = client.list_offsets(&partitions(&[(0, Offset::Latest)]));
+    assert_eq!(offsets[&part].as_ref().unwrap().offset, 1);
     drop(client);
     server.join().unwrap();
 }

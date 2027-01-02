@@ -100,7 +100,7 @@ pub enum Cause {
 pub enum Error {
     /// The operation was refused before its request was written.
     NotSent(Cause),
-    /// The operation was sent or partly written and its result cannot be known.
+    /// The request may have reached the broker and its result is unknown.
     Unknown(Cause),
     /// The broker reported an error for this operation.
     Broker(kafka::messages::ErrorCode),

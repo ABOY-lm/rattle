@@ -243,6 +243,9 @@ impl Client {
                 match answers {
                     Ok(answers) => {
                         for (selected, answer) in group.into_iter().zip(answers) {
+                            if matches!(&answer, Err(Error::Unknown(Cause::Broker(code))) if refresh_metadata(*code)) {
+                                self.cached_topics.remove(&selected.key.topic);
+                            }
                             results.insert(selected.key.clone(), answer);
                         }
                     }
@@ -420,6 +423,10 @@ fn produce_to(
 
 /// Preserves broker diagnostics except where the append itself is uncertain.
 fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Error> {
+    // A replica acknowledgment can fail after the leader has assigned an offset.
+    if part.error != ErrorCode::NONE && part.base_offset >= 0 {
+        return Err(Error::Unknown(Cause::Broker(part.error)));
+    }
     if refresh_metadata(part.error) {
         return Err(Error::Broker(part.error));
     }
