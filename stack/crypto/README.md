@@ -564,7 +564,8 @@ a crate of its own, `mont/`, which uses only Rattle's `std`:
 
 | Function | What Rattle proves |
 |---|---|
-| `mac`, `adc`, `sbb` | The two result words, `lo + 2^64·hi`, are `a + b·c + d` (or `a + b + carry`, or `a − b − borrow` plus `2^64` if it borrows); `hi` is 0 or 1 where it is a carry or a borrow |
+| `mac`, `adc` | The two result words, `lo + 2^64·hi`, are `a + b·c + d` and `a + b + carry`; the carry out is 0 or 1 if the carry in was |
+| `sbb` | For a borrow in of 0 or 1, `lo + b + borrow = a + 2^64·hi`, where `hi` is the borrow out, 0 or 1 |
 | `add_raw`, `sub_raw` | The value of the result, plus `2^256` times the carry, is the sum of the values; for the difference, the value of `a` plus `2^256` times the borrow is the value of `b` plus the result |
 | `select(mask, a, b)` | If `mask` is 0 or `2^64 − 1`, the result is `b` or `a`, limb by limb |
 | `final_subtract(x, top, m)` | If `x + 2^256·top < 2m`, the result is `(x + 2^256·top) mod m`, so below `m` |
