@@ -74,12 +74,32 @@ fi
 
 # The standard library's bodies for -O3 (`build` reads NAME.rtb beside NAME.rti and NAME.rtc).
 # Each crate needs only the interfaces of those below it, which step 3 wrote.
+# Write to a temporary file first and rename only on success so REUSE=1 never keeps a partial file.
 echo "std bodies for $target"
+build_std_bodies() {
+  local crate=$1
+  local final="$out/objects/$crate.bodies"
+  local tmp="$out/objects/.$crate.bodies.tmp.$$"
+  local options=() dependency
+  for dependency in $(dependencies "library/$crate"); do
+    dependency="$out/objects/$(name "$dependency")"
+    options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")
+  done
+  rm -f "$tmp"
+  if ${RUN_UNDER:-} "$compiler" bodies --target "$target" --library-crates "$libraries"       --crate-name "$crate" --output "$tmp" "${options[@]}" "$(root "library/$crate")"; then
+    mv -f "$tmp" "$final"
+  else
+    local rc=$?
+    rm -f "$tmp"
+    return $rc
+  fi
+}
+rm -f "$out"/objects/*.bodies.tmp.*
 jobs=()
 for crate in core os access heap global alloc std; do
   if [ -z "${REUSE:-}" ] || [ ! -f "$out/objects/$crate.bodies" ]; then
     [ ${#jobs[@]} -lt "$(nproc)" ] || { wait "${jobs[0]}"; jobs=("${jobs[@]:1}"); }
-    TARGET=$target source_step "$compiler" "$out/objects" "library/$crate" bodies &
+    build_std_bodies "$crate" &
     jobs+=($!)
   fi
 done
