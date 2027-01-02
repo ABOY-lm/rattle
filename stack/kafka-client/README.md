@@ -34,7 +34,8 @@ ends it. `Error::NotSent` means this request was refused before writing.
 
 Produce returns a result for every supplied partition. With `Acks::None`,
 `Unacknowledged` means the request was written without asking for a reply.
-`Acks::Leader` and `Acks::All` wait for the broker's answer. The client requests
+`Acks::Leader` and `Acks::All` wait for the broker's answer: `Appended` with
+the offset, or `Error::Rejected` if the broker refused the batches. The client requests
 fresh Metadata for explicit routing rejections naming an unknown partition,
 a missing leader or the wrong leader. It retries only those rejected
 partitions. An error with an assigned offset leaves the append outcome unknown.

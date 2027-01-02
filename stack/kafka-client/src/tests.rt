@@ -40,12 +40,12 @@ fn listen() -> (TcpListener, BrokerAddress) {
     (listener, address)
 }
 
-/// Builds a response with the specified correlation and header version.
+/// Builds a response with the specified correlation and header version. A zero byte says that no tags follow.
 fn response(id: i32, flexible: bool, body: impl FnOnce(&mut Writer)) -> Vec<u8> {
     let mut payload = Writer::new();
     payload.i32(id);
     if flexible {
-        payload.no_tags();
+        payload.u8(0);
     }
     body(&mut payload);
     let payload = payload.into_bytes();
@@ -93,12 +93,12 @@ fn versions(ranges: &[(i16, i16, i16)], legacy: bool) -> Vec<u8> {
             out.i16(*min);
             out.i16(*max);
             if !legacy {
-                out.no_tags();
+                out.u8(0);
             }
         }
         if !legacy {
             out.i32(0);
-            out.no_tags();
+            out.u8(0);
         }
     })
 }
@@ -129,7 +129,7 @@ fn metadata_reply(
             out.string(&address.host).unwrap();
             out.i32(i32::from(address.port));
             out.nullable_string(None).unwrap();
-            out.no_tags();
+            out.u8(0);
         }
         out.nullable_string(None).unwrap();
         out.i32(-1);
@@ -147,13 +147,13 @@ fn metadata_reply(
                 out.uvarint(1);
                 out.uvarint(1);
                 out.uvarint(1);
-                out.no_tags();
+                out.u8(0);
             }
             out.i32(0);
-            out.no_tags();
+            out.u8(0);
         }
         out.i32(0);
-        out.no_tags();
+        out.u8(0);
     })
 }
 
@@ -183,11 +183,11 @@ fn appended(id: i32, results: &[(i32, i16, i64)]) -> Vec<u8> {
             out.i64(0);
             out.uvarint(1);
             out.nullable_string(None).unwrap();
-            out.no_tags();
+            out.u8(0);
         }
-        out.no_tags();
+        out.u8(0);
         out.i32(0);
-        out.no_tags();
+        out.u8(0);
     })
 }
 
@@ -218,7 +218,7 @@ fn partitions<T: Clone>(entries: &[(i32, T)]) -> BTreeMap<TopicPartition, T> {
 
 /// Extracts the successful append offset from a partition result.
 fn appended_at(result: &Result<ProduceOutcome, Error>) -> i64 {
-    let Ok(ProduceOutcome::Broker(answer)) = result else { panic!("expected acknowledgment, got {result:?}") };
+    let Ok(ProduceOutcome::Appended(answer)) = result else { panic!("expected acknowledgment, got {result:?}") };
     assert_eq!(answer.error, ErrorCode::NONE);
     answer.base_offset
 }
@@ -688,15 +688,16 @@ fn produce_keeps_uncertain_and_acknowledged_partitions_separate() {
         expect(&mut socket, 1, &metadata(&[]));
         socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
         expect(&mut socket, 2, &metadata(&["t"]));
-        socket.write_all(&metadata_reply(2, &brokers, &[(0, 0, 1, 7), (1, 0, 1, 7), (2, 0, 1, 7), (3, 0, 1, 7)])).unwrap();
-        expect(&mut socket, 3, &append(1, &[(0, &expected), (1, &expected), (2, &expected), (3, &expected)]));
-        socket.write_all(&appended(3, &[(0, 20, -1), (1, 0, 11), (3, 0, 13), (3, 0, 14)])).unwrap();
+        socket.write_all(&metadata_reply(2, &brokers, &[(0, 0, 1, 7), (1, 0, 1, 7), (2, 0, 1, 7), (3, 0, 1, 7), (4, 0, 1, 7)])).unwrap();
+        expect(&mut socket, 3, &append(1, &[(0, &expected), (1, &expected), (2, &expected), (3, &expected), (4, &expected)]));
+        socket.write_all(&appended(3, &[(0, 20, -1), (1, 0, 11), (3, 0, 13), (3, 0, 14), (4, 10, -1)])).unwrap();
         eof(&mut socket);
     });
     let options = Options { metadata_retry_wait: Duration::ZERO, ..Options::default() };
     let mut client = Client::connect(&[address], &options).unwrap();
-    let results = client.produce(&partitions(&[(0, bytes.clone()), (1, bytes.clone()), (2, bytes.clone()), (3, bytes)]),
+    let results = client.produce(&partitions(&[(0, bytes.clone()), (1, bytes.clone()), (2, bytes.clone()), (3, bytes.clone()), (4, bytes)]),
         Acks::Leader, 40);
+    assert!(matches!(&results[&TopicPartition::new("t", 4)], Err(Error::Rejected(part)) if part.error == ErrorCode(10)));
     assert_eq!(results[&TopicPartition::new("t", 0)], Err(Error::Unknown(Cause::Broker(ErrorCode(20)))));
     assert_eq!(appended_at(&results[&TopicPartition::new("t", 1)]), 11);
     for id in [2, 3] {
@@ -738,10 +739,10 @@ fn fetch_reply(id: i32, rows: &[(i32, i16, Option<&[u8]>)]) -> Vec<u8> {
             out.uvarint(0);
             out.i32(-1);
             out.nullable_bytes(*batches).unwrap();
-            out.no_tags();
+            out.u8(0);
         }
-        out.no_tags();
-        out.no_tags();
+        out.u8(0);
+        out.u8(0);
     })
 }
 
@@ -758,10 +759,10 @@ fn offset_reply(id: i32, rows: &[(i32, i64, i64)]) -> Vec<u8> {
             out.i64(*timestamp);
             out.i64(*offset);
             out.i32(7);
-            out.no_tags();
+            out.u8(0);
         }
-        out.no_tags();
-        out.no_tags();
+        out.u8(0);
+        out.u8(0);
     })
 }
 

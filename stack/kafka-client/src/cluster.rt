@@ -54,8 +54,8 @@ impl Acks {
 /// The response to publishing one partition's batches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProduceOutcome {
-    /// The broker supplied this partition's result and diagnostics.
-    Broker(ProducePartitionResponse),
+    /// The broker appended the batches and says at which offset.
+    Appended(ProducePartitionResponse),
     /// The request was written with acknowledgments disabled.
     Unacknowledged,
 }
@@ -425,7 +425,7 @@ fn produce_to(
     }
 }
 
-/// Preserves broker diagnostics except where the append itself is uncertain.
+/// Tells an append from a refusal and from an error that leaves it uncertain.
 fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Error> {
     // A replica acknowledgment can fail after the leader has assigned an offset.
     if part.error != ErrorCode::NONE && part.base_offset >= 0 {
@@ -438,7 +438,10 @@ fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Erro
     if matches!(part.error.0, -1 | 7 | 13 | 20 | 56) {
         return Err(Error::Unknown(Cause::Broker(part.error)));
     }
-    Ok(ProduceOutcome::Broker(part))
+    if part.error != ErrorCode::NONE {
+        return Err(Error::Rejected(part));
+    }
+    Ok(ProduceOutcome::Appended(part))
 }
 
 /// Fetches the selected offsets from one leader.
