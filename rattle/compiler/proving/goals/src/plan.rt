@@ -459,7 +459,8 @@ impl<'a> Plan<'a> {
         self.with_cells.get(&id)
     }
 
-    /// Whether this static was skipped as read-only because its initializer is too large to store.
+    /// Whether an array in this static's initializer is too long for a proof to take. Such a static is
+    /// not recorded as having cells, as lendable or as read-only.
     pub fn is_too_large(&self, id: ItemId) -> bool {
         self.too_large.contains(&id)
     }
@@ -607,7 +608,8 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// Whether any of `uses` calls a function whose summary marks it as releasing a lock.
+    /// Whether any of `uses` is a function that releases a lock by a contract that is not plain.
+    /// A releasing `drop` has a plain contract, so it is not counted here.
     pub fn releases_a_lock(&self, uses: &[Use]) -> bool {
         uses.iter().any(|it| self.is_a_release(it.id()))
     }
