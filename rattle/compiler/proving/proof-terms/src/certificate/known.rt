@@ -298,7 +298,7 @@ impl<'a> Record<'a> {
         &self.entries
     }
 
-    /// Returns the outer record this record was opened from, or `None` if there is none.
+    /// Returns the earlier record that this one opens, or `None` for the first.
     fn opened(&self) -> Option<Arc<Record<'a>>> {
         Some(self.earlier.as_ref()?.record.clone())
     }
