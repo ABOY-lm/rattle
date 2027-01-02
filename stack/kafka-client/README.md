@@ -37,14 +37,15 @@ Produce returns a result for every supplied partition. With `Acks::None`,
 `Acks::Leader` and `Acks::All` wait for the broker's answer: `Appended` with
 the offset, or `Error::Rejected` if the broker refused the batches. The client
 requests fresh Metadata for explicit routing rejections naming an unknown
-partition, a missing leader or the wrong leader. It retries only those rejected
-partitions. An error with an assigned offset leaves the append outcome unknown.
-A routing error in that case expires the topic's metadata for the next
-operation. So does a connection that fails, since the leader may have moved to
-another broker. A connection that its broker closed while it was idle is
-replaced before the next request. If an append may have happened, the caller
-decides whether to retry. Without an idempotent producer, repeating that append
-can write the record twice.
+partition, a missing leader, the wrong leader or another leader epoch. It
+retries only those rejected partitions. When no refresh is left, the next
+operation asks for Metadata first. An error with an assigned offset leaves the
+append outcome unknown. A routing error in that case expires the topic's
+metadata for the next operation. So does a connection that fails, since the
+leader may have moved to another broker. A connection that its broker closed
+while it was idle is replaced before the next request. If an append may have
+happened, the caller decides whether to retry. Without an idempotent producer,
+repeating that append can write the record twice.
 
 Fetch returns records at or after each requested offset. `next_offset`
 advances through all complete batches, including control batches and empty

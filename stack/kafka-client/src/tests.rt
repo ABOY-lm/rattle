@@ -966,10 +966,21 @@ fn a_new_topic_keeps_the_leaders_of_the_others() {
     let (address, seed) = broker(move |mut socket: TcpStream| {
         negotiate(&mut socket);
         let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
-        for (id, names) in [(1, &[][..]), (2, &["t"][..]), (3, &["other", "t"][..])] {
+        let latest = ListOffsetsRequest { topics: vec![Topic {
+            name: "t".to_owned(),
+            partitions: vec![ListOffsetsPartition { partition: 0, leader_epoch: 7, timestamp: -1 }],
+        }] };
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &[(1, &mine)], &[])).unwrap();
+        for (id, names) in [(2, &["t"][..]), (4, &["other", "t"][..])] {
             expect(&mut socket, id, &metadata(names));
-            socket.write_all(&metadata_reply(id, &[(1, &mine)], &[(0, 3, 1, 7)])).unwrap();
+            socket.write_all(&metadata_reply(id, &[(1, &mine)], &[(0, 0, 1, 7)])).unwrap();
+            expect(&mut socket, id + 1, &latest);
+            socket.write_all(&offset_reply(id + 1, &[(0, -1, 5)])).unwrap();
         }
+        // The cluster may have got the unknown topic since.
+        expect(&mut socket, 6, &metadata(&["other", "t"]));
+        socket.write_all(&metadata_reply(6, &[(1, &mine)], &[(0, 0, 1, 7)])).unwrap();
         eof(&mut socket);
     });
     let options = Options { metadata_retries: 0, ..Options::default() };
@@ -977,8 +988,42 @@ fn a_new_topic_keeps_the_leaders_of_the_others() {
     for topic in ["t", "other", "t", "other"] {
         let key = TopicPartition::new(topic, 0);
         let found = client.list_offsets(&BTreeMap::from([(key.clone(), Offset::Latest)]));
-        assert_eq!(found[&key], Err(Error::Broker(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION)));
+        match &found[&key] {
+            Ok(part) => assert_eq!((topic, part.offset), ("t", 5)),
+            Err(error) => assert_eq!((topic, error), ("other", &Error::Broker(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION))),
+        }
     }
     drop(client);
     seed.join().unwrap();
+}
+
+#[test]
+fn a_changed_leader_epoch_is_looked_up_again() {
+    for (code, retries) in [(74, 1), (75, 1), (74, 0)] {
+        let limits = FetchOptions::default();
+        let (address, server) = broker(move |mut socket: TcpStream| {
+            negotiate(&mut socket);
+            let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+            expect(&mut socket, 1, &metadata(&[]));
+            socket.write_all(&metadata_reply(1, &[(1, &mine)], &[])).unwrap();
+            for (id, epoch, answer) in [(2, 7, code), (4, 8, 0)] {
+                expect(&mut socket, id, &metadata(&["t"]));
+                socket.write_all(&metadata_reply(id, &[(1, &mine)], &[(0, 0, 1, epoch)])).unwrap();
+                let mut request = fetch_request(&[(0, 9)], &limits);
+                request.topics[0].partitions[0].leader_epoch = epoch;
+                expect(&mut socket, id + 1, &request);
+                socket.write_all(&fetch_reply(id + 1, &[(0, answer, None)])).unwrap();
+            }
+            eof(&mut socket);
+        });
+        let options = Options { metadata_retries: retries, metadata_retry_wait: Duration::ZERO, ..Options::default() };
+        let mut client = Client::connect(&[address], &options).unwrap();
+        let (key, request) = (TopicPartition::new("t", 0), partitions(&[(0, 9)]));
+        if retries == 0 {
+            assert_eq!(client.fetch(&request, &FetchOptions::default())[&key], Err(Error::Broker(ErrorCode(code))));
+        }
+        assert_eq!(client.fetch(&request, &FetchOptions::default())[&key].as_ref().unwrap().next_offset, 9);
+        drop(client);
+        server.join().unwrap();
+    }
 }

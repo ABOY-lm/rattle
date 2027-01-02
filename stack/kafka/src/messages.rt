@@ -34,6 +34,10 @@ impl ErrorCode {
     pub const NOT_LEADER_OR_FOLLOWER: Self = Self(6);
     pub const REQUEST_TIMED_OUT: Self = Self(7);
     pub const UNSUPPORTED_VERSION: Self = Self(35);
+    /// The request named an older leader epoch than the broker knows.
+    pub const FENCED_LEADER_EPOCH: Self = Self(74);
+    /// The request named a newer leader epoch than the broker knows.
+    pub const UNKNOWN_LEADER_EPOCH: Self = Self(75);
 
     /// Classifies known transient broker conditions. A retry still depends on the
     /// operation, particularly when the outcome of a produce request is uncertain.

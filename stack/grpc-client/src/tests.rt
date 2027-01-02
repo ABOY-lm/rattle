@@ -827,16 +827,18 @@ fn a_tls_connection_says_goodbye_after_its_last_deadline() {
         let wire = Transport::tls(socket, config, Instant::now() + Duration::from_secs(30)).unwrap_or_else(|_| panic!("no TLS"));
         open.push((write_last, wire, server));
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    for (write_last, wire, _) in &mut open {
+    let plenty = Instant::now() + Duration::from_secs(30);
+    for (_, wire, _) in &mut open {
         let mut byte = [0; 1];
-        wire.write(b"a", Some(deadline)).unwrap();
-        assert_eq!(wire.read(&mut byte, deadline, false).unwrap(), Some(1));
-        if *write_last {
-            wire.write(b"c", Some(deadline)).unwrap();
-        }
+        wire.write(b"a", Some(plenty)).unwrap();
+        assert_eq!(wire.read(&mut byte, plenty, false).unwrap(), Some(1));
     }
-    thread::sleep(deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(50));
+    // The last operation has a short deadline and nothing to wait for. On a busy machine it may be over already.
+    let soon = Instant::now() + Duration::from_millis(300);
+    for (write_last, wire, _) in &mut open {
+        let _ = if *write_last { wire.write(b"", Some(soon)) } else { wire.read(&mut [], soon, false).map(|_: Option<usize>| ()) };
+    }
+    thread::sleep(soon.saturating_duration_since(Instant::now()) + Duration::from_millis(50));
     for (_, wire, server) in open {
         drop(wire);
         server.join().unwrap();

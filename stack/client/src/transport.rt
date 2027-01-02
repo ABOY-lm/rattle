@@ -4,8 +4,8 @@
 //! Blocking TCP and TLS I/O shared by protocol clients.
 
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::{Arc, mpsc};
+use std::net::{Shutdown, TcpStream};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tls::client::ClientConfig;
@@ -28,29 +28,11 @@ pub fn timed_out(error: &io::Error) -> bool {
 
 /// Resolves the endpoint and tries its addresses within the connection deadline.
 pub fn connect_tcp(host: &str, port: u16, deadline: Instant) -> io::Result<TcpStream> {
-    if let Ok(ip) = host.parse() {
-        return TcpStream::connect_timeout(&SocketAddr::new(ip, port), time_left(deadline)?);
-    }
-    // Only name lookup needs a helper. The system resolver has no deadline.
-    let host = host.to_owned();
-    let (send, receive) = mpsc::channel();
-    std::thread::Builder::new().spawn(move || {
-        let addresses: io::Result<Vec<SocketAddr>> = (host.as_str(), port).to_socket_addrs().map(Iterator::collect);
-        let _ = send.send(addresses);
-    })?;
-    let addresses = match receive.recv_timeout(time_left(deadline)?) {
-        Ok(found) => found?,
-        Err(mpsc::RecvTimeoutError::Timeout) => return Err(io::ErrorKind::TimedOut.into()),
-        Err(mpsc::RecvTimeoutError::Disconnected) => return Err(io::ErrorKind::Other.into()),
-    };
-    let mut error = io::ErrorKind::NotFound.into();
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, time_left(deadline)?) {
-            Ok(socket) => return Ok(socket),
-            Err(failed) => error = failed,
-        }
-    }
-    Err(error)
+    crate::connect_to(host, port, deadline).map_err(|error: crate::Error| match error {
+        crate::Error::Timeout => io::ErrorKind::TimedOut.into(),
+        crate::Error::Connect(kind) => kind.into(),
+        _ => io::ErrorKind::Other.into(),
+    })
 }
 
 /// One TCP connection, optionally carrying a verified TLS session.

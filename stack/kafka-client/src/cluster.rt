@@ -261,12 +261,16 @@ impl Client {
                 }
             }
 
-            if refreshes == 0 {
-                break;
-            }
             pending.retain(|(key, _): &(&TopicPartition, &I)| {
                 matches!(results.get(*key), Some(Err(Error::Broker(code))) if refresh_metadata(*code))
             });
+            if refreshes == 0 {
+                // The next operation looks these leaders up again.
+                for (key, _) in &pending {
+                    self.cached_topics.remove(&key.topic);
+                }
+                break;
+            }
             refreshes -= 1;
             retry = true;
         }
@@ -368,6 +372,7 @@ fn before_operation(error: Error) -> Error {
 /// Only an explicit routing rejection makes it safe to reschedule an append.
 fn refresh_metadata(code: ErrorCode) -> bool {
     matches!(code, ErrorCode::NOT_LEADER_OR_FOLLOWER | ErrorCode::UNKNOWN_TOPIC_OR_PARTITION | ErrorCode::LEADER_NOT_AVAILABLE)
+        || matches!(code, ErrorCode::FENCED_LEADER_EPOCH | ErrorCode::UNKNOWN_LEADER_EPOCH)
 }
 
 /// Makes a request whose response is required by the protocol.
