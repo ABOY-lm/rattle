@@ -2469,7 +2469,6 @@ CONTROLS = [
     ("kafka", "kafka/src/lib.rt",
      'Kafka gzip compression is unsupported', 'Kafka compression is unsupported',
      'crc_magic_and_compression_are_checked'),
-    # kafka-client (#2329): connections, partition routing and operation outcomes.
     # protobuf (#2327): scalar encodings, presence, field order and merging.
     ("protobuf", "protobuf/src/field.rt",
      "varint_codec!(Int32, i32, v => *v as i64 as u64", "varint_codec!(Int32, i32, v => *v as u32 as u64",
