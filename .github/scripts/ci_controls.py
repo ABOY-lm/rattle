@@ -280,7 +280,8 @@ CONTROLS = [
                              "test_a_program_that_the_first_end_missed_is_ended_too",
                              "test_a_signal_right_after_a_program_has_started_ends_it_too",
                              "test_a_stop_ends_the_wait_for_a_program_that_it_missed",
-                             "?test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder")),
+                             "?test_a_run_that_is_told_to_stop_ends_its_test_programs_and_leaves_no_folder",
+                             "?test_a_run_that_is_told_to_stop_ends_the_build_of_the_clean_code")),
     ("../stack/controls.py", "results_of([pool.submit(build_clean, work, clean, package)])", "[build_clean(work, clean, package)]",
      "test_stack_controls", ("test_a_signal_that_another_thread_gets_ends_the_run_too",
                              "test_a_signal_right_after_a_program_has_started_ends_it_too")),
@@ -764,6 +765,29 @@ CONTROLS = [
     ("scripts/source_language.py", "block.group(1), re.M)",
      "test_sh, re.M)",
      "test_source_language", "test_the_crates_are_read_from_test_sh"),
+    # A pull request that brings another branch up to date is blamed for what main has.
+    ("scripts/source_language.py", "    return said(\"merge-base\", \"HEAD\", main) or \"\"\n", "    return \"\"\n",
+     "test_source_language", ("test_what_main_already_has_is_not_new_in_another_branch", "test_what_the_change_itself_adds_is_still_refused",
+                              "test_a_change_into_main_gets_no_second_list", "test_what_both_sides_hid_is_added_up")),
+    # Main's hidden tests are counted against it.
+    ("scripts/source_language.py", "old_hidden.get(crate, 0) + (main_gained or {}).get(crate, 0)", "old_hidden.get(crate, 0)",
+     "test_source_language", ("test_tests_hidden_in_main_are_not_counted_against_the_branch", "test_what_both_sides_hid_is_added_up")),
+    # Only the larger of the two sides counts.
+    ("scripts/source_language.py", "old_hidden.get(crate, 0) + (main_gained or {}).get(crate, 0)", "max(old_hidden.get(crate, 0), (main_gained or {}).get(crate, 0))",
+     "test_source_language", ("test_tests_hidden_in_main_are_not_counted_against_the_branch", "test_what_both_sides_hid_is_added_up")),
+    # An item that the branch and main both have excuses a second one.
+    ("scripts/source_language.py", " - undocumented(path, (parted or {}).get(path, \"\"))", "",
+     "test_source_language", "test_a_bare_item_that_both_have_excuses_no_second_one"),
+    # One file in the Rust dialect that main has opens the crate for others.
+    ("scripts/source_language.py", "had = {folder(f) for f in old_files if f.endswith(\".rs\")} | {folder(f) for f in old_marked}",
+     "had = {folder(f) for f in old_files if f.endswith(\".rs\")} | {folder(f) for f in [*old_marked, *main_marked]}",
+     "test_source_language", "test_a_file_in_the_dialect_that_main_has_excuses_no_other"),
+    # An item that upstream and main both have excuses two.
+    ("scripts/source_language.py", "theirs[path] |= undocumented", "theirs[path] += undocumented",
+     "test_source_language", "test_an_item_that_upstream_and_main_both_have_excuses_one"),
+    # A pull request into main itself is measured with main too.
+    ("scripts/source_language.py", " or said(\"merge-base\", \"--is-ancestor\", base, main) is not None:", ":",
+     "test_source_language", "test_a_change_into_main_gets_no_second_list"),
     # A new Rust file comes in.
     ("scripts/source_language.py", "    for f in sorted(set(new_files) - known):\n", "    for f in ():\n",
      "test_source_language", ("test_no_new_rust_file_comes_in", "test_a_rust_file_that_moves_is_new",
@@ -778,7 +802,7 @@ CONTROLS = [
      "elif f.rsplit(\"/\", 1)[-1] == \"Cargo.toml\":",
      "test_source_language", "test_no_new_settings_of_a_rust_tool_come_in"),
     ("scripts/source_language.py", "if folder(f) in plain]", "if folder(f) in ()]",
-     "test_source_language", "test_a_crate_of_plain_rattle_stays_plain"),
+     "test_source_language", ("test_a_crate_of_plain_rattle_stays_plain", "test_a_file_in_the_dialect_that_main_has_excuses_no_other")),
     # A Soundness section that gives no reason passes.
     ("scripts/trusted_base.py", "- NO_REASON else \"\"", "else \"\"",
      "test_trusted_base", "test_a_section_that_gives_no_reason_does_not_count"),
