@@ -1002,9 +1002,15 @@ CONTROLS = [
     # A not-planned cell shows a count, as if the work were coming.
     ("scripts/support_matrix.py", "cells.append([status, note, issue, NOT_PLANNED])", 'cells.append([status, note, issue, "0/0 features"])',
      "test_support_matrix", "test_a_not_planned_cell_says_so_and_counts_nothing"),
-    # A README cell with one feature done of many shows no green at all.
-    ("scripts/support_matrix.py", "size - 1), min(done, 1))", "size - 1), 0)",
-     "test_support_matrix", "test_a_readme_cell_shows_its_share_in_colour"),
+    # A README cell shows a row of squares for one status.
+    ("scripts/support_matrix.py", 'for w in (icons.get(state, ""), text', 'for w in (icons.get(state, "") * 2, text',
+     "test_support_matrix", ("test_a_readme_cell_has_one_coloured_square", "test_each_grid_is_one_table_like_a_spreadsheet",
+                             "test_the_page_and_the_readme_get_text_of_the_same_table")),
+    # Only the English home page gets the tables, and 98 others stay empty.
+    ("scripts/support_matrix.py", "for page in args.page:", "for page in args.page[:1]:",
+     "test_support_matrix", "test_each_page_named_gets_both_tables"),
+    ("scripts/build_site.sh", '"$out/index.html" $translated', '"$out/index.html"',
+     "test_build_site", "test_the_home_page_of_every_language_gets_the_tables"),
     # Our own work is counted as the original Rattle's.
     ("scripts/support_matrix.py", 'r["origin"] == "upstream" for r in done', 'r["origin"] != "" for r in done',
      "test_support_matrix", "test_the_original_rattle_is_counted_by_origin_in_a_table_of_its_own"),
