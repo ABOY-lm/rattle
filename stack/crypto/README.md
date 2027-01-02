@@ -146,7 +146,7 @@ What the proof does not say, as for SHA-256:
 
 - **What the streaming hashers do past their limits.** `sha512`, `sha384`, `hash512`, `compress512` and the three
   `new` end and never panic (`#[total]`). `update` and `finish` end, and their contracts name the only cases
-  in which they can panic: a state whose buffer is filled past its 128 bytes, which none is that holds a
+  in which they can panic: a state whose buffer is filled to its 128 bytes (`finish`) or past them, which none is that holds a
   message, and a message so long that its count of bytes reaches 2^128 (`update`) or its count of bits does
   (`finish`, at 2^125 bytes).
 - **Nothing about time.** Constant time is out of scope (#1037).
@@ -614,7 +614,7 @@ What the proof does not say:
 | `random` | `fill(buf)`, `array::<N>()` | Bytes from the kernel's generator, all of them or an error: never a short fill, never a fallback. Unix and Windows |
 | `x25519` | `public_key(secret)`, `shared_secret(secret, peer) -> Result` | RFC 7748; limbs mod 2^255 - 19; an error if the result is all zeros (RFC 9846 section 7.4.2). The raw `x25519(k, u)` is private on purpose |
 | `p256` | `SigningKey::from_bytes -> Result`, `public_key()`, `sign(message) -> Signature`; `Signature::to_bytes`, `to_der`, `from_bytes`, `from_der`; `VerifyingKey::from_bytes`, `verify` | ECDSA on P-256 with SHA-256 (FIPS 186-5), nonce by RFC 6979; strict DER and point checks when reading |
-| `rsa` | `PublicKey::from_components(modulus, exponent) -> Result`; `verify_pkcs1_v15(key, hash, message, signature)`, `verify_pss(key, hash, salt_len, message, signature)` | RSA **verification only** (RFC 8017), 2048 to 4096 bits, SHA-256/384/512. Public data: plain code, not constant time (see its module doc). PKCS#1 v1.5 builds the whole encoded message and compares bytes; it never parses the padding. No function panics on any input |
+| `rsa` | `PublicKey::from_components(modulus, exponent) -> Result`, `components()`; `verify_pkcs1_v15(key, hash, message, signature)`, `verify_pss(key, hash, salt_len, message, signature)` | RSA **verification only** (RFC 8017), 2048 to 4096 bits, SHA-256/384/512. Public data: plain code, not constant time (see its module doc). PKCS#1 v1.5 builds the whole encoded message and compares bytes; it never parses the padding. No function panics on any input |
 | `rsa_sign` | `PrivateKey::from_components(modulus, exponent, private) -> Result`, `public_key()`, `sign_pkcs1_v15(hash, message) -> Result` | RSA signatures, PKCS#1 v1.5 only, with the keys that `rsa` takes. No branch and no address depends on the private exponent; each signature is checked before it is given out |
 | `p384` | `VerifyingKey::from_bytes(04 \|\| x \|\| y) -> Result`, `verify(hash, message, der_signature)` | ECDSA on P-384 with SHA-256, SHA-384 or SHA-512, **verification only**. Public data: plain code, not constant time. Strict DER, on-curve check, `r` and `s` in `1..n`. No function panics on any input |
 | `ecdh_p256` | `SecretKey::generate`, `from_bytes`, `public_key() -> [u8;65]`, `shared_secret(peer) -> Result<[u8;32]>` | ECDH on P-256 for the `secp256r1` key share of TLS 1.3 (RFC 9846 sections 4.3.8.2 and 7.4.2): the peer's point is checked (form, range, curve), and a zero secret is refused |
@@ -750,10 +750,14 @@ planted bug in `stack/controls.py`.
 Another implementation, on request (not part of the normal run). With the
 `openssl` command line (3.x) and the test program that `test.sh` builds. That program runs one test, by
 the number that `log/crypto.list` gives it, also one that is ignored otherwise. This function of the shell
-finds the number, and the commands of this page use it (`STACK_OUT` is an absolute path):
+finds the number and takes 50, with which the program ends when the test passed, for success. The commands of this
+page use it (`STACK_OUT` is an absolute path):
 
     asked() {
-      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)"
+      local ended=0
+      "$STACK_OUT/programs/crypto_tests" "$(grep -F "$1" "$STACK_OUT/log/crypto.list" | head -n 1 | cut -d ' ' -f 1)" || ended=$?
+      # 0 says that no test ran.
+      if [ "$ended" -eq 0 ]; then return 1; elif [ "$ended" -ne 50 ]; then return "$ended"; fi
     }
 
     python3 stack/crypto/outside.py 3000 7 > cases.txt
