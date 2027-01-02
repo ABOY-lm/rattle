@@ -47,9 +47,11 @@ append outcome unknown too. A routing error in that case, or a storage error,
 expires the topic's metadata for the next operation. So does a connection that
 fails, since the leader may have moved to another broker. When a broker has
 closed a connection, the next operation replaces it, after looking up again the
-topics which that broker led. With `Acks::None` that is the only sign of a
-refused append, and the append itself is lost. An error that Metadata reports
-for a topic or partition is asked about again by the next operation.
+topics which that broker led. A connection that is closed while the operation
+waits for another broker is replaced too, and the lookup follows with the next
+operation. With `Acks::None` that is the only sign of a refused append, and the
+append itself is lost. An error that Metadata reports for a topic or partition
+is asked about again by the next operation.
 
 If an append may have happened, the caller decides whether to retry. Without an
 idempotent producer, repeating that append can write the record twice.

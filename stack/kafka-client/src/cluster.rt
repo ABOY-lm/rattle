@@ -223,7 +223,9 @@ impl Client {
                 wait(self.options.metadata_retry_wait);
             }
             self.forget_ended();
-            if retry || !names.is_subset(&self.cached_topics) {
+            // An error is never told from memory: its cause may be gone by now.
+            let in_error = pending.iter().any(|(key, _): &(&TopicPartition, &I)| self.leader(key).is_err());
+            if retry || in_error || !names.is_subset(&self.cached_topics) {
                 // Topics of earlier calls are asked for again, so that calls that take turns keep their leaders.
                 let names = names.union(&self.cached_topics).cloned().collect();
                 if let Err(error) = self.refresh(&names) {
@@ -238,11 +240,7 @@ impl Client {
             for (key, input) in &pending {
                 match self.leader(key) {
                     Ok((address, epoch)) => groups.entry(address.clone()).or_default().push(Selected { key, input, epoch }),
-                    Err(error) => {
-                        // An error is never kept: the cause may be gone at the next operation.
-                        self.cached_topics.remove(&key.topic);
-                        results.insert((*key).clone(), Err(Error::Broker(error)));
-                    }
+                    Err(error) => { results.insert((*key).clone(), Err(Error::Broker(error))); }
                 }
             }
             for (address, group) in groups {
@@ -296,22 +294,25 @@ impl Client {
     /// Drops ended connections, and the topics that their brokers led. To an append without
     /// acknowledgment, closing the connection is a broker's only way to say that it isn't the leader.
     fn forget_ended(&mut self) {
-        let mut ended = BTreeSet::new();
+        let mut ended = Vec::new();
         self.connections.retain(|address: &BrokerAddress, connection: &mut Connection| {
             let stale = connection.is_stale();
             if stale {
-                ended.insert(address.clone());
+                ended.push(address.clone());
             }
             !stale
         });
-        if ended.is_empty() {
-            return;
+        for address in &ended {
+            self.forget_led_by(address);
         }
+    }
+
+    /// Makes the next operation look up the topics that this broker led.
+    fn forget_led_by(&mut self, ended: &BrokerAddress) {
         for (topic, partitions) in &self.leaders {
             for leader in partitions.values() {
                 let Ok(leader) = leader else { continue };
-                let Some(address) = self.brokers.get(&leader.node_id) else { continue };
-                if ended.contains(address) {
+                if self.brokers.get(&leader.node_id) == Some(ended) {
                     self.cached_topics.remove(topic);
                     break;
                 }
@@ -321,8 +322,10 @@ impl Client {
 
     /// Reuses an open connection or makes one on demand.
     fn link(&mut self, address: &BrokerAddress) -> Result<&mut Connection, Error> {
-        if self.connections.get(address).is_some_and(Connection::is_closed) {
+        // The broker may have closed it while this operation waited for another one.
+        if self.connections.get_mut(address).is_some_and(Connection::is_stale) {
             self.connections.remove(address);
+            self.forget_led_by(address);
         }
         match self.connections.entry(address.clone()) {
             std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),

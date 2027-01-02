@@ -1254,3 +1254,102 @@ fn a_leader_out_of_reach_is_looked_up_again() {
     drop(client);
     seed.join().unwrap();
 }
+
+/// A lookup for another topic can bring an error for one that worked. It isn't told from memory either.
+#[test]
+fn an_error_that_came_with_another_topic_is_asked_about_again() {
+    let (address, server) = broker(|mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine)];
+        let good = [(0, 0, 1, 7)];
+        let latest = |name: &str| ListOffsetsRequest { topics: vec![Topic {
+            name: name.to_owned(),
+            partitions: vec![ListOffsetsPartition { partition: 0, leader_epoch: 7, timestamp: -1 }],
+        }] };
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        expect(&mut socket, 2, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(2, &brokers, &good)).unwrap();
+        expect(&mut socket, 3, &latest("t"));
+        socket.write_all(&offset_reply(3, &[(0, -1, 5)])).unwrap();
+        expect(&mut socket, 4, &metadata(&["t", "u"]));
+        socket.write_all(&topics_reply(4, &brokers, &[("t", 29, &[]), ("u", 29, &[])])).unwrap();
+        expect(&mut socket, 5, &metadata(&["t", "u"]));
+        socket.write_all(&topics_reply(5, &brokers, &[("t", 0, &good), ("u", 29, &[])])).unwrap();
+        expect(&mut socket, 6, &latest("t"));
+        socket.write_all(&offset_reply(6, &[(0, -1, 6)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    for (topic, expected) in [("t", Ok(5)), ("u", Err(Error::Broker(ErrorCode(29)))), ("t", Ok(6))] {
+        let key = TopicPartition::new(topic, 0);
+        let found = client.list_offsets(&BTreeMap::from([(key.clone(), Offset::Latest)])).remove(&key).unwrap();
+        assert_eq!(found.map(|part: ListOffsetsPartitionResponse| part.offset), expected);
+    }
+    drop(client);
+    server.join().unwrap();
+}
+
+/// The second leader closes its connection while the first one is being asked.
+#[test]
+fn a_connection_that_ends_during_an_operation_is_replaced() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let (close, wanted) = std::sync::mpsc::channel::<()>();
+    let (closed, done) = std::sync::mpsc::channel::<()>();
+    let (listener, other) = listen();
+    let other = BrokerAddress::new("localhost", other.port);
+    let expected = bytes.clone();
+    let second = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        negotiate(&mut socket);
+        expect(&mut socket, 1, &append(1, &[(1, &expected)]));
+        socket.write_all(&appended(1, &[(1, 0, 90)])).unwrap();
+        wanted.recv().unwrap();
+        drop(socket);
+        closed.send(()).unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        negotiate(&mut socket);
+        for id in [1, 2] {
+            expect(&mut socket, id, &append(1, &[(1, &expected)]));
+            socket.write_all(&appended(id, &[(1, 0, 90 + i64::from(id))])).unwrap();
+        }
+        eof(&mut socket);
+    });
+    let expected = bytes.clone();
+    let (address, first) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine), (2, &other)];
+        let rows = [(0, 0, 1, 7), (1, 0, 2, 7)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        expect(&mut socket, 2, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(2, &brokers, &rows)).unwrap();
+        for id in [3, 4] {
+            expect(&mut socket, id, &append(1, &[(0, &expected)]));
+            if id == 4 {
+                close.send(()).unwrap();
+                done.recv().unwrap();
+            }
+            socket.write_all(&appended(id, &[(0, 0, i64::from(id))])).unwrap();
+        }
+        // The leader of a closed connection may have moved.
+        expect(&mut socket, 5, &metadata(&["t"]));
+        socket.write_all(&metadata_reply(5, &brokers, &rows)).unwrap();
+        expect(&mut socket, 6, &append(1, &[(0, &expected)]));
+        socket.write_all(&appended(6, &[(0, 0, 6)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes.clone()), (1, bytes)]);
+    for offsets in [[3, 90], [4, 91], [6, 92]] {
+        let results = client.produce(&request, Acks::Leader, 40);
+        for (id, offset) in [(0, offsets[0]), (1, offsets[1])] {
+            assert_eq!(appended_at(&results[&TopicPartition::new("t", id)]), offset);
+        }
+    }
+    drop(client);
+    first.join().unwrap();
+    second.join().unwrap();
+}
