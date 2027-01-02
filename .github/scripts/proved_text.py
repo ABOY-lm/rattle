@@ -19,7 +19,8 @@ ONLY_PROVED = ("#[total]", "#[never_panics]")
 # With its brace: each of these words may also name a variable, and a line that changes one runs.
 CLAUSE = re.compile(r"(?:requires|ensures|total_if|panics_only_if) (?:\w+ )?(?:\|[^|]*\| )?\{")
 # A hint to the checker, a whole statement on its line. What follows one on its line runs, and stays.
-HINT = re.compile(r"prove! \{ .* \};")
+# One with a comment in it stays: a comment in a comment could hide where the hint ends.
+HINT = re.compile(r"prove! \{ (?:(?!/\*|\{-).)* \};")
 # What a contract sees of a type. Nothing that runs is in it.
 MODEL = re.compile(r"impl(?:<[^{]*>)? Model for ")
 DROPPED = ("#![", "ghost {", "use ")
