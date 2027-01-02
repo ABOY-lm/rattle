@@ -618,6 +618,8 @@ enforcement:
   - test:.github/scripts/test_ci_slots.py::test_the_report_opens_one_issue_for_it
   - gate:.github/scripts/ci_controls.py
   - workflow:.github/workflows/ci-report.yml::Report
+  two-documents-named-two-limits:
+  - test:.github/scripts/test_claim.py::test_the_documents_name_the_limits_that_hold
   two-green-changes-were-never-tested-together:
   - test:.github/scripts/test_merge_queue.py::test_both_required_checks_run_in_the_queue
   - test:.github/scripts/test_merge_queue.py::test_the_bot_queues_the_commit_it_judged_and_says_so
@@ -1360,6 +1362,10 @@ lessons:
     cause: The time limit of the stack tests stood at their usual run time, 15 minutes, so a slow machine cut off parts whose every control had passed and the required check went red with nothing wrong; raised to 25, it was too close again within days (21 to 23 Dec 2026)
     prevention: A required job gets at least twice the time of its slowest run; the daily report reads a day of runs and opens one issue naming each required job over half its limit
     guards: [.github/scripts/test_ci_slots.py NearLimit tests and their planted bugs in ci_controls.py, .github/workflows/ci-report.yml daily]
+  two-documents-named-two-limits:
+    cause: AGENTS.md still said at most 2 open pull requests for each account nine days after the owner had raised the limit to 15, CONTRIBUTING.yaml named no number, and our bot quoted the old one to contributors on 1 Jan 2027
+    prevention: Both documents name every limit of a contributor, and a test compares them with each other and with the code that holds the limit
+    guards: [.github/scripts/test_claim.py]
   two-green-changes-were-never-tested-together:
     cause: '#1986 added a planted bug for the server and another pull request a test that the same bug breaks. Each was green alone, both merged, and main was red from 26 Dec 2026 09:20 UTC until a person repaired it, while the merge bot merged nothing. The merge ran only the quick checks on the tree it makes (green-apart-red-together); the tests that take minutes ran on the pull request alone'
     prevention: 'The merge queue: antt.yml and trusted-base.yml run once more on main as it will be with the change and the ones ahead of it, and main moves only when both pass there. The merge bot queues a pull request instead of merging it, whenever the rule is on main'
