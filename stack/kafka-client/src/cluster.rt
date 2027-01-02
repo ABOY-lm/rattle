@@ -13,6 +13,9 @@ use kafka::records::Record;
 
 use crate::{BrokerAddress, Cause, Connection, Error, Options};
 
+/// How many brokers that only Metadata named are tried for the next Metadata.
+pub(super) const LEARNED_BROKERS: usize = 16;
+
 /// An operation's topic and partition index.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TopicPartition {
@@ -162,8 +165,8 @@ pub struct Client {
     cached_topics: BTreeSet<String>,
     /// Topic errors in the last response.
     topic_errors: BTreeMap<String, ErrorCode>,
-    /// Partition leaders and partition errors in the last response.
-    leaders: BTreeMap<TopicPartition, Result<Leader, ErrorCode>>,
+    /// Partition leaders and partition errors of the requested topics in the last response.
+    leaders: BTreeMap<String, BTreeMap<i32, Result<Leader, ErrorCode>>>,
 }
 
 impl Client {
@@ -219,6 +222,7 @@ impl Client {
             if retry {
                 wait(self.options.metadata_retry_wait);
             }
+            self.forget_ended();
             if retry || !names.is_subset(&self.cached_topics) {
                 // Topics of earlier calls are asked for again, so that calls that take turns keep their leaders.
                 let names = names.union(&self.cached_topics).cloned().collect();
@@ -234,7 +238,11 @@ impl Client {
             for (key, input) in &pending {
                 match self.leader(key) {
                     Ok((address, epoch)) => groups.entry(address.clone()).or_default().push(Selected { key, input, epoch }),
-                    Err(error) => { results.insert((*key).clone(), Err(Error::Broker(error))); }
+                    Err(error) => {
+                        // An error is never kept: the cause may be gone at the next operation.
+                        self.cached_topics.remove(&key.topic);
+                        results.insert((*key).clone(), Err(Error::Broker(error)));
+                    }
                 }
             }
             for (address, group) in groups {
@@ -245,7 +253,7 @@ impl Client {
                 match answers {
                     Ok(answers) => {
                         for (selected, answer) in group.into_iter().zip(answers) {
-                            if matches!(&answer, Err(Error::Unknown(Cause::Broker(code))) if refresh_metadata(*code)) {
+                            if matches!(&answer, Err(Error::Unknown(Cause::Broker(code)) | Error::Broker(code)) if leader_in_doubt(*code)) {
                                 self.cached_topics.remove(&selected.key.topic);
                             }
                             results.insert(selected.key.clone(), answer);
@@ -265,10 +273,6 @@ impl Client {
                 matches!(results.get(*key), Some(Err(Error::Broker(code))) if refresh_metadata(*code))
             });
             if refreshes == 0 {
-                // The next operation looks these leaders up again.
-                for (key, _) in &pending {
-                    self.cached_topics.remove(&key.topic);
-                }
                 break;
             }
             refreshes -= 1;
@@ -282,15 +286,42 @@ impl Client {
         if let Some(error) = self.topic_errors.get(&key.topic) {
             return Err(*error);
         }
-        let leader = self.leaders.get(key).ok_or(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION)?;
+        let leader = self.leaders.get(&key.topic).ok_or(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION)?
+            .get(&key.partition).ok_or(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION)?;
         let leader = leader.as_ref().map_err(|error: &ErrorCode| *error)?;
         let address = self.brokers.get(&leader.node_id).ok_or(ErrorCode::LEADER_NOT_AVAILABLE)?;
         Ok((address, leader.epoch))
     }
 
+    /// Drops ended connections, and the topics that their brokers led. To an append without
+    /// acknowledgment, closing the connection is a broker's only way to say that it isn't the leader.
+    fn forget_ended(&mut self) {
+        let mut ended = BTreeSet::new();
+        self.connections.retain(|address: &BrokerAddress, connection: &mut Connection| {
+            let stale = connection.is_stale();
+            if stale {
+                ended.insert(address.clone());
+            }
+            !stale
+        });
+        if ended.is_empty() {
+            return;
+        }
+        for (topic, partitions) in &self.leaders {
+            for leader in partitions.values() {
+                let Ok(leader) = leader else { continue };
+                let Some(address) = self.brokers.get(&leader.node_id) else { continue };
+                if ended.contains(address) {
+                    self.cached_topics.remove(topic);
+                    break;
+                }
+            }
+        }
+    }
+
     /// Reuses an open connection or makes one on demand.
     fn link(&mut self, address: &BrokerAddress) -> Result<&mut Connection, Error> {
-        if self.connections.get_mut(address).is_some_and(Connection::is_stale) {
+        if self.connections.get(address).is_some_and(Connection::is_closed) {
             self.connections.remove(address);
         }
         match self.connections.entry(address.clone()) {
@@ -299,20 +330,25 @@ impl Client {
         }
     }
 
-    /// Tries the last metadata broker, bootstrap brokers, then other learned addresses.
+    /// The last metadata broker, the bootstrap brokers, then some of the learned addresses, each once.
+    pub(super) fn candidates(&self) -> Vec<BrokerAddress> {
+        let mut found: Vec<BrokerAddress> = Vec::new();
+        for address in self.metadata_broker.iter().chain(self.seeds.iter()).chain(self.brokers.values().take(LEARNED_BROKERS)) {
+            if !found.contains(address) {
+                found.push(address.clone());
+            }
+        }
+        found
+    }
+
+    /// Asks the candidates in order until one answers.
     fn refresh(&mut self, names: &BTreeSet<String>) -> Result<(), Error> {
         let request = MetadataRequest {
             topics: Some(names.iter().cloned().collect()),
             allow_auto_topic_creation: false,
         };
-        let candidates: Vec<BrokerAddress> = self.metadata_broker.iter()
-            .chain(self.seeds.iter()).chain(self.brokers.values()).cloned().collect();
-        let mut tried = BTreeSet::new();
         let mut last = Error::NoBroker;
-        for candidate in candidates {
-            if !tried.insert(candidate.clone()) {
-                continue;
-            }
+        for candidate in self.candidates() {
             let result = match self.link(&candidate) {
                 Ok(connection) => answered(connection, &request),
                 Err(error) => Err(error),
@@ -343,10 +379,14 @@ impl Client {
         self.topic_errors.clear();
         self.leaders.clear();
         for topic in metadata.topics {
+            if !names.contains(&topic.name) {
+                continue;
+            }
             if topic.error != ErrorCode::NONE {
                 self.topic_errors.insert(topic.name, topic.error);
                 continue;
             }
+            let leaders = self.leaders.entry(topic.name).or_default();
             for part in topic.partitions {
                 let leader = if part.error != ErrorCode::NONE {
                     Err(part.error)
@@ -355,7 +395,7 @@ impl Client {
                 } else {
                     Ok(Leader { node_id: part.leader_id, epoch: part.leader_epoch })
                 };
-                self.leaders.insert(TopicPartition::new(topic.name.clone(), part.partition), leader);
+                leaders.insert(part.partition, leader);
             }
         }
     }
@@ -375,6 +415,12 @@ fn refresh_metadata(code: ErrorCode) -> bool {
         || matches!(code, ErrorCode::FENCED_LEADER_EPOCH | ErrorCode::UNKNOWN_LEADER_EPOCH)
 }
 
+/// Whether the next operation has to look the leader up again. After a storage error (56)
+/// an append may have happened, so it isn't repeated, but another broker may lead by now.
+fn leader_in_doubt(code: ErrorCode) -> bool {
+    refresh_metadata(code) || code == ErrorCode(56)
+}
+
 /// Makes a request whose response is required by the protocol.
 fn answered<R: Request>(connection: &mut Connection, request: &R) -> Result<R::Response, Error> {
     connection.request(request)?.ok_or(Error::Unknown(Cause::PartitionResponse))
@@ -390,21 +436,27 @@ fn topics<I, T>(group: &[Selected<'_, I>], make: impl Fn(&Selected<'_, I>) -> T)
 }
 
 /// Matches each requested position to exactly one response, independent of wire order.
+/// What wasn't asked for is passed over.
 fn match_partitions<I, T, U>(
     group: &[Selected<'_, I>], received: Vec<Topic<T>>, index: impl Fn(&T) -> i32,
     finish: impl Fn(&Selected<'_, I>, T) -> Result<U, Error>,
 ) -> Vec<Result<U, Error>> {
-    let mut by_key = BTreeMap::new();
+    // For each partition: whether it was answered, and the answer unless it was repeated.
+    let mut answers: BTreeMap<&str, BTreeMap<i32, (bool, Option<T>)>> = BTreeMap::new();
+    for selected in group {
+        answers.entry(selected.key.topic.as_str()).or_default().insert(selected.key.partition, (false, None));
+    }
     for topic in received {
+        let Some(asked) = answers.get_mut(topic.name.as_str()) else { continue };
         for partition in topic.partitions {
-            let key = TopicPartition::new(topic.name.clone(), index(&partition));
-            if by_key.insert(key.clone(), Some(partition)).is_some() {
-                by_key.insert(key, None);
+            if let Some(slot) = asked.get_mut(&index(&partition)) {
+                *slot = (true, if slot.0 { None } else { Some(partition) });
             }
         }
     }
     group.iter().map(|selected: &Selected<'_, I>| {
-        match by_key.remove(selected.key).flatten() {
+        let asked = answers.get_mut(selected.key.topic.as_str());
+        match asked.and_then(|asked: &mut BTreeMap<i32, (bool, Option<T>)>| asked.get_mut(&selected.key.partition)?.1.take()) {
             Some(partition) => finish(selected, partition),
             None => Err(Error::Unknown(Cause::PartitionResponse)),
         }
@@ -431,7 +483,7 @@ fn produce_to(
 }
 
 /// Tells an append from a refusal and from an error that leaves it uncertain.
-fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Error> {
+pub(super) fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Error> {
     // A replica acknowledgment can fail after the leader has assigned an offset.
     if part.error != ErrorCode::NONE && part.base_offset >= 0 {
         return Err(Error::Unknown(Cause::Broker(part.error)));
@@ -439,14 +491,16 @@ fn produce_result(part: ProducePartitionResponse) -> Result<ProduceOutcome, Erro
     if refresh_metadata(part.error) {
         return Err(Error::Broker(part.error));
     }
-    // Unknown server error, timeout, network error, replica failure after append, or storage error.
-    if matches!(part.error.0, -1 | 7 | 13 | 20 | 56) {
-        return Err(Error::Unknown(Cause::Broker(part.error)));
+    if part.error == ErrorCode::NONE {
+        return Ok(ProduceOutcome::Appended(part));
     }
-    if part.error != ErrorCode::NONE {
+    // A broker checks these before it appends: a bad or too large batch, topic name, acknowledgment
+    // setting, permission, request, format, policy or compression, or too few replicas in sync.
+    if matches!(part.error.0, 2 | 10 | 17 | 18 | 19 | 21 | 29 | 31 | 35 | 42 | 43 | 44 | 76 | 87) {
         return Err(Error::Rejected(part));
     }
-    Ok(ProduceOutcome::Appended(part))
+    // Any other error, also one this client doesn't know, may have come after the append.
+    Err(Error::Unknown(Cause::Broker(part.error)))
 }
 
 /// Fetches the selected offsets from one leader.

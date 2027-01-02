@@ -120,6 +120,14 @@ fn metadata(names: &[&str]) -> MetadataRequest {
 fn metadata_reply(
     id: i32, brokers: &[(i32, &BrokerAddress)], partitions: &[(i32, i16, i32, i32)],
 ) -> Vec<u8> {
+    let topics = [("t", 0, partitions)];
+    topics_reply(id, brokers, if partitions.is_empty() { &[] } else { &topics[..] })
+}
+
+/// Writes a Metadata response from topics with their own error and partitions.
+fn topics_reply(
+    id: i32, brokers: &[(i32, &BrokerAddress)], topics: &[(&str, i16, &[(i32, i16, i32, i32)])],
+) -> Vec<u8> {
     response(id, true, |out: &mut Writer| {
         out.i32(0);
         out.uvarint(brokers.len() as u32 + 1);
@@ -132,13 +140,13 @@ fn metadata_reply(
         }
         out.nullable_string(None).unwrap();
         out.i32(-1);
-        out.uvarint(if partitions.is_empty() { 1 } else { 2 });
-        if !partitions.is_empty() {
-            out.i16(0);
-            out.string("t").unwrap();
+        out.uvarint(topics.len() as u32 + 1);
+        for (name, error, partitions) in topics {
+            out.i16(*error);
+            out.string(name).unwrap();
             out.boolean(false);
             out.uvarint(partitions.len() as u32 + 1);
-            for (index, error, leader, epoch) in partitions {
+            for (index, error, leader, epoch) in *partitions {
                 out.i16(*error);
                 out.i32(*index);
                 out.i32(*leader);
@@ -892,10 +900,11 @@ fn leads(socket: &mut TcpStream, bytes: &[u8], discovers: bool) {
     if discovers {
         expect(socket, id, &metadata(&[]));
         socket.write_all(&metadata_reply(id, &brokers, &[])).unwrap();
-        expect(socket, id + 1, &metadata(&["t"]));
-        socket.write_all(&metadata_reply(id + 1, &brokers, &[(0, 0, 1, 7)])).unwrap();
-        id += 2;
+        id += 1;
     }
+    expect(socket, id, &metadata(&["t"]));
+    socket.write_all(&metadata_reply(id, &brokers, &[(0, 0, 1, 7)])).unwrap();
+    id += 1;
     expect(socket, id, &append(1, &[(0, bytes)]));
     socket.write_all(&appended(id, &[(0, 0, i64::from(id))])).unwrap();
 }
@@ -921,7 +930,7 @@ fn a_connection_closed_while_idle_is_replaced() {
     let key = TopicPartition::new("t", 0);
     assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 3);
     wait.recv().unwrap();
-    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 1);
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 2);
     drop(client);
     server.join().unwrap();
 }
@@ -1026,4 +1035,222 @@ fn a_changed_leader_epoch_is_looked_up_again() {
         drop(client);
         server.join().unwrap();
     }
+}
+
+/// Without acknowledgments, a closed connection is all that tells of a moved leader.
+#[test]
+fn a_leader_that_ended_its_connection_is_looked_up_again() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let expected = bytes.clone();
+    let (former, old) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        expect(&mut socket, 1, &append(0, &[(0, &expected)]));
+    });
+    let expected = bytes.clone();
+    let (address, seed) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine), (2, &former)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        for (id, leader) in [(2, 2), (3, 1)] {
+            expect(&mut socket, id, &metadata(&["t"]));
+            socket.write_all(&metadata_reply(id, &brokers, &[(0, 0, leader, 7)])).unwrap();
+        }
+        expect(&mut socket, 4, &append(0, &[(0, &expected)]));
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes)]);
+    let key = TopicPartition::new("t", 0);
+    assert_eq!(client.produce(&request, Acks::None, 40)[&key], Ok(ProduceOutcome::Unacknowledged));
+    old.join().unwrap();
+    assert_eq!(client.produce(&request, Acks::None, 40)[&key], Ok(ProduceOutcome::Unacknowledged));
+    drop(client);
+    seed.join().unwrap();
+}
+
+/// An append after which the broker's disk failed isn't repeated, but the leader is asked for again.
+#[test]
+fn a_storage_error_leaves_the_append_unknown_and_forgets_the_leader() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let expected = bytes.clone();
+    let (address, server) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &[(1, &mine)], &[])).unwrap();
+        for (id, error, offset) in [(2, 56, -1), (4, 0, 30)] {
+            expect(&mut socket, id, &metadata(&["t"]));
+            socket.write_all(&metadata_reply(id, &[(1, &mine)], &[(0, 0, 1, 7)])).unwrap();
+            expect(&mut socket, id + 1, &append(1, &[(0, &expected)]));
+            socket.write_all(&appended(id + 1, &[(0, error, offset)])).unwrap();
+        }
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes)]);
+    let key = TopicPartition::new("t", 0);
+    assert_eq!(client.produce(&request, Acks::Leader, 40)[&key], Err(Error::Unknown(Cause::Broker(ErrorCode(56)))));
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 30);
+    drop(client);
+    server.join().unwrap();
+}
+
+/// Only errors that precede the append count as a refusal.
+#[test]
+fn an_unknown_append_error_is_no_refusal() {
+    let answer = |code: i16| crate::cluster::produce_result(ProducePartitionResponse {
+        partition: 0, error: ErrorCode(code), base_offset: -1, log_append_time_ms: -1, log_start_offset: -1,
+        record_errors: Vec::new(), error_message: None,
+    });
+    for code in [-1, 7, 13, 20, 46, 56, 9999] {
+        assert_eq!(answer(code), Err(Error::Unknown(Cause::Broker(ErrorCode(code)))));
+    }
+    for code in [2, 10, 17, 18, 19, 21, 29, 31, 35, 42, 43, 44, 76, 87] {
+        assert!(matches!(answer(code), Err(Error::Rejected(part)) if part.error == ErrorCode(code)));
+    }
+}
+
+/// Access that is granted later is noticed, for a topic and for a partition.
+#[test]
+fn a_metadata_error_is_not_kept() {
+    let (address, server) = broker(|mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let brokers = [(1, &mine)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        expect(&mut socket, 2, &metadata(&["t"]));
+        socket.write_all(&topics_reply(2, &brokers, &[("t", 29, &[])])).unwrap();
+        for (id, error) in [(3, 29), (4, 0)] {
+            expect(&mut socket, id, &metadata(&["t"]));
+            socket.write_all(&metadata_reply(id, &brokers, &[(0, error, 1, 7)])).unwrap();
+        }
+        expect(&mut socket, 5, &ListOffsetsRequest { topics: vec![Topic {
+            name: "t".to_owned(),
+            partitions: vec![ListOffsetsPartition { partition: 0, leader_epoch: 7, timestamp: -1 }],
+        }] });
+        socket.write_all(&offset_reply(5, &[(0, -1, 5)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let (key, asked) = (TopicPartition::new("t", 0), partitions(&[(0, Offset::Latest)]));
+    for _ in 0..2 {
+        assert_eq!(client.list_offsets(&asked)[&key], Err(Error::Broker(ErrorCode(29))));
+    }
+    assert_eq!(client.list_offsets(&asked)[&key].as_ref().unwrap().offset, 5);
+    drop(client);
+    server.join().unwrap();
+}
+
+/// Topics, partitions and brokers beyond the question don't add to what the client keeps or tries.
+#[test]
+fn an_answer_has_a_limit_on_what_it_may_hold() {
+    let other = "x".repeat(64 * 1024);
+    let name = other.clone();
+    let (address, server) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        let many: Vec<BrokerAddress> = (1..=40).map(|port: u16| BrokerAddress::new("127.0.0.1", port)).collect();
+        let mut brokers: Vec<(i32, &BrokerAddress)> = many.iter().map(|one: &BrokerAddress| (100 + i32::from(one.port), one)).collect();
+        // An id above the others, so that all 16 are new addresses.
+        brokers.push((200, &mine));
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&topics_reply(1, &brokers, &[(&name, 0, &[(0, 0, 200, 7)])])).unwrap();
+        expect(&mut socket, 2, &metadata(&["t"]));
+        let rows = [(0, 0, 200, 7), (1, 0, 200, 7)];
+        socket.write_all(&topics_reply(2, &brokers, &[(&name, 0, &rows), ("t", 0, &rows)])).unwrap();
+        expect(&mut socket, 3, &ListOffsetsRequest { topics: vec![Topic {
+            name: "t".to_owned(),
+            partitions: vec![ListOffsetsPartition { partition: 0, leader_epoch: 7, timestamp: -1 }],
+        }] });
+        socket.write_all(&offset_reply(3, &[(1, -1, 8), (0, -1, 5), (9, -1, 9)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let foreign = TopicPartition::new(other, 0);
+    assert_eq!(client.leader(&foreign).err(), Some(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION));
+    assert_eq!(client.candidates().len(), 1 + crate::cluster::LEARNED_BROKERS);
+    let found = client.list_offsets(&partitions(&[(0, Offset::Latest)]));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[&TopicPartition::new("t", 0)].as_ref().unwrap().offset, 5);
+    assert!(client.leader(&TopicPartition::new("t", 1)).is_ok());
+    assert_eq!(client.leader(&foreign).err(), Some(ErrorCode::UNKNOWN_TOPIC_OR_PARTITION));
+    drop(client);
+    server.join().unwrap();
+}
+
+/// A broker's first answer has tighter limits than the later ones.
+#[test]
+fn the_first_answer_has_its_own_limits() {
+    use crate::connection::{HELLO_BYTES, HELLO_ENTRIES};
+    let listed = |count: usize| {
+        let mut ranges = VERSIONS.to_vec();
+        ranges.resize(count, (900, 0, 0));
+        versions(&ranges, false)
+    };
+    // One unknown tagged field fills the answer up.
+    let padded = |padding: usize| response(0, false, |out: &mut Writer| {
+        out.i16(0);
+        out.uvarint(VERSIONS.len() as u32 + 1);
+        for (key, min, max) in VERSIONS {
+            out.i16(*key);
+            out.i16(*min);
+            out.i16(*max);
+            out.u8(0);
+        }
+        out.i32(0);
+        out.uvarint(1);
+        out.uvarint(99);
+        out.uvarint(padding as u32);
+        out.raw(&vec![0; padding]);
+    });
+    let fill = 20_000 + HELLO_BYTES + 4 - padded(20_000).len();
+    for (reply, expected) in [
+        (listed(HELLO_ENTRIES), None),
+        (listed(HELLO_ENTRIES + 1), Some(kafka::Error::ElementLimit)),
+        (padded(fill), None),
+        (padded(fill + 1)[..4].to_vec(), Some(kafka::Error::FrameLimit)),
+    ] {
+        let (address, server) = broker(move |mut socket: TcpStream| {
+            hello(&mut socket);
+            socket.write_all(&reply).unwrap();
+            eof(&mut socket);
+        });
+        let result = Connection::connect(&address, &Options::default());
+        assert_eq!(result.as_ref().err(), expected.map(|error: kafka::Error| Error::Unknown(Cause::Wire(error))).as_ref());
+        drop(result);
+        server.join().unwrap();
+    }
+}
+
+/// A leader that no connection reaches may have been replaced.
+#[test]
+fn a_leader_out_of_reach_is_looked_up_again() {
+    let bytes = encode_batch(&batch(0)).unwrap();
+    let expected = bytes.clone();
+    let (address, seed) = broker(move |mut socket: TcpStream| {
+        negotiate(&mut socket);
+        let mine = BrokerAddress::new("127.0.0.1", socket.local_addr().unwrap().port());
+        // No connection can be made to port 0.
+        let gone = BrokerAddress::new("127.0.0.1", 0);
+        let brokers = [(1, &mine), (2, &gone)];
+        expect(&mut socket, 1, &metadata(&[]));
+        socket.write_all(&metadata_reply(1, &brokers, &[])).unwrap();
+        for (id, leader) in [(2, 2), (3, 1)] {
+            expect(&mut socket, id, &metadata(&["t"]));
+            socket.write_all(&metadata_reply(id, &brokers, &[(0, 0, leader, 7)])).unwrap();
+        }
+        expect(&mut socket, 4, &append(1, &[(0, &expected)]));
+        socket.write_all(&appended(4, &[(0, 0, 50)])).unwrap();
+        eof(&mut socket);
+    });
+    let mut client = Client::connect(&[address], &Options::default()).unwrap();
+    let request = partitions(&[(0, bytes)]);
+    let key = TopicPartition::new("t", 0);
+    assert_eq!(client.produce(&request, Acks::Leader, 40)[&key], Err(Error::NotSent(Cause::BadAddress)));
+    assert_eq!(appended_at(&client.produce(&request, Acks::Leader, 40)[&key]), 50);
+    drop(client);
+    seed.join().unwrap();
 }

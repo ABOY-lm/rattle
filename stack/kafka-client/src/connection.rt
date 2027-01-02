@@ -16,6 +16,11 @@ use x509::trust::RootVerifier;
 
 use crate::{BrokerAddress, Cause, Error, Options};
 
+/// The most bytes that the answer to ApiVersions may have.
+pub(super) const HELLO_BYTES: usize = 64 * 1024;
+/// The most entries that the answer to ApiVersions may have.
+pub(super) const HELLO_ENTRIES: usize = 1024;
+
 /// A connection to one Kafka broker. One request can be in progress at a time.
 pub struct Connection {
     /// Removed when the stream can no longer be used.
@@ -120,6 +125,11 @@ impl Connection {
             return Err(Error::NotSent(Cause::Wire(kafka::Error::FrameLimit)));
         }
         time_left(deadline).map_err(|error: io::Error| Error::NotSent(Cause::Io(error.kind())))?;
+        let mut limits = self.options.limits;
+        if self.versions.is_empty() {
+            limits.frame_bytes = limits.frame_bytes.min(HELLO_BYTES);
+            limits.elements = limits.elements.min(HELLO_ENTRIES);
+        }
         let mut wire = self.wire.take().ok_or(Error::NotSent(Cause::Closed))?;
         self.correlation = id.checked_add(1);
         let result = (|| -> Result<Option<R::Response>, Cause> {
@@ -127,10 +137,10 @@ impl Connection {
             if !request.expects_response() {
                 return Ok(None);
             }
-            let payload = self.input.response(self.options.limits.frame_bytes, |buf: &mut [u8]| {
+            let payload = self.input.response(limits.frame_bytes, |buf: &mut [u8]| {
                 read(&mut wire, buf, deadline)
             })?;
-            decode_response::<R>(&payload, id, &self.options.limits).map(Some).map_err(Cause::Wire)
+            decode_response::<R>(&payload, id, &limits).map(Some).map_err(Cause::Wire)
         })();
         if result.is_ok() {
             self.wire = Some(wire);

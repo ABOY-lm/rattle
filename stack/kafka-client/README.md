@@ -35,17 +35,24 @@ ends it. `Error::NotSent` means this request was refused before writing.
 Produce returns a result for every supplied partition. With `Acks::None`,
 `Unacknowledged` means the request was written without asking for a reply.
 `Acks::Leader` and `Acks::All` wait for the broker's answer: `Appended` with
-the offset, or `Error::Rejected` if the broker refused the batches. The client
+the offset, or `Error::Rejected` if the broker refused the batches before
+appending anything. Any other error leaves the append outcome unknown. So does
+an answer that takes longer than `Options::request_timeout`: keep `timeout_ms`,
+the time the broker may wait for its replicas, well below it. The client
 requests fresh Metadata for explicit routing rejections naming an unknown
 partition, a missing leader, the wrong leader or another leader epoch. It
 retries only those rejected partitions. When no refresh is left, the next
 operation asks for Metadata first. An error with an assigned offset leaves the
-append outcome unknown. A routing error in that case expires the topic's
-metadata for the next operation. So does a connection that fails, since the
-leader may have moved to another broker. A connection that its broker closed
-while it was idle is replaced before the next request. If an append may have
-happened, the caller decides whether to retry. Without an idempotent producer,
-repeating that append can write the record twice.
+append outcome unknown too. A routing error in that case, or a storage error,
+expires the topic's metadata for the next operation. So does a connection that
+fails, since the leader may have moved to another broker. When a broker has
+closed a connection, the next operation replaces it, after looking up again the
+topics which that broker led. With `Acks::None` that is the only sign of a
+refused append, and the append itself is lost. An error that Metadata reports
+for a topic or partition is asked about again by the next operation.
+
+If an append may have happened, the caller decides whether to retry. Without an
+idempotent producer, repeating that append can write the record twice.
 
 Fetch returns records at or after each requested offset. `next_offset`
 advances through all complete batches, including control batches and empty
@@ -57,7 +64,13 @@ offset. An offset outside the log comes back as a partition error. Use
 The defaults are 30 seconds to connect and negotiate versions, and 30 seconds
 for each request and response. The frame ceiling is 32 MiB in either direction
 excluding the four-byte prefix. A response can contain at most 1,000,000
-entries across its arrays, tags, batches, records and record headers. Metadata
+entries across its arrays, tags, batches, records and record headers. The first
+answer on a connection, to ApiVersions, is limited to 64 KiB and 1,024 entries.
+Topics and partitions that weren't asked for are passed over.
+
+A Metadata request goes to one broker after another until one answers: the last
+one that did, the bootstrap brokers, then at most 16 that the cluster named.
+Each has its own deadlines; there is none for the whole operation. Metadata
 routing allows three refreshes per operation with 100 ms before each refresh.
 The default Fetch asks each broker for up to 4 MiB, with 1 MiB per partition,
 and waits at most 500 ms for one byte. The frame ceiling still applies to the
