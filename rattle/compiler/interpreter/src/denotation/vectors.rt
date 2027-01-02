@@ -578,8 +578,8 @@ impl Evaluator<'_> {
         Ok(Value::Aggregate(ty, 0, values, 0, held))
     }
 
-    /// Reinterprets a SIMD vector as a different SIMD type with the same bit layout.
-    /// The destination type must be a SIMD type; `transmute` checks that the layouts match.
+    /// Reinterprets a SIMD vector's bytes as another SIMD type of the same size.
+    /// The destination type must be a SIMD type; `transmute` checks that the sizes match.
     fn reinterpret<level l>(
         &mut self,
         context: &Context,
