@@ -1325,6 +1325,27 @@ fn the_copy_has_the_open_text_and_leaves_the_workspace_alone() {
 
 #[cfg(unix)]
 #[test]
+fn an_open_file_whose_place_a_folder_took_keeps_its_text() {
+    let folder = Folder::new(&[("src/a.rt/mod.rt", "m"), ("docs/b.rt/mod.rt", "m"), ("docs/inner/mod.rt", "m")]);
+    std::os::unix::fs::symlink("inner", folder.0.join("docs/c.rt")).unwrap();
+    let open = ["src/a.rt", "docs/b.rt", "docs/c.rt"];
+    let texts = open.iter().map(|p| (folder.0.join(p), "new".to_owned())).collect();
+    // First a folder of links, and then a package, whose sources are copied.
+    for manifest in [None, Some(r#"{"crates":{"a":{}}}"#)] {
+        if let Some(text) = manifest {
+            fs::write(folder.0.join("Rattle.json"), text).unwrap();
+        }
+        let shadow = copied(&folder.0, &texts).unwrap();
+        for path in open {
+            assert_eq!(fs::read_to_string(shadow.root().join(path)).unwrap(), "new", "{path} {manifest:?}");
+        }
+        assert_eq!(shadow.only_links, None);
+        assert_eq!(fs::read_to_string(folder.0.join("src/a.rt/mod.rt")).unwrap(), "m");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn the_copy_of_a_package_has_an_empty_target_of_its_own() {
     use std::os::unix::fs::symlink;
     let other = Folder::new(&[("keep", "mine"), ("packages/keep", "mine")]);

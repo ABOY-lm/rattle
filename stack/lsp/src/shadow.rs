@@ -136,6 +136,10 @@ impl Copier<'_> {
                 // The `target` from above, also if the disk takes `Target` for the same.
                 continue;
             }
+            if self.texts.contains_key(&path) && path.is_dir() {
+                // A change of branches can put a folder in the place of an open file.
+                continue;
+            }
             let holds = |inner: &PathBuf| inner.starts_with(&path);
             let is_open = self.texts.keys().any(holds);
             unless_gone(if is_folder(&path) && whole.contains(&path) {
@@ -166,6 +170,9 @@ impl Copier<'_> {
             let entry = entry?;
             let (path, to, kind) = (entry.path(), copy.join(entry.file_name()), entry.file_type()?);
             self.take(1, entry.metadata().map_or(0, |found| found.len()))?;
+            if kind.is_dir() && texts.contains_key(&path) {
+                continue;
+            }
             unless_gone(if kind.is_dir() {
                 self.duplicate(&path, &to, texts)
             } else if kind.is_symlink() {
