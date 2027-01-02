@@ -1275,8 +1275,9 @@ fn an_error_that_came_with_another_topic_is_asked_about_again() {
         socket.write_all(&offset_reply(3, &[(0, -1, 5)])).unwrap();
         expect(&mut socket, 4, &metadata(&["t", "u"]));
         socket.write_all(&topics_reply(4, &brokers, &[("t", 29, &[]), ("u", 29, &[])])).unwrap();
-        expect(&mut socket, 5, &metadata(&["t", "u"]));
-        socket.write_all(&topics_reply(5, &brokers, &[("t", 0, &good), ("u", 29, &[])])).unwrap();
+        // The topic whose error was told isn't looked up with the others.
+        expect(&mut socket, 5, &metadata(&["t"]));
+        socket.write_all(&topics_reply(5, &brokers, &[("t", 0, &good)])).unwrap();
         expect(&mut socket, 6, &latest("t"));
         socket.write_all(&offset_reply(6, &[(0, -1, 6)])).unwrap();
         eof(&mut socket);

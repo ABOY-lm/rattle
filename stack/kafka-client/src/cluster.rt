@@ -240,7 +240,11 @@ impl Client {
             for (key, input) in &pending {
                 match self.leader(key) {
                     Ok((address, epoch)) => groups.entry(address.clone()).or_default().push(Selected { key, input, epoch }),
-                    Err(error) => { results.insert((*key).clone(), Err(Error::Broker(error))); }
+                    Err(error) => {
+                        // Later lookups for other topics don't ask for this one too.
+                        self.cached_topics.remove(&key.topic);
+                        results.insert((*key).clone(), Err(Error::Broker(error)));
+                    }
                 }
             }
             for (address, group) in groups {
