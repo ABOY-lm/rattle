@@ -1,7 +1,7 @@
+//compiler:lemmas_test
 //compiler/antt/tests:antt_tests_run
 //compiler/proving/drafts/tests:drafts_tests_run
 //compiler/proving/proof-terms/tests/unsupported:unsupported_test
-//compiler:lemmas_test
 //examples/ray_tracer/demo:run_test
 //library/std/tests/weak_values:refused_test
 //tests/config:checked_test
