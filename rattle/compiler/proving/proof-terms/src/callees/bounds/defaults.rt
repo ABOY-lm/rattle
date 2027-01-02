@@ -531,7 +531,7 @@ impl<'a, W: Drop> Walk<'a, W> {
 }
 
 impl<'a> Cause<'a> {
-    /// Builds a cause from a proof term, marked as not coming from an impl method.
+    /// Builds a cause from a proof term, marked as not being about an impl.
     fn by(proof: Expr<'a>) -> Self {
         Cause {
             proof,
@@ -571,10 +571,11 @@ impl<'a> Ending<'a> {
         }
     }
 
-    /// Turns an ending proof into the final proof term for this ending.
+    /// Turns a termination proof into the final proof term for this ending.
     ///
-    /// It applies the stored lemma and law when present, lifts a raised proof through the law,
-    /// then wraps the result in lambdas for the ending's argument binders.
+    /// It applies the stored lemma and the law's `ends` proof when present, lifts a raised
+    /// termination proof through the law, then wraps the result in lambdas for the ending's
+    /// argument binders.
     fn of(&self, x: &'a Exprs, mut proof: Expr<'a>) -> Expr<'a> {
         if let Some(lemma) = self.lemma {
             proof = x.apply(lemma, &[proof]);
