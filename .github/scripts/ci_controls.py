@@ -1992,6 +1992,7 @@ WORLD_FILES = (
     "MAINTAINERS",    # pr_box.py asks who is a core maintainer
     "MISTAKES.yaml",  # test_mistakes.py reads the real file
     "AGENTS.md",      # test_check_branch.py reads the rules for maintainers
+    "CONTRIBUTING.yaml",  # test_claim.py compares its limits with those of AGENTS.md
     "stack/test.sh", "stack/compiler.sh", "stack/reach.sh", "stack/rattle.sh",  # stack_scope.py, test_stack_controls.py and test_rustc_uses.py read them
     "stack/ui-web/examples/settings.rt",  # test_stack_browser.py plants its bug there
     "tools/check.py",  # test_check.py and test_tracked_binaries.py read it
