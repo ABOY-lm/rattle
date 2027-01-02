@@ -525,7 +525,7 @@ pub fn warn(report: &str) -> Result<(), String> {
     }
 }
 
-/// Prints `note: text` on standard error, after an error or a warning. Fails only if stderr refuses it.
+/// Prints `note: text` on standard error. Fails only if stderr refuses it.
 #[unconfined]
 pub fn note(text: &str) -> Result<(), String> {
     match io::stderr().write_all(format!("note: {text}\n").as_bytes()) {
