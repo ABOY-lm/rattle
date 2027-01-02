@@ -416,6 +416,7 @@ CONTROLS = [
     ("scripts/stack_scope.py", "if folder not in reach and deps & reach:", "if folder not in reach and deps & changed:",
      "test_stack_scope", ("test_a_crate_change_reaches_every_crate_built_on_it", "test_parts_follow_the_number_of_controls",
                           "test_a_control_adds_its_crate_and_a_crate_row_adds_its_dependents",
+                          "test_a_new_host_image_reaches_what_is_built_on_the_crate",
                           "test_a_browser_test_runs_for_its_crate_and_all_that_it_builds_on",
                           "test_embedded_ptx_reaches_gpu_and_every_crate_built_on_it")),
     # A file outside stack/ that a crate embeds changes, and the crate's tests stay out.
@@ -427,6 +428,19 @@ CONTROLS = [
     # A new control is not seen as a change, so the pull request that brings it never runs it.
     ("scripts/stack_scope.py", "rows_of(old) ^ rows_of(new)}", "rows_of(old) - rows_of(new)}",
      "test_stack_scope", "test_only_the_crates_of_changed_controls_count"),
+    # A name that goes from the list of host images is not seen, so no program without its image is tested.
+    ("scripts/stack_scope.py", "for name in before ^ after}", "for name in after - before}",
+     "test_stack_scope", ("test_only_the_changed_names_of_the_host_images_count", "test_the_real_files_can_be_compared")),
+    # A change to rattle.sh beside a new name in the list no longer counts, so a broken runner runs for one crate only.
+    ("scripts/stack_scope.py", ' or HOST_IMAGE.sub("HOST_IMAGE", old) != HOST_IMAGE.sub("HOST_IMAGE", new):', ":",
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
+    # The list may move to another empty line, behind the code that reads it, and no planted fault runs.
+    ("scripts/stack_scope.py", 'HOST_IMAGE.sub("HOST_IMAGE", old) != HOST_IMAGE.sub("HOST_IMAGE", new)',
+     'HOST_IMAGE.sub("", old) != HOST_IMAGE.sub("", new)',
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
+    # A name that no crate has is overlooked when both lists have it.
+    ("scripts/stack_scope.py", "if before | after <= set(folder_of)", "if before ^ after <= set(folder_of)",
+     "test_stack_scope", "test_only_the_changed_names_of_the_host_images_count"),
     # A file moved out of a crate counts only at its new path, so the old crate's controls are skipped.
     (ANTT, 'files=$(git diff --name-only --no-renames "$BASE" "$tree")', 'files=$(git diff --name-only "$BASE" "$tree")',
      "test_ci_queue", "test_a_file_moved_out_of_a_crate_still_counts_there"),
