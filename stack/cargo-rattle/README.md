@@ -1223,7 +1223,8 @@ folder. Limits:
 - a test in a crate that calls foreign code (C, libc included) does not build.
 - it is not available for Windows yet.
 - `should_panic` needs a compiler whose panics end a program with `SIGILL`, as on x86-64. With one that
-  raises `SIGTRAP` on ARM64, such a test counts as failed. With `--panic unwind` a panic is status 101 instead.
+  raises `SIGTRAP` on ARM64, such a test counts as failed. With `--panic unwind` a panic is status 101 instead,
+  so a test that calls `std::process::exit(101)` counts as one that panicked.
 - `should_panic(expected = "...")` finds the message of a `panic!` or `assert!` only in an unconfined crate,
   since no other crate prints it.
 

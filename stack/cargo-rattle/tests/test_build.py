@@ -1552,11 +1552,16 @@ fn main() {
                 {name: {"path": name, "deps": ["std"] + deps} for name, (_, deps) in crates.items()},
                 app={"path": ".", "deps": ["std", "http", "server"]})}))
             paths = ["/item/1", "/item/2", "/item/x", "/item/0"]
-            for flags, expected in (((), ([200, None, None, None], -4)),
-                                    (("--panic", "unwind"), ([200, 500, 500, 200], None))):
+            unwind = ("--panic", "unwind")
+            for flags, built, expected, ends in (
+                    ((), "debug", [200, None, None, None], cargo_rattle._PANICKED),
+                    (unwind, "debug", [200, 500, 500, 200], (None,)),
+                    (unwind + ("--release",), "release", [200, 500, 500, 200], (None,))):
                 done = self.cargo(folder, "build", *flags)
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.answers(folder / "target/debug/app", paths), expected, flags)
+                answers, status = self.answers(folder / "target" / built / "app", paths)
+                self.assertEqual(answers, expected, flags)
+                self.assertIn(status, ends, flags)
 
 
 if __name__ == "__main__":
